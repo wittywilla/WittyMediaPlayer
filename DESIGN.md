@@ -129,7 +129,8 @@ folder the library watches.
 ## The VLC libraries, as an option
 
 The owner asked for the VLC libraries as a choice in Settings, with clear credit. They're credited in Settings, the
-About window, on the start page while they're in use, in the README, the NOTICE and the licences.
+About window, on the start page while they're in use, in the README, the NOTICE and the licences. VLC and libVLC are made by
+VideoLAN and the VLC contributors, under the LGPL 2.1 or later. They aren't included, and the player needs neither.
 
 **Not shipped.** `src/media/vlcplayback.cpp` loads libVLC 3 from a VLC the viewer has installed, or a folder they name,
 the same arrangement as Java for BD-J menus. A VLC install carries `libdvdcss` inside its disc modules, and bundling
