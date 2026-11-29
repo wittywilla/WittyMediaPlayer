@@ -38,7 +38,8 @@ It's a standalone Qt app, not a module: it needs no [WittyMediaServer](https://g
 - **Runs well on small machines:** the picture is drawn by the graphics card, and hardware decoding is used where the card has it.
 - **Can use the VLC libraries:** if you have [VLC](https://www.videolan.org/vlc/) installed, **File, Settings** can play
   through its libraries instead of the built-in FFmpeg, for formats the built-in choice can't play, and for surround
-  sound. They aren't included here and aren't needed.
+  sound. VLC and its libraries (libVLC) are made by VideoLAN and the VLC contributors. They aren't included here and
+  aren't needed.
 - **Updates its disc modules one at a time:** WittyDVD and WittyBluray can each take a newer signed version without a new
   player, from **File, Settings**. A version that keeps failing is taken back out by itself, and the built-in copy always works.
 - **Keeps to itself:** no telemetry, and nothing leaves your computer unless you press a button that says so. **Look for
@@ -150,7 +151,7 @@ background, and the file named by `--report` appears when it has finished. `msie
 
 ## How to use it
 
-Open something with **File, Open**, by dropping it on the window, from the list of drives on the start page, from a
+Open something with **File, Open file** or **Open disc folder**, by dropping it on the window, from the list of drives on the start page, from a
 file's **Open with** menu, or from a command line:
 
 ```bash
@@ -184,7 +185,7 @@ where their source is.
 | Up, Down | Volume |
 | F, Esc | Full screen, and out of it |
 | A, S | Next audio track, next subtitle track |
-| N, P | Next and previous chapter |
+| N, P | Next and previous chapter on a disc |
 | 1 to 9 | Go to that chapter on a disc; that far through a file |
 | M (files) | Mute |
 | V | The visualizer, for music |
@@ -342,7 +343,7 @@ Run `scripts/sync-brand.sh` with a WittyMediaServer checkout beside this one to 
 whether they are up to date. Never edit `resources/WittyMediaPlayer.ico`, `resources/icon.svg`, `resources/icon-256.png`
 or `resources/windows/*.bmp` by hand.
 
-**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.8.1-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this repository's is item 7.8 (#24).
+**Working on a Mac?** Start with WittyMediaServer's [MAC-START-HERE.md](https://github.com/wittywilla/WittyMediaServer/blob/v0.9.0-alpha/MAC-START-HERE.md): what to install, what to clone, and every Mac task in order: this repository's is item 7.8 (#24).
 
 ## Licence
 
