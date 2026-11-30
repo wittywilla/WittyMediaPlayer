@@ -3,6 +3,10 @@
 What changed in WittyMediaPlayer, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## 0.1.4
+
+- Built for module API 6, with WittyMediaServer 0.9.0-alpha's libraries: the disc helpers `wittydvdplayer` and `wittyblurayplayer` 0.5.0 (on WittyDVD and WittyBluray 0.6.0), WittyModule 0.6.0, WittyDisc 0.4.0 and WittyCD 0.4.0. A downloaded disc module built for module API 5 or older is no longer used, and the built-in copy plays the disc instead; a version that doesn't say how finished it is (`status`) is refused, as module API 6 requires (#30).
+
 ## 0.1.3
 
 - Built on the disc helpers for module API 5 (`wittydvdplayer` and `wittyblurayplayer` 0.4.0, on WittyDVD and WittyBluray 0.5.1), WittyModule 0.5.4, WittyDisc 0.3.2, WittyCD 0.3.1 and WittyMediaServer 0.8.0-alpha's pages. The helper still contains no network code: the disc engines no longer link their module service (#18).
