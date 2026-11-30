@@ -81,7 +81,7 @@ func exeBytes(t *testing.T) []byte {
 // release publishes a signed release, the way the release tool lays one out.
 func (f *feed) release(srv *httptest.Server, version string, tweak func(man *wittymodule.Manifest, files map[string][]byte)) {
 	man := wittymodule.Manifest{ID: testID, Name: "WittyDVD for WittyMediaPlayer", Version: version, Repo: "wittywilla/WittyDVD", Delivery: wittymodule.DeliveryHelper,
-		Entry: "wittydvd-player", API: wittymodule.API, MinServer: "0.1.0", MaxServer: "0.1.x"}
+		Entry: "wittydvd-player", API: wittymodule.API, MinServer: "0.1.0", MaxServer: "0.1.x", Status: wittymodule.StatusStable}
 	files := map[string][]byte{man.EntryFile(runtime.GOOS): exeBytes(f.t)}
 	if tweak != nil {
 		tweak(&man, files)
@@ -272,6 +272,14 @@ func TestReleasesThatDontFit(t *testing.T) {
 	if o := c.Check(ctx, mod); o.Version != "0.2.0" {
 		t.Errorf("%+v", o)
 	}
+	// One that doesn't say how finished it is, which module API 6 requires.
+	f.release(srv, "0.8.0", func(man *wittymodule.Manifest, _ map[string][]byte) { man.Status = "" })
+	if o := c.Check(ctx, mod); o.Version != "0.2.0" {
+		t.Errorf("%+v", o)
+	}
+	if err := c.Install(ctx, mod, "0.8.0"); err == nil || !strings.Contains(err.Error(), "how finished") {
+		t.Errorf("a release with no status: %v", err)
+	}
 	// A player that outgrows an installed version falls back by itself.
 	if err := c.Install(ctx, mod, "0.2.0"); err != nil {
 		t.Fatal(err)
@@ -292,7 +300,7 @@ func TestBadArchivesAreRefused(t *testing.T) {
 	}
 	// A helper that says it's something else.
 	f.release(srv, "0.1.2", func(_ *wittymodule.Manifest, files map[string][]byte) {
-		other, _ := json.Marshal(wittymodule.Manifest{ID: testID, Name: "x", Version: "0.0.9", Repo: "wittywilla/WittyDVD", Delivery: wittymodule.DeliveryHelper, Entry: "wittydvd-player", API: wittymodule.API, MinServer: "0.1.0", MaxServer: "0.1.x"})
+		other, _ := json.Marshal(wittymodule.Manifest{ID: testID, Name: "x", Version: "0.0.9", Repo: "wittywilla/WittyDVD", Delivery: wittymodule.DeliveryHelper, Entry: "wittydvd-player", API: wittymodule.API, MinServer: "0.1.0", MaxServer: "0.1.x", Status: wittymodule.StatusStable})
 		files[wittymodule.ManifestFile] = other
 	})
 	if err := c.Install(ctx, mod, "0.1.2"); err == nil {
