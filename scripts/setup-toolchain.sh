@@ -44,6 +44,27 @@ fetch() { # <url> <file> <sha256>
   fi
 }
 
+# Pulls the named files (shell patterns) out of a zip, without their folders, like "unzip -j".
+# Uses Python, which the toolchain needs anyway, because unzip isn't on every Windows runner.
+unzip_flat() {
+  python - "$@" <<'PY'
+import fnmatch, os, sys, zipfile
+zf, dest, pats = sys.argv[1], sys.argv[2], sys.argv[3:]
+os.makedirs(dest, exist_ok=True)
+found = set()
+with zipfile.ZipFile(zf) as z:
+    for name in z.namelist():
+        for p in pats:
+            if not name.endswith("/") and fnmatch.fnmatch(name, p):
+                with z.open(name) as src, open(os.path.join(dest, os.path.basename(name)), "wb") as out:
+                    out.write(src.read())
+                found.add(p)
+missing = [p for p in pats if p not in found]
+if missing:
+    sys.exit(f"{zf} has nothing matching {missing}")
+PY
+}
+
 # Qt, its MinGW compiler, CMake and Ninja, from Qt's own servers.
 if [ ! -x "$T/qt/$QT_VERSION/mingw_64/bin/qsb.exe" ]; then
   [ -x "$T/aqt-venv/Scripts/aqt" ] || { python -m venv "$T/aqt-venv"; "$T/aqt-venv/Scripts/python" -m pip install -q --disable-pip-version-check aqtinstall; }
@@ -59,7 +80,7 @@ export PATH="$T/qt/Tools/mingw1310_64/bin:$PATH"
 if [ ! -x "$T/nasm/nasm.exe" ]; then
   fetch "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/win64/nasm-$NASM_VERSION-win64.zip" "nasm-$NASM_VERSION.zip" "$NASM_SHA256"
   mkdir -p "$T/nasm"
-  unzip -qoj "$T/downloads/nasm-$NASM_VERSION.zip" "*/nasm.exe" -d "$T/nasm"
+  unzip_flat "$T/downloads/nasm-$NASM_VERSION.zip" "$T/nasm" "*/nasm.exe"
 fi
 export PATH="$T/nasm:$PATH"
 
@@ -176,7 +197,7 @@ fi
 if [ ! -x "$T/test-ffmpeg/ffmpeg.exe" ]; then
   fetch "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-8.1.zip" "test-ffmpeg.zip" skip
   mkdir -p "$T/test-ffmpeg"
-  unzip -qoj "$T/downloads/test-ffmpeg.zip" "*/bin/ffmpeg.exe" "*/bin/ffprobe.exe" -d "$T/test-ffmpeg"
+  unzip_flat "$T/downloads/test-ffmpeg.zip" "$T/test-ffmpeg" "*/bin/ffmpeg.exe" "*/bin/ffprobe.exe"
 fi
 
 echo "Toolchain ready in $T"
