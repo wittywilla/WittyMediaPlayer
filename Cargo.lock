@@ -5284,7 +5284,7 @@ dependencies = [
 [[package]]
 name = "witty-bluray"
 version = "0.7.0"
-source = "git+https://github.com/wittywilla/WittyBluray?rev=2100d648d4a91e5c9e6f9b725218a8ed71c91007#2100d648d4a91e5c9e6f9b725218a8ed71c91007"
+source = "git+https://github.com/wittywilla/WittyBluray?rev=32598d03f9c957f6f0d552cfe5d4ee03c04d0cd0#32598d03f9c957f6f0d552cfe5d4ee03c04d0cd0"
 dependencies = [
  "miniz_oxide 0.9.1",
  "png",
@@ -5310,7 +5310,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=363fad0640f4ce3931aadbe2fc779946c81c2c80#363fad0640f4ce3931aadbe2fc779946c81c2c80"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=d3e8280aeed54a38a962af18840456e8c13ae504#d3e8280aeed54a38a962af18840456e8c13ae504"
 dependencies = [
  "witty-isofs",
 ]
@@ -5318,7 +5318,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=363fad0640f4ce3931aadbe2fc779946c81c2c80#363fad0640f4ce3931aadbe2fc779946c81c2c80"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=d3e8280aeed54a38a962af18840456e8c13ae504#d3e8280aeed54a38a962af18840456e8c13ae504"
 dependencies = [
  "serde",
  "serde_json",
@@ -5329,7 +5329,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=ce2902064b8434306f2c14f2f691b99feacacc96#ce2902064b8434306f2c14f2f691b99feacacc96"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=3d748cdfff6800875e1717d8db635951d6778810#3d748cdfff6800875e1717d8db635951d6778810"
 dependencies = [
  "png",
  "serde",
@@ -5343,7 +5343,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=363fad0640f4ce3931aadbe2fc779946c81c2c80#363fad0640f4ce3931aadbe2fc779946c81c2c80"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=d3e8280aeed54a38a962af18840456e8c13ae504#d3e8280aeed54a38a962af18840456e8c13ae504"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
