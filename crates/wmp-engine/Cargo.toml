@@ -25,6 +25,9 @@ witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "ce6023
 witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "ce602323bd7dd386434960c20015d0d60f623bbc" }
 
 # drives, imaging, cd
+witty-cd = { git = "https://github.com/wittywilla/WittyCD", rev = "12e6d79a58084df394e6554e607a5c279819cfea" }
+
+# drives, imaging, cd: Windows
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Diagnostics_Debug"] }
 

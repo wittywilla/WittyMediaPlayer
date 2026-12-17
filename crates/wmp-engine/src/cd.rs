@@ -22,7 +22,7 @@ mod toc;
 #[cfg(windows)]
 mod windows;
 
-pub use discid::Toc;
+pub use witty_cd::Toc;
 pub use run::{run_cd_image, run_cd_image_with, run_cd_rip, run_cd_rip_with, run_cd_stream};
 pub use toc::{SESSION_GAP, parse_toc};
 
@@ -364,6 +364,8 @@ pub fn rip_track(
         }
     }
     let mut crc = Crc32::new();
+    // `first` is only filled in for a secure read, so the chunks are counted rather than zipped with it.
+    #[allow(clippy::needless_range_loop)]
     for c in 0..chunks {
         let n = size(c);
         let at = t.start + (c * CHUNK_SECTORS) as i64;

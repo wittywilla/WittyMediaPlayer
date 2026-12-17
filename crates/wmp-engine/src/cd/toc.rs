@@ -1,7 +1,7 @@
 //! The table of contents a drive reports.
 
 use super::{CdError, Info, LEAD_IN, Track, info_of_toc};
-use super::discid::Toc;
+use super::Toc;
 
 /// The unreadable stretch between a disc's music and a data session after it.
 pub const SESSION_GAP: i64 = 11400;
@@ -48,8 +48,8 @@ pub fn parse_toc(b: &[u8]) -> Result<Info, CdError> {
         return Err(CdError::Other("this disc has no audio tracks".into()));
     };
     let toc = Toc {
-        first: f.number,
-        last: l.number,
+        first: i64::from(f.number),
+        last: i64::from(l.number),
         lead_out: l.end + LEAD_IN,
         offsets: audio.iter().map(|a| a.start + LEAD_IN).collect(),
     };

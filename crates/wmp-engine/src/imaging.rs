@@ -241,7 +241,7 @@ fn stopped(cancel: Option<&AtomicBool>) -> bool {
 pub fn copy(src: &dyn Source, mut opt: Options<'_>) -> Result<Progress, ImagingError> {
     let total = src.size();
     let mut res = Progress { event: "done".into(), total, path: opt.out.to_string_lossy().into_owned(), kind: opt.kind.clone(), ..Progress::default() };
-    if total == 0 || total % SECTOR as u64 != 0 {
+    if total == 0 || !total.is_multiple_of(SECTOR as u64) {
         return Err(ImagingError::BadSize(total));
     }
     check_out(&opt.out, total)?;
@@ -268,7 +268,7 @@ pub fn copy(src: &dyn Source, mut opt: Options<'_>) -> Result<Progress, ImagingE
         if res.bad_sectors > MAX_BAD {
             return Err(ImagingError::TooMuchBad(MAX_BAD));
         }
-        if opt.kind == KIND_DVD && buf[..n].chunks_exact(SECTOR).any(pack_scrambled) {
+        if opt.kind == KIND_DVD && buf[..n].chunks(SECTOR).any(|s| s.len() == SECTOR && pack_scrambled(s)) {
             return Err(ImagingError::Refused(Refusal::protected()));
         }
         f.write_all(&buf[..n]).map_err(ImagingError::Write)?;
