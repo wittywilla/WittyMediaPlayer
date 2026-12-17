@@ -30,9 +30,15 @@ Each was made without waiting, as the owner asks; each can change.
    is reported as "This disc may be damaged" and the window keeps going, which is what MPL-089 asked of the helper.
    *Why:* the Go helper existed because Go couldn't be linked into a Qt app; Rust engines are memory-safe, and one
    process is lighter on a small machine.
-3. **A downloaded newer module version still runs as its own process** (`wmp_engine::modhost`), sandboxed on Windows
-   with a job object and given a small environment elsewhere, over the module protocol. *Why:* code fetched later
-   must not share the window's memory, and the built-in copy must always work if it fails.
+3. **The disc engines are the ones the player was built with; newer engines come as a player update.** The Disc
+   modules page shows the built-in WittyDVD, WittyBluray and WittyCD versions, and **Look for updates now** (and the
+   start-up check, off by default) asks GitHub for a newer signed player release. There are no per-module downloads,
+   no "Go back to the previous version" and no automatic rollback any more. *Why:* the Rust engines run inside the
+   player, and the API 7 modules speak HTTP routes, not the old helper protocol, so a downloaded engine would need
+   native code loaded at run time (unsafe and different on every platform) or a protocol that no longer exists.
+   Going back to an older version also breaks the owner's rule against supporting older module versions. The
+   feature behind MPL-046 to MPL-049, "the player gets newer disc engines without waiting", now arrives through the
+   player's own update channel.
 4. **`--helper` and `--watch-stdin` are gone; the other engine flags move to the `wittymediaplayer` program.**
    `--drives`, `--image`, `--cd-image`, `--cd-rip`, `--cd-stream` and `--version` work as before. A copy started
    from the window runs on a thread and stops through a cancel flag instead of a closed stdin. *Why:* there is no
