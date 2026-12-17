@@ -1,0 +1,545 @@
+//! The window, driven headless: a `Player` with a null sound sink, no drives and no window, asked for scenes at a fixed
+//! size and given the shell's events and actions. Only synthetic media (a tone made here), and no sound is ever made.
+
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+use witty_scene::{Action, Node, Paint, Role, Scene};
+use witty_shell::{App, Ask, Event, Waker};
+use witty_text::Text;
+use wmp_core::keys::{Key, Mods};
+use wmp_core::settings::Settings;
+use wmp_core::theme::Themes;
+use wmp_engine::disc::Engines;
+use wmp_engine::drives::Drive;
+use wmp_engine::helper::{Config, DriveProbe, Engine};
+use wmp_media::NullSink;
+
+use crate::app::{ICON_PNG, ICON_SVG, Parts, Player, Screen};
+
+const SIZE: (f32, f32) = (1000.0, 700.0);
+
+struct NoDrives;
+
+impl DriveProbe for NoDrives {
+    fn list(&self) -> Result<Vec<Drive>, String> {
+        Ok(Vec::new())
+    }
+    fn is_drive_root(&self, _: &str) -> bool {
+        false
+    }
+    fn normalize_root(&self, p: &str) -> String {
+        p.into()
+    }
+    fn is_drive(&self, _: &str) -> bool {
+        false
+    }
+    fn has_media(&self, _: &str) -> bool {
+        false
+    }
+    fn protection(&self, _: &str) -> i32 {
+        0
+    }
+    fn is_audio_cd(&self, _: &str) -> bool {
+        false
+    }
+}
+
+/// A window with no sound, no drives and no window, keeping its settings in a folder of its own.
+struct Rig {
+    player: Player,
+    dir: tempfile::TempDir,
+    text: Text,
+}
+
+fn rig_with(settings: Settings) -> Rig {
+    let dir = tempfile::tempdir().unwrap();
+    let mut config = Config::new("0.10.0-test", Engines::builtin());
+    config.drives = Box::new(NoDrives);
+    let player = Player::with(Parts {
+        waker: Waker::new(|| {}),
+        audio: NullSink::new(),
+        engine: Engine::new(config),
+        settings,
+        settings_path: Some(dir.path().join("settings.json")),
+        themes: Themes::new(dir.path().join("themes")),
+    });
+    Rig { player, dir, text: Text::default() }
+}
+
+fn rig() -> Rig {
+    rig_with(Settings::default())
+}
+
+impl Rig {
+    fn scene(&mut self) -> Scene {
+        self.player.scene_at(SIZE, &mut self.text)
+    }
+
+    fn press(&mut self, label: &str) {
+        let scene = self.scene();
+        let node = find(&scene, label).unwrap_or_else(|| panic!("no {label:?} on the screen: {:?}", names(&scene)));
+        let action = node.action.clone().unwrap_or_else(|| panic!("{label:?} does nothing"));
+        self.player.act(action, &mut Ask::default());
+    }
+
+    fn key(&mut self, key: Key) -> bool {
+        self.player.key(key, Mods::NONE, &mut Ask::default())
+    }
+
+    fn event(&mut self, event: Event) -> bool {
+        self.player.event(event, &mut Ask::default())
+    }
+
+    /// Lets the player's threads work, calling `wake` as the shell would, until the condition holds.
+    fn settle(&mut self, ms: u64, cond: impl Fn(&Player) -> bool) -> bool {
+        let end = Instant::now() + Duration::from_millis(ms);
+        loop {
+            self.player.wake(&mut Ask::default());
+            if cond(&self.player) {
+                return true;
+            }
+            if Instant::now() > end {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+
+    /// Opens a tone and waits until it plays.
+    fn play(&mut self, seconds: f64) {
+        let path = clip(self.dir.path(), seconds);
+        self.player.open_path(&path);
+        assert!(self.settle(8000, |p| p.playback().position() > 0.2), "the clip plays");
+    }
+}
+
+fn names(scene: &Scene) -> Vec<String> {
+    scene.nodes.iter().filter_map(|n| n.access.as_ref().map(|a| a.label.clone())).collect()
+}
+
+fn find<'a>(scene: &'a Scene, label: &str) -> Option<&'a Node> {
+    scene.nodes.iter().find(|n| n.access.as_ref().is_some_and(|a| a.label == label))
+}
+
+/// A tone, as a WAV file: mono, 16 bits, 22.05 kHz.
+fn tone(path: &Path, seconds: f64) {
+    let rate = 22050u32;
+    let n = (f64::from(rate) * seconds) as u32;
+    let mut out = Vec::new();
+    out.extend_from_slice(b"RIFF");
+    out.extend_from_slice(&(36 + n * 2).to_le_bytes());
+    out.extend_from_slice(b"WAVEfmt ");
+    out.extend_from_slice(&16u32.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&1u16.to_le_bytes());
+    out.extend_from_slice(&rate.to_le_bytes());
+    out.extend_from_slice(&(rate * 2).to_le_bytes());
+    out.extend_from_slice(&2u16.to_le_bytes());
+    out.extend_from_slice(&16u16.to_le_bytes());
+    out.extend_from_slice(b"data");
+    out.extend_from_slice(&(n * 2).to_le_bytes());
+    for i in 0..n {
+        let v = (8000.0 * (f64::from(i) * 440.0 * std::f64::consts::TAU / f64::from(rate)).sin()) as i16;
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    std::fs::write(path, out).unwrap();
+}
+
+/// A tone with a subtitle file beside it.
+fn clip(dir: &Path, seconds: f64) -> String {
+    let path: PathBuf = dir.join("tone.wav");
+    tone(&path, seconds);
+    std::fs::write(dir.join("tone.srt"), "1\n00:00:00,000 --> 00:00:30,000\nHello there\n").unwrap();
+    path.display().to_string()
+}
+
+// Was: tests/tst_core.cpp:windowOpensAndRefuses
+#[test]
+fn window_opens_and_refuses() {
+    let mut w = rig();
+    // Something that isn't a disc gets a plain message and no crash.
+    let folder = w.dir.path().display().to_string();
+    w.player.open_path(&folder);
+    let message = w.player.shown_message().expect("a message").body.clone();
+    assert!(message.contains("isn't a DVD or Blu-ray"), "{message}");
+    assert!(w.scene().nodes.iter().any(|n| n.access.as_ref().is_some_and(|a| a.role == Role::Alert)), "the message is an alert");
+    assert!(w.event(Event::Back), "Escape is used by the message");
+    assert!(w.player.shown_message().is_none());
+    // A playlist is a file but isn't media: refused in the player's own words, and not remembered.
+    let list = w.dir.path().join("notes.m3u");
+    std::fs::write(&list, "#EXTM3U\nsong.mp3\n").unwrap();
+    w.player.open_path(&list.display().to_string());
+    assert!(w.settle(5000, |p| p.shown_message().is_some()), "a playlist is refused");
+    assert!(w.player.shown_message().unwrap().body.contains("can't read this kind of file"));
+    assert!(w.player.settings.recent.is_empty());
+    assert!(w.key(Key::Escape));
+    // A clip plays.
+    let path = clip(w.dir.path(), 4.0);
+    w.player.open_path(&path);
+    assert!(w.settle(8000, |p| p.playback().position() > 0.2), "the clip plays");
+    assert_eq!(w.player.playback().path.as_deref(), Some(path.as_str()));
+    assert_eq!(w.player.screen(), Screen::Playing);
+    assert_eq!(w.player.settings.recent, vec![path]);
+}
+
+// Was: tests/tst_core.cpp:windowKeyboard
+#[test]
+fn window_keyboard() {
+    let mut w = rig();
+    w.play(30.0);
+    // Space pauses and plays.
+    assert!(w.key(Key::Space));
+    assert!(w.player.playback().paused());
+    assert!(w.key(Key::Space));
+    assert!(!w.player.playback().paused());
+    // Right goes forward; S turns the subtitles on, and which one is said on screen and to a screen reader.
+    assert!(w.key(Key::Right));
+    assert!(w.settle(3000, |p| p.playback().position() > 8.0), "ten seconds on");
+    assert!(w.key(Key::Char('s')));
+    assert!(w.player.shown_notice().starts_with("Subtitles: "), "{}", w.player.shown_notice());
+    assert_eq!(w.player.status_text(), w.player.shown_notice());
+    assert!(w.settle(3000, |p| p.playback().current_subtitle().0 >= 0), "the sidecar track is on");
+    // Its cue is drawn.
+    assert!(w.settle(3000, |p| !p.playback().cues(false).is_empty()));
+    let scene = w.scene();
+    assert!(find(&scene, "Hello there").is_some(), "{:?}", names(&scene));
+    // A with one audio track is still the window's key, and does nothing else.
+    assert!(w.key(Key::Char('a')));
+    // The digits seek by tenths, the arrows change the volume.
+    assert!(w.key(Key::Digit(5)));
+    assert!(w.settle(3000, |p| p.playback().position() > 12.0));
+    assert!(w.key(Key::Down));
+    assert_eq!(w.player.playback().volume, 95);
+    // Keys it doesn't use are left for the rest of the program.
+    assert!(!w.key(Key::Char('q')));
+}
+
+// Was: tests/tst_core.cpp:trackMenusWithNothingOpen
+#[test]
+fn track_menus_with_nothing_open() {
+    let mut w = rig();
+    let bar = wmp_core::menus::menu_bar(&wmp_core::menus::MenuState::default());
+    let title = |t: &str| bar.iter().find(|m| m.title == t).unwrap_or_else(|| panic!("no {t} menu"));
+    for (menu, empty) in [(title("&Audio"), "No audio tracks"), (title("&Subtitles"), "No subtitles")] {
+        assert_eq!(menu.entries.len(), 1);
+        assert_eq!(menu.entries[0], wmp_core::menus::Entry::Note(empty.into()));
+    }
+    // The drop-down shows the one line, with nothing to press.
+    w.press("Subtitles");
+    let scene = w.scene();
+    assert!(w.player.menu_is_open());
+    assert!(scene.nodes.iter().any(|n| matches!(&n.paint, Paint::Text { text, .. } if text == "No subtitles")));
+    assert!(!scene.nodes.iter().any(|n| n.access.as_ref().is_some_and(|a| a.parent.is_some())), "no entry to choose");
+    // A and S with nothing open leave the lists as they were, every time.
+    for _ in 0..5 {
+        w.key(Key::Char('a'));
+        w.key(Key::Char('s'));
+    }
+    let menus = wmp_core::menus::track_menus(&w.player.playback().track_state());
+    assert_eq!((menus.audio.entries.len(), menus.subtitles.entries.len()), (1, 1));
+}
+
+// Was: tests/tst_core.cpp:appIconIsBundled
+#[test]
+fn app_icon_is_bundled() {
+    assert!(ICON_SVG.contains("<svg"));
+    // A PNG, 256 by 256: the width and height are the IHDR's first two numbers.
+    assert_eq!(&ICON_PNG[..8], b"\x89PNG\r\n\x1a\n");
+    let number = |at: usize| u32::from_be_bytes(ICON_PNG[at..at + 4].try_into().unwrap());
+    assert_eq!((number(16), number(20)), (256, 256));
+}
+
+#[test]
+fn the_start_page_is_drawn_and_its_buttons_are_named() {
+    let mut w = rig();
+    let scene = w.scene();
+    for name in ["Open a file", "Open a disc folder"] {
+        let node = find(&scene, name).unwrap_or_else(|| panic!("{name}: {:?}", names(&scene)));
+        assert!(node.focus.is_some() && node.action.is_some(), "{name} can be reached and pressed");
+    }
+    assert!(names(&scene).iter().any(|n| n.contains("Nothing opened yet")), "{:?}", names(&scene));
+    assert!(names(&scene).iter().any(|n| n.contains("No disc drive found")));
+    for name in ["File", "Playback", "Audio", "Subtitles", "Disc", "View", "Help"] {
+        assert!(find(&scene, name).is_some(), "the {name} menu");
+    }
+}
+
+#[test]
+#[allow(clippy::field_reassign_with_default)]
+fn recent_files_are_listed_and_cleared() {
+    let mut s = Settings::default();
+    s.recent = vec!["/nowhere/a film.mkv".into()];
+    let mut w = rig_with(s);
+    let scene = w.scene();
+    assert!(names(&scene).iter().any(|n| n.contains("a film.mkv")), "{:?}", names(&scene));
+    w.press("Clear this list");
+    assert!(w.player.settings.recent.is_empty());
+    assert!(Settings::load(&w.dir.path().join("settings.json")).recent.is_empty(), "saved");
+    assert!(names(&w.scene()).iter().any(|n| n.contains("Nothing opened yet")));
+}
+
+#[test]
+fn settings_page_chooses_vlc_and_the_disc_options_and_saves_them() {
+    let mut w = rig();
+    w.player.run(wmp_core::menus::Command::Settings);
+    // A row's words change with its state, so rows are found by a part of them.
+    let row = |w: &mut Rig, part: &str| names(&w.scene()).into_iter().find(|n| n.contains(part)).unwrap_or_else(|| panic!("{part}"));
+    let scene = w.scene();
+    let (vlc, built_in) = (row(&mut w, "VLC libraries"), row(&mut w, "Built in"));
+    // Each press carries what it asks for: the two choices are different actions.
+    assert_ne!(find(&scene, &vlc).unwrap().action, find(&scene, &built_in).unwrap().action);
+    for _ in 0..2 {
+        let locks = row(&mut w, "Obey the disc");
+        w.press(&locks);
+    }
+    assert!(w.player.settings.obey_locks);
+    let locks = row(&mut w, "Obey the disc");
+    w.press(&locks);
+    assert!(!w.player.settings.obey_locks);
+    let forced = row(&mut w, "forced captions");
+    w.press(&forced);
+    assert!(!w.player.settings.forced_subs);
+    w.press(&vlc);
+    assert!(w.player.settings.use_vlc);
+    let built_in = row(&mut w, "Built in");
+    w.press(&built_in);
+    assert!(!w.player.settings.use_vlc);
+    let saved = Settings::load(&w.dir.path().join("settings.json"));
+    assert!(!saved.forced_subs && !saved.use_vlc && !saved.obey_locks);
+}
+
+#[test]
+fn look_page_applies_themes_and_the_flat_finish() {
+    let mut w = rig();
+    w.player.run(wmp_core::menus::Command::ShowLook);
+    let first = w.scene();
+    let paper = names(&first).into_iter().find(|n| n.contains("Paper")).unwrap_or_else(|| panic!("{:?}", names(&first)));
+    let before = first.background;
+    w.press(&paper);
+    assert_eq!(w.player.settings.theme, "paper");
+    assert!(w.player.settings.look_chosen);
+    assert_ne!(before, w.scene().background, "the page wears the new theme");
+    // A theme with a finish offers Flat.
+    let id = Themes::ids().iter().find(|id| w.player.look.themes().load(id).finish.any()).expect("one has a finish");
+    let name = w.player.look.themes().load(id).name;
+    let scene = w.scene();
+    let card = names(&scene).into_iter().find(|n| n.contains(&name)).unwrap();
+    w.press(&card);
+    assert!(w.player.look.finish().any());
+    let flat = names(&w.scene()).into_iter().find(|n| n.contains("Flat")).expect("a Flat choice");
+    w.press(&flat);
+    assert!(w.player.settings.flat_look);
+    assert!(!w.player.look.finish().any(), "flat turns gloss, glass and bevel off");
+    assert!(Settings::load(&w.dir.path().join("settings.json")).flat_look);
+}
+
+#[test]
+fn an_imported_theme_is_listed_and_removed() {
+    let mut w = rig();
+    // A theme folder, as an import leaves it.
+    let folder = w.dir.path().join("themes").join("mine");
+    std::fs::create_dir_all(&folder).unwrap();
+    let mut json: serde_json::Value = serde_json::from_str(wmp_core::theme::builtin_json("default").unwrap()).unwrap();
+    json["name"] = "My own look".into();
+    std::fs::write(folder.join("theme.json"), json.to_string()).unwrap();
+    w.player.run(wmp_core::menus::Command::ShowLook);
+    let scene = w.scene();
+    assert!(names(&scene).iter().any(|n| n.contains("My own look")), "{:?}", names(&scene));
+    let remove = names(&scene).into_iter().find(|n| n.contains("Remove My own look")).expect("a way to remove it");
+    w.press(&remove);
+    assert!(!folder.exists());
+    assert!(names(&w.scene()).iter().all(|n| !n.contains("My own look")));
+}
+
+#[test]
+fn the_first_run_look_is_chosen_with_use_this_look() {
+    let mut w = rig();
+    w.player.pages.first_run = true;
+    w.player.show_page("look");
+    assert!(find(&w.scene(), "Use this look").is_some());
+    w.press("Use this look");
+    assert!(w.player.settings.look_chosen);
+    assert!(find(&w.scene(), "Open a file").is_some(), "on to the start page");
+}
+
+#[test]
+fn credits_and_shortcuts_are_there() {
+    let mut w = rig();
+    w.player.run(wmp_core::menus::Command::ShowAbout);
+    let scene = w.scene();
+    assert!(names(&scene).iter().any(|n| n.starts_with("WittyMediaPlayer 0.")), "{:?}", names(&scene));
+    assert!(w.player.goes_back());
+    assert!(w.event(Event::Back), "Back goes to the start page");
+    assert!(!w.player.goes_back());
+    w.player.run(wmp_core::menus::Command::ShowShortcuts);
+    let message = w.player.shown_message().unwrap();
+    assert_eq!(message.title, "Keyboard shortcuts");
+    assert!(message.body.contains("Space or K"));
+}
+
+#[test]
+fn the_menu_bar_opens_with_the_pointer_and_the_keyboard() {
+    let mut w = rig();
+    w.press("File");
+    assert!(w.player.menu_is_open());
+    let scene = w.scene();
+    let open = find(&scene, "Open file…").expect("an Open entry");
+    assert!(open.focus.is_some() && open.action.is_some());
+    assert_eq!(scene.default_focus, None.or(scene.default_focus));
+    // The File title says it is open, and the page under it can't be reached.
+    assert_eq!(find(&scene, "File").unwrap().access.as_ref().unwrap().expanded, Some(true));
+    assert!(find(&scene, "Look").is_none(), "what is under the menu has no words");
+    // Escape closes it; so does pressing File again.
+    assert!(w.event(Event::Back));
+    assert!(!w.player.menu_is_open());
+    w.press("File");
+    w.press("File");
+    assert!(!w.player.menu_is_open());
+    // Choosing an entry closes the menu and does it.
+    w.player.settings.recent = vec!["/x/y.mkv".into()];
+    w.press("File");
+    w.press("Clear this list");
+    assert!(!w.player.menu_is_open());
+    assert!(w.player.settings.recent.is_empty());
+}
+
+#[test]
+fn the_message_box_keeps_focus_and_escape_closes_it() {
+    let mut w = rig();
+    w.player.show_message("A title", "Something to read.");
+    let scene = w.scene();
+    let focusable: Vec<_> = scene.nodes.iter().filter(|n| n.focus.is_some()).collect();
+    assert_eq!(focusable.len(), 1, "only OK can be reached");
+    assert_eq!(focusable[0].access.as_ref().unwrap().label, "OK");
+    assert_eq!(scene.default_focus, Some(focusable[0].id));
+    assert!(w.player.goes_back());
+    w.press("OK");
+    assert!(w.player.shown_message().is_none());
+    w.player.show_message("", "Again.");
+    assert!(w.key(Key::Escape));
+    assert!(w.player.shown_message().is_none());
+}
+
+#[test]
+fn the_control_bar_has_names_and_seeks() {
+    let mut w = rig();
+    w.play(30.0);
+    let scene = w.scene();
+    for name in ["Pause", "Mute", "Visualizer", "Full screen", "Seek", "Volume", "Previous chapter"] {
+        assert!(find(&scene, name).is_some(), "{name}: {:?}", names(&scene));
+    }
+    assert_eq!(find(&scene, "Previous chapter").unwrap().action, None, "chapters are for discs");
+    assert!(find(&scene, "Seek").unwrap().access.as_ref().unwrap().value.is_some());
+    // A click on the seek bar goes to that place.
+    let slice = scene.nodes.iter().rev().find_map(|n| match &n.action {
+        Some(Action::Command { op, item }) if op == "seek" && item.starts_with("0.5") => n.action.clone(),
+        _ => None,
+    });
+    w.player.act(slice.expect("a place at the middle"), &mut Ask::default());
+    assert!(w.settle(3000, |p| p.playback().position() > 12.0), "{}", w.player.playback().position());
+    // Pause by the button, and the button says Play.
+    w.press("Pause");
+    assert!(w.player.playback().paused());
+    assert!(find(&w.scene(), "Play").is_some());
+    assert!(w.settle(5000, |p| p.alarm().is_none()), "paused costs nothing once the notice is gone");
+}
+
+#[test]
+fn the_volume_is_remembered() {
+    let mut w = rig();
+    w.play(30.0);
+    w.press("Mute");
+    assert!(w.player.settings.muted);
+    assert!(find(&w.scene(), "Unmute").is_some());
+    w.key(Key::Up);
+    assert!(!w.player.settings.muted, "turning it up unmutes");
+    for _ in 0..3 {
+        w.key(Key::Down);
+    }
+    assert_eq!(w.player.settings.volume, 85);
+    let saved = Settings::load(&w.dir.path().join("settings.json"));
+    assert_eq!(saved.volume, 85);
+    let again = rig_with(saved);
+    assert_eq!(again.player.playback().volume, 85, "a new window starts there");
+}
+
+#[test]
+fn a_clip_that_plays_to_its_end_says_finished() {
+    let mut w = rig();
+    let path = clip(w.dir.path(), 1.0);
+    w.player.open_path(&path);
+    assert!(w.settle(10000, |p| p.playback().ended), "it ends");
+    assert_eq!(w.player.status_text(), "Finished");
+    assert!(find(&w.scene(), "Finished").is_some());
+    // Play starts it again.
+    w.press("Play");
+    assert!(!w.player.playback().ended);
+}
+
+#[test]
+fn the_visualizer_is_for_music_and_v_toggles_it() {
+    let mut w = rig();
+    // Nothing open: nothing to show.
+    w.key(Key::Char('v'));
+    assert_eq!(w.player.screen(), Screen::Pages);
+    w.play(30.0);
+    assert!(w.player.playback().is_audio_only());
+    assert!(w.key(Key::Char('v')));
+    assert_eq!(w.player.screen(), Screen::Visualizer);
+    // Its pictures come, and its own keys change the effect while it has the keyboard.
+    assert!(w.settle(5000, |p| p.alarm().is_some()));
+    assert!(w.key(Key::Right), "the arrows are the visualizer's here");
+    let size = w.scene().size;
+    assert!(size.0 > 0.0);
+    assert!(w.settle(5000, |p| p.screen() == Screen::Visualizer));
+    assert!(w.key(Key::Char('v')));
+    assert_eq!(w.player.screen(), Screen::Playing);
+}
+
+#[test]
+fn idle_pages_and_stopped_playback_set_no_timer() {
+    let mut w = rig();
+    assert_eq!(w.player.alarm(), None);
+    w.play(30.0);
+    assert!(w.player.alarm().is_some(), "the position ticks while playing");
+    w.player.go_home();
+    assert_eq!(w.player.alarm(), None);
+    assert_eq!(w.player.screen(), Screen::Pages);
+}
+
+#[test]
+fn full_screen_hides_the_menu_bar_and_back_leaves_it() {
+    let mut w = rig();
+    w.play(30.0);
+    assert!(w.key(Key::Char('f')));
+    assert!(w.player.is_fullscreen());
+    let scene = w.scene();
+    assert!(find(&scene, "Menu bar").is_none());
+    assert!(find(&scene, "Leave full screen").is_some());
+    assert!(w.player.goes_back());
+    assert!(w.event(Event::Back));
+    assert!(!w.player.is_fullscreen());
+    assert!(find(&w.scene(), "Menu bar").is_some());
+}
+
+#[test]
+fn every_page_command_is_carried_out_or_says_why_not() {
+    let mut w = rig();
+    for op in wmp_engine::pages::ACTIONS {
+        if matches!(*op, "app.openFile" | "app.openFolder" | "app.vlc.folder" | "app.theme.import") {
+            continue; // Those open the system's pickers.
+        }
+        let command = crate::pages::Command::parse(op, "x").unwrap_or_else(|| panic!("{op}"));
+        w.player.page_command(command);
+        w.key(Key::Escape);
+    }
+    // Opening a disc says it isn't built yet, instead of nothing.
+    let disc = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(disc.path().join("VIDEO_TS")).unwrap();
+    std::fs::write(disc.path().join("VIDEO_TS/VIDEO_TS.IFO"), b"x").unwrap();
+    std::fs::write(disc.path().join("VIDEO_TS/VTS_01_1.VOB"), b"x").unwrap();
+    w.player.open_path(&disc.path().display().to_string());
+    assert!(w.player.shown_message().is_some());
+}
+

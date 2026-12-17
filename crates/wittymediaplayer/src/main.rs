@@ -1,13 +1,29 @@
 #![cfg_attr(windows, windows_subsystem = "windows")]
 //! WittyMediaPlayer: plays files, DVDs, Blu-rays and audio CDs, with no server.
 
+mod app;
+mod cd;
+mod chrome;
 mod cli;
+mod dialogs;
+mod disc;
+mod iconpic;
+mod keys;
+mod look;
+mod pages;
+mod playback;
+
+#[cfg(test)]
+mod tests;
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if let Some(code) = cli::run(&args) {
         std::process::exit(code);
     }
-    eprintln!("The window is not built yet in this branch.\n{}", cli::USAGE);
-    std::process::exit(2);
+    let path = args.into_iter().next();
+    if let Err(why) = witty_shell::run("WittyMediaPlayer", move |waker| Box::new(app::Player::new(waker, path))) {
+        eprintln!("WittyMediaPlayer couldn't open its window: {why}");
+        std::process::exit(1);
+    }
 }

@@ -20,6 +20,8 @@ witty-text.workspace = true
 witty-page.workspace = true
 witty-screens = { workspace = true, features = ["scene"] }
 ctrlc = "3"
+rfd = "0.18.0"
+wmp-visual.workspace = true
 
 [dev-dependencies]
 tempfile.workspace = true

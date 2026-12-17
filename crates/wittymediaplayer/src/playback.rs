@@ -1,0 +1,391 @@
+//! The thing that plays: the built-in player (FFmpeg) or, when the viewer chose it, VLC's libraries, behind one set of
+//! calls, with the control bar's state, the volume (remembered), the newest picture, and the tracks as the menus want
+//! them. Events from the player's threads wait in an inbox until the window's `wake` reads them: a frame only sets a
+//! flag, so a film costs the window a redraw and nothing else.
+
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+
+use witty_paint::Video;
+use witty_shell::Waker;
+use wmp_core::menus::{ControlBarModel, Track, TrackState};
+use wmp_media::vlc::{VlcInput, VlcOptions, VlcPlayback};
+use wmp_media::{AudioOutput, Event, Player, SubtitleCue, TrackInfo, VideoFrame};
+
+/// What the player's threads leave for the window.
+#[derive(Default)]
+struct Inbox {
+    frame: AtomicBool,
+    events: Mutex<Vec<Event>>,
+}
+
+/// What came since the window last looked.
+#[derive(Debug, Default)]
+pub struct Heard {
+    /// A new picture is waiting.
+    pub frame: bool,
+    pub events: Vec<Event>,
+}
+
+pub struct Playback {
+    audio: Arc<AudioOutput>,
+    ff: Player,
+    vlc: Option<VlcPlayback>,
+    inbox: Arc<Inbox>,
+    waker: Waker,
+    /// The current media is played by VLC.
+    pub through_vlc: bool,
+    /// Where the media is, and what to call it.
+    pub path: Option<String>,
+    pub name: String,
+    frame: Option<Arc<VideoFrame>>,
+    pub bar: ControlBarModel,
+    /// 0 to 100, remembered across files.
+    pub volume: i32,
+    pub muted: bool,
+    paused: bool,
+    /// The media played to its end.
+    pub ended: bool,
+    /// Something is open (or opening).
+    pub has_media: bool,
+}
+
+fn convert(t: &TrackInfo) -> Track {
+    Track {
+        id: t.index,
+        language: t.language.clone(),
+        title: t.title.clone(),
+        codec: t.codec.clone(),
+        purpose: String::new(),
+        channels: t.channels,
+        external: t.external,
+        forced: t.forced,
+    }
+}
+
+impl Playback {
+    pub fn new(audio: Arc<AudioOutput>, waker: Waker, volume: i32, muted: bool) -> Playback {
+        let ff = Player::new(audio.clone());
+        let inbox = Arc::new(Inbox::default());
+        let (sink, wake) = (inbox.clone(), waker.clone());
+        ff.set_event_handler(move |event| {
+            if event == Event::Frame {
+                sink.frame.store(true, Ordering::Release);
+            } else if let Ok(mut events) = sink.events.lock() {
+                events.push(event);
+            }
+            wake.wake();
+        });
+        let mut playback = Playback {
+            audio,
+            ff,
+            vlc: None,
+            inbox,
+            waker,
+            through_vlc: false,
+            path: None,
+            name: String::new(),
+            frame: None,
+            bar: ControlBarModel::new(),
+            volume,
+            muted,
+            paused: false,
+            ended: false,
+            has_media: false,
+        };
+        playback.apply_volume();
+        playback.bar.set_volume(volume, muted);
+        playback
+    }
+
+    /// VLC's libraries from a folder (an empty one looks for VLC), or why not.
+    pub fn enable_vlc(&mut self, folder: &str) -> Result<String, String> {
+        let folder = if folder.is_empty() {
+            wmp_media::vlc::detect_folder().ok_or("VLC wasn't found on this computer. Install it from videolan.org, or choose its folder.")?
+        } else {
+            folder.into()
+        };
+        let vlc = VlcPlayback::load(&folder, &VlcOptions { muted: cfg!(test) })?;
+        let (sink, wake) = (self.inbox.clone(), self.waker.clone());
+        vlc.set_event_handler(move |event| {
+            if event == Event::Frame {
+                sink.frame.store(true, Ordering::Release);
+            } else if let Ok(mut events) = sink.events.lock() {
+                events.push(event);
+            }
+            wake.wake();
+        });
+        let version = vlc.version().to_string();
+        self.vlc = Some(vlc);
+        Ok(version)
+    }
+
+    pub fn disable_vlc(&mut self) {
+        if self.through_vlc {
+            self.stop();
+        }
+        self.vlc = None;
+    }
+
+    pub fn vlc_ready(&self) -> bool {
+        self.vlc.is_some()
+    }
+
+    pub fn audio_output(&self) -> &Arc<AudioOutput> {
+        &self.audio
+    }
+
+    /// Plays a file. Problems arrive as events, in the player's own words.
+    pub fn open_file(&mut self, path: &str, use_vlc: bool) -> Result<(), String> {
+        self.stop();
+        self.ended = false;
+        self.paused = false;
+        self.has_media = true;
+        self.path = Some(path.to_string());
+        self.name = Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+        self.through_vlc = use_vlc && self.vlc.is_some();
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.open(VlcInput::File(path.into()), None)?,
+            _ => self.ff.open(wmp_media::MediaSource::File(path.into())),
+        }
+        self.apply_volume();
+        self.bar.set_has_media(true);
+        self.bar.set_disc_mode(false);
+        self.bar.set_playing(true);
+        Ok(())
+    }
+
+    pub fn stop(&mut self) {
+        self.ff.stop();
+        if let Some(vlc) = &self.vlc {
+            vlc.stop();
+        }
+        self.frame = None;
+        self.inbox.frame.store(false, Ordering::Release);
+        if let Ok(mut events) = self.inbox.events.lock() {
+            events.clear();
+        }
+        self.has_media = false;
+        self.ended = false;
+        self.paused = false;
+        self.path = None;
+        self.name.clear();
+        self.through_vlc = false;
+        self.bar.set_has_media(false);
+        self.bar.set_playing(false);
+        self.bar.set_has_tracks(false, false);
+    }
+
+    pub fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub fn set_paused(&mut self, paused: bool) {
+        self.paused = paused;
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.set_paused(paused),
+            _ => self.ff.set_paused(paused),
+        }
+        self.bar.set_playing(!paused && !self.ended);
+    }
+
+    /// Play or pause. After the end, play starts again from the beginning.
+    pub fn toggle_pause(&mut self) -> &'static str {
+        if self.ended {
+            self.ended = false;
+            if self.through_vlc {
+                self.seek(0.0);
+            } else {
+                self.ff.restart();
+            }
+            self.set_paused(false);
+            return wmp_core::menus::say::PLAYING;
+        }
+        self.set_paused(!self.paused);
+        wmp_core::menus::say::paused(self.paused)
+    }
+
+    pub fn seek(&self, sec: f64) {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.seek(sec),
+            _ => self.ff.seek(sec),
+        }
+    }
+
+    pub fn seek_by(&self, delta: f64) {
+        self.seek((self.position() + delta).max(0.0));
+    }
+
+    /// A place on the seek bar, 0 to 1.
+    pub fn seek_fraction(&self, fraction: f64) {
+        let d = self.duration();
+        if d > 0.0 {
+            self.seek(d * fraction.clamp(0.0, 1.0));
+        }
+    }
+
+    pub fn position(&self) -> f64 {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.position(),
+            _ => self.ff.position(),
+        }
+    }
+
+    pub fn duration(&self) -> f64 {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.duration(),
+            _ => self.ff.duration(),
+        }
+    }
+
+    pub fn is_audio_only(&self) -> bool {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.is_audio_only(),
+            _ => self.ff.is_audio_only(),
+        }
+    }
+
+    pub fn title(&self) -> String {
+        if self.through_vlc { String::new() } else { self.ff.title() }
+    }
+
+    fn apply_volume(&self) {
+        let v = if self.muted { 0.0 } else { f64::from(self.volume) / 100.0 };
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.set_volume(v),
+            _ => self.ff.set_volume(v),
+        }
+    }
+
+    pub fn set_volume(&mut self, percent: i32) {
+        self.volume = percent.clamp(0, 100);
+        if self.volume > 0 {
+            self.muted = false;
+        }
+        self.apply_volume();
+        self.bar.set_volume(self.volume, self.muted);
+    }
+
+    pub fn set_muted(&mut self, muted: bool) {
+        self.muted = muted;
+        self.apply_volume();
+        self.bar.set_volume(self.volume, self.muted);
+    }
+
+    // ---- tracks
+
+    pub fn audio_tracks(&self) -> Vec<TrackInfo> {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.audio_tracks(),
+            _ => self.ff.audio_tracks(),
+        }
+    }
+
+    pub fn subtitle_tracks(&self) -> Vec<TrackInfo> {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.subtitle_tracks(),
+            _ => self.ff.subtitle_tracks(),
+        }
+    }
+
+    pub fn current_audio(&self) -> i32 {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.current_audio_track(),
+            _ => self.ff.current_audio_track(),
+        }
+    }
+
+    pub fn current_subtitle(&self) -> (i32, bool) {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => (vlc.current_subtitle_track(), false),
+            _ => (self.ff.current_subtitle_track(), self.ff.current_subtitle_external()),
+        }
+    }
+
+    pub fn select_audio(&self, id: i32) {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.set_audio_track(id),
+            _ => self.ff.set_audio_track(id),
+        }
+    }
+
+    pub fn select_subtitle(&self, id: i32, external: bool) {
+        match (&self.vlc, self.through_vlc) {
+            (Some(vlc), true) => vlc.set_subtitle_track(id),
+            _ => self.ff.set_subtitle_track(id, external),
+        }
+    }
+
+    /// What the track menus and the A and S keys are made from.
+    pub fn track_state(&self) -> TrackState {
+        let (sub, external) = self.current_subtitle();
+        TrackState {
+            disc_active: false,
+            has_media: self.has_media,
+            audio: self.audio_tracks().iter().map(convert).collect(),
+            subtitles: self.subtitle_tracks().iter().map(convert).collect(),
+            current_audio: self.current_audio(),
+            current_subtitle: sub,
+            current_subtitle_external: external,
+            audio_locked: false,
+            subtitle_locked: false,
+        }
+    }
+
+    /// Subtitles to draw now: the cues of a file's own or sidecar track (VLC draws its own).
+    pub fn cues(&self, forced_only: bool) -> Vec<SubtitleCue> {
+        if self.through_vlc { Vec::new() } else { self.ff.active_cues(forced_only) }
+    }
+
+    // ---- what the window reads
+
+    /// Takes what came since last time, and makes the control bar say what the player says.
+    pub fn hear(&mut self) -> Heard {
+        let frame = self.inbox.frame.swap(false, Ordering::AcqRel);
+        let events = self.inbox.events.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default();
+        if frame {
+            self.frame = match (&self.vlc, self.through_vlc) {
+                (Some(vlc), true) => vlc.latest_frame(),
+                _ => self.ff.latest_frame(),
+            };
+        }
+        for event in &events {
+            if *event == Event::Ended {
+                self.ended = true;
+                self.bar.set_playing(false);
+            }
+        }
+        Heard { frame, events }
+    }
+
+    /// Brings the control bar up to date with the player.
+    pub fn sync_bar(&mut self) {
+        let tracks = self.track_state();
+        let menus = wmp_core::menus::track_menus(&tracks);
+        self.bar.set_has_tracks(menus.has_audio_choice, menus.has_subtitles);
+        self.bar.set_position(self.position(), self.duration());
+        self.bar.set_volume(self.volume, self.muted);
+    }
+
+    /// The film's newest picture, for the scene.
+    pub fn video(&self) -> Option<Video<'_>> {
+        self.frame.as_ref().map(|f| Video { width: f.width, height: f.height, pixels: &f.pixels, serial: f.serial })
+    }
+
+    /// The picture's shape, width over height.
+    pub fn aspect(&self) -> Option<f64> {
+        self.frame.as_ref().filter(|f| f.height > 0).map(|f| f64::from(f.width) / f64::from(f.height))
+    }
+
+    /// Whether the media is playing right now (what the position tick is for).
+    pub fn playing(&self) -> bool {
+        self.has_media && !self.paused && !self.ended
+    }
+}
+
+impl Drop for Playback {
+    fn drop(&mut self) {
+        self.ff.stop();
+    }
+}

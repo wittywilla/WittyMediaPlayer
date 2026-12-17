@@ -1,0 +1,591 @@
+//! What the window draws itself, as scene nodes: the menu bar and its drop-downs, the control bar with its seek bar,
+//! the message box, the notice over the picture and the subtitles. The same on every platform, in the theme's colours;
+//! each control has its name for a screen reader, and takes the keyboard's focus.
+//!
+//! Nothing here keeps state: the window passes what to draw, and reads what was pressed from the actions the nodes
+//! carry (`Command { op, item }` for the ones with a value, `App(name)` for the plain ones).
+
+use witty_scene::{
+    Access, Action, Align, Axis, Fill, Focus, NodeId, Paint, Rect, Rgba, Role, Scene, Scroller, TextMeasure, TextStyle, Theme, When,
+};
+use wmp_core::icons::Icon;
+use wmp_core::menus::{ControlBarModel, ControlButton, ControlId, Entry, Menu};
+use wmp_core::theme::{Finish, lighter};
+
+pub const MENU_H: f32 = 30.0;
+pub const CONTROLS_H: f32 = 84.0;
+pub const TEXT: f32 = 14.0;
+
+/// The number of places a click on the seek bar can land.
+pub const SEEK_SLICES: usize = 100;
+
+pub const APP_MESSAGE_OK: &str = "message.ok";
+pub const APP_MENU_CLOSE: &str = "menu.close";
+
+/// What the window needs to draw with.
+pub struct Ui<'a> {
+    pub theme: &'a Theme,
+    pub finish: &'a Finish,
+    pub text: &'a mut dyn TextMeasure,
+}
+
+fn nobody(scene: &mut Scene, rect: Rect, scroller: Option<usize>, paint: Paint) {
+    scene.push("", rect, scroller, paint).id = NodeId(0);
+}
+
+/// A piece that is only drawn, shown while a node has focus, the pointer, or a press.
+fn shown(scene: &mut Scene, rect: Rect, scroller: Option<usize>, paint: Paint, when: When) {
+    let node = scene.push("", rect, scroller, paint);
+    node.id = NodeId(0);
+    node.when = when;
+}
+
+fn solid(c: Rgba) -> Fill {
+    Fill::Solid(c)
+}
+
+fn box_paint(fill: Fill, radius: f32, border: Option<(f32, Rgba)>) -> Paint {
+    Paint::Box { fill, radius, border }
+}
+
+/// The colour of a bar: the theme's card, with its gloss when the theme has one and the viewer hasn't chosen Flat.
+fn bar_fill(ui: &Ui<'_>) -> Fill {
+    let card = ui.theme.card;
+    match ui.finish.gloss_gradient() {
+        Some(g) => {
+            let c = |c: wmp_core::color::Rgba| Rgba([c.r, c.g, c.b, 255]);
+            Fill::Vertical(c(g.top), c(g.foot))
+        }
+        None if ui.finish.any() => {
+            let [r, g, b, a] = card.0;
+            let up = lighter(wmp_core::color::Rgba::new(r, g, b, a), 118);
+            Fill::Vertical(Rgba([up.r, up.g, up.b, a]), card)
+        }
+        None => solid(card),
+    }
+}
+
+/// Text style at a size.
+pub fn style(size: f32, color: Rgba) -> TextStyle {
+    TextStyle::new(size, color)
+}
+
+fn line_height(text: &mut dyn TextMeasure, size: f32) -> f32 {
+    text.measure("Ag", &style(size, Rgba::TRANSPARENT), 1000.0).height.max(size)
+}
+
+fn width_of(text: &mut dyn TextMeasure, words: &str, size: f32) -> f32 {
+    text.measure(words, &style(size, Rgba::TRANSPARENT), 4000.0).width
+}
+
+/// Text on one line, centred up and down in a box.
+fn line(ui: &mut Ui<'_>, scene: &mut Scene, scroller: Option<usize>, rect: Rect, words: &str, st: TextStyle) {
+    let h = line_height(ui.text, st.size);
+    let at = Rect::new(rect.x, rect.y + (rect.h - h) / 2.0, rect.w, h);
+    nobody(scene, at, scroller, Paint::Text { text: words.to_string(), style: st });
+}
+
+/// A control the keyboard, the pointer and a screen reader can all reach: it shows when it's focused or hovered.
+#[allow(clippy::too_many_arguments)]
+fn control(
+    ui: &Ui<'_>,
+    scene: &mut Scene,
+    key: &str,
+    rect: Rect,
+    scroller: Option<usize>,
+    access: Access,
+    action: Option<Action>,
+    order: u32,
+    group: &str,
+    radius: f32,
+) -> NodeId {
+    let id = NodeId::of(key);
+    if action.is_some() {
+        shown(scene, rect, scroller, box_paint(solid(ui.theme.border.with_opacity(0.55)), radius, None), When::Hovered(id));
+        shown(scene, rect, scroller, box_paint(solid(Rgba::TRANSPARENT), radius, Some((2.5, ui.theme.focus))), When::Focused(id));
+    }
+    let node = scene.push(key, rect, scroller, Paint::None);
+    node.access = Some(access);
+    if action.is_some() {
+        node.focus = Some(Focus { order, group: Some(group.to_string()) });
+    }
+    node.action = action;
+    id
+}
+
+fn access(role: Role, label: &str) -> Access {
+    Access::new(role, label)
+}
+
+// ------------------------------------------------------------------ the menu bar
+
+/// Where a menu's title is in the bar.
+#[derive(Clone, Copy, Debug)]
+pub struct Title {
+    pub x: f32,
+}
+
+/// The bar across the top, and where each menu's title is.
+pub fn menu_bar(ui: &mut Ui<'_>, scene: &mut Scene, menus: &[Menu], open: Option<usize>, width: f32) -> Vec<Title> {
+    let bar = Rect::new(0.0, 0.0, width, MENU_H);
+    let fill = bar_fill(ui);
+    nobody(scene, bar, None, box_paint(fill, 0.0, None));
+    nobody(scene, Rect::new(0.0, MENU_H - 1.0, width, 1.0), None, box_paint(solid(ui.theme.border), 0.0, None));
+    let mut x = 6.0;
+    let mut titles = Vec::new();
+    let nav = scene.push("menu-bar", bar, None, Paint::None);
+    nav.access = Some(access(Role::Toolbar, "Menu bar"));
+    for (i, menu) in menus.iter().enumerate() {
+        let name = menu.plain_title();
+        let w = width_of(ui.text, &name, TEXT) + 22.0;
+        let rect = Rect::new(x, 2.0, w, MENU_H - 4.0);
+        let on = open == Some(i);
+        if on {
+            nobody(scene, rect, None, box_paint(solid(ui.theme.accent.with_opacity(0.85)), 5.0, None));
+        }
+        let color = if on {
+            ui.theme.on_accent
+        } else if menu.enabled {
+            ui.theme.text
+        } else {
+            ui.theme.text_secondary
+        };
+        line(ui, scene, None, rect, &name, style(TEXT, color).centered());
+        let mut a = access(Role::Button, &name);
+        a.expanded = Some(on);
+        let action = menu.enabled.then(|| Action::Command { op: "menu".into(), item: i.to_string() });
+        control(ui, scene, &format!("menu:{i}"), rect, None, a, action, 1 + i as u32, "menubar", 5.0);
+        titles.push(Title { x });
+        x += w + 2.0;
+    }
+    titles
+}
+
+/// One line of an open menu, flattened.
+enum Row {
+    Item { label: String, shortcut: String, checked: Option<bool>, enabled: bool, path: String, indent: u32 },
+    Note { text: String, indent: u32 },
+    Heading { text: String, indent: u32 },
+    Separator,
+}
+
+/// A label without the `&` that marks its mnemonic: `&Open` is `Open`; a lone `&` stays.
+pub fn plain_label(label: &str) -> String {
+    let mut out = String::with_capacity(label.len());
+    let mut chars = label.chars().peekable();
+    while let Some(c) = chars.next() {
+        if c == '&' && chars.peek().is_some_and(|n| n.is_alphanumeric()) {
+            continue;
+        }
+        out.push(c);
+    }
+    out
+}
+
+fn rows_of(entries: &[Entry], path: &str, indent: u32, out: &mut Vec<Row>) {
+    for (k, entry) in entries.iter().enumerate() {
+        let here = format!("{path}.{k}");
+        match entry {
+            Entry::Item(item) => out.push(Row::Item {
+                label: plain_label(&item.label),
+                shortcut: item.shortcut.clone().unwrap_or_default(),
+                checked: item.checked,
+                enabled: item.enabled,
+                path: here,
+                indent,
+            }),
+            Entry::Note(text) => out.push(Row::Note { text: text.clone(), indent }),
+            Entry::Separator => out.push(Row::Separator),
+            Entry::Submenu(sub) if sub.visible => {
+                out.push(Row::Heading { text: plain_label(&sub.label), indent });
+                if !sub.enabled {
+                    out.push(Row::Note { text: "Not available".into(), indent: indent + 1 });
+                }
+                rows_of(&sub.entries, &here, indent + 1, out);
+            }
+            Entry::Submenu(_) => {}
+        }
+    }
+}
+
+const ROW_H: f32 = 28.0;
+const SEP_H: f32 = 9.0;
+const PAD: f32 = 4.0;
+
+/// The id of the first entry that can be chosen in a drop-down, for focus to start on.
+pub fn first_entry(menu_index: usize, menu: &Menu) -> Option<NodeId> {
+    let mut rows = Vec::new();
+    rows_of(&menu.entries, &menu_index.to_string(), 0, &mut rows);
+    rows.iter().find_map(|r| match r {
+        Row::Item { path, enabled: true, .. } => Some(NodeId::of(&format!("menuitem:{path}"))),
+        _ => None,
+    })
+}
+
+/// An open menu under its title, over everything. A click anywhere else closes it. `before` is the scene on the
+/// screen, which knows how far the list is scrolled.
+pub fn dropdown(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    menu: &Menu,
+    index: usize,
+    title: Title,
+    before: Option<&Scene>,
+) {
+    let (width, height) = scene.size;
+    let mut rows = Vec::new();
+    rows_of(&menu.entries, &index.to_string(), 0, &mut rows);
+    // The closing sheet.
+    let sheet = scene.push("menu-sheet", Rect::new(0.0, MENU_H, width, height - MENU_H), None, Paint::None);
+    sheet.action = Some(Action::App(APP_MENU_CLOSE));
+    let mut wide = 180.0f32;
+    let mut tall = PAD * 2.0;
+    for row in &rows {
+        match row {
+            Row::Item { label, shortcut, indent, .. } => {
+                let w = width_of(ui.text, label, TEXT) + if shortcut.is_empty() { 0.0 } else { width_of(ui.text, shortcut, TEXT - 1.0) + 28.0 };
+                wide = wide.max(w + 52.0 + *indent as f32 * 14.0);
+                tall += ROW_H;
+            }
+            Row::Note { text, indent } | Row::Heading { text, indent } => {
+                wide = wide.max(width_of(ui.text, text, TEXT) + 40.0 + *indent as f32 * 14.0);
+                tall += ROW_H;
+            }
+            Row::Separator => tall += SEP_H,
+        }
+    }
+    let wide = wide.min(width - 8.0);
+    let room = (height - MENU_H - 8.0).max(ROW_H);
+    let shown_h = tall.min(room);
+    let x = title.x.min((width - wide - 4.0).max(0.0));
+    let panel = Rect::new(x, MENU_H, wide, shown_h);
+    nobody(scene, panel.translated(3.0, 4.0), None, box_paint(solid(Rgba([0, 0, 0, 70])), 7.0, None));
+    nobody(scene, panel, None, box_paint(solid(ui.theme.card), 7.0, Some((1.0, ui.theme.border))));
+    let group = scene.push(&format!("menu-list:{index}"), panel, None, Paint::None);
+    group.access = Some(access(Role::List, &menu.plain_title()));
+    let list_id = NodeId::of(&format!("menu-list:{index}"));
+    // A menu taller than the window scrolls.
+    let scroller = (tall > shown_h).then(|| {
+        let offset = before.and_then(|b| b.scrollers.iter().find(|s| s.id == NodeId::of("menu-scroll"))).map_or(0.0, |s| s.offset);
+        scene.scrollers.push(Scroller {
+            id: NodeId::of("menu-scroll"),
+            parent: None,
+            viewport: panel,
+            axis: Axis::Vertical,
+            content: tall,
+            offset: offset.clamp(0.0, tall - shown_h),
+            margin: ROW_H,
+            reversed: false,
+            covers: witty_scene::EVERYTHING,
+        });
+        scene.scrollers.len() - 1
+    });
+    // Inside a scroller, places are from its own corner.
+    let (ox, oy) = if scroller.is_some() { (0.0, 0.0) } else { (panel.x, panel.y) };
+    let inner_w = wide;
+    let mut y = oy + PAD;
+    let total = rows.iter().filter(|r| matches!(r, Row::Item { .. })).count();
+    let mut place = 0;
+    for row in &rows {
+        match row {
+            Row::Separator => {
+                nobody(scene, Rect::new(ox + 8.0, y + SEP_H / 2.0, inner_w - 16.0, 1.0), scroller, box_paint(solid(ui.theme.border), 0.0, None));
+                y += SEP_H;
+            }
+            Row::Heading { text, indent } => {
+                let r = Rect::new(ox + 14.0 + *indent as f32 * 14.0, y, inner_w - 28.0, ROW_H);
+                line(ui, scene, scroller, r, text, style(TEXT - 1.0, ui.theme.text_secondary));
+                y += ROW_H;
+            }
+            Row::Note { text, indent } => {
+                let r = Rect::new(ox + 28.0 + *indent as f32 * 14.0, y, inner_w - 40.0, ROW_H);
+                line(ui, scene, scroller, r, text, style(TEXT, ui.theme.text_secondary));
+                y += ROW_H;
+            }
+            Row::Item { label, shortcut, checked, enabled, path, indent } => {
+                place += 1;
+                let r = Rect::new(ox + 4.0, y, inner_w - 8.0, ROW_H);
+                let ink = if *enabled { ui.theme.text } else { ui.theme.text_secondary.with_opacity(0.7) };
+                if *checked == Some(true) {
+                    nobody(scene, Rect::new(r.x + 8.0 + *indent as f32 * 14.0, y + ROW_H / 2.0 - 3.5, 7.0, 7.0), scroller, box_paint(solid(ui.theme.accent), 3.5, None));
+                }
+                let text_x = r.x + 24.0 + *indent as f32 * 14.0;
+                line(ui, scene, scroller, Rect::new(text_x, y, r.w - 30.0, ROW_H), label, style(TEXT, ink));
+                if !shortcut.is_empty() {
+                    line(ui, scene, scroller, Rect::new(r.x, y, r.w - 12.0, ROW_H), shortcut, TextStyle { align: Align::Right, ..style(TEXT - 1.0, ui.theme.text_secondary) });
+                }
+                let mut a = access(Role::Button, label);
+                a.parent = Some(list_id);
+                a.place = Some((place, total));
+                if let Some(on) = checked {
+                    a.value = Some(if *on { "on".into() } else { "off".into() });
+                }
+                let action = enabled.then(|| Action::Command { op: "menu-item".into(), item: path.clone() });
+                control(ui, scene, &format!("menuitem:{path}"), r, scroller, a, action, 100 + place as u32, "menu", 4.0);
+                y += ROW_H;
+            }
+        }
+    }
+}
+
+// ------------------------------------------------------------------ the control bar
+
+/// What the control bar draws besides the model.
+pub struct BarView<'a> {
+    pub model: &'a ControlBarModel,
+    pub position: f64,
+    pub duration: f64,
+    /// 0 to 100.
+    pub volume: i32,
+    pub muted: bool,
+}
+
+fn icon_colour(ui: &Ui<'_>, enabled: bool) -> Rgba {
+    if enabled { ui.theme.text } else { ui.theme.text_secondary.with_opacity(0.55) }
+}
+
+/// The name a control's press carries, and back.
+pub fn control_name(id: ControlId) -> &'static str {
+    match id {
+        ControlId::Previous => "previous",
+        ControlId::PlayPause => "play-pause",
+        ControlId::Next => "next",
+        ControlId::Mute => "mute",
+        ControlId::DiscMenu => "disc-menu",
+        ControlId::TitleMenu => "title-menu",
+        ControlId::Audio => "audio",
+        ControlId::Subtitles => "subtitles",
+        ControlId::Visualizer => "visualizer",
+        ControlId::Fullscreen => "fullscreen",
+    }
+}
+
+pub fn control_of(name: &str) -> Option<ControlId> {
+    [
+        ControlId::Previous,
+        ControlId::PlayPause,
+        ControlId::Next,
+        ControlId::Mute,
+        ControlId::DiscMenu,
+        ControlId::TitleMenu,
+        ControlId::Audio,
+        ControlId::Subtitles,
+        ControlId::Visualizer,
+        ControlId::Fullscreen,
+    ]
+    .into_iter()
+    .find(|id| control_name(*id) == name)
+}
+
+/// The strip along the bottom. Icons are asked of `icons`, which makes the picture and says its name.
+pub fn control_bar(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    view: &BarView<'_>,
+    icons: &mut dyn FnMut(Icon, [u8; 4]) -> String,
+) {
+    let (width, height) = scene.size;
+    let top = height - CONTROLS_H;
+    let strip = Rect::new(0.0, top, width, CONTROLS_H);
+    let fill = bar_fill(ui);
+    nobody(scene, strip, None, box_paint(fill, 0.0, None));
+    nobody(scene, Rect::new(0.0, top, width, 1.0), None, box_paint(solid(ui.theme.border), 0.0, None));
+    let group = scene.push("controls", strip, None, Paint::None);
+    group.access = Some(access(Role::Toolbar, "Playback controls"));
+
+    // The seek bar.
+    let (time_left, time_right) = view.model.time_texts();
+    let seek_y = top + 8.0;
+    let label_w = 56.0;
+    line(ui, scene, None, Rect::new(10.0, seek_y, label_w, 24.0), &time_left, style(TEXT - 1.0, ui.theme.text_secondary).centered());
+    line(ui, scene, None, Rect::new(width - 10.0 - label_w, seek_y, label_w, 24.0), &time_right, style(TEXT - 1.0, ui.theme.text_secondary).centered());
+    let track = Rect::new(10.0 + label_w + 6.0, seek_y, (width - 2.0 * (10.0 + label_w + 6.0)).max(20.0), 24.0);
+    let fraction = if view.duration > 0.0 { (view.position / view.duration).clamp(0.0, 1.0) as f32 } else { 0.0 };
+    let line_rect = Rect::new(track.x, track.y + 9.0, track.w, 6.0);
+    nobody(scene, line_rect, None, box_paint(solid(ui.theme.border), 3.0, None));
+    nobody(scene, Rect::new(line_rect.x, line_rect.y, (line_rect.w * fraction).max(0.0), 6.0), None, box_paint(solid(ui.theme.accent), 3.0, None));
+    if view.duration > 0.0 {
+        for chapter in view.model.chapters() {
+            let at = (chapter / view.duration).clamp(0.0, 1.0) as f32;
+            nobody(scene, Rect::new(line_rect.x + line_rect.w * at - 1.0, line_rect.y - 3.0, 2.0, 12.0), None, box_paint(solid(ui.theme.text_secondary), 1.0, None));
+        }
+    }
+    nobody(scene, Rect::new(line_rect.x + line_rect.w * fraction - 7.0, track.y + 5.0, 14.0, 14.0), None, box_paint(solid(ui.theme.text), 7.0, Some((2.0, ui.theme.accent))));
+    let seekable = view.model.seekable() && view.duration > 0.0;
+    let words = if view.duration > 0.0 {
+        format!("{} of {}", wmp_core::video::format_time(view.position), wmp_core::video::format_time(view.duration))
+    } else {
+        "Nothing to seek".to_string()
+    };
+    let mut a = access(Role::Slider, "Seek");
+    a.value = Some(words);
+    let slider = control(ui, scene, "seek", track, None, a, seekable.then(|| Action::Command { op: "seek".into(), item: "key".into() }), 50, "controls", 8.0);
+    let _ = slider;
+    if seekable {
+        // A click lands on one of the slices.
+        let slice = track.w / SEEK_SLICES as f32;
+        for i in 0..SEEK_SLICES {
+            let n = scene.push("", Rect::new(track.x + slice * i as f32, track.y, slice + 0.5, track.h), None, Paint::None);
+            n.id = NodeId(0);
+            n.action = Some(Action::Command { op: "seek".into(), item: format!("{}", (i as f32 + 0.5) / SEEK_SLICES as f32) });
+        }
+    }
+
+    // The buttons.
+    let buttons: Vec<ControlButton> = view.model.buttons().into_iter().filter(|b| b.visible).collect();
+    let by = top + 40.0;
+    let size = 38.0;
+    let right_side = |id: ControlId| matches!(id, ControlId::Audio | ControlId::Subtitles | ControlId::Visualizer | ControlId::Fullscreen);
+    let mut left = 10.0;
+    let mut right = width - 10.0;
+    let mut order = 60;
+    let mut volume_at = None;
+    for button in buttons.iter().filter(|b| !right_side(b.id)).chain(buttons.iter().rev().filter(|b| right_side(b.id))) {
+        let rect = if right_side(button.id) {
+            right -= size;
+            let r = Rect::new(right, by, size, size);
+            right -= 4.0;
+            r
+        } else {
+            let r = Rect::new(left, by, size, size);
+            left += size + 4.0;
+            if button.id == ControlId::Mute {
+                volume_at = Some(left);
+                left += 112.0;
+            }
+            r
+        };
+        order += 1;
+        let colour = icon_colour(ui, button.enabled);
+        let url = icons(button.icon, colour.0);
+        nobody(scene, Rect::new(rect.x + 7.0, rect.y + 7.0, 24.0, 24.0), None, Paint::Image { url, fill: false, radius: 0.0, placeholder: Rgba::TRANSPARENT });
+        if button.checked == Some(true) {
+            nobody(scene, Rect::new(rect.x + 9.0, rect.bottom() - 4.0, 20.0, 3.0), None, box_paint(solid(ui.theme.accent), 1.5, None));
+        }
+        let mut a = access(Role::Button, &button.name);
+        if let Some(on) = button.checked {
+            a.value = Some(if on { "on".into() } else { "off".into() });
+        } else if !button.enabled {
+            a.value = Some("unavailable".into());
+        }
+        let action = button.enabled.then(|| Action::Command { op: "control".into(), item: control_name(button.id).into() });
+        control(ui, scene, &format!("ctl:{}", control_name(button.id)), rect, None, a, action, order, "controls", 8.0);
+    }
+    // The volume: ten places to click.
+    if let Some(x) = volume_at {
+        let rect = Rect::new(x + 2.0, by + 6.0, 100.0, 26.0);
+        let level = if view.muted { 0 } else { view.volume.clamp(0, 100) };
+        let line_rect = Rect::new(rect.x, rect.y + 10.0, rect.w, 6.0);
+        nobody(scene, line_rect, None, box_paint(solid(ui.theme.border), 3.0, None));
+        nobody(scene, Rect::new(line_rect.x, line_rect.y, line_rect.w * level as f32 / 100.0, 6.0), None, box_paint(solid(ui.theme.accent), 3.0, None));
+        nobody(scene, Rect::new(line_rect.x + line_rect.w * level as f32 / 100.0 - 6.0, rect.y + 7.0, 12.0, 12.0), None, box_paint(solid(ui.theme.text), 6.0, Some((2.0, ui.theme.accent))));
+        let mut a = access(Role::Slider, "Volume");
+        a.value = Some(if view.muted { "muted".to_string() } else { format!("{level}%") });
+        control(ui, scene, "volume", rect, None, a, Some(Action::Command { op: "volume".into(), item: "key".into() }), 70, "controls", 8.0);
+        for i in 0..=10 {
+            let w = rect.w / 11.0;
+            let n = scene.push("", Rect::new(rect.x + w * i as f32, rect.y, w + 0.5, rect.h), None, Paint::None);
+            n.id = NodeId(0);
+            n.action = Some(Action::Command { op: "volume".into(), item: (i * 10).to_string() });
+        }
+    }
+}
+
+// ------------------------------------------------------------------ over the picture
+
+/// A short line over the picture, at the top: "Subtitles: English", "Volume 80%".
+pub fn notice(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, area: Rect) {
+    let w = (width_of(ui.text, words, TEXT + 2.0) + 36.0).min(area.w - 20.0);
+    let h = 36.0;
+    let rect = Rect::new(area.x + (area.w - w) / 2.0, area.y + 14.0, w, h);
+    nobody(scene, rect, None, box_paint(solid(Rgba([0, 0, 0, 190])), 8.0, None));
+    line(ui, scene, None, rect, words, style(TEXT + 2.0, Rgba([255, 255, 255, 255])).centered());
+    let n = scene.push("notice", rect, None, Paint::None);
+    n.access = Some(access(Role::Text, words));
+}
+
+/// A line in the middle of the picture: Opening, Finished, or why nothing is there.
+pub fn centred(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, area: Rect, size: f32) {
+    let rect = Rect::new(area.x + 20.0, area.y + area.h / 2.0 - size, area.w - 40.0, size * 2.0);
+    line(ui, scene, None, rect, words, style(size, Rgba([235, 235, 235, 255])).centered().lines(3));
+    let n = scene.push("picture-status", rect, None, Paint::None);
+    n.access = Some(access(Role::Text, words));
+}
+
+/// Subtitle text at the foot of the picture, in white with a dark edge.
+pub fn subtitle(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, picture: Rect, slot: usize) {
+    let size = (picture.h * 0.045).clamp(16.0, 44.0);
+    let measured = ui.text.measure(words, &style(size, Rgba::TRANSPARENT).lines(3), picture.w * 0.86);
+    let (w, h) = (measured.width.max(10.0), measured.height.max(size));
+    let x = picture.x + (picture.w - picture.w * 0.86) / 2.0;
+    let y = picture.bottom() - picture.h * 0.07 - h - slot as f32 * (h + 4.0);
+    let rect = Rect::new(x, y, picture.w * 0.86, h);
+    let _ = w;
+    for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5), (1.5, 1.5)] {
+        nobody(
+            scene,
+            rect.translated(dx, dy),
+            None,
+            Paint::Text { text: words.to_string(), style: style(size, Rgba([0, 0, 0, 220])).centered().lines(3) },
+        );
+    }
+    nobody(scene, rect, None, Paint::Text { text: words.to_string(), style: style(size, Rgba([255, 255, 255, 255])).centered().lines(3) });
+    let n = scene.push("subtitle", rect, None, Paint::None);
+    n.access = Some(access(Role::Text, words));
+}
+
+// ------------------------------------------------------------------ the message box
+
+/// A message over everything, with OK. Whatever was under it is already without focus.
+pub fn message(ui: &mut Ui<'_>, scene: &mut Scene, title: &str, body: &str) {
+    let (width, height) = scene.size;
+    nobody(scene, Rect::new(0.0, 0.0, width, height), None, box_paint(solid(Rgba([0, 0, 0, 150])), 0.0, None));
+    // Swallows presses on what's under.
+    let sheet = scene.push("message-sheet", Rect::new(0.0, 0.0, width, height), None, Paint::None);
+    sheet.action = Some(Action::App("message.sheet"));
+    let panel_w = (width - 40.0).clamp(240.0, 560.0);
+    let inner = panel_w - 40.0;
+    let body_style = style(TEXT + 1.0, ui.theme.text).lines(24);
+    let body_h = ui.text.measure(body, &body_style, inner).height;
+    let title_h = if title.is_empty() { 0.0 } else { line_height(ui.text, TEXT + 4.0) + 10.0 };
+    let panel_h = (20.0 + title_h + body_h + 18.0 + 40.0 + 20.0).min(height - 20.0);
+    let panel = Rect::new((width - panel_w) / 2.0, ((height - panel_h) / 2.0).max(10.0), panel_w, panel_h);
+    nobody(scene, panel, None, box_paint(solid(ui.theme.card), 10.0, Some((1.0, ui.theme.border))));
+    let mut y = panel.y + 20.0;
+    if !title.is_empty() {
+        let h = line_height(ui.text, TEXT + 4.0);
+        nobody(scene, Rect::new(panel.x + 20.0, y, inner, h), None, Paint::Text { text: title.to_string(), style: style(TEXT + 4.0, ui.theme.text).bold() });
+        y += title_h;
+    }
+    nobody(scene, Rect::new(panel.x + 20.0, y, inner, body_h), None, Paint::Text { text: body.to_string(), style: body_style });
+    let dialog = scene.push("message", panel, None, Paint::None);
+    dialog.access = Some(access(Role::Alert, &if title.is_empty() { body.to_string() } else { format!("{title}. {body}") }));
+    let button = Rect::new(panel.right() - 20.0 - 96.0, panel.bottom() - 20.0 - 36.0, 96.0, 36.0);
+    nobody(scene, button, None, box_paint(solid(ui.theme.accent), 8.0, None));
+    line(ui, scene, None, button, "OK", style(TEXT + 1.0, ui.theme.on_accent).centered().bold());
+    let id = control(ui, scene, "message-ok", button, None, access(Role::Button, "OK"), Some(Action::App(APP_MESSAGE_OK)), 1, "message", 8.0);
+    scene.default_focus = Some(id);
+}
+
+/// Takes focus, actions and words away from what is under a message or a menu, so only what is over it can be reached.
+pub fn inert(scene: &mut Scene) {
+    for node in &mut scene.nodes {
+        node.focus = None;
+        node.action = None;
+        node.access = None;
+    }
+    scene.default_focus = None;
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn controls_are_found_by_name() {
+        for id in [ControlId::Previous, ControlId::PlayPause, ControlId::Fullscreen, ControlId::Visualizer] {
+            assert_eq!(control_of(control_name(id)), Some(id));
+        }
+        assert_eq!(control_of("nothing"), None);
+    }
+}
