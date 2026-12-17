@@ -68,3 +68,12 @@ What a Windows machine has to check, because this port was written on a Mac:
 - D3D11VA hardware decoding on a real graphics card.
 - The MSI (`packaging/windows`) and the portable ZIP's uninstaller (`scripts/test/check-msi.ps1`, `uninstall-portable.ps1`).
 - A real disc in a real drive has never been played or copied by the Rust player.
+
+### Run on Windows so far (2026-12-17, windows-pc, x86_64-pc-windows-msvc, Rust 1.100.1, no sound, no disc drive)
+
+| Crate | Result |
+|---|---|
+| `wmp-core` | 61 passed |
+| `wmp-engine --features testing` at `01d7659` | 108 passed, 3 ignored (need a real disc), 1 failed: `modhost::tests::sums_are_read_strictly`, in the module-download code that decision 3 removes |
+
+Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-uninstall`, `wmp-updater`, `wmp-visual`, the window, the MSI and the portable ZIP.
