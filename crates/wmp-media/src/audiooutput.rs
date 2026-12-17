@@ -1,0 +1,469 @@
+//! Sound output: a ring of decoded samples that a device (or, in tests, a timer) pulls from. It is also the clock the
+//! picture follows. (Was: src/media/audiooutput.cpp)
+//!
+//! Decoders hand it 16-bit interleaved stereo at [`AudioOutput::sample_rate`]. [`NullSink`] consumes the ring in real
+//! time without opening any audio device: every test uses it, so nothing ever makes a sound there.
+
+use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// Channels given to decoders.
+pub const CHANNELS: usize = 2;
+const NULL_RATE: u32 = 48_000;
+/// How much sound may wait in the ring.
+const RING_SECONDS: f64 = 1.0;
+/// The null sink's step.
+const NULL_TICK: Duration = Duration::from_millis(10);
+const TAP_FRAMES: usize = 16_384;
+
+fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// A copy of the sound on its way to the speakers, for anything that wants to follow it (the visualizer). It costs
+/// one atomic read until something turns it on.
+pub struct SampleTap {
+    enabled: AtomicBool,
+    inner: Mutex<TapRing>,
+}
+
+struct TapRing {
+    buf: Vec<i16>,
+    /// Frames ever written.
+    total: u64,
+    last_push: Option<Instant>,
+}
+
+impl SampleTap {
+    fn new() -> SampleTap {
+        SampleTap { enabled: AtomicBool::new(false), inner: Mutex::new(TapRing { buf: vec![0; TAP_FRAMES * 2], total: 0, last_push: None }) }
+    }
+
+    pub fn set_enabled(&self, on: bool) {
+        self.enabled.store(on, Ordering::Relaxed);
+    }
+
+    pub fn enabled(&self) -> bool {
+        self.enabled.load(Ordering::Relaxed)
+    }
+
+    fn push(&self, stereo: &[i16]) {
+        if !self.enabled() || stereo.is_empty() {
+            return;
+        }
+        // A device callback never waits for a reader.
+        let Ok(mut r) = self.inner.try_lock() else { return };
+        for f in stereo.chunks_exact(2) {
+            let at = (r.total % TAP_FRAMES as u64) as usize * 2;
+            r.buf[at] = f[0];
+            r.buf[at + 1] = f[1];
+            r.total += 1;
+        }
+        r.last_push = Some(Instant::now());
+    }
+
+    /// The most recent `frames` stereo frames, about as they're being heard, oldest first, into `out` (which holds at
+    /// least `frames * 2` samples). Silence while nothing is playing, so a reader needs no idea of the player's state.
+    pub fn read(&self, out: &mut [i16], frames: usize) {
+        let frames = frames.min(TAP_FRAMES).min(out.len() / 2);
+        let out = &mut out[..frames * 2];
+        let r = lock(&self.inner);
+        let live = r.last_push.is_some_and(|t| t.elapsed() < Duration::from_millis(150));
+        if !live {
+            out.fill(0);
+            return;
+        }
+        for i in 0..frames {
+            let n = r.total as i64 - frames as i64 + i as i64;
+            if n < 0 {
+                out[i * 2] = 0;
+                out[i * 2 + 1] = 0;
+            } else {
+                let at = (n as u64 % TAP_FRAMES as u64) as usize * 2;
+                out[i * 2] = r.buf[at];
+                out[i * 2 + 1] = r.buf[at + 1];
+            }
+        }
+    }
+}
+
+struct Mark {
+    /// Frames through the ring when this time begins.
+    at: u64,
+    pts: f64,
+}
+
+struct Ring {
+    samples: VecDeque<i16>,
+    /// Frames written and read, real sound only.
+    written: u64,
+    read: u64,
+    marks: VecDeque<Mark>,
+    generation: u64,
+    paused: bool,
+    /// The position, kept fresh by the device side: (seconds, when).
+    anchor: Option<(f64, Instant)>,
+    moving: bool,
+    idle: bool,
+}
+
+struct Shared {
+    rate: u32,
+    ring: Mutex<Ring>,
+    /// Writers wait here for room, and wait_drained for the end.
+    room: Condvar,
+    /// The null sink waits here for something to play.
+    data: Condvar,
+    stopped: AtomicBool,
+    frames_written: AtomicI64,
+    underruns: AtomicI64,
+    volume: AtomicU32,
+    latency_us: AtomicU32,
+    device: AtomicBool,
+    tap: SampleTap,
+}
+
+impl Shared {
+    fn pts_of(r: &Ring, frame: u64, rate: u32) -> f64 {
+        let mark = r.marks.iter().rev().find(|m| m.at <= frame);
+        match mark {
+            Some(m) => m.pts + (frame - m.at) as f64 / rate as f64,
+            None => -1.0,
+        }
+    }
+
+    /// The device side: fills `out` (stereo i16) with sound, or silence when there is none.
+    fn pull(&self, out: &mut [i16]) {
+        let mut r = lock(&self.ring);
+        let want = out.len();
+        if r.paused || r.samples.is_empty() {
+            out.fill(0);
+            if !r.paused && !r.idle {
+                self.underruns.fetch_add(1, Ordering::Relaxed);
+            }
+            r.moving = false;
+            r.idle = true;
+            return;
+        }
+        r.idle = false;
+        let n = want.min(r.samples.len()) & !1;
+        let vol = f32::from_bits(self.volume.load(Ordering::Relaxed));
+        let (a, b) = r.samples.as_slices();
+        let first = n.min(a.len());
+        let mut real = Vec::new();
+        if self.tap.enabled() {
+            real.extend_from_slice(&a[..first]);
+            real.extend_from_slice(&b[..n - first]);
+            self.tap.push(&real);
+        }
+        for (i, o) in out[..first].iter_mut().enumerate() {
+            *o = (a[i] as f32 * vol) as i16;
+        }
+        for (i, o) in out[first..n].iter_mut().enumerate() {
+            *o = (b[i] as f32 * vol) as i16;
+        }
+        out[n..].fill(0);
+        if n < want {
+            self.underruns.fetch_add(1, Ordering::Relaxed);
+        }
+        r.samples.drain(..n);
+        r.read += (n / CHANNELS) as u64;
+        // The sound now at the speaker is a little behind what was just handed over.
+        let latency = self.latency_us.load(Ordering::Relaxed) as f64 / 1e6;
+        let pos = Self::pts_of(&r, r.read, self.rate);
+        if pos >= 0.0 {
+            r.anchor = Some(((pos - latency).max(0.0), Instant::now()));
+            r.moving = true;
+        }
+        let read = r.read;
+        while r.marks.len() > 1 && r.marks[1].at <= read {
+            r.marks.pop_front();
+        }
+        drop(r);
+        self.room.notify_all();
+    }
+}
+
+/// Plays sound and keeps time. One lives for the whole run; players share it.
+pub struct AudioOutput {
+    shared: Arc<Shared>,
+    /// Stops the device or null thread when this is dropped.
+    stop_thread: Mutex<Option<std::sync::mpsc::Sender<()>>>,
+    thread: Mutex<Option<std::thread::JoinHandle<()>>>,
+}
+
+/// The sink every test uses: sound goes nowhere, but in real time, so the clock and the picture behave exactly as
+/// they would with a speaker. It opens no audio device.
+pub struct NullSink;
+
+impl NullSink {
+    /// An output on the null sink.
+    #[allow(clippy::new_ret_no_self)]
+    pub fn new() -> Arc<AudioOutput> {
+        let out = AudioOutput::build(NULL_RATE, false);
+        out.start_null();
+        out
+    }
+}
+
+impl AudioOutput {
+    fn build(rate: u32, device: bool) -> Arc<AudioOutput> {
+        let shared = Arc::new(Shared {
+            rate,
+            ring: Mutex::new(Ring {
+                samples: VecDeque::new(),
+                written: 0,
+                read: 0,
+                marks: VecDeque::new(),
+                generation: 0,
+                paused: false,
+                anchor: None,
+                moving: false,
+                idle: true,
+            }),
+            room: Condvar::new(),
+            data: Condvar::new(),
+            stopped: AtomicBool::new(false),
+            frames_written: AtomicI64::new(0),
+            underruns: AtomicI64::new(0),
+            volume: AtomicU32::new(1.0f32.to_bits()),
+            latency_us: AtomicU32::new(0),
+            device: AtomicBool::new(device),
+            tap: SampleTap::new(),
+        });
+        Arc::new(AudioOutput { shared, stop_thread: Mutex::new(None), thread: Mutex::new(None) })
+    }
+
+    /// Output through the system's default audio device. Says why not when there is none.
+    #[cfg(feature = "device")]
+    pub fn device() -> Result<Arc<AudioOutput>, String> {
+        crate::device::open()
+    }
+
+    #[cfg(feature = "device")]
+    pub(crate) fn new_device_output(rate: u32) -> Arc<AudioOutput> {
+        AudioOutput::build(rate, true)
+    }
+
+    #[cfg(feature = "device")]
+    pub(crate) fn attach(&self, stop: std::sync::mpsc::Sender<()>, thread: std::thread::JoinHandle<()>) {
+        *lock(&self.stop_thread) = Some(stop);
+        *lock(&self.thread) = Some(thread);
+    }
+
+    #[cfg(feature = "device")]
+    pub(crate) fn pull_handle(&self) -> PullHandle {
+        PullHandle(self.shared.clone())
+    }
+
+    /// What decoders should give it: 16-bit interleaved stereo at this rate.
+    pub fn sample_rate(&self) -> u32 {
+        self.shared.rate
+    }
+
+    /// Starts the null sink's timer thread (a no-op for a device output, which has its own).
+    pub fn start_null(self: &Arc<Self>) {
+        if self.shared.device.load(Ordering::Relaxed) || lock(&self.thread).is_some() {
+            return;
+        }
+        let shared = self.shared.clone();
+        let (tx, rx) = std::sync::mpsc::channel::<()>();
+        *lock(&self.stop_thread) = Some(tx);
+        let h = std::thread::Builder::new().name("wmp-null-sink".into()).spawn(move || {
+            let step = (shared.rate as usize / 100) * CHANNELS;
+            let mut buf = vec![0i16; step];
+            loop {
+                {
+                    // Idle costs nothing: wait until there is something to play.
+                    let mut r = lock(&shared.ring);
+                    while (r.paused || r.samples.is_empty()) && !shared.stopped.load(Ordering::Acquire) {
+                        if r.moving {
+                            r.moving = false;
+                        }
+                        r = shared.data.wait(r).unwrap_or_else(|e| e.into_inner());
+                    }
+                }
+                if shared.stopped.load(Ordering::Acquire) {
+                    return;
+                }
+                match rx.recv_timeout(NULL_TICK) {
+                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                    _ => return,
+                }
+                shared.pull(&mut buf);
+            }
+        });
+        *lock(&self.thread) = h.ok();
+    }
+
+    pub fn has_device(&self) -> bool {
+        self.shared.device.load(Ordering::Relaxed)
+    }
+
+    /// Waits for room, unless [`stop`](Self::stop), [`clear`](Self::clear) or the caller's own `abort` flag comes first,
+    /// and returns false then. `pts` is the time of the first frame in `stereo`. [`wake`](Self::wake) makes a waiting
+    /// write look at the flag.
+    pub fn write(&self, stereo: &[i16], pts: f64, generation: u64, abort: &AtomicBool) -> bool {
+        let cap = (self.shared.rate as f64 * RING_SECONDS) as usize * CHANNELS;
+        let mut r = lock(&self.shared.ring);
+        let mut at = 0;
+        while at < stereo.len() {
+            if self.shared.stopped.load(Ordering::Acquire) || abort.load(Ordering::Acquire) || r.generation != generation {
+                return false;
+            }
+            let room = cap.saturating_sub(r.samples.len()) & !1;
+            if room == 0 {
+                r = self.shared.room.wait_timeout(r, Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner()).0;
+                continue;
+            }
+            let n = room.min(stereo.len() - at);
+            let frame_at = r.written;
+            r.marks.push_back(Mark { at: frame_at, pts: pts + (at / CHANNELS) as f64 / self.shared.rate as f64 });
+            r.samples.extend(&stereo[at..at + n]);
+            r.written += (n / CHANNELS) as u64;
+            at += n;
+            self.shared.frames_written.fetch_add((n / CHANNELS) as i64, Ordering::Relaxed);
+            self.shared.data.notify_all();
+        }
+        true
+    }
+
+    /// Makes a waiting [`write`](Self::write) look at its abort flag.
+    pub fn wake(&self) {
+        let _g = lock(&self.shared.ring);
+        self.shared.room.notify_all();
+        self.shared.data.notify_all();
+    }
+
+    /// Drops everything queued, for a seek or a new file. Writes from older generations are refused.
+    pub fn clear(&self, generation: u64) {
+        let mut r = lock(&self.shared.ring);
+        r.samples.clear();
+        r.marks.clear();
+        r.written = 0;
+        r.read = 0;
+        r.generation = generation;
+        r.anchor = None;
+        r.moving = false;
+        drop(r);
+        self.shared.room.notify_all();
+    }
+
+    pub fn set_paused(&self, paused: bool) {
+        let mut r = lock(&self.shared.ring);
+        r.paused = paused;
+        if paused {
+            r.moving = false;
+        }
+        drop(r);
+        self.shared.data.notify_all();
+        self.shared.room.notify_all();
+    }
+
+    /// 0.0 to 1.0 (more is allowed, and clips).
+    pub fn set_volume(&self, v: f64) {
+        self.shared.volume.store((v.max(0.0) as f32).to_bits(), Ordering::Relaxed);
+    }
+
+    /// Ends the output; every waiting write returns false.
+    pub fn stop(&self) {
+        self.shared.stopped.store(true, Ordering::Release);
+        if let Some(tx) = lock(&self.stop_thread).take() {
+            let _ = tx.send(());
+        }
+        self.wake();
+        if let Some(t) = lock(&self.thread).take() {
+            let _ = t.join();
+        }
+    }
+
+    /// The time of the sound being heard now. Negative when none is playing.
+    pub fn position_sec(&self) -> f64 {
+        let r = lock(&self.shared.ring);
+        match r.anchor {
+            None => -1.0,
+            Some((pos, at)) => {
+                if r.moving && !r.paused {
+                    pos + at.elapsed().as_secs_f64().min(0.1)
+                } else {
+                    pos
+                }
+            }
+        }
+    }
+
+    /// Seconds of sound waiting to be heard.
+    pub fn queued_sec(&self) -> f64 {
+        lock(&self.shared.ring).samples.len() as f64 / (CHANNELS as f64 * self.shared.rate as f64)
+    }
+
+    /// Waits until what is queued has been heard, or `abort` is set, or the generation changes. No polling: the
+    /// device side wakes it.
+    pub fn wait_drained(&self, generation: u64, abort: &AtomicBool) {
+        let mut r = lock(&self.shared.ring);
+        while !r.samples.is_empty() {
+            if self.shared.stopped.load(Ordering::Acquire) || abort.load(Ordering::Acquire) || r.generation != generation {
+                return;
+            }
+            r = self.shared.room.wait_timeout(r, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
+        }
+    }
+
+    pub fn frames_written(&self) -> i64 {
+        self.shared.frames_written.load(Ordering::Relaxed)
+    }
+
+    pub fn underruns(&self) -> i64 {
+        self.shared.underruns.load(Ordering::Relaxed)
+    }
+
+    /// The tap: a copy of the sound on its way to the speakers. Turn it on with `tap().set_enabled(true)`.
+    pub fn tap(&self) -> &SampleTap {
+        &self.shared.tap
+    }
+
+    /// The same tap, to hand to another thread (the visualizer reads it directly).
+    pub fn tap_shared(&self) -> Arc<SampleTapHandle> {
+        Arc::new(SampleTapHandle(self.shared.clone()))
+    }
+}
+
+/// A tap reader that keeps the output alive: [`SampleTapHandle::read`].
+pub struct SampleTapHandle(Arc<Shared>);
+
+impl SampleTapHandle {
+    pub fn set_enabled(&self, on: bool) {
+        self.0.tap.set_enabled(on);
+    }
+    /// See [`SampleTap::read`].
+    pub fn read(&self, out: &mut [i16], frames: usize) {
+        self.0.tap.read(out, frames);
+    }
+}
+
+impl Drop for AudioOutput {
+    fn drop(&mut self) {
+        self.stop();
+    }
+}
+
+/// What a device callback calls to be given sound.
+pub struct PullHandle(Arc<Shared>);
+
+impl PullHandle {
+    /// Fills `out` with interleaved stereo; `latency` is how far ahead of the speaker this buffer is.
+    pub fn pull(&self, out: &mut [i16], latency: Duration) {
+        self.0.latency_us.store(latency.as_micros().min(u32::MAX as u128) as u32, Ordering::Relaxed);
+        self.0.pull(out);
+    }
+}
+
+impl AudioOutput {
+    /// Pulls sound as a device would, for tests of the clock itself.
+    #[doc(hidden)]
+    pub fn pull_for_test(&self, out: &mut [i16]) {
+        self.shared.pull(out);
+    }
+}

@@ -1,0 +1,38 @@
+//! wmp-media: decoding and playback (FFmpeg), sound output, the optional libVLC backend and the CD rip encoders.
+//!
+//! Build note: with no pkg-config on a machine, point `FFMPEG_DIR` at an FFmpeg install before running cargo
+//! (macOS with Homebrew: `FFMPEG_DIR=/opt/homebrew/opt/ffmpeg`).
+
+pub mod audiooutput;
+pub mod cdstream;
+#[cfg(feature = "device")]
+mod device;
+pub mod encoder;
+mod ff;
+pub mod player;
+pub mod ripper;
+pub mod subs;
+pub mod vlc;
+
+pub use audiooutput::{AudioOutput, NullSink, SampleTap};
+pub use cdstream::{CdPcmSource, CdStream, MemoryCd};
+pub use encoder::{AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats};
+pub use player::{ByteSource, CoverArt, Event, MediaSource, OpenOptions, Player, PlayerStats, Status, VideoFrame};
+pub use ripper::{CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob};
+pub use subs::{SubtitleCue, SubtitleImage, TrackInfo, language_name};
+
+/// What the linked FFmpeg was configured with, and the protocols it has: for the no-network check.
+pub mod build_info {
+    pub use crate::ff::{configuration, knows_protocol, protocol_names};
+}
+
+use std::sync::Once;
+
+/// Starts FFmpeg (once) and quietens its log. Every entry point calls this for itself.
+pub fn init() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let _ = ffmpeg_next::init();
+        ffmpeg_next::util::log::set_level(ffmpeg_next::util::log::Level::Fatal);
+    });
+}

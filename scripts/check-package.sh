@@ -21,13 +21,13 @@ for f in "$PKG"/*.dll; do
   esac
 done
 
-# Nothing may reach the network.
-# Qt's sound library won't load without Qt6Network.dll, so it ships, but the player must
-# not link to it itself, and Qt's network plugins stay out.
-if strings_of() { grep -qa -- "$1" "$2"; }; strings_of "Qt6Network.dll" "$PKG/WittyMediaPlayer.exe"; then say "the player must not link to Qt6Network"; fi
-for d in tls networkinformation; do [ ! -e "$PKG/$d" ] || say "Qt's $d plugins must not ship"; done
+# Nothing may reach the network, but the updater: it is the one program that does, and it sits
+# apart in bin. FFmpeg has no network protocol, and the window has no network library.
 for f in "$PKG"/av*.dll; do
   if grep -qa -- "http_protocol\|tcp_protocol\|tls_protocol" "$f"; then say "$(basename "$f") has network code"; fi
+done
+for dll in winhttp.dll wininet.dll; do
+  if grep -qai -- "$dll" "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe"; then say "the window or the uninstaller imports $dll"; fi
 done
 # Copying CDs needs every encoder the screen offers.
 for enc in libmp3lame libopus libvorbis; do
@@ -38,15 +38,24 @@ if grep -qa -- "--enable-network" "$PKG"/avformat-*.dll; then say "FFmpeg was bu
 # FFmpeg must be the LGPL build.
 if grep -qa -- "--enable-gpl\|--enable-nonfree" "$PKG"/avcodec-*.dll; then say "FFmpeg must not be built with GPL or non-free parts"; fi
 
+# Every library a program imports is either Windows's own or in the package.
+if command -v objdump >/dev/null; then
+  for f in "$PKG"/*.exe "$PKG"/bin/*.exe "$PKG"/*.dll; do
+    for dll in $(objdump -p "$f" | sed -n 's/^\s*DLL Name: //p'); do
+      case "$(echo "$dll" | tr A-Z a-z)" in lib*.dll|av*.dll|sw*.dll) [ -e "$PKG/$dll" ] || say "$(basename "$f") needs $dll, which isn't in the package" ;; esac
+    done
+  done
+fi
+
 # Only what a person opens goes at the top. Every other program does one job, and is named for it.
 want_exes="Uninstall WittyMediaPlayer.exe
-WittyMediaPlayer.exe"
+wittymediaplayer.exe"
 got_exes="$(cd "$PKG" && ls -1 *.exe | LC_ALL=C sort)"
 [ "$got_exes" = "$want_exes" ] || say "the package's top folder has these programs: $got_exes"
-want_bin="wittymediaplayer-engine.exe
-wittymediaplayer-updater.exe"
 got_bin="$(cd "$PKG/bin" && ls -1 | LC_ALL=C sort)"
-[ "$got_bin" = "$want_bin" ] || say "bin has these: $got_bin"
+[ "$got_bin" = "wittymediaplayer-updater.exe" ] || say "bin has these: $got_bin"
+# No Qt, and no Go: this is a Rust program.
+for f in "$PKG"/Qt6*.dll; do [ ! -e "$f" ] || say "$(basename "$f") must not ship"; done
 
 # The list the uninstaller works from has to be right.
 LIST="$PKG/package-files.txt"

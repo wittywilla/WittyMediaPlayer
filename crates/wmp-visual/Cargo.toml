@@ -1,0 +1,24 @@
+[package]
+name = "wmp-visual"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+description = "The music visualizer: spectrum, flash limiter, WittyVisualizer's shader effects on wgpu, and a processor-drawn fallback."
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+# Same wgpu as WittyMediaClient. The effects are GLSL; naga turns them into WGSL here.
+wgpu = { version = "29", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "gles", "dx12"] }
+naga = { version = "29", features = ["glsl-in", "wgsl-out"] }
+
+[dev-dependencies]
+tempfile.workspace = true
+pollster = "0.4"
+
+[lints]
+workspace = true

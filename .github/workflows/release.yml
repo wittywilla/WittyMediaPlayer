@@ -1,8 +1,10 @@
-# A version tag builds the Windows player and publishes its installer, its portable zip and the
-# libraries' source with a checksum list. Run by hand (Actions, release, Run workflow), it builds
-# and checks the same files and keeps them as the run's artifact, publishing nothing, even on a tag.
+# A version tag builds the player for Windows (installer and portable zip), Linux (AppImage) and
+# macOS (app in a dmg), and publishes them with the libraries' source and a checksum list. Run by
+# hand (Actions, release, Run workflow), it builds and checks the same files and keeps them as
+# the run's artifacts, publishing nothing, even on a tag.
 # The player isn't installed through a server, so it holds no module key. Signing the program
-# itself is a step for when there is a code-signing certificate: docs in its README.
+# itself (Authenticode on Windows, Developer ID and notarisation on macOS) is a step for when
+# there are certificates: macOS is signed ad hoc until then, set CODESIGN_IDENTITY to change that.
 name: release
 on:
   push:
@@ -12,79 +14,139 @@ on:
 permissions: {}
 
 env:
-  # The tag of WittyVisualizer the player is built with.
-  VISUALIZER_TAG: v0.3.0
+  CARGO_TERM_COLOR: always
 
 jobs:
-  build:
+  windows:
     runs-on: windows-latest
+    timeout-minutes: 120
     permissions:
       contents: read
     defaults:
       run:
-        shell: bash
-        working-directory: WittyMediaPlayer
+        shell: 'C:\msys64\usr\bin\bash.exe -leo pipefail {0}'
+    env:
+      MSYSTEM: MINGW64
+      CHERE_INVOKING: "1"
+      MSYS2_PATH_TYPE: inherit
+      WMP_TOOLCHAIN: C:/wmp-toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          path: WittyMediaPlayer
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-          repository: wittywilla/WittyVisualizer
-          ref: ${{ env.VISUALIZER_TAG }}
-          path: WittyVisualizer
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
-        with:
-          go-version: "1.27.x"
-          check-latest: true
-          cache: false
       - name: The version, which a tag must match
         run: |
-          want="$(sed -n 's/^project(WittyMediaPlayer VERSION \([0-9.]*\).*/\1/p' CMakeLists.txt)"
-          [ -n "$want" ] || { echo "CMakeLists.txt has no version"; exit 1; }
+          want="$(bash scripts/version.sh)"
           if [ "$GITHUB_REF_TYPE" = tag ]; then
-            [ "v$want" = "$GITHUB_REF_NAME" ] || { echo "CMakeLists.txt says $want, and the tag is $GITHUB_REF_NAME"; exit 1; }
+            [ "v$want" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml says $want, and the tag is $GITHUB_REF_NAME"; exit 1; }
           fi
           echo "VERSION=$want" >> "$GITHUB_ENV"
+      - name: Rust, the version rust-toolchain.toml names
+        run: rustup toolchain install
+      # A release never uses a kept copy of the toolchain or of the build: it builds its own.
+      - name: FFmpeg
+        run: bash scripts/setup-toolchain.sh
       - name: Build
-        run: |
-          bash scripts/setup-toolchain.sh
-          bash scripts/build-windows.sh
+        run: bash scripts/build-windows.sh
       - name: Get the WiX Toolset
+        shell: bash
         run: |
           dotnet tool install --tool-path "$RUNNER_TEMP/wix" wix --version 6.0.2
           "$RUNNER_TEMP/wix/wix" extension add -g WixToolset.UI.wixext/6.0.2 WixToolset.Util.wixext/6.0.2
       - name: Build the installer
+        shell: bash
         run: |
           WIX_EXE="$RUNNER_TEMP/wix/wix.exe" powershell.exe -NoProfile -ExecutionPolicy Bypass -File packaging/windows/build-msi.ps1 \
             -Version "$VERSION" -PackageDir ".build/WittyMediaPlayer-$VERSION-windows-amd64" -OutDir .build
       - name: Check the installer, without installing it
+        shell: bash
         run: |
           powershell.exe -NoProfile -ExecutionPolicy Bypass -File scripts/test/check-msi.ps1 \
             -Msi ".build/WittyMediaPlayer-$VERSION-windows-amd64.msi" -Version "$VERSION" \
             -Scratch "$RUNNER_TEMP/msi-check" -PackageDir ".build/WittyMediaPlayer-$VERSION-windows-amd64"
-      - name: Write the checksum list
+      - name: Pack the third-party source
+        shell: bash
         run: |
           cd .build
           # What the licences of FFmpeg and LAME ask to go with the program (see licenses/THIRD-PARTY.txt).
           powershell.exe -NoProfile -Command "Compress-Archive -Path source -DestinationPath WittyMediaPlayer-$VERSION-third-party-source.zip"
-          sha256sum WittyMediaPlayer-*.zip WittyMediaPlayer-*.msi > "WittyMediaPlayer-$VERSION-SHA256SUMS.txt"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-files
+          name: release-windows
           path: |
-            WittyMediaPlayer/.build/WittyMediaPlayer-*.msi
-            WittyMediaPlayer/.build/WittyMediaPlayer-*.zip
-            WittyMediaPlayer/.build/*-SHA256SUMS.txt
+            .build/WittyMediaPlayer-*.msi
+            .build/WittyMediaPlayer-*.zip
           if-no-files-found: error
           # .build starts with a dot, which the action leaves out unless told.
           include-hidden-files: true
 
-  # Publishing runs no project code at all.
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: The version, which a tag must match
+        run: |
+          want="$(bash scripts/version.sh)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "v$want" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml says $want, and the tag is $GITHUB_REF_NAME"; exit 1; }
+          fi
+      - name: Rust, the version rust-toolchain.toml names
+        run: rustup toolchain install
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build nasm pkg-config curl xz-utils \
+            clang libclang-dev libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxinerama-dev libxcb1-dev libgl1-mesa-dev libvulkan-dev
+      - name: FFmpeg
+        run: bash scripts/setup-toolchain-unix.sh
+      - name: Build
+        run: bash scripts/build-linux.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-linux
+          path: .build/linux/WittyMediaPlayer-*.AppImage
+          if-no-files-found: error
+          include-hidden-files: true
+
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: The version, which a tag must match
+        run: |
+          want="$(bash scripts/version.sh)"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            [ "v$want" = "$GITHUB_REF_NAME" ] || { echo "Cargo.toml says $want, and the tag is $GITHUB_REF_NAME"; exit 1; }
+          fi
+      - name: Rust, the version rust-toolchain.toml names
+        run: rustup toolchain install
+      - name: Build tools
+        run: brew install cmake ninja nasm pkg-config xz
+      - name: FFmpeg
+        run: bash scripts/setup-toolchain-unix.sh
+      - name: Build
+        run: bash scripts/build-macos.sh
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: release-macos
+          path: .build/macos/WittyMediaPlayer-*.dmg
+          if-no-files-found: error
+          include-hidden-files: true
+
+  # Publishing runs no project code at all: it takes the files, lists their checksums and attaches them.
   publish:
-    needs: build
+    needs: [windows, linux, macos]
     # Only a pushed tag publishes; a run by hand never does.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
@@ -93,8 +155,15 @@ jobs:
     steps:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: release-files
+          pattern: release-*
+          merge-multiple: true
           path: release
+      - name: Write the checksum list
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          cd release
+          sha256sum WittyMediaPlayer-* > "WittyMediaPlayer-${TAG#v}-SHA256SUMS.txt"
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
           files: release/*

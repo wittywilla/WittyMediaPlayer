@@ -117,13 +117,13 @@ $log = Join-Path $Scratch "extract.log"
 $proc = Start-Process msiexec.exe -ArgumentList @("/a", "`"$Msi`"", "/qn", "TARGETDIR=`"$target`"", "/l*v", "`"$log`"") -Wait -PassThru
 Write-Host "msiexec /a exit code: $($proc.ExitCode)"
 if ($proc.ExitCode -ne 0) { Fail "the administrative extract failed: see $log" }
-$root = Get-ChildItem -Path $target -Recurse -Filter WittyMediaPlayer.exe -File | Select-Object -First 1
+$root = Get-ChildItem -Path $target -Recurse -Filter wittymediaplayer.exe -File | Select-Object -First 1
 if (-not $root) {
-  Fail "WittyMediaPlayer.exe wasn't in the extract"
+  Fail "wittymediaplayer.exe wasn't in the extract"
 } else {
   $dir = $root.Directory.FullName
   Write-Host "extracted to: $dir"
-  foreach ($f in "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-engine.exe", "bin\wittymediaplayer-updater.exe", "Qt6Core.dll", "avcodec-62.dll", "platforms\qwindows.dll", "LICENSE", "NOTICE", "README.md", "licenses\THIRD-PARTY.txt", "licenses\LGPL-3.0.txt", "licenses\GPL-3.0.txt", "licenses\AGPL-3.0.txt") {
+  foreach ($f in "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swresample-6.dll", "swscale-9.dll", "LICENSE", "NOTICE", "README.md", "licenses\THIRD-PARTY.txt", "licenses\LGPL-3.0.txt", "licenses\GPL-3.0.txt", "licenses\AGPL-3.0.txt") {
     if (-not (Test-Path -LiteralPath (Join-Path $dir $f))) { Fail "$f is missing" }
   }
   $listed = Get-Content -LiteralPath (Join-Path $dir "package-files.txt") | Select-Object -Skip 1
@@ -139,15 +139,20 @@ if (-not $root) {
   }
 
   # What Properties and Task Manager will say.
-  foreach ($exe in "WittyMediaPlayer.exe", "Uninstall WittyMediaPlayer.exe", "bin\wittymediaplayer-engine.exe", "bin\wittymediaplayer-updater.exe") {
+  foreach ($exe in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "bin\wittymediaplayer-updater.exe") {
     $v = (Get-Item -LiteralPath (Join-Path $dir $exe)).VersionInfo
     Write-Host ("{0,-36} description=[{1}] product=[{2}] version=[{3}] file=[{4}] original=[{5}] copyright=[{6}]" -f $exe, $v.FileDescription, $v.ProductName, $v.ProductVersion, $v.FileVersion, $v.OriginalFilename, $v.LegalCopyright)
+    # The window and the uninstaller carry a full version resource. The updater has no window, so it only needs a version.
+    if ($exe -like "bin\*") {
+      if (-not $v.ProductVersion -or -not $v.ProductVersion.StartsWith($Version)) { Fail "$exe's version is wrong" }
+      continue
+    }
     if (-not $v.FileDescription -or $v.ProductName -ne "WittyMediaPlayer" -or -not $v.ProductVersion.StartsWith($Version) -or $v.OriginalFilename -ne (Split-Path $exe -Leaf)) { Fail "$exe's details are wrong" }
     Add-Type -AssemblyName System.Drawing
     $icon = [System.Drawing.Icon]::ExtractAssociatedIcon((Join-Path $dir $exe))
     if (-not $icon) { Fail "$exe has no icon" } else { $icon.Dispose() }
   }
-  Ok "every program has an icon, a description and a version"
+  Ok "the window and the uninstaller have an icon, a description and a version"
 
   # Nothing the install would need to register has been: it's still only files.
   foreach ($k in "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WittyMediaPlayer", "HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\WittyMediaPlayer") {

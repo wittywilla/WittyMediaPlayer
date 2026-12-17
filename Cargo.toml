@@ -1,0 +1,43 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.10.0-alpha"
+edition = "2024"
+rust-version = "1.96"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/wittywilla/WittyMediaPlayer"
+publish = false
+
+[workspace.dependencies]
+wmp-core = { path = "crates/wmp-core" }
+wmp-engine = { path = "crates/wmp-engine" }
+wmp-media = { path = "crates/wmp-media" }
+wmp-visual = { path = "crates/wmp-visual" }
+wmp-uninstall = { path = "crates/wmp-uninstall" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+log = "0.4"
+tempfile = "3"
+
+# WittyMediaClient's drawing stack, so the player looks like the client on every platform. Pinned by commit.
+witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "41e979af95ffd254119a922b1dbd524b430a52e7" }
+witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "41e979af95ffd254119a922b1dbd524b430a52e7" }
+witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "41e979af95ffd254119a922b1dbd524b430a52e7" }
+witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "41e979af95ffd254119a922b1dbd524b430a52e7" }
+witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "41e979af95ffd254119a922b1dbd524b430a52e7" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

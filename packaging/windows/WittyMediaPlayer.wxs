@@ -18,7 +18,7 @@
   try. It puts the player in the Open with list and in Default apps, and a person chooses.
 
   Anything added to the registry here must be something Uninstall WittyMediaPlayer.exe can remove:
-  a test in engine/internal/uninstall reads this file and fails otherwise.
+  a test in crates/wmp-uninstall reads this file and fails otherwise.
 -->
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
@@ -114,15 +114,15 @@
 
     <ComponentGroup Id="Program" Directory="INSTALLFOLDER">
       <Component Id="AppExe">
-        <File Id="AppExe" Source="!(bindpath.pkg)\WittyMediaPlayer.exe" KeyPath="yes" />
+        <File Id="AppExe" Source="!(bindpath.pkg)\wittymediaplayer.exe" KeyPath="yes" />
       </Component>
       <Component Id="UninstallExe">
         <File Id="UninstallExe" Source="!(bindpath.pkg)\Uninstall WittyMediaPlayer.exe" KeyPath="yes" />
       </Component>
 
-      <!-- Everything else: Qt, FFmpeg, the helpers in bin, the licences. -->
+      <!-- Everything else: FFmpeg, the updater in bin, the themes, the licences. -->
       <Files Include="!(bindpath.pkg)\**">
-        <Exclude Files="!(bindpath.pkg)\WittyMediaPlayer.exe" />
+        <Exclude Files="!(bindpath.pkg)\wittymediaplayer.exe" />
         <Exclude Files="!(bindpath.pkg)\Uninstall WittyMediaPlayer.exe" />
       </Files>
 

@@ -1,0 +1,54 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+# Checks a macOS app bundle against the rules every package keeps (scripts/check-package.sh is
+# the Windows one). Stops the build if any fail.
+#
+#   bash scripts/check-package-macos.sh <WittyMediaPlayer.app>
+set -euo pipefail
+APP="$1"
+fail=0
+say() { echo "check-package-macos: $*" >&2; fail=1; }
+machos() { find "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Helpers" -type f 2>/dev/null; }
+
+# Nothing may carry or load a disc-decryption library or a key database.
+for pattern in libdvdcss dvdcss libaacs libbdplus libmmbd KEYDB keydb.cfg libbluray libdvdread libdvdnav; do
+  while IFS= read -r f; do say "$pattern is mentioned in ${f#$APP/}"; done < <(machos | xargs grep -lai -- "$pattern" 2>/dev/null || true)
+done
+for f in "$APP"/Contents/Frameworks/*; do
+  case "$(basename "$f" | tr A-Z a-z)" in *dvdcss*|*aacs*|*bdplus*|*bluray*|*dvdread*|*dvdnav*) say "$(basename "$f") must not ship" ;; esac
+done
+
+# FFmpeg has no network code, has the encoders ripping needs, and is the LGPL build.
+for f in "$APP"/Contents/Frameworks/libav*; do
+  if grep -qa -- "http_protocol\|tcp_protocol\|tls_protocol" "$f"; then say "$(basename "$f") has network code"; fi
+done
+if grep -qa -- "--enable-network" "$APP"/Contents/Frameworks/libavformat*.dylib; then say "FFmpeg was built with its network code"; fi
+for enc in libmp3lame libopus libvorbis; do
+  grep -qa -- "$enc" "$APP"/Contents/Frameworks/libavcodec*.dylib || say "FFmpeg was built without $enc"
+done
+if grep -qa -- "--enable-gpl\|--enable-nonfree" "$APP"/Contents/Frameworks/libavcodec*.dylib; then say "FFmpeg must not be built with GPL or non-free parts"; fi
+
+# Every library a program loads is the system's or inside the bundle: nothing from the build folder.
+for f in $(machos); do
+  if otool -L "$f" 2>/dev/null | awk 'NR > 1 { print $1 }' | grep -Eq '^(/Users/|/opt/|/usr/local/|/private/|/home/|/Volumes/)'; then
+    say "${f#$APP/} loads a library from outside the bundle"
+  fi
+done
+
+# The programs, the plist and the signature.
+for f in Contents/MacOS/wittymediaplayer Contents/Helpers/wittymediaplayer-updater; do [ -x "$APP/$f" ] || say "$f is missing or can't run"; done
+for f in Contents/Info.plist Contents/Resources/WittyMediaPlayer.icns; do [ -s "$APP/$f" ] || say "$f is missing"; done
+if grep -q "@VERSION@\|@BUILD@" "$APP/Contents/Info.plist" 2>/dev/null; then say "Info.plist has no version"; fi
+codesign --verify --strict "$APP" 2>/dev/null || say "the bundle's signature doesn't verify"
+# No Qt: this is a Rust program.
+if find "$APP" -iname "*QtCore*" | grep -q .; then say "Qt must not ship"; fi
+
+# The licences have to go with it.
+D="$APP/Contents/Resources"
+for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
+  [ -s "$D/$f" ] || say "$f is missing"
+done
+
+[ "$fail" = 0 ] && echo "check-package-macos: all good"
+exit "$fail"

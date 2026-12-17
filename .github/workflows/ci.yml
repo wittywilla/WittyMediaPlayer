@@ -9,6 +9,11 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: "0"
+  # Tests open no audio device and play no sound (CI has none, and that stays so).
+
 jobs:
   scripts:
     runs-on: ubuntu-latest
@@ -24,71 +29,149 @@ jobs:
             [ "${info%% *}" = 100755 ] || echo "$f"
           done)
           [ -z "$bad" ] || { echo "Not executable in git. Run git update-index --chmod=+x on:"; echo "$bad"; exit 1; }
+      - name: Every workflow and script parses
+        run: |
+          python3 -c 'import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]' .github/workflows/*.yml
+          for f in scripts/*.sh scripts/test/*.sh packaging/linux/AppRun; do bash -n "$f" || exit 1; done
 
-  # The whole player, built and tested as a release builds it. The toolchain is kept between runs
-  # until setup-toolchain.sh changes; a release never uses this copy and builds its own.
-  windows:
-    runs-on: windows-latest
-    timeout-minutes: 60
-    defaults:
-      run:
-        shell: bash
-        working-directory: WittyMediaPlayer
+  # The player is Rust, all of it: no Go, no C++, no CMake.
+  rust-only:
+    runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          path: WittyMediaPlayer
-      # The same WittyVisualizer the release builds with, read from release.yml.
-      - name: Which WittyVisualizer
-        id: visualizer
+      - name: No Go, C++ or CMake files
         run: |
-          tag="$(sed -n 's/^  VISUALIZER_TAG: *//p' .github/workflows/release.yml)"
-          [ -n "$tag" ] || { echo "release.yml names no VISUALIZER_TAG"; exit 1; }
-          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          bad=$(git ls-files | grep -E '(\.go|\.cpp|\.cc|\.cxx|\.h|\.hpp)$|(^|/)CMakeLists\.txt$|(^|/)go\.(mod|sum)$' || true)
+          [ -z "$bad" ] || { echo "These files don't belong in a Rust repository:"; echo "$bad"; exit 1; }
+
+  # Format and lints once; the platform jobs below build and test everything.
+  lint:
+    runs-on: ubuntu-latest
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-          repository: wittywilla/WittyVisualizer
-          ref: ${{ steps.visualizer.outputs.tag }}
-          path: WittyVisualizer
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - name: Rust, the version rust-toolchain.toml names
+        run: rustup toolchain install
+      - run: cargo fmt --all --check
+
+  linux:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          go-version: "1.27.x"
-          check-latest: true
-          cache: false
+          persist-credentials: false
+      - name: Rust, the version rust-toolchain.toml names
+        run: rustup toolchain install
+      # FFmpeg: the player's own minimal build (scripts/setup-toolchain-unix.sh), the one a release
+      # ships, rather than the distribution's, which is another version. Kept between runs until
+      # its recipe changes. cpal, winit and wgpu need the desktop's development libraries.
+      - name: System libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build nasm pkg-config curl xz-utils \
+            clang libclang-dev libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev \
+            libxrandr-dev libxinerama-dev libxcb1-dev libgl1-mesa-dev libvulkan-dev
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.WMP_TOOLCHAIN }}
+          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}
+      - run: bash scripts/setup-toolchain-unix.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
-            ~/.wittymediaplayer-toolchain/qt
-            ~/.wittymediaplayer-toolchain/nasm
-            ~/.wittymediaplayer-toolchain/ffmpeg-min
-            ~/.wittymediaplayer-toolchain/test-ffmpeg
-            ~/.wittymediaplayer-toolchain/downloads
-          key: wmp-toolchain-${{ hashFiles('WittyMediaPlayer/scripts/setup-toolchain.sh') }}
-      - name: Build
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - name: Clippy and tests
+        env:
+          FFMPEG_DIR: ${{ env.WMP_TOOLCHAIN }}/ffmpeg-min
         run: |
-          bash scripts/setup-toolchain.sh
-          bash scripts/build-windows.sh
-      - name: Test
-        run: bash scripts/test.sh
+          export LD_LIBRARY_PATH="$FFMPEG_DIR/lib"
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
 
-  engine:
-    runs-on: ubuntu-latest
-    defaults:
-      run:
-        working-directory: engine
+  macos:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7
+      - name: Rust, the version rust-toolchain.toml names
+        run: rustup toolchain install
+      - name: Build tools
+        run: brew install cmake ninja nasm pkg-config xz
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          go-version: "1.27.x"
-          check-latest: true
-          cache: false
-      - name: Test
+          path: ${{ env.WMP_TOOLCHAIN }}
+          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}
+      - run: bash scripts/setup-toolchain-unix.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-${{ runner.arch }}-
+      - name: Clippy and tests
+        env:
+          FFMPEG_DIR: ${{ env.WMP_TOOLCHAIN }}/ffmpeg-min
         run: |
-          if grep -q '^replace' go.mod; then echo "go.mod has replace directives, which go install refuses"; exit 1; fi
-          go vet ./...
-          go test ./... -count=1
+          export DYLD_FALLBACK_LIBRARY_PATH="$FFMPEG_DIR/lib"
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked
+
+  # Windows builds with Rust's x86_64-pc-windows-gnu target, in MSYS2 (preinstalled on the runner):
+  # FFmpeg is built there with MinGW-w64 by scripts/setup-toolchain.sh, and its import libraries
+  # link straight into the GNU target, with no Visual Studio and no second FFmpeg.
+  windows:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: 'C:\msys64\usr\bin\bash.exe -leo pipefail {0}'
+    env:
+      MSYSTEM: MINGW64
+      CHERE_INVOKING: "1"
+      MSYS2_PATH_TYPE: inherit
+      WMP_TOOLCHAIN: C:/wmp-toolchain
+      CARGO_BUILD_TARGET: x86_64-pc-windows-gnu
+      FFMPEG_DIR: C:/wmp-toolchain/ffmpeg-min
+      LIBCLANG_PATH: C:/msys64/mingw64/bin
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Rust, the version rust-toolchain.toml names
+        run: |
+          rustup toolchain install
+          rustup target add x86_64-pc-windows-gnu
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: C:/wmp-toolchain
+          key: wmp-toolchain-${{ runner.os }}-${{ hashFiles('scripts/setup-toolchain.sh', 'scripts/ffmpeg-components.sh') }}
+      - run: bash scripts/setup-toolchain.sh
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: cargo-${{ runner.os }}-gnu-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml') }}
+          restore-keys: cargo-${{ runner.os }}-gnu-
+      - name: Clippy and tests
+        run: |
+          export PATH="/mingw64/bin:/c/wmp-toolchain/ffmpeg-min/bin:$PATH"
+          cargo clippy --workspace --all-targets --locked -- -D warnings
+          cargo test --workspace --locked

@@ -1,0 +1,253 @@
+//! The small parts of FFmpeg's C interface the safe wrapper doesn't cover. All `unsafe` for playback is here, each
+//! use with its reason.
+#![allow(unsafe_code)]
+
+use ffmpeg_next::ffi::*;
+use ffmpeg_next::{Rational, codec, format, frame};
+use std::ffi::{CStr, c_int, c_void};
+use std::ptr;
+use std::sync::Arc;
+
+/// Names of every protocol this FFmpeg has built in (inputs when `output` is false).
+pub fn protocol_names(output: bool) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut opaque: *mut c_void = ptr::null_mut();
+    loop {
+        // SAFETY: avio_enum_protocols walks FFmpeg's static protocol table; the names it returns are static.
+        let p = unsafe { avio_enum_protocols(&mut opaque, output as c_int) };
+        if p.is_null() {
+            break;
+        }
+        // SAFETY: a non-null result is a NUL-terminated static string.
+        names.push(unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned());
+    }
+    names
+}
+
+/// Whether a URL names a protocol (not a plain file path) this FFmpeg knows, for `scheme:` strings.
+pub fn knows_protocol(url: &str) -> bool {
+    let Ok(c) = std::ffi::CString::new(url) else { return false };
+    // SAFETY: a valid NUL-terminated string; the result is a static name or null.
+    !unsafe { avio_find_protocol_name(c.as_ptr()) }.is_null()
+}
+
+/// The configure line this FFmpeg was built with.
+pub fn configuration() -> String {
+    format::configuration().to_string()
+}
+
+/// Stops a stream from being demuxed (or lets it be again).
+pub fn set_discard(input: &mut format::context::Input, index: usize, discard: bool) {
+    // SAFETY: `index` is checked against nb_streams, and the streams array is valid while the context is.
+    unsafe {
+        let ctx = input.as_mut_ptr();
+        if index < (*ctx).nb_streams as usize {
+            let st = *(*ctx).streams.add(index);
+            (*st).discard = if discard { AVDiscard::AVDISCARD_ALL } else { AVDiscard::AVDISCARD_DEFAULT };
+        }
+    }
+}
+
+/// The start of the file in microseconds (what to take off every timestamp), or 0.
+pub fn start_time_us(input: &format::context::Input) -> i64 {
+    // SAFETY: reads one field of a live context.
+    let t = unsafe { (*input.as_ptr()).start_time };
+    if t == AV_NOPTS_VALUE { 0 } else { t }
+}
+
+/// The picture a stream carries as cover art, as the bytes of the image file.
+pub fn attached_pic(input: &format::context::Input, index: usize) -> Option<Vec<u8>> {
+    // SAFETY: the stream exists (checked) and its attached_pic packet's data/size describe one allocation.
+    unsafe {
+        let ctx = input.as_ptr();
+        if index >= (*ctx).nb_streams as usize {
+            return None;
+        }
+        let st = *(*ctx).streams.add(index);
+        let pkt = &(*st).attached_pic;
+        if pkt.data.is_null() || pkt.size <= 0 {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(pkt.data, pkt.size as usize).to_vec())
+    }
+}
+
+/// A hardware device for decoding, shared by decoders.
+pub struct HwDevice(*mut AVBufferRef);
+
+// SAFETY: an AVBufferRef to a device context is reference counted atomically and FFmpeg allows its use across threads.
+unsafe impl Send for HwDevice {}
+unsafe impl Sync for HwDevice {}
+
+impl Drop for HwDevice {
+    fn drop(&mut self) {
+        // SAFETY: we own this one reference.
+        unsafe { av_buffer_unref(&mut self.0) };
+    }
+}
+
+#[cfg(target_os = "macos")]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX);
+#[cfg(windows)]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA);
+#[cfg(all(unix, not(target_os = "macos")))]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI);
+#[cfg(not(any(unix, windows)))]
+const HW_TYPE: Option<AVHWDeviceType> = None;
+
+#[cfg(target_os = "macos")]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX;
+#[cfg(windows)]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_D3D11;
+#[cfg(all(unix, not(target_os = "macos")))]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VAAPI;
+#[cfg(not(any(unix, windows)))]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_NONE;
+
+impl HwDevice {
+    /// The platform's decoder (VideoToolbox, D3D11VA, VA-API). None when there isn't one, or it won't start.
+    pub fn create() -> Option<HwDevice> {
+        let ty = HW_TYPE?;
+        let mut dev: *mut AVBufferRef = ptr::null_mut();
+        // SAFETY: the out pointer is valid; null device name/options mean "the default device".
+        let rc = unsafe { av_hwdevice_ctx_create(&mut dev, ty, ptr::null(), ptr::null_mut(), 0) };
+        (rc >= 0 && !dev.is_null()).then_some(HwDevice(dev))
+    }
+}
+
+/// Which codecs are worth a hardware decoder (MPEG-2 and older are cheap in software on anything).
+pub fn hw_worth_it(id: codec::Id) -> bool {
+    use codec::Id::*;
+    matches!(id, H264 | HEVC | VC1 | WMV3 | VP9 | AV1)
+}
+
+extern "C" fn pick_hw(_ctx: *mut AVCodecContext, fmts: *const AVPixelFormat) -> AVPixelFormat {
+    // SAFETY: `fmts` is a list ended by AV_PIX_FMT_NONE, as the get_format contract says.
+    unsafe {
+        let first = fmts;
+        let mut p = fmts;
+        while *p != AVPixelFormat::AV_PIX_FMT_NONE {
+            if *p == HW_PIX {
+                return *p;
+            }
+            p = p.add(1);
+        }
+        // This picture isn't one the graphics hardware takes: the software path.
+        p = first;
+        while *p != AVPixelFormat::AV_PIX_FMT_NONE {
+            let d = av_pix_fmt_desc_get(*p);
+            if !d.is_null() && (*d).flags & AV_PIX_FMT_FLAG_HWACCEL as u64 == 0 {
+                return *p;
+            }
+            p = p.add(1);
+        }
+        *first
+    }
+}
+
+/// Points a not yet opened decoder at the hardware device.
+pub fn use_hw(ctx: &mut codec::Context, dev: &Arc<HwDevice>) {
+    // SAFETY: the context is not open yet, so these fields may be set; av_buffer_ref adds a reference the codec
+    // context frees on its own.
+    unsafe {
+        let c = ctx.as_mut_ptr();
+        (*c).hw_device_ctx = av_buffer_ref(dev.0);
+        (*c).get_format = Some(pick_hw);
+    }
+}
+
+/// Whether a decoded frame lives in graphics memory.
+pub fn is_hw_frame(f: &frame::Video) -> bool {
+    // SAFETY: reads one field of a live frame.
+    unsafe { !(*f.as_ptr()).hw_frames_ctx.is_null() }
+}
+
+/// Copies a hardware frame to ordinary memory.
+pub fn hw_download(f: &frame::Video) -> Option<frame::Video> {
+    let mut sw = frame::Video::empty();
+    // SAFETY: both frames are live; the transfer allocates sw's buffers.
+    unsafe {
+        if av_hwframe_transfer_data(sw.as_mut_ptr(), f.as_ptr(), 0) < 0 {
+            return None;
+        }
+        av_frame_copy_props(sw.as_mut_ptr(), f.as_ptr());
+        // The graphics card's surfaces can be taller than the picture.
+        (*sw.as_mut_ptr()).width = (*f.as_ptr()).width;
+        (*sw.as_mut_ptr()).height = (*f.as_ptr()).height;
+    }
+    Some(sw)
+}
+
+/// Tells a scaler the picture's colour space and range, so HD pictures aren't drawn with SD's colours.
+pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &frame::Video) {
+    // SAFETY: the scaler and frame are live; sws_getCoefficients returns a static table.
+    unsafe {
+        let src = f.as_ptr();
+        let space = match (*src).colorspace {
+            AVColorSpace::AVCOL_SPC_BT709 => SWS_CS_ITU709,
+            AVColorSpace::AVCOL_SPC_BT2020_NCL | AVColorSpace::AVCOL_SPC_BT2020_CL => SWS_CS_BT2020,
+            AVColorSpace::AVCOL_SPC_SMPTE170M | AVColorSpace::AVCOL_SPC_BT470BG => SWS_CS_ITU601,
+            _ if (*src).height >= 720 => SWS_CS_ITU709,
+            _ => SWS_CS_ITU601,
+        };
+        let full = (*src).color_range == AVColorRange::AVCOL_RANGE_JPEG;
+        let coeffs = sws_getCoefficients(space as c_int);
+        let dst = sws_getCoefficients(SWS_CS_DEFAULT as c_int);
+        let (mut a, mut b, mut c, mut d, mut e, mut g): (*mut c_int, c_int, *mut c_int, c_int, c_int, c_int) =
+            (ptr::null_mut(), 0, ptr::null_mut(), 0, 0, 0);
+        // Keep the brightness, contrast and saturation the scaler already has.
+        sws_getColorspaceDetails(sws.as_mut_ptr(), &mut a, &mut b, &mut c, &mut d, &mut e, &mut g, &mut 0);
+        sws_setColorspaceDetails(sws.as_mut_ptr(), coeffs, full as c_int, dst, 1, 0, 1 << 16, 1 << 16);
+    }
+}
+
+/// One piece of a decoded subtitle.
+pub enum SubRect {
+    Text(String),
+    Ass(String),
+    Bitmap { x: i32, y: i32, w: u32, h: u32, rgba: Vec<u8>, forced: bool },
+}
+
+/// What a decoded subtitle holds.
+pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
+    let mut out = Vec::new();
+    // SAFETY: rects/num_rects describe an array of valid AVSubtitleRect pointers owned by the subtitle; bitmap data and
+    // palette pointers are checked and read within w*h and 256 colours.
+    unsafe {
+        let s = sub.as_ptr();
+        for i in 0..(*s).num_rects as usize {
+            let rc = *(*s).rects.add(i);
+            let forced = (*rc).flags & AV_SUBTITLE_FLAG_FORCED as c_int != 0;
+            match (*rc).type_ {
+                AVSubtitleType::SUBTITLE_ASS if !(*rc).ass.is_null() => {
+                    out.push((SubRect::Ass(CStr::from_ptr((*rc).ass).to_string_lossy().into_owned()), forced));
+                }
+                AVSubtitleType::SUBTITLE_TEXT if !(*rc).text.is_null() => {
+                    out.push((SubRect::Text(CStr::from_ptr((*rc).text).to_string_lossy().into_owned()), forced));
+                }
+                AVSubtitleType::SUBTITLE_BITMAP if (*rc).w > 0 && (*rc).h > 0 && !(*rc).data[0].is_null() && !(*rc).data[1].is_null() => {
+                    let (w, h) = ((*rc).w as usize, (*rc).h as usize);
+                    let pal = (*rc).data[1] as *const u32;
+                    let mut rgba = Vec::with_capacity(w * h * 4);
+                    for y in 0..h {
+                        let row = (*rc).data[0].add(y * (*rc).linesize[0] as usize);
+                        for x in 0..w {
+                            // Palette entries are BGRA in a native u32.
+                            let c = *pal.add(*row.add(x) as usize);
+                            let [b, g, r, a] = c.to_le_bytes();
+                            rgba.extend_from_slice(&[r, g, b, a]);
+                        }
+                    }
+                    out.push((SubRect::Bitmap { x: (*rc).x, y: (*rc).y, w: w as u32, h: h as u32, rgba, forced }, forced));
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// Seconds of a timestamp in a time base.
+pub fn seconds(ts: i64, tb: Rational) -> f64 {
+    ts as f64 * f64::from(tb.numerator()) / f64::from(tb.denominator().max(1))
+}

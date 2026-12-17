@@ -6,3 +6,4 @@ go.work.sum
 *.key
 .dev-modules
 *.syso
+/target

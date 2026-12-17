@@ -1,0 +1,30 @@
+[package]
+name = "wmp-media"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[features]
+default = ["device"]
+# Real sound output through the system's audio device. Without it (or in tests) only the null sink exists.
+device = ["dep:cpal"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling"] }
+libloading = "0.8"
+cpal = { version = "0.16", optional = true }
+
+[dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"

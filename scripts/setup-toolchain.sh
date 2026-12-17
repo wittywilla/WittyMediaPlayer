@@ -1,36 +1,39 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 WittyWilla and contributors
-# Gets everything WittyMediaPlayer's Windows build needs, for this user only: no
-# administrator rights, no accounts, nothing installed system-wide.
+# Builds the one native dependency WittyMediaPlayer's Windows build has: its own minimal FFmpeg
+# (and the encoders ripping uses), as shared libraries with MinGW-w64, for Rust's
+# x86_64-pc-windows-gnu target. Run it in an MSYS2 "MINGW64" shell:
 #
 #   bash scripts/setup-toolchain.sh
 #
-# Needs Git for Windows (for this shell) and Python 3. It takes about ten minutes
-# and 4 GB. Everything lands in WMP_TOOLCHAIN (default ~/.wittymediaplayer-toolchain);
-# delete that folder to remove it all.
+# Why the GNU target and not MSVC: FFmpeg is built with MinGW, and its import libraries
+# (libavcodec.dll.a) link straight into a GNU Rust build, with no second compiler and no
+# Visual Studio. The Rust side is `rustup target add x86_64-pc-windows-gnu`.
+#
+# Needs MSYS2 (https://www.msys2.org, preinstalled on GitHub's Windows runners) at C:\msys64.
+# The packages it needs it installs itself with pacman (gcc, make, cmake, ninja, nasm,
+# clang for bindgen). Everything it builds lands in WMP_TOOLCHAIN (default
+# ~/.wittymediaplayer-toolchain); delete that folder to remove it. It takes about ten minutes.
 set -euo pipefail
 
-QT_VERSION=6.10.3
 FFMPEG_VERSION=8.1
 FFMPEG_SHA256=b072aed6871998cce9b36e7774033105ca29e33632be5b6347f3206898e0756a
 ZLIB_VERSION=1.3.1
 ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
-NASM_VERSION=2.16.03
 OGG_SHA256=0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664
 VORBIS_SHA256=0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab
 OPUS_SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
 LAME_SHA256=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
-NASM_SHA256=3ee4782247bcb874378d02f7eab4e294a84d3d15f3f6ee2de2f47a46aa7226e6
 
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain}"
 mkdir -p "$T/downloads" "$T/src" "$T/tmp"
 # FFmpeg's configure can't use a temporary folder written with backslashes.
 export TMPDIR="$T/tmp"
 
-# Qt's mingw32-make (GNU Make 4.2.1) crashes at start (0xc0000005) when it's given SHELL=sh
-# and there's no SHELL in its environment, which is how GitHub's Windows machines run a step.
-# A shell started by a person exports one; this makes sure of it.
+# mingw32-make crashes at start (0xc0000005) when it's given SHELL=sh and there's no SHELL in its
+# environment, which is how GitHub's Windows machines run a step. A shell started by a person
+# exports one; this makes sure of it.
 export SHELL="${SHELL:-/usr/bin/sh}"
 mk() { mingw32-make "$@"; }
 
@@ -44,24 +47,14 @@ fetch() { # <url> <file> <sha256>
   fi
 }
 
-# Qt, its MinGW compiler, CMake and Ninja, from Qt's own servers.
-if [ ! -x "$T/qt/$QT_VERSION/mingw_64/bin/qsb.exe" ]; then
-  [ -x "$T/aqt-venv/Scripts/aqt" ] || { python -m venv "$T/aqt-venv"; "$T/aqt-venv/Scripts/python" -m pip install -q --disable-pip-version-check aqtinstall; }
-  A="$T/aqt-venv/Scripts/aqt"
-  "$A" install-qt windows desktop "$QT_VERSION" win64_mingw -O "$T/qt" -m qtmultimedia qtshadertools
-  "$A" install-tool windows desktop tools_mingw1310 -O "$T/qt"
-  "$A" install-tool windows desktop tools_cmake -O "$T/qt"
-  "$A" install-tool windows desktop tools_ninja -O "$T/qt"
-fi
-export PATH="$T/qt/Tools/mingw1310_64/bin:$PATH"
-
-# NASM assembles FFmpeg's fast paths.
-if [ ! -x "$T/nasm/nasm.exe" ]; then
-  fetch "https://www.nasm.us/pub/nasm/releasebuilds/$NASM_VERSION/win64/nasm-$NASM_VERSION-win64.zip" "nasm-$NASM_VERSION.zip" "$NASM_SHA256"
-  mkdir -p "$T/nasm"
-  unzip -qoj "$T/downloads/nasm-$NASM_VERSION.zip" "*/nasm.exe" -d "$T/nasm"
-fi
-export PATH="$T/nasm:$PATH"
+[ "${MSYSTEM:-}" = MINGW64 ] || { echo "Run this in an MSYS2 MINGW64 shell (set MSYSTEM=MINGW64)." >&2; exit 1; }
+# The compiler, GNU make, CMake, Ninja, NASM (assembles FFmpeg's fast paths) and clang (libclang,
+# which ffmpeg-sys-next's bindgen reads FFmpeg's headers with). Packages come from MSYS2's own
+# signed repository.
+pacman -S --needed --noconfirm --noprogressbar make diffutils patch tar xz unzip curl \
+  mingw-w64-x86_64-gcc mingw-w64-x86_64-make mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja \
+  mingw-w64-x86_64-nasm mingw-w64-x86_64-clang mingw-w64-x86_64-pkgconf >/dev/null
+export PATH="/mingw64/bin:$PATH"
 
 # zlib: Matroska files often compress their subtitle tracks with it.
 P="$T/ffmpeg-min"
@@ -81,7 +74,6 @@ VORBIS_VERSION=1.3.7
 OPUS_VERSION=1.5.2
 LAME_VERSION=3.100
 if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/lib/libvorbisenc.a" ]; then
-  export PATH="$T/qt/Tools/CMake_64/bin:$T/qt/Tools/Ninja:$PATH"
   fetch "https://downloads.xiph.org/releases/ogg/libogg-$OGG_VERSION.tar.gz" "libogg-$OGG_VERSION.tar.gz" "$OGG_SHA256"
   fetch "https://downloads.xiph.org/releases/vorbis/libvorbis-$VORBIS_VERSION.tar.gz" "libvorbis-$VORBIS_VERSION.tar.gz" "$VORBIS_SHA256"
   fetch "https://github.com/xiph/opus/releases/download/v$OPUS_VERSION/opus-$OPUS_VERSION.tar.gz" "opus-$OPUS_VERSION.tar.gz" "$OPUS_SHA256"
@@ -149,14 +141,13 @@ if [ ! -f "$P/bin/avcodec-62.dll" ] || [ ! -f "$P/.with-encoders" ]; then
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
     ./configure --prefix="$P" --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --x86asmexe=nasm \
       --enable-shared --disable-static --enable-version3 --enable-w32threads --disable-pthreads \
-      --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
+      --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter \
       --disable-everything --enable-zlib --enable-d3d11va --enable-dxva2 \
       --pkg-config="$T/pkgconfig-shim/pkg-config" --enable-libmp3lame --enable-libopus --enable-libvorbis \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
       --enable-decoder="$(list "$DEC")" --enable-demuxer="$(list "$DMX")" --enable-parser="$(list "$PAR")" \
       --enable-bsf="$(list "$BSF")" --enable-protocol=file \
       --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2 \
-      --enable-filter="$FILTERS" \
       --extra-cflags="-I$(cygpath -m "$P/include")" --extra-ldflags="-L$(cygpath -m "$P/lib") -static-libgcc" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
     # Windows can't carry FFmpeg's long lists of object files on a command line, so
@@ -172,11 +163,5 @@ if [ ! -f "$P/bin/avcodec-62.dll" ] || [ ! -f "$P/.with-encoders" ]; then
   grep -i "^License" "$T/ffmpeg-configure.log" || true
 fi
 
-# A general FFmpeg for making test clips only. It is never packaged.
-if [ ! -x "$T/test-ffmpeg/ffmpeg.exe" ]; then
-  fetch "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-n8.1-latest-win64-lgpl-8.1.zip" "test-ffmpeg.zip" skip
-  mkdir -p "$T/test-ffmpeg"
-  unzip -qoj "$T/downloads/test-ffmpeg.zip" "*/bin/ffmpeg.exe" "*/bin/ffprobe.exe" -d "$T/test-ffmpeg"
-fi
-
 echo "Toolchain ready in $T"
+echo "Build the player with:  FFMPEG_DIR=$(cygpath -m "$P") LIBCLANG_PATH=$(cygpath -m /mingw64/bin) cargo build --release --target x86_64-pc-windows-gnu"

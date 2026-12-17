@@ -1,0 +1,294 @@
+//! Test media, made here with the FFmpeg library itself: a tone and colour bars. Never real media.
+#![allow(dead_code, unsafe_code)]
+
+use ffmpeg_next as ffm;
+use ffm::format::{self, Pixel, Sample, sample::Type as SampleType};
+use ffm::{ChannelLayout, Dictionary, Rational, codec, encoder, frame, media};
+use std::path::Path;
+use std::time::{Duration, Instant};
+
+pub const WIDTH: u32 = 320;
+pub const HEIGHT: u32 = 240;
+
+pub fn init() {
+    wmp_media::init();
+}
+
+/// Waits (a test may poll) until the condition holds or the time is up.
+pub fn wait_until(timeout_ms: u64, mut cond: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + Duration::from_millis(timeout_ms);
+    while Instant::now() < end {
+        if cond() {
+            return true;
+        }
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    cond()
+}
+
+/// 16-bit stereo 44.1 kHz of two tones, `sectors` CD sectors long (2352 bytes each, 75 to the second).
+pub fn cd_tone(sectors: usize) -> Vec<u8> {
+    let frames = sectors * 588;
+    let mut out = Vec::with_capacity(frames * 4);
+    for i in 0..frames {
+        let t = i as f64 / 44100.0;
+        let l = (12000.0 * (2.0 * std::f64::consts::PI * 440.0 * t).sin()) as i16;
+        let r = (12000.0 * (2.0 * std::f64::consts::PI * 660.0 * t).sin()) as i16;
+        out.extend_from_slice(&l.to_le_bytes());
+        out.extend_from_slice(&r.to_le_bytes());
+    }
+    out
+}
+
+/// A 1x1 PNG, as a stand-in for cover art.
+pub fn small_png() -> Vec<u8> {
+    vec![
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00,
+        0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D,
+        0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+    ]
+}
+
+fn bars(f: &mut frame::Video, n: u32) {
+    let (w, h) = (f.width() as usize, f.height() as usize);
+    // Y 16..235, 8 bars, and a marker that moves so every frame differs.
+    let ys = [235u8, 210, 170, 145, 106, 81, 41, 16];
+    let us = [128u8, 16, 166, 54, 202, 90, 240, 128];
+    let vs = [128u8, 146, 16, 34, 222, 240, 110, 128];
+    let stride = f.stride(0);
+    let marker = (n as usize * 3) % w;
+    for y in 0..h {
+        for x in 0..w {
+            let b = x * 8 / w;
+            let mut v = ys[b];
+            if y < 8 && x.abs_diff(marker) < 6 {
+                v = 16;
+            }
+            f.data_mut(0)[y * stride + x] = v;
+        }
+    }
+    for p in 1..3 {
+        let stride = f.stride(p);
+        for y in 0..h / 2 {
+            for x in 0..w / 2 {
+                let b = x * 8 / (w / 2);
+                f.data_mut(p)[y * stride + x] = if p == 1 { us[b] } else { vs[b] };
+            }
+        }
+    }
+}
+
+fn tone(freq: f64, from: usize, n: usize) -> frame::Audio {
+    let mut a = frame::Audio::new(Sample::I16(SampleType::Packed), n, ChannelLayout::STEREO);
+    a.set_rate(48000);
+    let data = a.data_mut(0);
+    for i in 0..n {
+        let t = (from + i) as f64 / 48000.0;
+        let v = (10000.0 * (2.0 * std::f64::consts::PI * freq * t).sin()) as i16;
+        data[i * 4..i * 4 + 2].copy_from_slice(&v.to_le_bytes());
+        data[i * 4 + 2..i * 4 + 4].copy_from_slice(&v.to_le_bytes());
+    }
+    a
+}
+
+/// A five second clip in a Matroska file: mpeg4 colour bars at 320x240, English and French tones, and one subtitle
+/// track saying "Hello from the file".
+pub fn make_clip(path: &Path, seconds: u32) {
+    init();
+    let mut out = format::output(path).expect("output");
+    let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
+
+    // video
+    let vcodec = encoder::find(codec::Id::MPEG4).expect("mpeg4 encoder");
+    let mut venc = codec::context::Context::new_with_codec(vcodec).encoder().video().unwrap();
+    venc.set_width(WIDTH);
+    venc.set_height(HEIGHT);
+    venc.set_format(Pixel::YUV420P);
+    venc.set_time_base(Rational(1, 25));
+    venc.set_frame_rate(Some(Rational(25, 1)));
+    venc.set_bit_rate(400_000);
+    venc.set_gop(25);
+    if global {
+        venc.set_flags(codec::Flags::GLOBAL_HEADER);
+    }
+    let mut venc = venc.open_as(vcodec).expect("open mpeg4");
+    let vidx = {
+        let mut st = out.add_stream(vcodec).unwrap();
+        st.set_parameters(&venc);
+        st.index()
+    };
+
+    // two audio tracks
+    let acodec = encoder::find(codec::Id::PCM_S16LE).expect("pcm");
+    let mut aidx = Vec::new();
+    let mut aencs = Vec::new();
+    for lang in ["eng", "fra"] {
+        let mut e = codec::context::Context::new_with_codec(acodec).encoder().audio().unwrap();
+        e.set_rate(48000);
+        e.set_format(Sample::I16(SampleType::Packed));
+        e.set_channel_layout(ChannelLayout::STEREO);
+        e.set_time_base(Rational(1, 48000));
+        if global {
+            e.set_flags(codec::Flags::GLOBAL_HEADER);
+        }
+        let e = e.open_as(acodec).expect("open pcm");
+        let mut st = out.add_stream(acodec).unwrap();
+        st.set_parameters(&e);
+        let mut md = Dictionary::new();
+        md.set("language", lang);
+        st.set_metadata(md);
+        aidx.push(st.index());
+        aencs.push(e);
+    }
+
+    // subtitles
+    let sidx = {
+        let mut params = codec::Parameters::new();
+        params.set_medium(media::Type::Subtitle);
+        params.set_id(codec::Id::SUBRIP);
+        let mut st = out.add_stream(encoder::find(codec::Id::SUBRIP).unwrap_or(vcodec)).unwrap();
+        st.set_parameters(params);
+        let mut md = Dictionary::new();
+        md.set("language", "eng");
+        st.set_metadata(md);
+        st.index()
+    };
+
+    let mut md = Dictionary::new();
+    md.set("title", "A Test Clip");
+    out.set_metadata(md);
+    out.write_header().expect("header");
+    let tbs: Vec<Rational> = (0..out.nb_streams() as usize).map(|i| out.stream(i).unwrap().time_base()).collect();
+
+    // the subtitle: from 0.5 s for 4 s
+    let mut pkt = codec::packet::Packet::copy(b"Hello from the file");
+    let stb = tbs[sidx];
+    let per_s = f64::from(stb.denominator()) / f64::from(stb.numerator());
+    pkt.set_stream(sidx);
+    pkt.set_pts(Some((0.5 * per_s) as i64));
+    pkt.set_dts(Some((0.5 * per_s) as i64));
+    pkt.set_duration((4.0 * per_s) as i64);
+    pkt.write_interleaved(&mut out).expect("subtitle");
+
+    let frames = seconds * 25;
+    let mut audio_pos = 0usize;
+    let mut packet = codec::packet::Packet::empty();
+    let mut vf = frame::Video::new(Pixel::YUV420P, WIDTH, HEIGHT);
+    for n in 0..frames {
+        bars(&mut vf, n);
+        vf.set_pts(Some(n as i64));
+        venc.send_frame(&vf).unwrap();
+        while venc.receive_packet(&mut packet).is_ok() {
+            packet.set_stream(vidx);
+            packet.rescale_ts(Rational(1, 25), tbs[vidx]);
+            packet.write_interleaved(&mut out).unwrap();
+        }
+        for (k, enc) in aencs.iter_mut().enumerate() {
+            let mut a = tone(if k == 0 { 440.0 } else { 880.0 }, audio_pos, 1920);
+            a.set_pts(Some(audio_pos as i64));
+            enc.send_frame(&a).unwrap();
+            while enc.receive_packet(&mut packet).is_ok() {
+                packet.set_stream(aidx[k]);
+                packet.rescale_ts(Rational(1, 48000), tbs[aidx[k]]);
+                packet.write_interleaved(&mut out).unwrap();
+            }
+        }
+        audio_pos += 1920;
+    }
+    venc.send_eof().unwrap();
+    while venc.receive_packet(&mut packet).is_ok() {
+        packet.set_stream(vidx);
+        packet.rescale_ts(Rational(1, 25), tbs[vidx]);
+        packet.write_interleaved(&mut out).unwrap();
+    }
+    for (k, enc) in aencs.iter_mut().enumerate() {
+        enc.send_eof().unwrap();
+        while enc.receive_packet(&mut packet).is_ok() {
+            packet.set_stream(aidx[k]);
+            packet.rescale_ts(Rational(1, 48000), tbs[aidx[k]]);
+            packet.write_interleaved(&mut out).unwrap();
+        }
+    }
+    out.write_trailer().unwrap();
+}
+
+/// What a file's audio decodes to: 16-bit stereo at 44.1 kHz.
+pub fn decode_pcm(path: &Path) -> Vec<u8> {
+    init();
+    let mut input = format::input(&path).expect("open");
+    let idx = input.streams().best(media::Type::Audio).expect("audio").index();
+    let params = input.stream(idx).unwrap().parameters();
+    let mut dec = codec::context::Context::from_parameters(params).unwrap().decoder().audio().unwrap();
+    let mut swr: Option<ffm::software::resampling::Context> = None;
+    let mut out = Vec::new();
+    let mut take = |dec: &mut ffm::decoder::Audio, swr: &mut Option<ffm::software::resampling::Context>, out: &mut Vec<u8>| {
+        let mut f = frame::Audio::empty();
+        while dec.receive_frame(&mut f).is_ok() {
+            if swr.is_none() {
+                let layout = if f.channel_layout().is_empty() { ChannelLayout::default(f.channels() as i32) } else { f.channel_layout() };
+                *swr = ffm::software::resampling::Context::get(f.format(), layout, f.rate(), Sample::I16(SampleType::Packed), ChannelLayout::STEREO, 44100).ok();
+            }
+            let mut o = frame::Audio::empty();
+            if swr.as_mut().unwrap().run(&f, &mut o).is_ok() {
+                out.extend_from_slice(&o.data(0)[..o.samples() * 4]);
+            }
+        }
+    };
+    for (s, p) in input.packets() {
+        if s.index() == idx {
+            let _ = dec.send_packet(&p);
+            take(&mut dec, &mut swr, &mut out);
+        }
+    }
+    let _ = dec.send_eof();
+    take(&mut dec, &mut swr, &mut out);
+    out
+}
+
+/// Everything about a file the tests ask: duration (s), start (s), tags from the file and its streams, whether it
+/// has an attached picture.
+pub struct Described {
+    pub duration: f64,
+    pub start: f64,
+    pub tags: String,
+    pub has_picture: bool,
+}
+
+pub fn describe(path: &Path) -> Described {
+    init();
+    let input = format::input(&path).expect("open");
+    let mut tags = String::new();
+    for (k, v) in input.metadata().iter() {
+        tags.push_str(&format!("{k}={v}\n"));
+    }
+    let mut has_picture = false;
+    for st in input.streams() {
+        for (k, v) in st.metadata().iter() {
+            tags.push_str(&format!("{k}={v}\n"));
+        }
+        if st.disposition().contains(format::stream::Disposition::ATTACHED_PIC) {
+            has_picture = true;
+        }
+    }
+    let start = unsafe { (*input.as_ptr()).start_time };
+    Described {
+        duration: input.duration() as f64 / 1e6,
+        start: if start == ffm::ffi::AV_NOPTS_VALUE { 0.0 } else { start as f64 / 1e6 },
+        tags,
+        has_picture,
+    }
+}
+
+/// How alike two stretches of 16-bit stereo are (1.0 is the same wave), using the left channel.
+pub fn likeness(a: &[u8], b: &[u8]) -> f64 {
+    let n = a.len().min(b.len()) / 4;
+    let (mut ab, mut aa, mut bb) = (0f64, 0f64, 0f64);
+    for i in 0..n {
+        let x = i16::from_le_bytes([a[i * 4], a[i * 4 + 1]]) as f64;
+        let y = i16::from_le_bytes([b[i * 4], b[i * 4 + 1]]) as f64;
+        ab += x * y;
+        aa += x * x;
+        bb += y * y;
+    }
+    if aa == 0.0 || bb == 0.0 { 0.0 } else { ab / (aa.sqrt() * bb.sqrt()) }
+}

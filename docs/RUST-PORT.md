@@ -1,0 +1,64 @@
+# WittyMediaPlayer in Rust (0.10.0-alpha)
+
+WittyMediaPlayer was a Qt 6 window in C++ (`src/`, about 16,000 lines) and a Go helper and updater (`engine/`, about
+7,000 lines). For 0.10.0 it is one Cargo workspace in Rust, with no Qt, no C++, no CMake and no Go. Nothing the old
+player did is missing; how it looks may change. The parity list is the `## WittyMediaPlayer` section of
+WittyMediaServer's `docs/plans/parity/discs-player.md` (rows MPL-001 to MPL-100), with a Rust test for each row.
+
+## The crates
+
+| Crate | What it is | Was |
+|---|---|---|
+| `wittymediaplayer` | The window and the command line (`--drives`, `--image`, `--cd-image`, `--cd-rip`, `--cd-stream`, `--version`) | `src/ui`, `src/sdui`, `src/main.cpp`, `engine/main.go` (flags) |
+| `wmp-core` | What the window knows without drawing: settings, recent list, themes and import, keys, menus, control bar, remote, subtitles, disc memory and guide, extent reader, rip names, CD formats | `src/ui/theme.cpp`, `src/disc`, `src/media/extentreader.cpp`, parts of `src/ui` and `src/cd` |
+| `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying, downloaded module versions | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
+| `wmp-media` | Playback (FFmpeg, audio out, libVLC), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
+| `wmp-visual` | The visualizer: seventeen effects, spectrum, flash limiter | `src/visual`, WittyVisualizer's player part |
+| `wmp-updater` | `wittymediaplayer-updater`: the only program with network code | `engine/cmd/wittymediaplayer-updater`, `engine/internal/cdlookup` |
+| `wmp-uninstall` | `wittymediaplayer-uninstall` | `engine/cmd/wittymediaplayer-uninstall`, `engine/internal/uninstall` |
+
+## Decisions
+
+Each was made without waiting, as the owner asks; each can change.
+
+1. **The window is built on WittyMediaClient's crates** (`witty-shell`, `witty-scene`, `witty-paint`, `witty-text`,
+   `witty-page`), pinned by commit. *Why:* the player then looks and behaves like the client on every platform, and
+   its SDUI pages are laid out by the same WittyScreens code as the client's. Qt goes.
+2. **No helper process** (refines the shared plan's decision 4). The built-in disc engines (`witty-dvd`,
+   `witty-bluray`, `witty-cd`, on WittyDisc's `witty-isofs` and `witty-disc-session`) are linked in. Every disc call
+   runs on a worker thread under `catch_unwind` with a time limit (`wmp_engine::guard`). A panic or a call that hangs
+   is reported as "This disc may be damaged" and the window keeps going, which is what MPL-089 asked of the helper.
+   *Why:* the Go helper existed because Go couldn't be linked into a Qt app; Rust engines are memory-safe, and one
+   process is lighter on a small machine.
+3. **A downloaded newer module version still runs as its own process** (`wmp_engine::modhost`), sandboxed on Windows
+   with a job object and given a small environment elsewhere, over the module protocol. *Why:* code fetched later
+   must not share the window's memory, and the built-in copy must always work if it fails.
+4. **`--helper` and `--watch-stdin` are gone; the other engine flags move to the `wittymediaplayer` program.**
+   `--drives`, `--image`, `--cd-image`, `--cd-rip`, `--cd-stream` and `--version` work as before. A copy started
+   from the window runs on a thread and stops through a cancel flag instead of a closed stdin. *Why:* there is no
+   helper to start; the flags stay for scripts and tests.
+5. **Decoding is FFmpeg through `ffmpeg-next`** (only `avcodec`, `avformat`, `swresample`, `swscale`), opened with a
+   protocol whitelist of `file` and the player's own byte reader, so nothing can reach the network even with a
+   system FFmpeg. Release builds use the minimal FFmpeg from `scripts/setup-toolchain*.sh` (`--disable-network`, no
+   libbluray, libdvdread or libdvdnav), which `scripts/check-package*.sh` checks. Hardware decoding: VideoToolbox,
+   D3D11VA, VA-API where present, with software otherwise. *Why:* the same promises as before, MPL-093 and MPL-097.
+   The client's `witty-player` (libmpv, AVPlayer) can't read a disc's byte extents or hand samples to the
+   visualizer and the encoders, so the player keeps its own playback.
+6. **Sound goes out through `cpal`**; tests use a null sink and never open a sound device.
+7. **The visualizer draws with wgpu** (WittyVisualizer's GLSL through naga) with a processor fallback, and stops
+   entirely while it is hidden.
+8. **Network code lives only in `wittymediaplayer-updater`** (`ureq` with rustls): GitHub for module updates,
+   MusicBrainz and the Cover Art Archive for CD names. The window starts it when a button says so. Tests check that
+   no other crate has network crates or `std::net`.
+9. **Packages for Windows (MSI and portable ZIP), Linux (AppImage) and, new, macOS (a .app in a .dmg)** are built in CI.
+
+## Windows handoff
+
+What a Windows machine has to check, because this port was written on a Mac:
+
+- Build: `bash scripts/setup-toolchain.sh` then `bash scripts/build-windows.sh` (FFmpeg, then `cargo build --release`).
+- `cargo test --workspace` on Windows runs the `#[cfg(windows)]` tests: drive letters, raw CD reads, free space, the
+  uninstaller's registry, shortcuts and other accounts, the module sandbox's job object.
+- D3D11VA hardware decoding on a real graphics card.
+- The MSI (`packaging/windows`) and the portable ZIP's uninstaller (`scripts/test/check-msi.ps1`, `uninstall-portable.ps1`).
+- A real disc in a real drive has never been played or copied by the Rust player.

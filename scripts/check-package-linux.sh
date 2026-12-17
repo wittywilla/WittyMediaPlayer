@@ -9,7 +9,7 @@ set -euo pipefail
 APP="$1"
 fail=0
 say() { echo "check-package-linux: $*" >&2; fail=1; }
-elves() { find "$APP/usr/bin" "$APP/usr/lib" "$APP/usr/plugins" -type f \( -name '*.so*' -o -perm -u+x \) 2>/dev/null; }
+elves() { find "$APP/usr/bin" "$APP/usr/lib" -type f \( -name '*.so*' -o -perm -u+x \) 2>/dev/null; }
 
 # Nothing may carry or load a disc-decryption library or a key database.
 for pattern in libdvdcss dvdcss libaacs libbdplus libmmbd KEYDB keydb.cfg libbluray libdvdread libdvdnav; do
@@ -23,30 +23,30 @@ for f in "$APP"/usr/lib/*; do
   esac
 done
 
-# Nothing may reach the network. Qt6Network comes only with Qt's sound library; the player
-# itself must not link to it, and Qt's network plugins stay out.
-if command -v readelf >/dev/null && readelf -d "$APP/usr/bin/WittyMediaPlayer" | grep -q "libQt6Network"; then
-  say "the player must not link to Qt6Network"
-fi
-for d in tls networkinformation multimedia; do [ ! -e "$APP/usr/plugins/$d" ] || say "Qt's $d plugins must not ship"; done
+# Nothing may reach the network, but the updater: FFmpeg has no network protocol, and the window
+# links to no TLS library.
 for f in "$APP"/usr/lib/libav*; do
   if grep -qa -- "http_protocol\|tcp_protocol\|tls_protocol" "$f"; then say "$(basename "$f") has network code"; fi
 done
 if grep -qa -- "--enable-network" "$APP"/usr/lib/libavformat.so*; then say "FFmpeg was built with its network code"; fi
+if command -v readelf >/dev/null; then
+  if readelf -d "$APP/usr/bin/wittymediaplayer" | grep -Eq "libssl|libcrypto|libcurl|libgnutls"; then say "the window must not link to a network library"; fi
+fi
 # Copying CDs needs every encoder the screen offers.
 for enc in libmp3lame libopus libvorbis; do
   grep -qa -- "$enc" "$APP"/usr/lib/libavcodec.so* || say "FFmpeg was built without $enc"
 done
 # FFmpeg must be the LGPL build.
 if grep -qa -- "--enable-gpl\|--enable-nonfree" "$APP"/usr/lib/libavcodec.so*; then say "FFmpeg must not be built with GPL or non-free parts"; fi
+# No Qt, no Go: this is a Rust program.
+for f in "$APP"/usr/lib/libQt*; do [ ! -e "$f" ] || say "$(basename "$f") must not ship"; done
 
-# The programs: the window, and its two helpers where it looks for them.
-for f in AppRun usr/bin/WittyMediaPlayer usr/bin/bin/wittymediaplayer-engine usr/bin/bin/wittymediaplayer-updater; do
+# The programs: the window, and the updater where it looks for it.
+for f in AppRun usr/bin/wittymediaplayer usr/bin/bin/wittymediaplayer-updater; do
   [ -x "$APP/$f" ] || say "$f is missing or can't run"
 done
 got_bin="$(cd "$APP/usr/bin/bin" && ls -1 | LC_ALL=C sort)"
-[ "$got_bin" = "wittymediaplayer-engine
-wittymediaplayer-updater" ] || say "usr/bin/bin has these: $got_bin"
+[ "$got_bin" = "wittymediaplayer-updater" ] || say "usr/bin/bin has these: $got_bin"
 
 # The menu entry, its icon and its description.
 APP_ID=com.wittywilla.WittyMediaPlayer
