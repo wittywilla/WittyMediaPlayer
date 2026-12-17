@@ -14,10 +14,14 @@ pub const SKIP_BYTES: u64 = 32 * 1024;
 /// This many skips in a row with the file gone means the disc has been taken out.
 pub const GIVE_UP_AFTER: u32 = 4;
 
+/// The offset of a stretch the disc records as zeros (the engines say -1): nothing is read for it.
+pub const ZEROS: u64 = u64::MAX;
+
 /// A stretch of one of the files.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Extent {
     pub file: usize,
+    /// Where it starts in the file, or [`ZEROS`].
     pub offset: u64,
     pub length: u64,
 }
@@ -98,6 +102,17 @@ impl ExtentReader {
         }
     }
 
+    /// Says from another thread that the disc was taken out ([`ByteSource::disc_lost`]), once the reader is the
+    /// player's.
+    pub fn lost_handle(&self) -> Arc<AtomicBool> {
+        self.lost.clone()
+    }
+
+    /// How many blocks that wouldn't read were skipped, from another thread.
+    pub fn bad_handle(&self) -> Arc<AtomicU64> {
+        self.bad.clone()
+    }
+
     /// A handle that stops this reader from another thread.
     pub fn stop_handle(&self) -> StopHandle {
         self.stopped.clone()
@@ -120,6 +135,11 @@ impl ExtentReader {
     fn read_once(&mut self, buf: &mut [u8]) -> Option<usize> {
         let Some((k, within)) = self.locate(self.pos) else { return Some(0) };
         let e = self.extents[k];
+        if e.offset == ZEROS {
+            let take = (buf.len() as u64).min(e.length - within) as usize;
+            buf[..take].fill(0);
+            return Some(take);
+        }
         if e.file >= self.files.len() {
             return None;
         }

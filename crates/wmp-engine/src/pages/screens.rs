@@ -248,6 +248,18 @@ impl Builder {
                 ),
             ],
         ));
+        if let Some(java) = self.st().java.clone() {
+            let folder = if java.folder.is_empty() { "Not chosen: look for Java on this computer".to_string() } else { java.folder.clone() };
+            self.add(list(
+                "java",
+                "Java, for Blu-ray menus that are programs",
+                vec![item("java-folder", "Java's folder", &folder, "Choose…", "folder", Some(command("app.java.folder", "", None)))],
+            ));
+            if !java.status.is_empty() {
+                let n = notice("java-status", "info", "", &java.status);
+                self.add(n);
+            }
+        }
         self.add(dock("dock", &["select", "back"], vec![]));
     }
 

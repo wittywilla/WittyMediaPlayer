@@ -3,6 +3,7 @@
 
 mod app;
 mod cd;
+mod bdj;
 mod chrome;
 mod cli;
 mod dialogs;
@@ -12,6 +13,7 @@ mod keys;
 mod look;
 mod pages;
 mod playback;
+mod thumbs;
 
 #[cfg(test)]
 mod tests;

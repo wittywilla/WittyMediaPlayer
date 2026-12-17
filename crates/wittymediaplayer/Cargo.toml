@@ -22,10 +22,13 @@ witty-screens = { workspace = true, features = ["scene"] }
 ctrlc = "3"
 rfd = "0.18.0"
 wmp-visual.workspace = true
+png = "0.18"
 
 [dev-dependencies]
 tempfile.workspace = true
 wmp-engine = { workspace = true, features = ["testing"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "fdc66d9752c83673ba1140084c71e1fd3f2e0f9a", features = ["testkit"] }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "ad13e6e4e9581359b2c0f78c820dc1fbe31d2b8a", features = ["synth"] }
 
 [lints]
 workspace = true

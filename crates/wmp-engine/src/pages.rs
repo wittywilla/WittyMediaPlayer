@@ -153,9 +153,21 @@ pub struct State {
     pub forced_subs: bool,
     /// The visualizer is on.
     pub visualizer: bool,
+    /// Where Java is, for a Blu-ray's Java menus. `None` leaves the choice off the Settings page.
+    pub java: Option<Java>,
     /// Theme import is offered.
     #[serde(rename = "themeImport")]
     pub theme_import: bool,
+}
+
+/// What the Settings page says of Java, which runs a Blu-ray's menus that are programs.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Java {
+    /// The folder the viewer chose, empty to look for Java.
+    pub folder: String,
+    /// What was found there, or why nothing was.
+    pub status: String,
 }
 
 /// Something opened lately.
@@ -268,6 +280,7 @@ pub const ACTIONS: &[&str] = &[
     "app.forget",
     "app.vlc.set",
     "app.vlc.folder",
+    "app.java.folder",
     "app.modules.check",
     "app.modules.install",
     "app.modules.back",

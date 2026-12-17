@@ -11,7 +11,6 @@ use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use serde_json::json;
 use witty_page::Space;
 use witty_paint::{Pictures, Video};
 use witty_scene::{Access, Action, Direction, NodeId, Paint, Rect, Rgba, Role, Scene};
@@ -28,7 +27,9 @@ use wmp_media::{AudioOutput, Event as Media, NullSink};
 use wmp_visual::{ControlKey, FnSource, Visualizer};
 
 use crate::chrome::{self, APP_MENU_CLOSE, APP_MESSAGE_OK, BarView, CONTROLS_H, MENU_H, Ui};
+use crate::disc::Disc;
 use crate::look::Look;
+use crate::thumbs::Thumbs;
 use crate::pages::{Command, Pages, not_yet, page_of};
 use crate::playback::Playback;
 use crate::{dialogs, iconpic, keys as shell_keys};
@@ -76,16 +77,26 @@ const CONTROLS_STAY: Duration = Duration::from_secs(3);
 
 pub struct Player {
     pub(crate) settings: Settings,
-    settings_path: Option<PathBuf>,
+    pub(crate) settings_path: Option<PathBuf>,
     pub(crate) look: Look,
     pub(crate) pictures: Pictures,
     pub(crate) engine: Engine,
     pub(crate) pages: Pages,
     pub(crate) pb: Playback,
+    pub(crate) waker: Waker,
+    pub(crate) disc: Option<Disc>,
+    pub(crate) thumbs: Thumbs,
+    /// The chapter under the pointer on the seek bar, and where along it.
+    pub(crate) hover_chapter: Option<(usize, f32)>,
+    /// Pages opened over the film: how many pages are behind the first, and whether the film was playing.
+    pub(crate) resume: Option<(usize, bool)>,
+    pub(crate) focus_want: Option<NodeId>,
+    pub(crate) art_fetched: usize,
+    pub(crate) java_found: bool,
     pub(crate) screen: Screen,
     viewport: Option<Viewport>,
     menu_open: Option<usize>,
-    drives: Vec<menus::Drive>,
+    pub(crate) drives: Vec<menus::Drive>,
     message: Option<Message>,
     status: String,
     notice: Option<(String, Instant)>,
@@ -95,17 +106,13 @@ pub struct Player {
     /// What the shell is to be asked: set by [`Player::set_fullscreen`], read by `flush`.
     fullscreen_asked: Option<bool>,
     controls_until: Option<Instant>,
-    tick_at: Option<Instant>,
+    pub(crate) tick_at: Option<Instant>,
     focused: Option<NodeId>,
     viz: Option<Visualizer>,
     viz_due: Option<Instant>,
-    title: String,
+    pub(crate) title: String,
     /// The scene on the screen has the film's picture in it.
     picture_known: bool,
-}
-
-fn first_word_lower(s: &str) -> String {
-    s.chars().take(2).collect::<String>().to_lowercase()
 }
 
 impl Player {
@@ -153,6 +160,14 @@ impl Player {
             engine,
             pages: Pages::default(),
             pb,
+            thumbs: Thumbs::new(waker.clone()),
+            waker: waker.clone(),
+            disc: None,
+            hover_chapter: None,
+            resume: None,
+            focus_want: None,
+            art_fetched: 0,
+            java_found: false,
             screen: Screen::Pages,
             viewport: None,
             menu_open: None,
@@ -172,6 +187,7 @@ impl Player {
             picture_known: false,
         };
         player.refresh_drives();
+        player.apply_java();
         player
     }
 
@@ -254,6 +270,9 @@ impl Player {
         // THE SPOT FOR `Ask::fullscreen(bool)`: when the shell has it, `if let Some(on) = self.fullscreen_asked.take()
         // { ask.fullscreen(on) }` goes here. Until then the window only remembers it.
         self.fullscreen_asked = None;
+        if let Some(id) = self.focus_want.take() {
+            ask.focus(id);
+        }
         ask.refresh();
     }
 
@@ -274,13 +293,8 @@ impl Player {
         if let Some(dir) = std::path::Path::new(path).parent() {
             self.settings.last_dir = dir.display().to_string();
         }
-        let locale = std::env::var("LANG").map(|l| first_word_lower(&l)).ok().filter(|l| l.len() == 2 && l != "c.").unwrap_or_else(|| "en".into());
-        let prefs = json!({
-            "menuLanguage": locale,
-            "audioLanguage": self.settings.audio_language.clone().unwrap_or_else(|| locale.clone()),
-            "subtitleLanguage": self.settings.subtitle_language,
-            "lowPower": std::thread::available_parallelism().map_or(true, |n| n.get() < 4),
-        });
+        let prefs = self.disc_prefs();
+        self.disc_close();
         self.pb.stop();
         self.status(menus::say::OPENING);
         match self.engine.open(path, &prefs) {
@@ -317,6 +331,8 @@ impl Player {
             return;
         }
         self.screen = Screen::Playing;
+        self.pages.home();
+        self.resume = None;
         self.title = menus::say::window_title(&self.pb.name);
         let words = menus::say::playing_file(&self.pb.name, self.pb.through_vlc);
         self.status(&words);
@@ -326,8 +342,10 @@ impl Player {
 
     /// Stops what plays and shows the start page.
     pub fn go_home(&mut self) {
-        self.pb.stop();
+        self.disc_close();
         self.engine.close();
+        self.pb.stop();
+        self.resume = None;
         self.viz_off();
         self.screen = Screen::Pages;
         self.pages.visualizer = false;
@@ -336,6 +354,48 @@ impl Player {
         self.tick_at = None;
         self.refresh_drives();
         self.leave_fullscreen();
+    }
+
+    pub(crate) fn set_window_title(&mut self, title: &str) {
+        self.title = title.to_string();
+    }
+
+    pub(crate) fn drive_paths(&self) -> Vec<String> {
+        self.drives.iter().map(|d| d.path.clone()).collect()
+    }
+
+    /// The position tick starts: the bar moves while something plays.
+    pub(crate) fn start_tick(&mut self) {
+        self.tick_at = Some(Instant::now() + TICK);
+        self.touch_controls();
+    }
+
+    /// Back at the film from a page of the disc.
+    pub(crate) fn leave_pages_for_film(&mut self) {
+        if self.disc.is_none() && !self.pb.has_media {
+            return;
+        }
+        self.screen = Screen::Playing;
+        self.pages.home();
+        self.resume = None;
+        self.pb.set_paused(false);
+        self.start_tick();
+    }
+
+    /// The tracks the menus and keys work from: the disc's, or the file's.
+    pub(crate) fn tracks(&self) -> menus::TrackState {
+        self.disc_track_state().unwrap_or_else(|| self.pb.track_state())
+    }
+
+    /// The control bar follows the player, and the disc.
+    pub(crate) fn sync_bar(&mut self) {
+        self.pb.sync_bar();
+        if self.disc.is_some() {
+            let tracks = self.tracks();
+            let m = menus::track_menus(&tracks);
+            self.pb.bar.set_has_tracks(m.has_audio_choice, m.has_subtitles);
+            self.disc_sync_bar();
+        }
     }
 
     pub(crate) fn refresh_drives(&mut self) {
@@ -427,8 +487,8 @@ impl Player {
 
     fn menu_state(&self) -> MenuState {
         MenuState {
-            tracks: self.pb.track_state(),
-            disc: None,
+            tracks: self.tracks(),
+            disc: self.disc_menu_state(),
             recent: self.settings.recent.clone(),
             drives: self.drives.clone(),
             obey_locks: self.settings.obey_locks,
@@ -474,6 +534,8 @@ impl Player {
             Menu::SeekForward => self.seek_by(10.0),
             Menu::VolumeUp => self.volume_by(5),
             Menu::VolumeDown => self.volume_by(-5),
+            Menu::SelectAudio(id) if self.disc.is_some() => self.disc_switch_audio(i64::from(id)),
+            Menu::SelectSubtitle { id, .. } if self.disc.is_some() => self.disc_switch_subtitle(i64::from(id)),
             Menu::SelectAudio(id) => self.pb.select_audio(id),
             Menu::SelectSubtitle { id, external } => self.pb.select_subtitle(id, external),
             Menu::ToggleObeyLocks => {
@@ -483,6 +545,7 @@ impl Player {
             Menu::ToggleForcedCaptions => {
                 self.settings.forced_subs = !self.settings.forced_subs;
                 self.save();
+                self.disc_forced_changed();
             }
             Menu::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
             Menu::ToggleVisualizer => self.toggle_visualizer(),
@@ -513,13 +576,20 @@ impl Player {
 
     pub(crate) fn show_page(&mut self, id: &str) {
         self.menu_open = None;
+        let from_film = self.screen == Screen::Playing && (self.pb.has_media || self.disc.is_some());
         if self.screen != Screen::Pages {
-            // Going to a page leaves the film: it keeps playing nowhere. Settings over a film pauses it.
+            // Going to a page leaves the film: a page over it pauses it, and Back brings it back.
+            self.resume = from_film.then(|| (0, self.pb.playing()));
             self.pb.set_paused(true);
         }
         self.screen = Screen::Pages;
         self.viz_off();
         self.pages.show(id);
+        if let Some(r) = self.resume.as_mut()
+            && r.0 == 0
+        {
+            r.0 = self.pages.depth();
+        }
         if matches!(id, "settings" | "look" | "modules") {
             self.update_vlc_status();
         }
@@ -547,16 +617,22 @@ impl Player {
         if !self.pb.has_media {
             return;
         }
+        if self.disc_locked("pause") && !self.pb.paused() {
+            self.show_notice("This disc doesn't allow pausing here.");
+            return;
+        }
         let words = self.pb.toggle_pause();
-        self.pb.sync_bar();
+        self.sync_bar();
         self.show_notice(words);
         self.tick_at = self.pb.playing().then(|| Instant::now() + TICK);
     }
 
     fn seek_by(&mut self, delta: f64) {
-        if self.pb.has_media {
+        if self.disc.is_some() {
+            self.disc_seek_by(delta);
+        } else if self.pb.has_media {
             self.pb.seek_by(delta);
-            self.pb.sync_bar();
+            self.sync_bar();
         }
     }
 
@@ -584,7 +660,7 @@ impl Player {
 
     /// A: the next audio track.
     pub fn cycle_audio(&mut self) {
-        let state = self.pb.track_state();
+        let state = self.tracks();
         let menus = menus::track_menus(&state);
         match menus::cycle_audio(&menus, &state) {
             Cycle::Nothing => {}
@@ -599,7 +675,7 @@ impl Player {
 
     /// S: the next subtitle track, then off.
     pub fn cycle_subtitle(&mut self) {
-        let state = self.pb.track_state();
+        let state = self.tracks();
         let menus = menus::track_menus(&state);
         match menus::cycle_subtitle(&menus, &state) {
             Cycle::Nothing => {}
@@ -644,7 +720,14 @@ impl Player {
                 self.settings.clear_recent();
                 self.save();
             }
-            Command::Forget => self.not_yet("Forgetting a disc's main feature"),
+            Command::Forget => self.disc_forget_main(),
+            Command::JavaFolder => {
+                if let Some(folder) = dialogs::java_folder(&self.settings.java_folder) {
+                    self.settings.java_folder = folder.display().to_string();
+                    self.apply_java();
+                    self.save();
+                }
+            }
             Command::VlcSet(on) => {
                 self.settings.use_vlc = on;
                 if !on {
@@ -704,7 +787,7 @@ impl Player {
                 self.save();
                 self.pages.home();
             }
-            Command::Disc { op, params, .. } => match op.as_str() {
+            Command::Disc { op, item, params } => match op.as_str() {
                 "app.disc.locks" => {
                     self.settings.obey_locks = params["on"].as_bool().unwrap_or(true);
                     self.save();
@@ -712,8 +795,9 @@ impl Player {
                 "app.disc.forced" => {
                     self.settings.forced_subs = params["on"].as_bool().unwrap_or(true);
                     self.save();
+                    self.disc_forced_changed();
                 }
-                _ => self.not_yet("Choosing on a disc"),
+                other => self.disc_page_command(other, &item),
             },
             Command::Cd { .. } => self.not_yet("The CD screen"),
             Command::Remote { .. } => self.not_yet("WittyRemote"),
@@ -731,13 +815,15 @@ impl Player {
                 Focus::Message
             } else if on_pages {
                 Focus::StartPage
+            } else if self.disc_in_menu() {
+                Focus::DiscButton
             } else {
                 Focus::Picture
             },
             fullscreen: self.fullscreen,
-            disc_active: false,
-            in_menu: false,
-            popup_open: false,
+            disc_active: self.disc.is_some(),
+            in_menu: self.disc_in_menu(),
+            popup_open: self.disc_popup_open(),
             message_visible: self.message.is_some(),
             has_media: self.pb.has_media,
             duration_known: self.pb.duration() > 0.0,
@@ -777,9 +863,12 @@ impl Player {
             A::ToggleVisualizer | A::CdToggleVisuals | A::CdToggleEffects => self.toggle_visualizer(),
             A::Visualizer(k) => self.visualizer_key(k),
             A::SeekTenths(d) => {
-                if self.pb.has_media {
+                if self.disc.is_some() {
+                    let at = self.pb.duration() * f64::from(d) / 10.0;
+                    self.disc_seek_to(at, false);
+                } else if self.pb.has_media {
                     self.pb.seek_fraction(f64::from(d) / 10.0);
-                    self.pb.sync_bar();
+                    self.sync_bar();
                 }
             }
             A::OpenFile => self.pick_file(),
@@ -790,15 +879,15 @@ impl Player {
             A::Quit => ask.quit(),
             A::ShowRemote => self.show_remote(),
             // Keys of a disc and of the CD screen: those phases.
-            A::DiscMove(_)
-            | A::DiscPressSelected
-            | A::DiscBack
-            | A::DiscTogglePopup
-            | A::DiscTitleMenu
-            | A::NextChapter
-            | A::PrevChapter
-            | A::DiscDigit(_)
-            | A::CdNext
+            A::DiscMove(d) => self.disc_move(d),
+            A::DiscPressSelected => self.disc_press_selected(),
+            A::DiscBack => self.disc_back(),
+            A::DiscTogglePopup => self.disc_toggle_popup(),
+            A::DiscTitleMenu => self.disc_title_menu(),
+            A::NextChapter => self.disc_next_chapter(),
+            A::PrevChapter => self.disc_prev_chapter(),
+            A::DiscDigit(d) => self.disc_digit(d),
+            A::CdNext
             | A::CdPrevious => {}
         }
         true
@@ -830,6 +919,16 @@ impl Player {
             return true;
         }
         match self.screen {
+            Screen::Pages if self.resume.is_some_and(|(depth, _)| self.pages.depth() <= depth) => {
+                let playing = self.resume.take().is_some_and(|r| r.1);
+                self.screen = Screen::Playing;
+                self.pages.home();
+                if playing {
+                    self.pb.set_paused(false);
+                    self.start_tick();
+                }
+                true
+            }
             Screen::Pages => self.pages.back(),
             Screen::Playing | Screen::Visualizer | Screen::Cd => {
                 self.go_home();
@@ -871,7 +970,7 @@ impl Player {
         scene.background = Rgba([0, 0, 0, 255]);
         let controls = self.controls_shown();
         let area = self.area(viewport.size, controls);
-        self.pb.sync_bar();
+        self.sync_bar();
         let visual = self.screen == Screen::Visualizer;
         let mut ui = Ui { theme: &theme, finish: &finish, text };
 
@@ -902,7 +1001,10 @@ impl Player {
         let shape = picture.unwrap_or(area);
         // Subtitles.
         if !visual && self.pb.has_media {
-            let (track, _) = self.pb.current_subtitle();
+            let (track, _) = match &self.disc {
+                Some(d) => (d.title.as_ref().map_or(-1, |t| t.sub_n as i32), false),
+                None => self.pb.current_subtitle(),
+            };
             if track >= 0 || self.settings.forced_subs {
                 for (slot, cue) in self.pb.cues(track < 0).iter().enumerate() {
                     if let Some(image) = &cue.image {
@@ -921,7 +1023,10 @@ impl Player {
                 }
             }
         }
-        if self.pb.ended && picture.is_some() {
+        if self.disc.is_some() {
+            self.disc_scene(&mut ui, &mut scene, shape);
+        }
+        if self.pb.ended && picture.is_some() && self.disc.is_none() {
             chrome::centred(&mut ui, &mut scene, menus::say::FINISHED, area, 26.0);
         }
         if let Some((words, until)) = &self.notice
@@ -934,6 +1039,7 @@ impl Player {
             let pictures = &mut self.pictures;
             let view = BarView { model: &self.pb.bar, position: self.pb.position(), duration: self.pb.duration(), volume: self.pb.volume, muted: self.pb.muted };
             chrome::control_bar(&mut ui, &mut scene, &view, &mut |icon, colour| iconpic::ensure(pictures, icon, 48, colour));
+            self.disc_hover_scene(&mut ui, &mut scene);
         }
         scene.default_focus = Some(NodeId::of("ctl:play-pause"));
         scene
@@ -944,6 +1050,7 @@ impl Player {
         match self.screen {
             Screen::Pages | Screen::Cd => {
                 let space = self.space(viewport);
+                self.pages.disc = self.disc_page_state();
                 let Player { pages, engine, settings, look, .. } = self;
                 pages.scene(engine, settings, look, &space, before, text)
             }
@@ -1019,13 +1126,24 @@ impl App for Player {
         false
     }
 
-    fn hovered(&mut self, _scene: &Scene, _id: Option<NodeId>) -> bool {
+    fn hovered(&mut self, _scene: &Scene, id: Option<NodeId>) -> bool {
+        let mut changed = false;
         // The pointer over the picture brings the controls back in full screen.
         if self.fullscreen && !self.controls_shown() {
             self.touch_controls();
-            return true;
+            changed = true;
         }
-        false
+        if self.disc.is_some() {
+            // Over a menu's button selects it; over the seek bar names a chapter.
+            if let Some(n) = id.and_then(|id| self.disc_button_at(id)) {
+                self.disc_hover(n);
+                changed = true;
+            }
+            let slice = id.and_then(|id| (0..chrome::SEEK_SLICES).find(|i| NodeId::of(&format!("seek-slice-{i}")) == id));
+            let fraction = slice.map(|i| ((i as f32 + 0.5) / chrome::SEEK_SLICES as f32).clamp(0.0, 1.0));
+            changed |= self.disc_hover_seek(fraction);
+        }
+        changed
     }
 
     fn reveal(&self, scene: &mut Scene, id: NodeId) {
@@ -1106,6 +1224,8 @@ impl App for Player {
                     }
                 }
                 Media::TracksChanged | Media::FirstFrame | Media::Frame => {}
+                Media::Ended if self.disc.is_some() => self.disc_clip_ended(),
+                Media::Failed(why) if self.disc.is_some() => self.show_notice(&why),
                 Media::Ended => {
                     self.status(menus::say::FINISHED);
                     self.tick_at = None;
@@ -1119,6 +1239,9 @@ impl App for Player {
             }
         }
         let now = Instant::now();
+        if self.disc_wake(now) {
+            changed = true;
+        }
         if self.tick_at.is_some_and(|t| t <= now) {
             self.tick_at = self.pb.playing().then_some(now + TICK);
             changed = true;
@@ -1156,7 +1279,7 @@ impl App for Player {
     }
 
     fn alarm(&self) -> Option<Instant> {
-        [self.tick_at, self.notice.as_ref().map(|(_, t)| *t), self.controls_until, self.viz_due.filter(|_| self.screen == Screen::Visualizer)]
+        [self.tick_at, self.disc_alarm(), self.notice.as_ref().map(|(_, t)| *t), self.controls_until, self.viz_due.filter(|_| self.screen == Screen::Visualizer)]
             .into_iter()
             .flatten()
             .min()
@@ -1203,10 +1326,20 @@ impl Player {
                 Some(menus::ControlId::TitleMenu) => self.run(Menu::DiscTitleMenu),
                 None => log::debug!("no control called {item}"),
             },
+            "disc-press" => {
+                if let Ok(n) = item.parse::<i64>() {
+                    self.disc_press(n);
+                }
+            }
             "seek" => {
                 if let Ok(fraction) = item.parse::<f64>() {
-                    self.pb.seek_fraction(fraction);
-                    self.pb.sync_bar();
+                    if self.disc.is_some() {
+                        let d = self.disc.as_ref().map_or(0.0, Disc::title_duration);
+                        self.disc_seek_to(d * fraction.clamp(0.0, 1.0), false);
+                    } else {
+                        self.pb.seek_fraction(fraction);
+                    }
+                    self.sync_bar();
                 }
             }
             "volume" => {

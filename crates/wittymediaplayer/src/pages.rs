@@ -29,6 +29,7 @@ pub enum Command {
     Forget,
     VlcSet(bool),
     VlcFolder,
+    JavaFolder,
     ModulesCheck,
     ModulesAtStart(bool),
     ModulesInstall(String),
@@ -65,6 +66,7 @@ impl Command {
             "app.forget" => Command::Forget,
             "app.vlc.set" => Command::VlcSet(on()),
             "app.vlc.folder" => Command::VlcFolder,
+            "app.java.folder" => Command::JavaFolder,
             "app.modules.check" => Command::ModulesCheck,
             "app.modules.install" => Command::ModulesInstall(item_s),
             "app.modules.back" => Command::ModulesBack(item_s),
@@ -102,6 +104,10 @@ pub struct Pages {
     pub offers: BTreeMap<String, String>,
     pub first_run: bool,
     pub visualizer: bool,
+    /// The open disc, for the disc pages.
+    pub disc: Option<pages::Disc>,
+    /// What the Settings page says of Java.
+    pub java_status: String,
 }
 
 impl Default for Pages {
@@ -119,6 +125,8 @@ impl Default for Pages {
             offers: BTreeMap::new(),
             first_run: false,
             visualizer: false,
+            disc: None,
+            java_status: String::new(),
         }
     }
 }
@@ -159,6 +167,11 @@ impl Pages {
 
     pub fn can_go_back(&self) -> bool {
         self.current != PAGE_START
+    }
+
+    /// How many pages are behind this one.
+    pub fn depth(&self) -> usize {
+        self.trail.len()
     }
 
     /// The start page, with nothing behind it.
@@ -233,6 +246,8 @@ impl Pages {
             obey_locks: settings.obey_locks,
             forced_subs: settings.forced_subs,
             visualizer: self.visualizer,
+            disc: self.disc.clone(),
+            java: Some(pages::Java { folder: settings.java_folder.clone(), status: self.java_status.clone() }),
             theme_import: true,
             ..pages::State::default()
         }

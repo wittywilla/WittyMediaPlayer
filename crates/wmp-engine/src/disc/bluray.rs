@@ -1,17 +1,37 @@
 //! WittyBluray, built in: `witty_bluray::session` behind the player's [`DiscEngine`].
 //!
-//! Java (BD-J) menus don't run yet: such a disc plays from its playlists, and the session's `Info.notes` says so,
-//! which the window shows (MPL-088). An AACS disc is refused before anything on it is read.
+//! Java (BD-J) menus run when the window has said where Java is ([`DiscEngine::set_java`]) and asks for them
+//! (`Prefs::bdj`): the session starts the disc's applications through [`LocalJava`] and the window draws their
+//! frames (`Session::bdj`). Without either, such a disc plays from its playlists and the session's `Info.notes` says
+//! so, which the window shows. An AACS disc is refused before anything on it is read.
 
+use std::sync::{Arc, Mutex};
+
+use witty_bluray::bdj::{Java, LocalJava};
 use witty_bluray::session::{self as bd, BluraySession};
 
-use super::{DiscEngine, DiscError, DiscFs, DiscSession, Guide, Kind, ModuleInfo, Prefs, Presentation, session};
+use super::{DiscEngine, DiscError, DiscFs, DiscSession, Guide, JavaPlace, Kind, ModuleInfo, Prefs, Presentation, session};
 
 /// The version of WittyBluray the player is built with. It comes with a player update (RUST-PORT.md, decision 3).
 pub const VERSION: &str = "0.7.0";
 
 /// The built-in Blu-ray engine.
-pub struct Bluray;
+#[derive(Default)]
+pub struct Bluray {
+    java: Mutex<Option<Arc<LocalJava>>>,
+}
+
+impl Bluray {
+    /// An engine with no Java: discs play from their playlists.
+    pub fn new() -> Bluray {
+        Bluray::default()
+    }
+}
+
+/// Which Java would run, and its version when it says (the program's name when it doesn't), or why none can.
+pub fn find_java(folder: &str) -> Result<String, String> {
+    Java::find(folder).map(|j| j.path.display().to_string()).map_err(|e| e.to_string())
+}
 
 impl DiscEngine for Bluray {
     fn kind(&self) -> Kind {
@@ -23,7 +43,17 @@ impl DiscEngine for Bluray {
     }
 
     fn open(&self, fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError> {
-        Ok(Box::new(Open(bd::open_session(fs, drive, prefs)?)))
+        let java: Option<Arc<dyn bd::JavaLauncher>> = if prefs.bdj {
+            self.java.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().map(|j| j as Arc<dyn bd::JavaLauncher>)
+        } else {
+            None
+        };
+        Ok(Box::new(Open(bd::open_session_with(fs, drive, prefs, java)?)))
+    }
+
+    fn set_java(&self, place: Option<&JavaPlace>) {
+        let launcher = place.map(|p| Arc::new(LocalJava::new(&p.data_dir).with_java(&p.folder)));
+        *self.java.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = launcher;
     }
 
     fn check_protected(&self, fs: Box<dyn DiscFs>, _drive: bool) -> Result<(), DiscError> {

@@ -328,6 +328,23 @@ impl Engine {
         });
     }
 
+    /// Tells the disc engines where Java is (for a Blu-ray's Java menus), or that it is nowhere.
+    pub fn set_java(&self, place: Option<&disc::JavaPlace>) {
+        self.cfg.engines.set_java(place);
+    }
+
+    /// The disc engines, to open a second session of the open disc (a chapter's picture, say).
+    pub fn engines(&self) -> &Engines {
+        &self.cfg.engines
+    }
+
+    /// The open disc's Java applications, when it runs them.
+    pub fn bdj(&self) -> Option<Arc<dyn session::Bdj>> {
+        let s = self.session.as_ref()?;
+        let mut s = s.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+        s.contract().bdj()
+    }
+
     /// Whether a disc is open.
     pub fn has_disc(&self) -> bool {
         self.session.is_some()

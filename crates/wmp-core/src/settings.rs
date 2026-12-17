@@ -89,6 +89,8 @@ pub struct Settings {
     pub look_chosen: bool,
     pub use_vlc: bool,
     pub vlc_folder: String,
+    /// Where Java is, for a Blu-ray's menus that are Java programs (BD-J). Empty looks for it.
+    pub java_folder: String,
     /// Look for disc module updates at start (default off: then the player never touches the network).
     pub check_modules: bool,
     pub recent: Vec<String>,
@@ -116,6 +118,7 @@ impl Default for Settings {
             look_chosen: false,
             use_vlc: false,
             vlc_folder: String::new(),
+            java_folder: String::new(),
             check_modules: false,
             recent: Vec::new(),
             last_dir: String::new(),

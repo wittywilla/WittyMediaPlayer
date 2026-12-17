@@ -17,7 +17,7 @@ mod guide;
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
 
-pub use bluray::Bluray;
+pub use bluray::{Bluray, find_java};
 pub use dvd::Dvd;
 
 #[cfg(test)]
@@ -273,6 +273,18 @@ pub trait DiscEngine: Send + Sync {
     fn open(&self, fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError>;
     /// Refuses a disc that carries copy protection without starting a session (what imaging asks first).
     fn check_protected(&self, fs: Box<dyn DiscFs>, drive: bool) -> Result<(), DiscError>;
+    /// Says where Java is, for an engine whose discs have menus that are Java programs (`None`: nowhere, so such a
+    /// disc plays from its playlists). An engine with no use for it ignores this.
+    fn set_java(&self, _place: Option<&JavaPlace>) {}
+}
+
+/// Where a Blu-ray engine finds Java and keeps what it writes for it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JavaPlace {
+    /// The viewer's Java folder, or a program; empty looks for Java.
+    pub folder: String,
+    /// A folder the engine may write to: the Java runtime's files and each session's working folder.
+    pub data_dir: std::path::PathBuf,
 }
 
 /// What the Disc modules page says of an engine's module.
@@ -301,7 +313,7 @@ impl Engines {
 
     /// The engines the player is built with: WittyDVD and WittyBluray.
     pub fn builtin() -> Engines {
-        Engines::new().with(Arc::new(Dvd)).with(Arc::new(Bluray))
+        Engines::new().with(Arc::new(Dvd)).with(Arc::new(Bluray::new()))
     }
 
     /// Adds an engine, for the kind it says it plays.
@@ -321,6 +333,13 @@ impl Engines {
             Kind::Dvd => self.dvd.as_ref(),
             Kind::Bluray => self.bluray.as_ref(),
             Kind::File | Kind::Data => None,
+        }
+    }
+
+    /// Tells every engine where Java is.
+    pub fn set_java(&self, place: Option<&JavaPlace>) {
+        for e in [&self.dvd, &self.bluray].into_iter().flatten() {
+            e.set_java(place);
         }
     }
 

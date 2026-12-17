@@ -11,7 +11,7 @@ use witty_paint::Video;
 use witty_shell::Waker;
 use wmp_core::menus::{ControlBarModel, Track, TrackState};
 use wmp_media::vlc::{VlcInput, VlcOptions, VlcPlayback};
-use wmp_media::{AudioOutput, Event, Player, SubtitleCue, TrackInfo, VideoFrame};
+use wmp_media::{AudioOutput, Event, MediaSource, OpenOptions, Player, SubtitleCue, TrackInfo, VideoFrame};
 
 /// What the player's threads leave for the window.
 #[derive(Default)]
@@ -49,6 +49,8 @@ pub struct Playback {
     pub ended: bool,
     /// Something is open (or opening).
     pub has_media: bool,
+    /// The shape a disc says its picture has (4:3 or 16:9), which wins over the decoded picture's own size.
+    pub display_aspect: Option<f64>,
 }
 
 fn convert(t: &TrackInfo) -> Track {
@@ -93,6 +95,7 @@ impl Playback {
             paused: false,
             ended: false,
             has_media: false,
+            display_aspect: None,
         };
         playback.apply_volume();
         playback.bar.set_volume(volume, muted);
@@ -156,7 +159,48 @@ impl Playback {
         Ok(())
     }
 
+    /// Plays bytes the engine laid out (a disc's extents), starting `start_sec` in. Never through VLC.
+    pub fn open_stream(&mut self, io: Box<dyn wmp_media::ByteSource>, name: &str, label: &str, start_sec: f64) {
+        self.ff.stop();
+        if let Some(vlc) = &self.vlc {
+            vlc.stop();
+        }
+        self.frame = None;
+        self.inbox.frame.store(false, Ordering::Release);
+        self.ended = false;
+        self.paused = false;
+        self.has_media = true;
+        self.path = None;
+        self.name = label.to_string();
+        self.through_vlc = false;
+        self.ff.open_with(MediaSource::Stream { io, name: name.to_string() }, OpenOptions { start_sec, ..OpenOptions::default() });
+        self.set_paused(false);
+        self.apply_volume();
+        self.bar.set_has_media(true);
+        self.bar.set_disc_mode(true);
+        self.bar.set_playing(true);
+    }
+
+    /// A clip that loops starts over.
+    pub fn restart_clip(&mut self) {
+        self.ended = false;
+        self.ff.restart();
+        self.set_paused(false);
+    }
+
+    /// Nothing plays, but a disc is still open (a menu with no clip behind it).
+    pub fn stop_clip(&mut self) {
+        self.ff.stop();
+        self.frame = None;
+        self.inbox.frame.store(false, Ordering::Release);
+        self.ended = false;
+        self.paused = false;
+        self.has_media = true;
+        self.bar.set_playing(false);
+    }
+
     pub fn stop(&mut self) {
+        self.display_aspect = None;
         self.ff.stop();
         if let Some(vlc) = &self.vlc {
             vlc.stop();
@@ -375,7 +419,7 @@ impl Playback {
 
     /// The picture's shape, width over height.
     pub fn aspect(&self) -> Option<f64> {
-        self.frame.as_ref().filter(|f| f.height > 0).map(|f| f64::from(f.width) / f64::from(f.height))
+        self.display_aspect.or_else(|| self.frame.as_ref().filter(|f| f.height > 0).map(|f| f64::from(f.width) / f64::from(f.height)))
     }
 
     /// Whether the media is playing right now (what the position tick is for).

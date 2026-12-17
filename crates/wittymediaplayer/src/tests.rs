@@ -53,8 +53,12 @@ struct Rig {
 }
 
 fn rig_with(settings: Settings) -> Rig {
+    rig_engines(settings, Engines::builtin())
+}
+
+fn rig_engines(settings: Settings, engines: Engines) -> Rig {
     let dir = tempfile::tempdir().unwrap();
-    let mut config = Config::new("0.10.0-test", Engines::builtin());
+    let mut config = Config::new("0.10.0-test", engines);
     config.drives = Box::new(NoDrives);
     let player = Player::with(Parts {
         waker: Waker::new(|| {}),
@@ -527,7 +531,7 @@ fn full_screen_hides_the_menu_bar_and_back_leaves_it() {
 fn every_page_command_is_carried_out_or_says_why_not() {
     let mut w = rig();
     for op in wmp_engine::pages::ACTIONS {
-        if matches!(*op, "app.openFile" | "app.openFolder" | "app.vlc.folder" | "app.theme.import") {
+        if matches!(*op, "app.openFile" | "app.openFolder" | "app.vlc.folder" | "app.java.folder" | "app.theme.import") {
             continue; // Those open the system's pickers.
         }
         let command = crate::pages::Command::parse(op, "x").unwrap_or_else(|| panic!("{op}"));
@@ -543,3 +547,144 @@ fn every_page_command_is_carried_out_or_says_why_not() {
     assert!(w.player.shown_message().is_some());
 }
 
+
+// ---------------------------------------------------------------- discs (synthetic ones only, and no sound)
+
+fn fake_rig() -> Rig {
+    use wmp_engine::disc::fake::FakeDisc;
+    let engines = Engines::new().with(FakeDisc::dvd().title(1, 5400.0, 12).main(1).engine());
+    rig_engines(Settings::default(), engines)
+}
+
+/// A folder that looks like a DVD to the scripted engine, with extra marker files.
+fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("DISC");
+    for f in ["VIDEO_TS/VIDEO_TS.IFO", "VIDEO_TS/VTS_01_1.VOB"].iter().chain(extra) {
+        std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
+        std::fs::write(root.join(f), b"x").unwrap();
+    }
+    let path = root.display().to_string();
+    (dir, path)
+}
+
+fn message_of(w: &Rig) -> String {
+    w.player.shown_message().map(|m| m.body.clone()).unwrap_or_default()
+}
+
+// Was: tst_core.cpp:chapterButtonsAreForDiscs
+#[test]
+fn chapter_buttons_are_for_discs() {
+    let mut w = fake_rig();
+    let (_d, path) = fake_dvd(&[]);
+    w.player.open_path(&path);
+    assert!(w.player.disc.is_some(), "the scripted disc opens: {}", message_of(&w));
+    let scene = w.scene();
+    for name in ["Previous chapter", "Next chapter"] {
+        let node = find(&scene, name).unwrap_or_else(|| panic!("{name}: {:?}", names(&scene)));
+        assert!(node.action.is_some(), "{name} works on a disc");
+    }
+}
+
+// Was: tst_core.cpp:syntheticDvdsOfferTheirChoices
+#[test]
+fn synthetic_dvds_offer_their_choices() {
+    let mut w = rig();
+    let disc = witty_dvd::testkit::discs::simple_movie();
+    let dir = disc.write_folder().expect("synthetic disc");
+    w.player.open_path(&dir.path().display().to_string());
+    assert!(w.player.disc.is_some(), "the synthetic DVD opens: {}", message_of(&w));
+    let state = w.player.disc_menu_state().expect("a disc is open");
+    assert!(state.guide.present, "its guide is offered");
+    assert!(!state.titles.is_empty(), "its titles are offered");
+    w.player.disc_play_main();
+    assert!(w.player.disc.is_some() || !message_of(&w).is_empty(), "the film starts or is explained");
+}
+
+// Was: tst_core.cpp:syntheticBluraysOfferTheirChoices
+#[test]
+fn synthetic_bluray_offer_their_choices() {
+    let mut w = rig();
+    let (dir, _playlist) = witty_bluray::synth::synth_folder(1);
+    w.player.open_path(&dir.path().display().to_string());
+    assert!(w.player.disc.is_some(), "the synthetic Blu-ray opens: {}", message_of(&w));
+    let state = w.player.disc_menu_state().expect("a disc is open");
+    assert!(!state.titles.is_empty(), "its titles are offered");
+    assert!(state.guide.present, "its guide is offered");
+}
+
+// Was: tst_engineclient.cpp:Protocol
+#[test]
+fn engine_client_protocol() {
+    let mut w = fake_rig();
+    let (_d, path) = fake_dvd(&[]);
+    w.player.open_path(&path);
+    let d = w.player.disc.as_ref().expect("open");
+    assert_eq!(d.kind.as_str(), "dvd");
+    w.player.disc_play_title(1, 0);
+    let d = w.player.disc.as_ref().expect("still open");
+    assert!(d.in_title(), "title 1 plays");
+    assert_eq!(d.ttn(), 1);
+    w.player.disc_press(1);
+    assert!(w.player.disc.is_some());
+}
+
+// Was: tst_engineclient.cpp:HelperGone
+#[test]
+fn engine_client_helper_gone() {
+    let mut w = fake_rig();
+    let (_d, path) = fake_dvd(&["VIDEO_TS/PANIC"]);
+    w.player.open_path(&path);
+    assert!(w.player.disc.is_none(), "a disc that crashes its engine is not left open");
+    assert!(message_of(&w).contains("may be damaged"), "said plainly: {}", message_of(&w));
+    assert_eq!(w.player.screen(), Screen::Pages);
+    let (_d2, scrambled) = fake_dvd(&["VIDEO_TS/SCRAMBLED"]);
+    w.player.open_path(&scrambled);
+    assert!(w.player.disc.is_none(), "a protected disc is refused, never decrypted");
+    assert!(!message_of(&w).is_empty());
+}
+
+// Was: tst_engineclient.cpp:SurvivesItsHelperCrashing
+#[test]
+fn engine_client_survives_its_helper_crashing() {
+    let mut w = fake_rig();
+    let (_d, later) = fake_dvd(&["VIDEO_TS/PANIC_ON_ACTION"]);
+    w.player.open_path(&later);
+    assert!(w.player.disc.is_some(), "it opens: {}", message_of(&w));
+    w.player.disc_skip();
+    assert!(w.player.disc.is_none(), "the crashed disc is gone");
+    assert!(message_of(&w).contains("may be damaged"), "{}", message_of(&w));
+    let (_d2, fine) = fake_dvd(&[]);
+    w.player.open_path(&fine);
+    assert!(w.player.disc.is_some(), "the next disc opens");
+}
+
+// The Blu-ray Java menus need Java: where it is absent the window says so and carries on.
+#[test]
+fn java_is_optional() {
+    let w = rig();
+    assert!(!w.player.pages.java_status.is_empty(), "the Settings page says whether Java is there");
+    if !w.player.java_found {
+        eprintln!("skipped: no Java here, Blu-rays play from their playlists");
+    }
+}
+
+// Was: tst_core.cpp:realDvdMenusAndPlayback
+#[test]
+#[ignore = "needs a real disc named by WITTY_TEST_DVD"]
+fn real_dvd_menus_and_playback() {
+    let Ok(path) = std::env::var("WITTY_TEST_DVD") else { return };
+    let mut w = rig();
+    w.player.open_path(&path);
+    assert!(w.player.disc.is_some(), "{}", message_of(&w));
+}
+
+// Was: tst_core.cpp:realBluray
+#[test]
+#[ignore = "needs a real disc named by WITTY_TEST_BD"]
+fn real_bluray() {
+    let Ok(path) = std::env::var("WITTY_TEST_BD") else { return };
+    let mut w = rig();
+    w.player.open_path(&path);
+    assert!(w.player.disc.is_some(), "{}", message_of(&w));
+}

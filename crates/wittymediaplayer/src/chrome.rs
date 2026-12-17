@@ -29,7 +29,7 @@ pub struct Ui<'a> {
     pub text: &'a mut dyn TextMeasure,
 }
 
-fn nobody(scene: &mut Scene, rect: Rect, scroller: Option<usize>, paint: Paint) {
+pub(crate) fn nobody(scene: &mut Scene, rect: Rect, scroller: Option<usize>, paint: Paint) {
     scene.push("", rect, scroller, paint).id = NodeId(0);
 }
 
@@ -70,16 +70,16 @@ pub fn style(size: f32, color: Rgba) -> TextStyle {
     TextStyle::new(size, color)
 }
 
-fn line_height(text: &mut dyn TextMeasure, size: f32) -> f32 {
+pub(crate) fn line_height(text: &mut dyn TextMeasure, size: f32) -> f32 {
     text.measure("Ag", &style(size, Rgba::TRANSPARENT), 1000.0).height.max(size)
 }
 
-fn width_of(text: &mut dyn TextMeasure, words: &str, size: f32) -> f32 {
+pub(crate) fn width_of(text: &mut dyn TextMeasure, words: &str, size: f32) -> f32 {
     text.measure(words, &style(size, Rgba::TRANSPARENT), 4000.0).width
 }
 
 /// Text on one line, centred up and down in a box.
-fn line(ui: &mut Ui<'_>, scene: &mut Scene, scroller: Option<usize>, rect: Rect, words: &str, st: TextStyle) {
+pub(crate) fn line(ui: &mut Ui<'_>, scene: &mut Scene, scroller: Option<usize>, rect: Rect, words: &str, st: TextStyle) {
     let h = line_height(ui.text, st.size);
     let at = Rect::new(rect.x, rect.y + (rect.h - h) / 2.0, rect.w, h);
     nobody(scene, at, scroller, Paint::Text { text: words.to_string(), style: st });
@@ -87,7 +87,7 @@ fn line(ui: &mut Ui<'_>, scene: &mut Scene, scroller: Option<usize>, rect: Rect,
 
 /// A control the keyboard, the pointer and a screen reader can all reach: it shows when it's focused or hovered.
 #[allow(clippy::too_many_arguments)]
-fn control(
+pub(crate) fn control(
     ui: &Ui<'_>,
     scene: &mut Scene,
     key: &str,
@@ -113,7 +113,7 @@ fn control(
     id
 }
 
-fn access(role: Role, label: &str) -> Access {
+pub(crate) fn access(role: Role, label: &str) -> Access {
     Access::new(role, label)
 }
 
@@ -377,6 +377,13 @@ pub fn control_of(name: &str) -> Option<ControlId> {
     .find(|id| control_name(*id) == name)
 }
 
+/// Where the seek bar's track is in a window of this size: the control bar's geometry, for what is drawn above it.
+pub fn seek_track(size: (f32, f32)) -> Rect {
+    let (width, height) = size;
+    let label_w = 56.0;
+    Rect::new(10.0 + label_w + 6.0, height - CONTROLS_H + 8.0, (width - 2.0 * (10.0 + label_w + 6.0)).max(20.0), 24.0)
+}
+
 /// The strip along the bottom. Icons are asked of `icons`, which makes the picture and says its name.
 pub fn control_bar(
     ui: &mut Ui<'_>,
@@ -425,8 +432,7 @@ pub fn control_bar(
         // A click lands on one of the slices.
         let slice = track.w / SEEK_SLICES as f32;
         for i in 0..SEEK_SLICES {
-            let n = scene.push("", Rect::new(track.x + slice * i as f32, track.y, slice + 0.5, track.h), None, Paint::None);
-            n.id = NodeId(0);
+            let n = scene.push(&format!("seek-slice-{i}"), Rect::new(track.x + slice * i as f32, track.y, slice + 0.5, track.h), None, Paint::None);
             n.action = Some(Action::Command { op: "seek".into(), item: format!("{}", (i as f32 + 0.5) / SEEK_SLICES as f32) });
         }
     }
@@ -530,6 +536,68 @@ pub fn subtitle(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, picture: Rect, 
         );
     }
     nobody(scene, rect, None, Paint::Text { text: words.to_string(), style: style(size, Rgba([255, 255, 255, 255])).centered().lines(3) });
+    let n = scene.push("subtitle", rect, None, Paint::None);
+    n.access = Some(access(Role::Text, words));
+}
+
+/// How a disc's own subtitle is set: its colour, its outline, where it goes and how big it is.
+#[derive(Clone, Debug, Default)]
+pub struct SubLook {
+    /// `#rrggbb`, empty for white.
+    pub color: String,
+    /// `#rrggbb`, empty for a dark edge.
+    pub outline: String,
+    /// The text's height in the disc's picture, and that picture's height, to scale it to this one.
+    pub size: i64,
+    pub frame_h: i64,
+    /// 1 left, 2 centre, 3 right (0 centre).
+    pub halign: i64,
+    /// 1 top, 2 middle, 3 bottom (0 bottom).
+    pub valign: i64,
+    pub bold: bool,
+}
+
+fn hex_colour(s: &str, fallback: Rgba) -> Rgba {
+    let h = s.trim().trim_start_matches('#');
+    if h.len() != 6 {
+        return fallback;
+    }
+    match u32::from_str_radix(h, 16) {
+        Ok(v) => Rgba([(v >> 16) as u8, (v >> 8) as u8, v as u8, 255]),
+        Err(_) => fallback,
+    }
+}
+
+/// A subtitle a disc styled: as [`subtitle`], in its colour with its outline, placed where it says.
+pub fn styled_subtitle(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, picture: Rect, slot: usize, look: &SubLook) {
+    let scaled = if look.size > 0 && look.frame_h > 0 { look.size as f32 * picture.h / look.frame_h as f32 } else { picture.h * 0.045 };
+    let size = scaled.clamp(12.0, 64.0);
+    let align = match look.halign {
+        1 => Align::Left,
+        3 => Align::Right,
+        _ => Align::Center,
+    };
+    let mut st = style(size, hex_colour(&look.color, Rgba([255, 255, 255, 255]))).lines(3);
+    st.align = align;
+    if look.bold {
+        st = st.bold();
+    }
+    let mut edge = st;
+    edge.color = hex_colour(&look.outline, Rgba([0, 0, 0, 220]));
+    let width = picture.w * 0.86;
+    let measured = ui.text.measure(words, &st, width);
+    let h = measured.height.max(size);
+    let x = picture.x + (picture.w - width) / 2.0;
+    let y = match look.valign {
+        1 => picture.y + picture.h * 0.07,
+        2 => picture.y + (picture.h - h) / 2.0,
+        _ => picture.bottom() - picture.h * 0.07 - h - slot as f32 * (h + 4.0),
+    };
+    let rect = Rect::new(x, y, width, h);
+    for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5), (1.5, 1.5), (-1.5, -1.5)] {
+        nobody(scene, rect.translated(dx, dy), None, Paint::Text { text: words.to_string(), style: edge });
+    }
+    nobody(scene, rect, None, Paint::Text { text: words.to_string(), style: st });
     let n = scene.push("subtitle", rect, None, Paint::None);
     n.access = Some(access(Role::Text, words));
 }
