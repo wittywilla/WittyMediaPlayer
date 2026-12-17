@@ -1,34 +1,134 @@
-//! Looks for and installs newer signed releases of the player's disc modules.
+//! The player's own update check, with no network code at all.
 //!
-//! This code has no network access at all: the updater program fetches bytes, and this checks them. It asks for
-//! them through [`Fetch`], which only `wmp-updater` implements. Everything is believed only after its signature,
-//! its checksum and its manifest are checked, and a release that doesn't fit this player is refused.
+//! The disc engines are the ones the player was built with; a newer engine reaches the viewer as a newer player.
+//! This looks at GitHub's list of the player's releases, which the updater program has fetched, and believes
+//! nothing before its signature is checked: the signed list of checksums, then that the release is newer, fits
+//! this computer, and is allowed to be offered (a pre-release only goes to a player that is one). It asks for
+//! bytes through [`Fetch`], which only `wmp-updater` implements.
 
-mod archive;
+mod version;
 
-use crate::modhost::{self, Error, Manager, Manifest, Module, Remote};
+pub use version::{compare, prerelease, valid};
+
+use base64::Engine as _;
+use ed25519_dalek::{Signature, VerifyingKey};
 use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
-use std::path::Path;
-use std::time::Duration;
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
 
-/// Limits on a release, as for the server's modules.
+/// The public half of the key that signs this project's releases.
+pub const RELEASE_KEY: &str = "VsPm/CW2lhxXrMSbWZJYwAGtT420DWVEbTB3ub47CHE=";
+/// Where the player's releases are listed.
+pub const REPO: &str = "wittywilla/WittyMediaPlayer";
+pub const GITHUB_API: &str = "https://api.github.com";
+
+/// Limits on what is read.
 pub const MAX_LIST: u64 = 2 << 20;
 pub const MAX_SUMS: u64 = 256 << 10;
 pub const MAX_SIG: u64 = 4 << 10;
-pub const MAX_MANIFEST: u64 = 64 << 10;
-pub const MAX_ARCHIVE: u64 = 256 << 20;
-pub const MAX_UNPACKED: u64 = 2 * MAX_ARCHIVE;
 /// Newer releases looked at, newest first.
 pub const TOO_MANY: usize = 5;
 
-/// Where releases are listed.
-pub const GITHUB_API: &str = "https://api.github.com";
+/// A problem, in words the viewer can read.
+#[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
+#[error("{0}")]
+pub struct Error(pub String);
+
+impl Error {
+    fn new(s: impl Into<String>) -> Error {
+        Error(s.into())
+    }
+}
+
+/// The platform names a release's files use: `linux`/`darwin`/`windows`, `amd64`/`arm64`/`arm`/`386`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Platform {
+    pub os: &'static str,
+    pub arch: &'static str,
+}
+
+impl Platform {
+    /// The platform this player was built for.
+    pub fn current() -> Platform {
+        let os = if cfg!(target_os = "windows") {
+            "windows"
+        } else if cfg!(target_os = "macos") {
+            "darwin"
+        } else if cfg!(target_os = "freebsd") {
+            "freebsd"
+        } else {
+            "linux"
+        };
+        let arch = if cfg!(target_arch = "x86_64") {
+            "amd64"
+        } else if cfg!(target_arch = "aarch64") {
+            "arm64"
+        } else if cfg!(target_arch = "arm") {
+            "arm"
+        } else {
+            "386"
+        };
+        Platform { os, arch }
+    }
+
+    /// `windows-amd64`, as release files name it (a 32-bit ARM Linux build is `linux-armv7`).
+    pub fn label(&self) -> String {
+        let arch = if self.os == "linux" && self.arch == "arm" { "armv7" } else { self.arch };
+        format!("{}-{arch}", self.os)
+    }
+}
+
+/// The keys that may sign a release.
+pub fn default_keys() -> Vec<VerifyingKey> {
+    let raw = base64::engine::general_purpose::STANDARD.decode(RELEASE_KEY).unwrap_or_default();
+    <[u8; 32]>::try_from(raw.as_slice()).ok().and_then(|b| VerifyingKey::from_bytes(&b).ok()).into_iter().collect()
+}
+
+/// Checks a signature against the exact bytes of a checksum list.
+pub fn verify_sums(sums: &[u8], sig: &[u8], keys: &[VerifyingKey]) -> Result<(), Error> {
+    let bad = || Error::new("its signature is not valid");
+    let text = std::str::from_utf8(sig).map_err(|_| bad())?;
+    let raw = base64::engine::general_purpose::STANDARD.decode(text.trim()).map_err(|_| bad())?;
+    let sig = Signature::from_slice(&raw).map_err(|_| bad())?;
+    if keys.iter().any(|k| k.verify_strict(sums, &sig).is_ok()) { Ok(()) } else { Err(bad()) }
+}
+
+/// Reads a checksum list into name and lowercase hex digest.
+pub fn parse_sums(b: &[u8]) -> Result<BTreeMap<String, String>, Error> {
+    let text = String::from_utf8_lossy(b);
+    let mut out = BTreeMap::new();
+    for line in text.split('\n') {
+        let line = line.trim_end_matches('\r');
+        if line.trim().is_empty() {
+            continue;
+        }
+        let bytes = line.as_bytes();
+        // <64 hex digits> <space> <space or *> <name>
+        let ok = bytes.len() > 66 && bytes[..64].iter().all(u8::is_ascii_hexdigit) && bytes[64] == b' ' && matches!(bytes[65], b' ' | b'*');
+        if !ok {
+            return Err(Error::new("its checksum list is unreadable"));
+        }
+        out.insert(line[66..].to_string(), line[..64].to_ascii_lowercase());
+    }
+    if out.is_empty() {
+        return Err(Error::new("its checksum list is empty"));
+    }
+    Ok(out)
+}
+
+/// The SHA-256 of some bytes, as hex.
+pub fn sum(b: &[u8]) -> String {
+    Sha256::digest(b).iter().fold(String::with_capacity(64), |mut s, x| {
+        let _ = write!(s, "{x:02x}");
+        s
+    })
+}
 
 /// How the updater program gets bytes. The one implementation that touches a network is in `wmp-updater`;
 /// here it is only a question: what is at this address, at most this many bytes?
 pub trait Fetch {
-    /// The body at `url`, or why it couldn't be had. It may stop reading past `limit` bytes and say so.
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String>;
 }
 
@@ -48,6 +148,8 @@ pub struct GhRelease {
     pub tag: String,
     pub draft: bool,
     pub prerelease: bool,
+    #[serde(rename = "html_url")]
+    pub page: String,
     pub assets: Vec<GhAsset>,
 }
 
@@ -56,7 +158,7 @@ pub fn parse_releases(b: &[u8]) -> Result<Vec<GhRelease>, Error> {
     serde_json::from_slice(b).map_err(|_| Error::new("GitHub's answer is unreadable"))
 }
 
-/// Whether an address is one modules come from: HTTPS, and GitHub.
+/// Whether an address is one releases come from: HTTPS, and GitHub.
 pub fn allowed(raw: &str) -> bool {
     let Some(rest) = raw.strip_prefix("https://") else { return false };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
@@ -72,52 +174,50 @@ pub fn allowed(raw: &str) -> bool {
     host == "github.com" || host == "api.github.com" || host.ends_with(".githubusercontent.com")
 }
 
-/// What a check found for one module.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-pub struct Offer {
-    pub id: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub version: String,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
+/// Reads a release tag of the player: `v1.2.3`.
+pub fn version_of(tag: &str) -> Option<&str> {
+    let v = tag.strip_prefix('v')?;
+    valid(v).then_some(v)
+}
+
+/// The signed list of a release's checksums; its signature adds `.sig`.
+pub fn sums_name(ver: &str) -> String {
+    format!("wittymediaplayer-{}-SHA256SUMS.txt", ver.strip_prefix('v').unwrap_or(ver))
+}
+
+/// What a check found.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct Found {
+    pub current: String,
+    /// The newest release that fits, or the current version when there is none.
+    pub latest: String,
+    pub newer: bool,
+    /// Where the release is, for the viewer to open; empty when nothing is newer.
+    pub url: String,
+    /// Why a newer release isn't offered, or why the check failed.
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub note: String,
 }
 
-/// Reads a module's release tag: `<id>-v1.2.3`. The engine's own tags are left alone.
-pub fn version_of<'a>(id: &str, tag: &'a str) -> Option<&'a str> {
-    let v = tag.strip_prefix(id)?.strip_prefix("-v")?;
-    modhost::valid(v).then_some(v)
-}
-
-fn asset<'a>(g: &'a GhRelease, name: &str) -> Option<&'a GhAsset> {
-    g.assets.iter().find(|a| a.name == name)
-}
-
-/// A release whose list and manifest have been verified.
-struct Verified {
-    man: Manifest,
-    sums: Vec<u8>,
-    sig: Vec<u8>,
-    archive: GhAsset,
-}
-
-/// Talks to GitHub through a [`Fetch`].
-pub struct Updater<'a, F: Fetch> {
-    pub mgr: &'a Manager,
+/// Looks for a newer player through a [`Fetch`].
+pub struct Checker<F: Fetch> {
     pub fetch: F,
+    pub keys: Vec<VerifyingKey>,
+    pub platform: Platform,
     /// Where releases are listed. Tests point it elsewhere, along with `any_host`.
     pub api: String,
     pub any_host: bool,
 }
 
-impl<'a, F: Fetch> Updater<'a, F> {
-    /// An updater for GitHub, over HTTPS only.
-    pub fn new(mgr: &'a Manager, fetch: F) -> Self {
-        Updater { mgr, fetch, api: GITHUB_API.to_string(), any_host: false }
+impl<F: Fetch> Checker<F> {
+    /// A checker for GitHub, over HTTPS only, with the project's key.
+    pub fn new(fetch: F) -> Self {
+        Checker { fetch, keys: default_keys(), platform: Platform::current(), api: GITHUB_API.into(), any_host: false }
     }
 
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
         if !self.any_host && !allowed(url) {
-            return Err(Error::new("that address isn't one modules come from"));
+            return Err(Error::new("that address isn't one releases come from"));
         }
         let b = self.fetch.get(url, limit).map_err(Error)?;
         if b.len() as u64 > limit {
@@ -126,159 +226,58 @@ impl<'a, F: Fetch> Updater<'a, F> {
         Ok(b)
     }
 
-    fn releases(&self, module: &Module) -> Result<Vec<GhRelease>, Error> {
-        parse_releases(&self.get(&format!("{}/repos/{}/releases?per_page=50", self.api, module.repo), MAX_LIST)?)
-    }
-
-    /// Fetches a release's small files and believes nothing before checking them.
-    fn verified(&self, module: &Module, version: &str, g: &GhRelease) -> Result<Verified, Error> {
-        let p = &self.mgr.platform;
-        let sums_name = modhost::sums_name(&module.id, version);
-        let sig_name = format!("{sums_name}.sig");
-        let man_name = modhost::manifest_name(&module.id, version);
-        let (Some(sums_a), Some(sig_a), Some(man_a)) = (asset(g, &sums_name), asset(g, &sig_name), asset(g, &man_name)) else {
+    /// Believes nothing before checking it: the signed list, then that it names a build for this computer.
+    fn verified(&self, version: &str, g: &GhRelease) -> Result<(), Error> {
+        let name = sums_name(version);
+        let find = |n: &str| g.assets.iter().find(|a| a.name == n);
+        let (Some(sums_a), Some(sig_a)) = (find(&name), find(&format!("{name}.sig"))) else {
             return Err(Error::new("its files are incomplete"));
-        };
-        let Some(arc) = asset(g, &modhost::archive_name(&module.id, version, p)) else {
-            return Err(Error::new("it has no build for this computer"));
         };
         let sums = self.get(&sums_a.url, MAX_SUMS)?;
         let sig = self.get(&sig_a.url, MAX_SIG)?;
-        modhost::verify_sums(&sums, &sig, &self.mgr.keys)?;
-        let list = modhost::parse_sums(&sums)?;
-        let raw = self.get(&man_a.url, MAX_MANIFEST)?;
-        if list.get(&man_a.name) != Some(&modhost::sum(&raw)) {
-            return Err(Error::new("its manifest doesn't match its signed checksum"));
+        verify_sums(&sums, &sig, &self.keys)?;
+        let list = parse_sums(&sums)?;
+        let label = self.platform.label();
+        if !list.keys().any(|n| n.contains(&label)) {
+            return Err(Error::new("it has no build for this computer"));
         }
-        let man = Manifest::parse(&raw)?;
-        // The signature says who made it, and this says it's this version of this module, so a release of one
-        // can't be passed off as another, or an old one under a new tag.
-        if man.id != module.id || man.version != version || !man.repo.eq_ignore_ascii_case(&module.repo) || man.delivery != modhost::DELIVERY_HELPER {
-            return Err(Error::new(format!("its manifest says {} {}", man.id, man.version)));
-        }
-        Ok(Verified { man, sums, sig, archive: arc.clone() })
+        Ok(())
     }
 
-    /// Looks for the newest release that fits this player. A newer one that doesn't fit is reported, so the
-    /// reason can be seen.
-    pub fn check(&self, module: &Module) -> Offer {
-        let mut out = Offer { id: module.id.clone(), ..Default::default() };
-        let all = match self.releases(module) {
+    /// Looks for the newest release that is newer than `current` and fits. A newer one that doesn't fit is
+    /// reported in the note, so the reason can be seen.
+    pub fn check(&self, current: &str) -> Found {
+        let mut out = Found { current: current.into(), latest: current.into(), newer: false, url: String::new(), note: String::new() };
+        let all = match self.get(&format!("{}/repos/{REPO}/releases?per_page=50", self.api), MAX_LIST).and_then(|b| parse_releases(&b)) {
             Ok(a) => a,
             Err(e) => {
                 out.note = format!("Couldn't look for updates: {e}");
                 return out;
             }
         };
-        let now = self.mgr.choose(module).version;
-        let host_pre = modhost::prerelease(&self.mgr.host);
+        let host_pre = prerelease(current);
         let mut list: Vec<(&str, &GhRelease)> = all
             .iter()
-            .filter_map(|g| version_of(&module.id, &g.tag).map(|v| (v, g)))
-            // A pre-release only goes to a player that's one itself, or already has one.
-            .filter(|(v, g)| {
-                !g.draft && modhost::compare(v, &now) == Ordering::Greater && !(modhost::prerelease(v) && !host_pre && !modhost::prerelease(&now))
-            })
+            .filter_map(|g| version_of(&g.tag).map(|v| (v, g)))
+            // A pre-release only goes to a player that's one itself.
+            .filter(|(v, g)| !g.draft && compare(v, current) == Ordering::Greater && (host_pre || !(prerelease(v) || g.prerelease)))
             .collect();
-        list.sort_by(|a, b| modhost::compare(b.0, a.0));
-        let blocked = self.mgr.load_state(&module.id).blocked;
+        list.sort_by(|a, b| compare(b.0, a.0));
         for (v, g) in list.into_iter().take(TOO_MANY) {
-            let note = match self.verified(module, v, g) {
-                Err(e) => format!("Version {v} can't be used: {e}."),
-                Ok(r) => match self.mgr.supports(&r.man) {
-                    Err(e) => format!("{e}."),
-                    Ok(()) => match blocked.get(v) {
-                        Some(why) => format!("Version {v} isn't offered: {why}."),
-                        None => {
-                            out.version = v.to_string();
-                            out.note.clear();
-                            return out;
-                        }
-                    },
-                },
-            };
-            if out.note.is_empty() {
-                out.note = note;
+            match self.verified(v, g) {
+                Ok(()) => {
+                    out.latest = v.to_string();
+                    out.newer = true;
+                    out.url = g.page.clone();
+                    out.note.clear();
+                    return out;
+                }
+                Err(e) if out.note.is_empty() => out.note = format!("Version {v} can't be used: {e}."),
+                Err(_) => {}
             }
         }
         out
     }
-
-    /// Fetches a version and makes it the one in use. Each step leaves what's in use untouched if it fails.
-    pub fn install(&self, module: &Module, version: &str) -> Result<(), Error> {
-        if !modhost::valid(version) {
-            return Err(Error::new("that isn't a version"));
-        }
-        let all = self.releases(module)?;
-        let Some(g) = all.iter().rfind(|g| version_of(&module.id, &g.tag) == Some(version)) else {
-            return Err(Error::new(format!("there's no release of version {version}")));
-        };
-        // 1. The signature, then the manifest and whether it fits this player.
-        let r = self.verified(module, version, g).map_err(|e| Error::new(format!("version {version} can't be used: {e}")))?;
-        self.mgr.supports(&r.man)?;
-        let list = modhost::parse_sums(&r.sums)?;
-        // 2. The archive, which must match the signed list.
-        if r.archive.size > MAX_ARCHIVE as i64 {
-            return Err(Error::new("that release is bigger than it should be"));
-        }
-        let arc = self.get(&r.archive.url, MAX_ARCHIVE)?;
-        if list.get(&r.archive.name) != Some(&modhost::sum(&arc)) {
-            return Err(Error::new("the download doesn't match its signed checksum"));
-        }
-        let dest = self.mgr.version_dir(&module.id, version);
-        let versions = dest.parent().ok_or_else(|| Error::new("no place to keep it"))?.to_path_buf();
-        std::fs::create_dir_all(&versions)?;
-        let stage = tempfile_in(&versions)?;
-        let result = self.stage_and_move(module, version, &r, &arc, &stage, &dest);
-        let _ = std::fs::remove_dir_all(&stage);
-        result?;
-        self.mgr.installed(module, version)
-    }
-
-    fn stage_and_move(&self, module: &Module, version: &str, r: &Verified, arc: &[u8], stage: &Path, dest: &Path) -> Result<(), Error> {
-        // 3. Unpacked with no links, and nothing climbing out of its folder.
-        let top = modhost::top_folder(&module.id, version, &self.mgr.platform);
-        archive::unpack(arc, &top, stage)?;
-        std::fs::write(stage.join(modhost::SIGNED_LIST), &r.sums)?;
-        std::fs::write(stage.join(modhost::SIGNED_SIG), &r.sig)?;
-        // 4. Every file against the signed list, with nothing extra and nothing missing.
-        let man = self.mgr.verify_dir(module, version, stage)?;
-        // 5. It has to start and say it's what it's supposed to be.
-        let mut rem = Remote::start(&stage.join(man.entry_file(self.mgr.platform.os)), &module.id, version)
-            .map_err(|e| Error::new(format!("version {version}: {e}")))?;
-        rem.stop();
-        // 6. Moved into place.
-        let _ = std::fs::remove_dir_all(dest);
-        rename_soon(stage, dest)
-    }
-}
-
-/// A new, empty folder in `dir`, named `.install-*`.
-fn tempfile_in(dir: &Path) -> Result<std::path::PathBuf, Error> {
-    let pid = std::process::id();
-    for n in 0u32..1000 {
-        let p = dir.join(format!(".install-{pid}-{n}"));
-        match std::fs::create_dir(&p) {
-            Ok(()) => return Ok(p),
-            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
-    Err(Error::new("no place to unpack it"))
-}
-
-/// Allows for a program that has only just run: on Windows, the system or a virus scanner can hold on to its
-/// folder for a moment after it ends.
-fn rename_soon(from: &Path, to: &Path) -> Result<(), Error> {
-    let mut last = None;
-    for _ in 0..50 {
-        match std::fs::rename(from, to) {
-            Ok(()) => return Ok(()),
-            Err(e) => last = Some(e),
-        }
-        std::thread::sleep(Duration::from_millis(100));
-    }
-    Err(last.map(Error::from).unwrap_or_else(|| Error::new("it couldn't be moved into place")))
 }
 
 #[cfg(test)]

@@ -2,9 +2,7 @@
 //! audio, no names and no file paths. It runs only when the viewer asks. The parsing and checking here is
 //! pure; the HTTP behind [`Http`] is in `main.rs`.
 
-use base64::Engine as _;
 use serde::{Deserialize, Serialize};
-use sha1::{Digest, Sha1};
 
 pub const USER_AGENT: &str = "WittyMediaPlayer/0.1 ( https://github.com/wittywilla/WittyMediaPlayer )";
 pub const BASE: &str = "https://musicbrainz.org/ws/2";
@@ -206,34 +204,6 @@ pub fn cover(http: &dyn Http, base: &str, release_id: &str) -> Result<Vec<u8>, E
     Ok(body)
 }
 
-/// The table of contents as MusicBrainz takes it: first track, last track, the lead-out, then each
-/// track's start, all in sectors.
-pub fn toc_string(first: u8, last: u8, leadout: u32, offsets: &[u32]) -> String {
-    let mut s = format!("{first}+{last}+{leadout}");
-    for o in offsets {
-        s += &format!("+{o}");
-    }
-    s
-}
-
-/// MusicBrainz's disc id for a table of contents: SHA-1 of the first and last track and 100 offsets
-/// (the lead-out, then each track, zeros for tracks there aren't) in hex, in the service's base 64.
-pub fn disc_id(first: u8, last: u8, leadout: u32, offsets: &[u32]) -> String {
-    let mut text = format!("{first:02X}{last:02X}");
-    for i in 0..100usize {
-        let v = match i {
-            0 => leadout,
-            n => match (n as u8) >= first && (n as u8) <= last {
-                true => offsets.get(n - first as usize).copied().unwrap_or(0),
-                false => 0,
-            },
-        };
-        text += &format!("{v:08X}");
-    }
-    let sum = Sha1::digest(text.as_bytes());
-    base64::engine::general_purpose::STANDARD.encode(sum).replace('+', ".").replace('/', "_").replace('=', "-")
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -321,15 +291,5 @@ mod tests {
         }
         assert_eq!(cover(&One, "", "11111111-1111-1111-1111-111111111111").unwrap(), b"jpeg");
         assert!(cover(&One, "", "22222222-2222-2222-2222-222222222222").is_err(), "no cover there");
-    }
-
-    #[test]
-    fn disc_id_has_the_services_shape() {
-        let id = disc_id(1, 2, 1000, &[150, 500]);
-        assert_eq!(id.len(), 28);
-        assert!(id.ends_with('-') && !id.contains(['+', '/', '=']));
-        assert_ne!(id, disc_id(1, 2, 1001, &[150, 500]));
-        assert_eq!(toc_string(1, 2, 1000, &[150, 500]), "1+2+1000+150+500");
-        assert!(is_disc_id(&id));
     }
 }

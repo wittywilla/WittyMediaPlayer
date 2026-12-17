@@ -9,6 +9,5 @@ pub mod drives;
 pub mod guard;
 pub mod helper;
 pub mod imaging;
-pub mod modhost;
 pub mod modupdate;
 pub mod pages;

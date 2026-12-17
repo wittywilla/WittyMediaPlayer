@@ -17,7 +17,6 @@ serde_json.workspace = true
 log.workspace = true
 thiserror.workspace = true
 base64 = "0.22"
-sha1 = "0.10"
 # The only crate with network code: HTTPS with rustls, no native TLS.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 

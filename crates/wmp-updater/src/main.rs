@@ -4,7 +4,6 @@
 //!
 //! ```text
 //! wittymediaplayer-updater --check
-//! wittymediaplayer-updater --install <module> <version>
 //! wittymediaplayer-updater --cd-lookup <disc id> <toc> <tracks>
 //! wittymediaplayer-updater --cd-cover <release id>
 //! ```
@@ -18,18 +17,13 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
-use wmp_engine::modhost::Manager;
-use wmp_engine::modupdate::{self, Fetch, Updater};
+use wmp_engine::modupdate::{self, Checker, Fetch};
 
-/// The player's version as modules see it, set by the build.
-const HOST_VERSION: &str = match option_env!("WMP_HOST_VERSION") {
+/// The player's version.
+const CURRENT: &str = match option_env!("WMP_HOST_VERSION") {
     Some(v) => v,
-    None => "0.1.0",
+    None => env!("CARGO_PKG_VERSION"),
 };
-
-/// The versions of the disc modules built into the player.
-const BUILTIN_DVD: &str = "0.5.0";
-const BUILTIN_BLURAY: &str = "0.5.0";
 
 const MAX_REDIRECTS: usize = 5;
 
@@ -129,12 +123,10 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
 }
 
 fn run(args: &[String]) -> ExitCode {
-    let mgr = Manager::for_player(HOST_VERSION, BUILTIN_DVD, BUILTIN_BLURAY);
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--check"] => {
-            let u = Updater::new(&mgr, Net::new(Where::Modules, Duration::from_secs(30 * 60)));
-            let offers: Vec<_> = mgr.modules.iter().map(|m| u.check(m)).collect();
-            say(&json!({"offers": offers}));
+            let c = Checker::new(Net::new(Where::Modules, Duration::from_secs(60)));
+            say(&serde_json::to_value(c.check(CURRENT)).unwrap_or(Value::Null));
             ExitCode::SUCCESS
         }
         ["--cd-lookup", disc, toc, tracks] => {
@@ -157,19 +149,8 @@ fn run(args: &[String]) -> ExitCode {
                 Err(e) => fail(e),
             }
         }
-        ["--install", id, version] => {
-            let Some(module) = mgr.module(id) else { return fail(format!("{id:?} isn't one of this player's modules")) };
-            let u = Updater::new(&mgr, Net::new(Where::Modules, Duration::from_secs(30 * 60)));
-            match u.install(module, version) {
-                Ok(()) => {
-                    say(&json!({"installed": version}));
-                    ExitCode::SUCCESS
-                }
-                Err(e) => fail(e),
-            }
-        }
         _ => {
-            eprintln!("wittymediaplayer-updater --check | --install <module> <version> | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id>");
+            eprintln!("wittymediaplayer-updater --check | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id>");
             ExitCode::from(2)
         }
     }

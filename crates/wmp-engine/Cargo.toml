@@ -12,13 +12,10 @@ serde_json.workspace = true
 thiserror.workspace = true
 log.workspace = true
 
-# modupdate, modhost
+# modupdate
 ed25519-dalek = "2"
 sha2 = "0.10"
 base64 = "0.22"
-zip = { version = "4", default-features = false, features = ["deflate"] }
-tar = { version = "0.4", default-features = false }
-flate2 = "1"
 
 # disc, pages, helper
 witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "ce602323bd7dd386434960c20015d0d60f623bbc" }
@@ -30,14 +27,6 @@ witty-cd = { git = "https://github.com/wittywilla/WittyCD", rev = "12e6d79a58084
 # drives, imaging, cd: Windows
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Diagnostics_Debug"] }
-
-# modupdate, modhost
-[target.'cfg(unix)'.dependencies]
-libc = "0.2"
-
-# modupdate, modhost: job object limits on a downloaded module's process
-[target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Security", "Win32_System_JobObjects", "Win32_System_Threading"] }
 
 # disc, pages, helper: the scripted disc engine for other crates' tests
 [features]

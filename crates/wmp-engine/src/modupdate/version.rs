@@ -86,50 +86,6 @@ pub fn compare(a: &str, b: &str) -> Ordering {
     va.pre.len().cmp(&vb.pre.len())
 }
 
-/// A maxServer value: an exact version, or a series such as `0.5.x` or `0.x`.
-pub(super) enum Max {
-    Exact(String),
-    Series(Vec<u64>),
-}
-
-pub(super) fn parse_max(s: &str) -> Option<Max> {
-    if valid(s) {
-        return Some(Max::Exact(s.to_string()));
-    }
-    let s = s.trim();
-    let s = s.strip_prefix('v').unwrap_or(s);
-    let parts: Vec<&str> = s.split('.').collect();
-    if parts.len() < 2 || parts.len() > 3 || *parts.last()? != "x" {
-        return None;
-    }
-    let mut series = Vec::new();
-    for p in &parts[..parts.len() - 1] {
-        if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
-            return None;
-        }
-        series.push(p.parse().ok()?);
-    }
-    Some(Max::Series(series))
-}
-
-/// Whether `v` is not past `max`, a version or a series such as `0.9.x`.
-pub fn at_most(v: &str, max: &str) -> bool {
-    match parse_max(max) {
-        None => false,
-        Some(Max::Exact(e)) => compare(v, &e) != Ordering::Greater,
-        Some(Max::Series(series)) => {
-            let Some(p) = parse(v) else { return false };
-            for (i, n) in series.iter().enumerate() {
-                match p.core[i].cmp(n) {
-                    Ordering::Equal => {}
-                    c => return c == Ordering::Less,
-                }
-            }
-            true
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -144,12 +100,5 @@ mod tests {
         assert_eq!(compare("nonsense", "0.0.1"), Ordering::Less);
         assert!(valid("1.2.3+build") && !valid("1.2") && !valid("../1.2.3") && !valid("1.2.3-"));
         assert!(prerelease("0.1.0-alpha") && !prerelease("0.1.0"));
-    }
-
-    #[test]
-    fn series_cover_their_releases() {
-        assert!(at_most("0.1.0", "0.1.x") && at_most("0.1.9-beta", "0.1.x") && !at_most("0.2.0", "0.1.x"));
-        assert!(at_most("0.1.0", "0.1.0") && !at_most("0.1.1", "0.1.0"));
-        assert!(!at_most("0.1.0", "x") && !at_most("0.1.0", "0.1.y"));
     }
 }
