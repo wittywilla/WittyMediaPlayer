@@ -113,9 +113,7 @@ impl DiscEngine for FakeDisc {
     }
 
     fn open(&self, fs: Box<dyn DiscFs>, _drive: bool, _prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError> {
-        if let Err(e) = protected_marker(self.kind, fs.as_ref()) {
-            return Err(e);
-        }
+        protected_marker(self.kind, fs.as_ref())?;
         Ok(Box::new(FakeSession {
             script: self.clone(),
             label: fs.label().to_string(),
