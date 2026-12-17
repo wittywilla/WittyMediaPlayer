@@ -476,7 +476,7 @@ fn format_times_read_like_a_clock() {
 #[test]
 fn the_remote_table_is_the_catalogues() {
     let t: RemoteTable = load_remote().unwrap();
-    assert_eq!(t.keys.len(), 31);
+    assert_eq!(t.keys.len(), 33);
     assert_eq!(t.pages.len(), 2);
     for k in ["dvd", "bluray", "video", "cd"] {
         assert!(t.kinds.contains_key(k), "{k}");

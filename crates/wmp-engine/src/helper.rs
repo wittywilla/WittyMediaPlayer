@@ -295,10 +295,10 @@ impl Engine {
     pub fn pages(&self, params: &Value) -> Result<Value, CallError> {
         let mut req: pages::Request = serde_json::from_value(params.clone()).map_err(|e| CallError::plain(e.to_string()))?;
         req.modules = self.cfg.modules.statuses();
-        if req.page == pages::PAGE_START {
-            if let Ok(list) = self.cfg.drives.list() {
-                req.drives = list.iter().map(pages::Drive::from).collect();
-            }
+        if req.page == pages::PAGE_START
+            && let Ok(list) = self.cfg.drives.list()
+        {
+            req.drives = list.iter().map(pages::Drive::from).collect();
         }
         pages::render_json(&req).map_err(|e| CallError::coded("bad-page", e.to_string()))
     }
@@ -393,12 +393,11 @@ impl Engine {
         out.insert("info".into(), serde_json::to_value(&info).map_err(|e| CallError::plain(e.to_string()))?);
         out.insert("presentation".into(), serde_json::to_value(&presentation).map_err(|e| CallError::plain(e.to_string()))?);
         // An engine from before the guide refuses it; the disc plays all the same, and the window shows no chooser.
-        if let Ok(g) = guide {
-            if let Ok(v) = serde_json::to_value(&g) {
-                if v.to_string().len() < MAX_GUIDE {
-                    out.insert("guide".into(), v);
-                }
-            }
+        if let Ok(g) = guide
+            && let Ok(v) = serde_json::to_value(&g)
+            && v.to_string().len() < MAX_GUIDE
+        {
+            out.insert("guide".into(), v);
         }
         Ok(Reply::json(Value::Object(out)))
     }

@@ -21,8 +21,8 @@ tar = { version = "0.4", default-features = false }
 flate2 = "1"
 
 # disc, pages, helper
-witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "7072cff008edc6eec4fcb0afbf2ba40abda0f558" }
-witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "7072cff008edc6eec4fcb0afbf2ba40abda0f558" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "4c25d18a7f5e774768a71fa635cdbdac6c08555b" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "4c25d18a7f5e774768a71fa635cdbdac6c08555b" }
 
 # drives, imaging, cd
 [target.'cfg(windows)'.dependencies]

@@ -31,7 +31,7 @@ fn both_endian32(v: u32) -> [u8; 8] {
 }
 
 fn record(name: &[u8], lba: u32, len: u32, dir: bool) -> Vec<u8> {
-    let mut r = vec![0u8; 33 + name.len() + usize::from(name.len() % 2 == 0)];
+    let mut r = vec![0u8; 33 + name.len() + usize::from(name.len().is_multiple_of(2))];
     r[0] = r.len() as u8;
     r[2..10].copy_from_slice(&both_endian32(lba));
     r[10..18].copy_from_slice(&both_endian32(len));
