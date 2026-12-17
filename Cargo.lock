@@ -5237,7 +5237,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=ce602323bd7dd386434960c20015d0d60f623bbc#ce602323bd7dd386434960c20015d0d60f623bbc"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=05bfb5a63077be54f60052bd84d195517d861f66#05bfb5a63077be54f60052bd84d195517d861f66"
 dependencies = [
  "witty-isofs",
 ]
@@ -5245,7 +5245,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=ce602323bd7dd386434960c20015d0d60f623bbc#ce602323bd7dd386434960c20015d0d60f623bbc"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=05bfb5a63077be54f60052bd84d195517d861f66#05bfb5a63077be54f60052bd84d195517d861f66"
 dependencies = [
  "serde",
  "serde_json",
@@ -5256,7 +5256,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=b2ee871042a9ed4be86b5491b44879de4a9e75da#b2ee871042a9ed4be86b5491b44879de4a9e75da"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=d48134e0b793a517747548b30fbc25c2af59dad6#d48134e0b793a517747548b30fbc25c2af59dad6"
 dependencies = [
  "png",
  "serde",
@@ -5270,7 +5270,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=ce602323bd7dd386434960c20015d0d60f623bbc#ce602323bd7dd386434960c20015d0d60f623bbc"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=05bfb5a63077be54f60052bd84d195517d861f66#05bfb5a63077be54f60052bd84d195517d861f66"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
