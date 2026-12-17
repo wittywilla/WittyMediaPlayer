@@ -332,6 +332,28 @@ impl Pages {
         self.page.as_ref()
     }
 
+    /// The dock's sheet is open.
+    pub fn options_open(&self) -> bool {
+        self.page.as_ref().is_some_and(Page::options_open)
+    }
+
+    /// Opens or closes the dock's sheet.
+    pub fn toggle_options(&mut self) {
+        if let Some(page) = &mut self.page {
+            let open = page.options_open();
+            page.set_options(!open);
+        }
+    }
+
+    /// Closes the dock's sheet. Whether one was open, which is what Back closes first.
+    pub fn close_options(&mut self) -> bool {
+        let open = self.options_open();
+        if open && let Some(page) = &mut self.page {
+            page.set_options(false);
+        }
+        open
+    }
+
     pub fn page_mut(&mut self) -> Option<&mut Page> {
         self.page.as_mut()
     }

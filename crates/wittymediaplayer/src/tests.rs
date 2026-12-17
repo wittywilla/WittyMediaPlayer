@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use witty_scene::{Action, Node, Paint, Role, Scene};
-use witty_shell::{App, Ask, Event, Waker};
+use witty_shell::{App, Ask, Event, Geometry, Waker};
 use witty_text::Text;
 use wmp_core::keys::{Key, Mods};
 use wmp_core::settings::Settings;
@@ -50,6 +50,8 @@ struct Rig {
     player: Player,
     dir: tempfile::TempDir,
     text: Text,
+    /// Everything the shell was asked while the player's threads worked, as text.
+    asked: String,
 }
 
 fn rig_with(settings: Settings) -> Rig {
@@ -68,7 +70,7 @@ fn rig_engines(settings: Settings, engines: Engines) -> Rig {
         settings_path: Some(dir.path().join("settings.json")),
         themes: Themes::new(dir.path().join("themes")),
     });
-    Rig { player, dir, text: Text::default() }
+    Rig { player, dir, text: Text::default(), asked: String::new() }
 }
 
 fn rig() -> Rig {
@@ -99,7 +101,9 @@ impl Rig {
     fn settle(&mut self, ms: u64, cond: impl Fn(&Player) -> bool) -> bool {
         let end = Instant::now() + Duration::from_millis(ms);
         loop {
-            self.player.wake(&mut Ask::default());
+            let mut ask = Ask::default();
+            self.player.wake(&mut ask);
+            self.asked.push_str(&format!("{ask:?}"));
             if cond(&self.player) {
                 return true;
             }
@@ -687,4 +691,119 @@ fn real_bluray() {
     let mut w = rig();
     w.player.open_path(&path);
     assert!(w.player.disc.is_some(), "{}", message_of(&w));
+}
+
+fn typed(c: char, ctrl: bool) -> Event {
+    Event::Key { key: witty_shell::Key::Char(c), ctrl, shift: false, alt: false }
+}
+
+fn named(key: witty_shell::NamedKey) -> Event {
+    Event::Key { key: witty_shell::Key::Named(key), ctrl: false, shift: false, alt: false }
+}
+
+#[test]
+fn key_events_give_the_right_actions() {
+    use witty_shell::NamedKey;
+    let mut w = rig();
+    w.play(30.0);
+    // Space pauses and plays; digits seek; media keys work; Ctrl+O is an action of its own, not the letter.
+    assert!(w.event(named(NamedKey::Space)));
+    assert!(w.player.playback().paused());
+    assert!(w.event(named(NamedKey::MediaPlayPause)));
+    assert!(!w.player.playback().paused());
+    assert!(w.event(typed('5', false)));
+    assert!(w.settle(3000, |p| p.playback().position() > 12.0), "the digit seeks");
+    assert!(w.event(named(NamedKey::MediaStop)), "stop is the player's");
+    assert_eq!(w.player.screen(), Screen::Pages);
+    // A key nothing takes is left to the shell.
+    assert!(!w.event(typed('q', false)));
+    assert!(!w.event(named(NamedKey::F5)));
+    // F is full screen and V the visualizer, both as `Key` events.
+    let mut w = rig();
+    w.play(30.0);
+    assert!(w.event(typed('f', false)));
+    assert!(w.player.is_fullscreen());
+    assert!(w.event(typed('f', false)));
+    assert!(!w.player.is_fullscreen());
+    assert!(w.event(typed('v', false)));
+    assert_eq!(w.player.screen(), Screen::Visualizer);
+    assert!(w.event(typed('v', false)));
+    assert_eq!(w.player.screen(), Screen::Playing);
+    // Ctrl+O is the open-file command, which is not what a plain O is.
+    assert_eq!(
+        crate::keys::from_event(&typed('o', true)),
+        Some((Key::Char('o'), Mods::CTRL)),
+        "the shell's Ctrl is the player's"
+    );
+}
+
+#[test]
+fn full_screen_and_the_title_are_asked_of_the_shell() {
+    let mut w = rig();
+    w.play(30.0);
+    let mut ask = Ask::default();
+    assert!(w.player.event(typed('f', false), &mut ask));
+    assert!(format!("{ask:?}").contains("fullscreen: Some(true)"), "{ask:?}");
+    let mut ask = Ask::default();
+    assert!(w.player.event(Event::Back, &mut ask));
+    assert!(format!("{ask:?}").contains("fullscreen: Some(false)"), "{ask:?}");
+    // What plays is in the title, and the plain name is back once it stops.
+    let name = std::path::Path::new(w.player.playback().path.as_deref().unwrap()).file_name().unwrap().to_string_lossy().to_string();
+    assert!(w.player.window_title().ends_with(" \u{2014} WittyMediaPlayer"), "{}", w.player.window_title());
+    assert!(w.asked.contains(&format!("title: Some(\"{name} \u{2014} WittyMediaPlayer\")")), "{}", w.asked);
+    w.player.go_home();
+    let mut ask = Ask::default();
+    w.player.act(Action::Back, &mut ask);
+    assert!(format!("{ask:?}").contains("title: Some(\"WittyMediaPlayer\")"), "{ask:?}");
+}
+
+#[test]
+fn the_window_is_saved_where_it_was_and_opens_there() {
+    let mut w = rig();
+    w.player.closing(&Geometry { size: (1120.0, 720.0), position: Some((40, 60)), fullscreen: false });
+    let saved = w.player.settings.window.expect("saved");
+    assert_eq!((saved.width, saved.height, saved.x, saved.y, saved.fullscreen), (1120, 720, 40, 60, false));
+    let on_disk = Settings::load(&w.dir.path().join("settings.json"));
+    assert_eq!(on_disk.window, Some(saved));
+    let options = crate::app::window_options(&on_disk);
+    assert_eq!(options, witty_shell::Options { own_keys: true, size: Some((1120.0, 720.0)), position: Some((40, 60)) });
+    // Closed in full screen: the size and place stay, and that it was full screen is kept.
+    w.player.closing(&Geometry { size: (1120.0, 720.0), position: None, fullscreen: true });
+    let saved = w.player.settings.window.unwrap();
+    assert_eq!((saved.x, saved.y, saved.fullscreen), (40, 60, true));
+    // Nothing saved: the shell chooses.
+    assert_eq!(crate::app::window_options(&Settings::default()), witty_shell::Options { own_keys: true, size: None, position: None });
+}
+
+#[test]
+fn the_dock_sheet_opens_with_its_button_and_back_closes_it_first() {
+    let mut w = rig();
+    // A small window's dock is behind an Options button: the page asks for the phone's layout.
+    w.scene();
+    let page = w.player.pages.page_mut().expect("the start page");
+    let mut document = page.document().clone();
+    document.layout = Some(witty_screens::profile_for("phone", ""));
+    page.replace(document, &mut w.text);
+    let mut scene = w.player.scene_at((360.0, 700.0), &mut w.text);
+    let button = scene
+        .nodes
+        .iter()
+        .find(|n| n.action == Some(Action::App(witty_page::OPTIONS)))
+        .unwrap_or_else(|| panic!("no Options button: {:?}", names(&scene)))
+        .action
+        .clone()
+        .unwrap();
+    assert!(!w.player.pages.options_open());
+    w.player.act(button.clone(), &mut Ask::default());
+    scene = w.player.scene_at((360.0, 700.0), &mut w.text);
+    assert!(w.player.pages.options_open(), "{:?}", names(&scene));
+    assert!(w.player.goes_back());
+    assert!(w.event(Event::Back));
+    assert!(!w.player.pages.options_open());
+    // Pressing the button twice closes it too.
+    w.player.act(button.clone(), &mut Ask::default());
+    w.player.scene_at((360.0, 700.0), &mut w.text);
+    w.player.act(button, &mut Ask::default());
+    w.player.scene_at((360.0, 700.0), &mut w.text);
+    assert!(!w.player.pages.options_open());
 }

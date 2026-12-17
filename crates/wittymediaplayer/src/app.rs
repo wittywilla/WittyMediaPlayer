@@ -14,11 +14,11 @@ use std::time::{Duration, Instant};
 use witty_page::Space;
 use witty_paint::{Pictures, Video};
 use witty_scene::{Access, Action, Direction, NodeId, Paint, Rect, Rgba, Role, Scene};
-use witty_shell::{App, Ask, Event, Viewport, Waker};
+use witty_shell::{App, Ask, Event, Geometry, Options, Viewport, Waker};
 use witty_text::Text;
 use wmp_core::keys::{self, Context, Focus, Key, Mods, Screen as KeyScreen, VisualizerKey};
 use wmp_core::menus::{self, Command as Menu, Cycle, MenuState};
-use wmp_core::settings::Settings;
+use wmp_core::settings::{Settings, WindowGeometry};
 use wmp_core::theme::Themes;
 use wmp_core::video::fit;
 use wmp_engine::disc::Engines;
@@ -71,6 +71,18 @@ pub const ICON_PNG: &[u8] = include_bytes!("../../../resources/icon-256.png");
 #[allow(dead_code)]
 pub const ICON_SVG: &str = include_str!("../../../resources/icon.svg");
 
+/// What the window is called before anything plays.
+const APP_TITLE: &str = "WittyMediaPlayer";
+
+/// How the window opens: the player takes every key, and the window is where and as big as it was left.
+pub fn window_options(settings: &Settings) -> Options {
+    Options {
+        own_keys: true,
+        size: settings.window.map(|w| (w.width as f32, w.height as f32)),
+        position: settings.window.map(|w| (w.x, w.y)),
+    }
+}
+
 const TICK: Duration = Duration::from_millis(250);
 const NOTICE_FOR: Duration = Duration::from_millis(2800);
 const CONTROLS_STAY: Duration = Duration::from_secs(3);
@@ -111,6 +123,8 @@ pub struct Player {
     viz: Option<Visualizer>,
     viz_due: Option<Instant>,
     pub(crate) title: String,
+    /// The title the shell was last given.
+    title_sent: String,
     /// The scene on the screen has the film's picture in it.
     picture_known: bool,
 }
@@ -184,6 +198,7 @@ impl Player {
             viz: None,
             viz_due: None,
             title: String::new(),
+            title_sent: APP_TITLE.into(),
             picture_known: false,
         };
         player.refresh_drives();
@@ -267,9 +282,14 @@ impl Player {
             ask.announce(words);
         }
         self.say.clear();
-        // THE SPOT FOR `Ask::fullscreen(bool)`: when the shell has it, `if let Some(on) = self.fullscreen_asked.take()
-        // { ask.fullscreen(on) }` goes here. Until then the window only remembers it.
-        self.fullscreen_asked = None;
+        if let Some(on) = self.fullscreen_asked.take() {
+            ask.fullscreen(on);
+        }
+        let title = if self.title.is_empty() { APP_TITLE } else { &self.title };
+        if self.title_sent != title {
+            self.title_sent = title.to_string();
+            ask.title(title);
+        }
         if let Some(id) = self.focus_want.take() {
             ask.focus(id);
         }
@@ -918,6 +938,9 @@ impl Player {
             self.leave_fullscreen();
             return true;
         }
+        if self.screen == Screen::Pages && self.pages.close_options() {
+            return true;
+        }
         match self.screen {
             Screen::Pages if self.resume.is_some_and(|(depth, _)| self.pages.depth() <= depth) => {
                 let playing = self.resume.take().is_some_and(|r| r.1);
@@ -1187,6 +1210,8 @@ impl App for Player {
             Action::Command { op, item } => self.own_command(&op, &item, ask),
             Action::App(APP_MESSAGE_OK) => self.message = None,
             Action::App(APP_MENU_CLOSE) => self.menu_open = None,
+            Action::App(witty_page::OPTIONS) => self.pages.toggle_options(),
+            Action::App(witty_page::OPTIONS_SHEET) => {}
             Action::App(other) => log::debug!("nothing does {other}"),
             Action::Play { .. } | Action::Frame(_) => {}
         }
@@ -1202,10 +1227,19 @@ impl App for Player {
         used
     }
 
+    fn closing(&mut self, geometry: &Geometry) {
+        // In full screen the shell reports the size and place the window had before, which is what to come back to.
+        let (x, y) = geometry.position.or(self.settings.window.map(|w| (w.x, w.y))).unwrap_or((0, 0));
+        let (width, height) = (geometry.size.0.round() as u32, geometry.size.1.round() as u32);
+        self.settings.window = Some(WindowGeometry { x, y, width, height, maximized: false, fullscreen: geometry.fullscreen });
+        self.save();
+    }
+
     fn goes_back(&self) -> bool {
         self.message.is_some()
             || self.menu_open.is_some()
             || self.fullscreen
+            || self.pages.options_open()
             || self.screen != Screen::Pages
             || self.pages.can_go_back()
     }

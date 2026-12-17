@@ -24,7 +24,8 @@ fn main() {
         std::process::exit(code);
     }
     let path = args.into_iter().next();
-    if let Err(why) = witty_shell::run("WittyMediaPlayer", move |waker| Box::new(app::Player::new(waker, path))) {
+    let options = app::window_options(&wmp_core::settings::Settings::load_default());
+    if let Err(why) = witty_shell::run("WittyMediaPlayer", options, move |waker| Box::new(app::Player::new(waker, path))) {
         eprintln!("WittyMediaPlayer couldn't open its window: {why}");
         std::process::exit(1);
     }

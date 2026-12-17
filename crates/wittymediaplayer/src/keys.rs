@@ -3,13 +3,7 @@
 //! Everything the window does with the keyboard goes through [`wmp_core::keys::action_for`], which takes a
 //! [`Key`] and [`Mods`]. This is the one place shell events become them.
 //!
-//! NOTE for whoever bumps the shell pin: the shell (afda9c1e) sends only `Back`, `PlayPause`, `Left`, `Right`, `Up`
-//! and `Down`, and activation. The letters, digits, Page Up and Down, media next, previous and stop, F, V and the
-//! Ctrl shortcuts need the coming `Event::Key { key, ctrl, shift, alt }`: map it in [`from_key_event`] (the marked
-//! function below) and call `Player::key` with the result. Nothing else needs to change. Full screen needs the coming
-//! `Ask::fullscreen(bool)`: see `Player::apply_fullscreen`.
-
-use witty_shell::Event;
+use witty_shell::{Event, Key as Pressed, NamedKey};
 use wmp_core::keys::{Key, Mods};
 
 /// A shell event as a key, when it is one.
@@ -21,30 +15,34 @@ pub fn from_event(event: &Event) -> Option<(Key, Mods)> {
         Event::Right => Key::Right,
         Event::Up => Key::Up,
         Event::Down => Key::Down,
+        Event::Key { key, ctrl, shift, alt } => return from_key_event(*key, *ctrl, *shift, *alt),
         _ => return None,
     };
     Some((key, Mods::NONE))
 }
 
-/// THE SPOT FOR `Event::Key { key, ctrl, shift, alt }`: a character the shell typed, or a named key, as a [`Key`].
-/// On macOS the shell reports Command as `ctrl`, as `Mods` wants. Not called until the shell sends the event.
-#[allow(dead_code)]
-pub fn from_key_event(text: &str, ctrl: bool, shift: bool, alt: bool) -> Option<(Key, Mods)> {
-    let mut chars = text.chars();
-    let key = match (chars.next(), chars.next()) {
-        (Some(c), None) => Key::from_char(c),
-        _ => match text {
-            "Enter" => Key::Enter,
-            "Escape" => Key::Escape,
-            "Backspace" => Key::Backspace,
-            "Home" => Key::Home,
-            "End" => Key::End,
-            "PageUp" => Key::PageUp,
-            "PageDown" => Key::PageDown,
-            "MediaPlayPause" => Key::MediaPlayPause,
-            "MediaStop" => Key::MediaStop,
-            "MediaTrackNext" => Key::MediaNext,
-            "MediaTrackPrevious" => Key::MediaPrevious,
+/// A key the shell passed on as it is: a character, or a named key. On macOS the shell reports Command as `ctrl`, as
+/// `Mods` wants. Keys the player has no use for are [`Key::Other`], which no action takes.
+pub fn from_key_event(pressed: Pressed, ctrl: bool, shift: bool, alt: bool) -> Option<(Key, Mods)> {
+    let key = match pressed {
+        Pressed::Char(c) => Key::from_char(c),
+        Pressed::Named(named) => match named {
+            NamedKey::Space => Key::Space,
+            NamedKey::Enter => Key::Enter,
+            NamedKey::Escape => Key::Escape,
+            NamedKey::Backspace => Key::Backspace,
+            NamedKey::Home => Key::Home,
+            NamedKey::End => Key::End,
+            NamedKey::PageUp => Key::PageUp,
+            NamedKey::PageDown => Key::PageDown,
+            NamedKey::ArrowUp => Key::Up,
+            NamedKey::ArrowDown => Key::Down,
+            NamedKey::ArrowLeft => Key::Left,
+            NamedKey::ArrowRight => Key::Right,
+            NamedKey::MediaPlayPause => Key::MediaPlayPause,
+            NamedKey::MediaStop => Key::MediaStop,
+            NamedKey::MediaNextTrack => Key::MediaNext,
+            NamedKey::MediaPreviousTrack => Key::MediaPrevious,
             _ => Key::Other,
         },
     };
@@ -63,12 +61,27 @@ mod tests {
         assert_eq!(from_event(&Event::Hidden), None);
     }
 
+    fn key(pressed: Pressed, ctrl: bool, shift: bool) -> Option<(Key, Mods)> {
+        from_event(&Event::Key { key: pressed, ctrl, shift, alt: false })
+    }
+
     #[test]
     fn typed_characters_and_named_keys_become_keys() {
-        assert_eq!(from_key_event("K", false, false, false), Some((Key::Char('k'), Mods::NONE)));
-        assert_eq!(from_key_event("7", false, false, false), Some((Key::Digit(7), Mods::NONE)));
-        assert_eq!(from_key_event(" ", false, false, false), Some((Key::Space, Mods::NONE)));
-        assert_eq!(from_key_event("o", true, true, false), Some((Key::Char('o'), Mods::CTRL_SHIFT)));
-        assert_eq!(from_key_event("PageDown", false, false, false), Some((Key::PageDown, Mods::NONE)));
+        let char = |c| key(Pressed::Char(c), false, false);
+        assert_eq!(char('k'), Some((Key::Char('k'), Mods::NONE)));
+        assert_eq!(char('7'), Some((Key::Digit(7), Mods::NONE)));
+        assert_eq!(key(Pressed::Named(NamedKey::Space), false, false), Some((Key::Space, Mods::NONE)));
+        assert_eq!(key(Pressed::Char('o'), true, true), Some((Key::Char('o'), Mods::CTRL_SHIFT)));
+        assert_eq!(key(Pressed::Named(NamedKey::PageDown), false, false), Some((Key::PageDown, Mods::NONE)));
+        assert_eq!(key(Pressed::Named(NamedKey::F5), false, false), Some((Key::Other, Mods::NONE)));
+    }
+
+    #[test]
+    fn media_keys_are_the_players_media_keys() {
+        let media = |named| key(Pressed::Named(named), false, false).map(|k| k.0);
+        assert_eq!(media(NamedKey::MediaPlayPause), Some(Key::MediaPlayPause));
+        assert_eq!(media(NamedKey::MediaStop), Some(Key::MediaStop));
+        assert_eq!(media(NamedKey::MediaNextTrack), Some(Key::MediaNext));
+        assert_eq!(media(NamedKey::MediaPreviousTrack), Some(Key::MediaPrevious));
     }
 }

@@ -914,7 +914,7 @@ pub mod say {
 
     /// The window's title.
     pub fn window_title(what: &str) -> String {
-        if what.is_empty() { "WittyMediaPlayer".into() } else { format!("{what} - WittyMediaPlayer") }
+        if what.is_empty() { "WittyMediaPlayer".into() } else { format!("{what} — WittyMediaPlayer") }
     }
 
     pub fn cd_title(title: &str) -> String {
@@ -1253,7 +1253,7 @@ mod tests {
         assert_eq!(say::menu_option(2, 6), "Menu option 2 of 6");
         assert_eq!(say::not_sure_which("playlist"), "Not sure which playlist is the film. See Disc, Why this playlist");
         assert_eq!(say::window_title(""), "WittyMediaPlayer");
-        assert_eq!(say::cd_title(""), "Audio CD - WittyMediaPlayer");
+        assert_eq!(say::cd_title(""), "Audio CD — WittyMediaPlayer");
         assert_eq!(say::playing_file("a.mkv", true), "Playing a.mkv through the VLC libraries");
         let g = disc_guide();
         assert_eq!(say::disc_opened(&[], false, &DiscPick::default(), &g, ""), "The main feature is titles 7, 3, 2:00:00. The disc engine is sure of it.");

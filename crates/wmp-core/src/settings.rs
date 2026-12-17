@@ -22,6 +22,9 @@ pub struct WindowGeometry {
     pub height: u32,
     #[serde(default)]
     pub maximized: bool,
+    /// Closed in full screen: the window opens in full screen again.
+    #[serde(default)]
+    pub fullscreen: bool,
 }
 
 /// What the viewer chose for a disc's film, kept by the disc's fingerprint (see [`crate::disc_memory`]).
@@ -207,7 +210,7 @@ mod tests {
         let path = dir.path().join("deep").join(FILE_NAME);
         assert_eq!(Settings::load(&path), Settings::default()); // nothing there yet
         let mut s = Settings::default();
-        s.window = Some(WindowGeometry { x: 10, y: 20, width: 1120, height: 720, maximized: false });
+        s.window = Some(WindowGeometry { x: 10, y: 20, width: 1120, height: 720, maximized: false, fullscreen: true });
         s.set_volume(250);
         s.theme = "aeroday".into();
         s.look_chosen = true;
