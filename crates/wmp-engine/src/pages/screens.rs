@@ -9,7 +9,7 @@ use super::*;
 pub const VLC_CREDIT: &str = "VLC and libVLC are made by VideoLAN and the VLC contributors (videolan.org), and are free software under the LGPL 2.1 or later. Thank you to them. WittyMediaPlayer isn't part of VLC or made by VideoLAN.";
 
 /// What a path is called, as the last part of it, with either kind of slash.
-fn base_name(p: &str) -> String {
+pub(super) fn base_name(p: &str) -> String {
     let q = p.replace('\\', "/");
     let t = q.trim_end_matches('/');
     let n = if q.is_empty() {
@@ -48,7 +48,7 @@ fn clean_path(p: &str) -> String {
 }
 
 /// The folder a path is in, "" when there is none.
-fn dir_name(p: &str) -> String {
+pub(super) fn dir_name(p: &str) -> String {
     let q = p.replace('\\', "/");
     let d = match q.rfind('/') {
         Some(i) => clean_path(&q[..=i]),

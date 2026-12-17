@@ -235,7 +235,7 @@ fn find_windows_notes(e: &Env, folders: &[String]) -> Vec<Undo> {
     const HIVE: &str = "HKCU";
     let mut out: Vec<Undo> = Vec::new();
     let sys = &e.sys;
-    let mut del_value = |out: &mut Vec<Undo>, key: &str, name: &str| {
+    let del_value = |out: &mut Vec<Undo>, key: &str, name: &str| {
         let (s, k, n) = (sys.clone(), key.to_string(), name.to_string());
         out.push(Box::new(move || s.reg_delete_value(HIVE, &k, &n)));
     };

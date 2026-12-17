@@ -395,10 +395,10 @@ pub(crate) mod synth {
         }
     }
 
-    pub fn fill(gen: &dyn Fn(f64) -> (f64, f64), t: f64, rate: u32, left: &mut [f32], right: &mut [f32]) {
+    pub fn fill(source: &dyn Fn(f64) -> (f64, f64), t: f64, rate: u32, left: &mut [f32], right: &mut [f32]) {
         let n = left.len();
         for i in 0..n {
-            let (l, r) = gen(t - (n - i) as f64 / rate as f64);
+            let (l, r) = source(t - (n - i) as f64 / rate as f64);
             left[i] = l as f32;
             right[i] = r as f32;
         }
@@ -418,7 +418,7 @@ mod tests {
         bands: Vec<[f64; 4]>,
     }
 
-    fn run(gen: &dyn Fn(f64) -> (f64, f64), seconds: f64, fps: f64, rate: u32, setup: impl Fn(&mut Analyzer)) -> Run {
+    fn run(source: &dyn Fn(f64) -> (f64, f64), seconds: f64, fps: f64, rate: u32, setup: impl Fn(&mut Analyzer)) -> Run {
         let mut a = Analyzer::new();
         setup(&mut a);
         let (mut l, mut r) = (vec![0.0f32; FFT_SIZE], vec![0.0f32; FFT_SIZE]);
@@ -426,7 +426,7 @@ mod tests {
         let dt = 1.0 / fps;
         let mut t = 0.0;
         while t < seconds {
-            fill(gen, t, rate, &mut l, &mut r);
+            fill(source, t, rate, &mut l, &mut r);
             a.process(&l, &r, rate, dt);
             if a.frame.beat_count != was {
                 was = a.frame.beat_count;
@@ -438,8 +438,8 @@ mod tests {
         Run { a, beats, bands }
     }
 
-    fn quick(gen: &dyn Fn(f64) -> (f64, f64), seconds: f64) -> Run {
-        run(gen, seconds, 60.0, RATE, |_| {})
+    fn quick(source: &dyn Fn(f64) -> (f64, f64), seconds: f64) -> Run {
+        run(source, seconds, 60.0, RATE, |_| {})
     }
 
     fn mean(rows: &[[f64; 4]], key: usize, from: usize) -> f64 {

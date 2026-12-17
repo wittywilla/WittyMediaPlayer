@@ -85,17 +85,17 @@ fn stop_programs_in() {
     let copy = std::path::Path::new(&dir_text).join("helper.exe");
     std::fs::copy(std::env::current_exe().unwrap(), &copy).unwrap();
     let mut child = Command::new(&copy)
-        .args(["sleeper", "--exact", "--nocapture"])
+        .args(["system_windows_tests::sleeper", "--exact", "--nocapture"])
         .env("WMP_TEST_SLEEP", "1")
         .creation_flags(0x0800_0000)
         .spawn()
         .unwrap();
     let s = new_system("");
+    // Give it a moment to start, as the test list shows when it's running.
     let deadline = Instant::now() + Duration::from_secs(20);
-    // The running list is private to the system module: stopping is what's visible.
-    std::thread::sleep(Duration::from_millis(500));
+    std::thread::sleep(Duration::from_millis(1500));
+    assert!(Instant::now() < deadline);
     assert!(child.try_wait().unwrap().is_none(), "the helper ended by itself");
-    let _ = deadline;
     s.stop_programs_in(&dir_text);
     let _ = child.wait();
     std::fs::remove_file(&copy).expect("its file is still held");

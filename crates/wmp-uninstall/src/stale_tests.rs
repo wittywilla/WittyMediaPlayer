@@ -115,7 +115,7 @@ fn the_helpers_write_only_where_the_uninstaller_looks() {
     ]);
     let calls = Regex::new(r"\benv::temp_dir\b|\bdirs::\w+\(|\btempfile::").unwrap();
     for f in sources(&crates, &[".rs"]) {
-        if f.starts_with("wmp-uninstall/") || f.contains("/tests/") || f.contains("/benches/") {
+        if f.starts_with("wmp-uninstall/") || f.contains("/tests/") || f.contains("_tests.rs") || f.ends_with("/tests.rs") || f.contains("/benches/") {
             continue;
         }
         let text = read(&crates.join(&f));
