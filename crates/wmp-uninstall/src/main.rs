@@ -58,11 +58,11 @@ fn main() {
     } else if a.dry_run {
         let out = dry_run(&make_plan(&e));
         print!("{out}");
-        if !a.report.is_empty() {
-            if let Err(err) = std::fs::write(&a.report, &out) {
-                eprintln!("{err}");
-                exit(1);
-            }
+        if !a.report.is_empty()
+            && let Err(err) = std::fs::write(&a.report, &out)
+        {
+            eprintln!("{err}");
+            exit(1);
         }
     } else if a.worker {
         if a.parent != 0 {

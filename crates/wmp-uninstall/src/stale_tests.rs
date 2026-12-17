@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 
 use regex::Regex;
 
-use crate::data::{MODULE_IDS, SCRIPT_SETTINGS_FOLDER, SETTINGS_ENTRIES};
+use crate::data::{LOCAL_ENTRIES, SETTINGS_ENTRIES};
 use crate::plan::execute;
 use crate::plan::{Options, make_plan};
 use crate::registry::*;
@@ -21,7 +21,7 @@ use crate::windows::APP_NAME;
 /// The repository's top folder, when it's here.
 fn repo() -> Option<PathBuf> {
     let p = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    p.join("CMakeLists.txt").exists().then_some(p)
+    p.join("crates").is_dir().then_some(p)
 }
 
 fn read(p: &Path) -> String {
@@ -52,54 +52,23 @@ fn sources(root: &Path, ends: &[&str]) -> Vec<String> {
 }
 
 // Was: stale_test.go:TestThePlayerWritesOnlyWhereTheUninstallerLooks
-// Everywhere the window's code asks Qt for a place to write, or a settings store.
+// The player's settings file and themes folder are where the uninstaller looks.
 #[test]
 fn the_player_writes_only_where_the_uninstaller_looks() {
     let Some(root) = repo() else { return };
-    if !root.join("src").is_dir() {
-        return; // the Qt window is gone: the Rust window's places are checked below
+    let settings = root.join("crates/wmp-core/src/settings.rs");
+    if settings.exists() {
+        let text = read(&settings);
+        assert!(text.contains(r#"FILE_NAME: &str = "settings.json""#), "the settings file moved, and the uninstaller still looks for the old one");
+        assert!(text.contains(r#"with_extension("json.tmp")"#), "the copy written while saving is named differently now");
     }
-    // Asked for, and known. A person's own Music folder is only where a copied CD is suggested to go.
-    let known_locations: HashMap<&str, &str> =
-        HashMap::from([("MusicLocation", "only suggests where to copy a CD, in a person's own folder")]);
-    let location = Regex::new(r"QStandardPaths::([A-Z]\w+Location)").unwrap();
-    let temp_use = Regex::new(r"QTemporary\w+|QDir::temp\(\)|QDir::tempPath\(\)").unwrap();
-    let settings = Regex::new(r"\bQSettings\s*(\w+\s*)?[({]").unwrap();
-    let mut dirs = vec![root.join("src")];
-    // The visualizer's Qt code is built into the player, from a checkout beside this one.
-    let v = root.join("..").join("WittyVisualizer").join("qt");
-    if v.is_dir() {
-        dirs.push(v);
+    let themes = root.join("crates/wmp-core/src/theme.rs");
+    if themes.exists() {
+        assert!(read(&themes).contains(r#"settings_dir().join("themes")"#), "imported themes moved");
     }
-    for dir in dirs {
-        for f in sources(&dir, &[".cpp", ".h"]) {
-            if f.starts_with("tests/") {
-                continue;
-            }
-            for line in read(&dir.join(&f)).lines() {
-                let trimmed = line.trim();
-                if let Some(m) = location.captures(line) {
-                    assert!(known_locations.contains_key(&m[1]), "{f} writes to {}, which the uninstaller doesn't know: {trimmed}", &m[1]);
-                }
-                if temp_use.is_match(line) && !(f == "main.cpp" && line.contains(SCRIPT_SETTINGS_FOLDER)) {
-                    panic!("{f} uses the temp folder, which the uninstaller doesn't know: {trimmed}");
-                }
-                if settings.is_match(line) && !trimmed.starts_with("//") {
-                    let ini = line.contains("IniFormat, QSettings::UserScope")
-                        && line.contains(r#""WittyMediaPlayer"), QStringLiteral("WittyMediaPlayer")"#);
-                    // %APPDATA%\WittyMediaPlayer\WittyMediaPlayer.ini is SETTINGS_ENTRIES; a pointer is given one by what's above.
-                    assert!(ini || line.contains("QSettings *"), "{f} opens a settings store the uninstaller doesn't know: {trimmed}");
-                }
-            }
-        }
+    for want in ["settings.json", "settings.json.tmp", "themes"] {
+        assert!(SETTINGS_ENTRIES.iter().any(|(n, _)| *n == want), "{want} is off the list");
     }
-    let main = read(&root.join("src").join("main.cpp"));
-    assert!(
-        main.contains(r#"setOrganizationName(QStringLiteral("WittyMediaPlayer"))"#)
-            && main.contains(r#"setApplicationName(QStringLiteral("WittyMediaPlayer"))"#),
-        "the app's name changed, and with it where its settings go"
-    );
-    assert!(SETTINGS_ENTRIES.iter().any(|(n, _)| *n == "WittyMediaPlayer.ini"), "the settings file is off the list");
 }
 
 // Was: stale_test.go:TestTheHelpersWriteOnlyWhereTheUninstallerLooks
@@ -125,21 +94,8 @@ fn the_helpers_write_only_where_the_uninstaller_looks() {
             assert!(known.contains_key(f.as_str()), "{f} calls {}: tell the uninstaller about that place", m.as_str());
         }
     }
-    let host = crates.join("wmp-engine/src/modhost.rs");
-    if host.exists() {
-        let text = read(&host);
-        assert!(
-            text.contains(r#"c.join("WittyMediaPlayer").join("modules")"#) && text.contains(r#"join("modules")"#) && text.contains("LOCALAPPDATA"),
-            "modules moved, and the uninstaller still looks in the old place"
-        );
-    }
-    // Each module folder it would take from a WMP_DATA folder is a real module.
-    for id in ["wittydvd", "wittybluray"] {
-        assert!(MODULE_IDS.contains(&id), "{id} isn't known");
-    }
-    let local = crate::data::LOCAL_ENTRIES;
-    assert!(local.iter().any(|(n, _)| *n == "modules"));
     assert_eq!(APP_NAME, "WittyMediaPlayer");
+    assert!(LOCAL_ENTRIES.iter().any(|(n, _)| *n == "modules"), "an older version's modules aren't cleared");
 }
 
 /// Reads what the installer's source writes to the registry, with its lists unrolled: the

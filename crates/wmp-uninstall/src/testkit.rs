@@ -174,10 +174,12 @@ impl Machine {
 
     /// Writes what a player that has been used leaves.
     pub fn fill_data(&self) {
-        write(&join(&[&self.roaming, "WittyMediaPlayer.ini"]), "[General]\nvolume=1\n");
+        write(&join(&[&self.roaming, "settings.json"]), "{\"volume\":1}");
+        write(&join(&[&self.roaming, "settings.json.tmp"]), "{}");
+        write(&join(&[&self.roaming, "themes", "mine.json"]), "{}");
         write(&join(&[&self.local, "modules", "wittydvd", "state.json"]), "{}");
         write(&join(&[&self.local, "modules", "wittydvd", "versions", "0.2.0", "helper.exe"]), "x");
-        write(&join(&[&self.var("TEMP"), SCRIPT_SETTINGS_FOLDER, APP_NAME, &format!("{APP_NAME}.ini")]), "x");
+        write(&join(&[&self.var("TEMP"), SCRIPT_SETTINGS_FOLDER, APP_NAME, "settings.json"]), "x");
     }
 
     /// Writes what the installer writes, with the file types it was asked for.
@@ -210,14 +212,14 @@ impl Machine {
 }
 
 pub const PACKAGE_FILES: &[&str] = &[
-    "WittyMediaPlayer.exe",
+    "wittymediaplayer.exe",
     "Uninstall WittyMediaPlayer.exe",
     PACKAGE_LIST,
-    "bin/wittymediaplayer-engine.exe",
     "bin/wittymediaplayer-updater.exe",
-    "Qt6Core.dll",
     "avcodec-62.dll",
-    "platforms/qwindows.dll",
+    "avformat-62.dll",
+    "resources/tokens.json",
+    "resources/themes/dark.json",
     "licenses/LGPL-3.0.txt",
     "LICENSE",
     "NOTICE",

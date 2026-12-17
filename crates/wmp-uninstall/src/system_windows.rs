@@ -147,7 +147,7 @@ fn text_of(v: &winreg::RegValue) -> Option<String> {
     if !matches!(v.vtype, RegType::REG_SZ | RegType::REG_EXPAND_SZ) {
         return None;
     }
-    let units: Vec<u16> = v.bytes.chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+    let units: Vec<u16> = v.bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
     Some(from_wide(&units))
 }
 

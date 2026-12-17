@@ -46,9 +46,9 @@ fn full_removal_per_user() {
     assert!(!pl.needs_admin(FULL), "a per-user install shouldn't need an administrator");
     let r = execute(&pl, FULL);
     assert!(r.ok(), "it failed: {}", r.report());
-    gone(&join(&[&m.per_user, "WittyMediaPlayer.exe"]));
+    gone(&join(&[&m.per_user, "wittymediaplayer.exe"]));
     gone(&join(&[&m.per_user, "bin"]));
-    gone(&join(&[&m.per_user, "platforms"]));
+    gone(&join(&[&m.per_user, "resources"]));
     gone(&m.roaming);
     gone(&join(&[&m.local, "modules"]));
     gone(&join(&[&m.var("TEMP"), SCRIPT_SETTINGS_FOLDER]));
@@ -88,7 +88,7 @@ fn the_summary_is_for_people() {
     write(&join(&[&m.var("APPDATA"), "Microsoft", "Windows", "Start Menu", "Programs", &lnk()]), "x");
     let r = execute(&make_plan(&m.env), FULL);
     let s = r.summary();
-    for want in [m.per_user.as_str(), "2 shortcuts", "entries in the registry", &mine, &join(&[&m.roaming, "WittyMediaPlayer.ini"])] {
+    for want in [m.per_user.as_str(), "2 shortcuts", "entries in the registry", &mine, &join(&[&m.roaming, "settings.json"])] {
         assert!(s.contains(want), "the summary doesn't say {want:?}:\n{s}");
     }
     for not in ["HKCU", "{1111", "anything running"] {
@@ -129,7 +129,7 @@ fn keeping_data_keeps_it() {
     let r = execute(&make_plan(&m.env), KEEP);
     assert!(r.ok(), "it failed: {}", r.report());
     gone(&m.per_user);
-    there(&join(&[&m.roaming, "WittyMediaPlayer.ini"]));
+    there(&join(&[&m.roaming, "settings.json"]));
     there(&join(&[&m.local, "modules", "wittydvd", "state.json"]));
     assert!(r.report().contains("you chose to keep it"), "it doesn't say what it kept:\n{}", r.report());
 }
@@ -163,7 +163,7 @@ fn where_the_installer_said_it_put_it() {
     let r = execute(&pl, KEEP);
     assert!(m.sys.stopped.borrow().join("\n").contains(&dir), "it didn't close what was running there");
     assert!(
-        std::fs::symlink_metadata(join(&[&dir, "WittyMediaPlayer.exe"])).is_err(),
+        std::fs::symlink_metadata(join(&[&dir, "wittymediaplayer.exe"])).is_err(),
         "it stayed, after Windows Installer failed:\n{}",
         r.report()
     );
@@ -187,12 +187,12 @@ fn portable_copy_goes_without_an_installer() {
 #[test]
 fn a_folder_without_its_list_is_left_alone() {
     let m = Machine::new();
-    for f in ["WittyMediaPlayer.exe", "bin/wittymediaplayer-engine.exe", "photos/me.jpg"] {
+    for f in ["wittymediaplayer.exe", "bin/wittymediaplayer-updater.exe", "photos/me.jpg"] {
         write(&join(&[&m.per_user, &crate::paths::from_slash(f)]), "x");
     }
     let r = execute(&make_plan(&m.env), FULL);
     there(&join(&[&m.per_user, "photos", "me.jpg"]));
-    there(&join(&[&m.per_user, "WittyMediaPlayer.exe"]));
+    there(&join(&[&m.per_user, "wittymediaplayer.exe"]));
     assert!(r.report().contains("left alone"), "it doesn't say so:\n{}", r.report());
 }
 
@@ -208,7 +208,7 @@ fn a_list_cant_reach_out_of_its_folder() {
         execute(&make_plan(&m.env), FULL);
         there(&precious);
     }
-    write(&join(&[&m.per_user, PACKAGE_LIST]), "no header\nWittyMediaPlayer.exe\n");
+    write(&join(&[&m.per_user, PACKAGE_LIST]), "no header\nwittymediaplayer.exe\n");
     assert!(read_package_list(&m.per_user).is_err(), "a list with no header was accepted");
 }
 
@@ -217,7 +217,7 @@ fn a_list_cant_reach_out_of_its_folder() {
 fn other_accounts_need_an_administrator() {
     let mut m = Machine::new();
     let other = join(&[&m.root, "Users", "them"]);
-    let ini = join(&[&other, "AppData", "Roaming", APP_NAME, "WittyMediaPlayer.ini"]);
+    let ini = join(&[&other, "AppData", "Roaming", APP_NAME, "settings.json"]);
     let mods = join(&[&other, "AppData", "Local", APP_NAME, "modules", "wittydvd", "state.json"]);
     let film = join(&[&other, "Videos", "A Made-Up Film.mkv"]);
     let desk = join(&[&other, "Desktop", &lnk()]);
@@ -320,25 +320,6 @@ fn a_moved_desktop_is_found() {
     gone(&l);
 }
 
-// Was: uninstall_test.go:TestModulesFolderChosenByTheEnvironment
-#[test]
-fn modules_folder_chosen_by_the_environment() {
-    let m = Machine::new();
-    let ours = join(&[&m.root, "Mine"]);
-    write(&join(&[&ours, "modules", "wittybluray", "state.json"]), "x");
-    write(&join(&[&ours, "keep.txt"]), "x");
-    m.vars.borrow_mut().insert("WMP_DATA".into(), ours.clone());
-    execute(&make_plan(&m.env), FULL);
-    gone(&join(&[&ours, "modules"]));
-    there(&join(&[&ours, "keep.txt"]));
-
-    let not_ours = join(&[&m.root, "Theirs"]);
-    write(&join(&[&not_ours, "modules", "somethingelse", "x"]), "x");
-    m.vars.borrow_mut().insert("WMP_DATA".into(), not_ours.clone());
-    execute(&make_plan(&m.env), FULL);
-    there(&join(&[&not_ours, "modules", "somethingelse", "x"]));
-}
-
 // Was: uninstall_test.go:TestAFailureDoesntStopTheRest
 #[test]
 fn a_failure_doesnt_stop_the_rest() {
@@ -354,8 +335,8 @@ fn a_failure_doesnt_stop_the_rest() {
         "the report doesn't say what failed:\n{}",
         r.report()
     );
-    gone(&join(&[&m.per_user, "WittyMediaPlayer.exe"]));
-    gone(&join(&[&m.roaming, "WittyMediaPlayer.ini"]));
+    gone(&join(&[&m.per_user, "wittymediaplayer.exe"]));
+    gone(&join(&[&m.roaming, "settings.json"]));
 }
 
 // Was: uninstall_test.go:TestFlags

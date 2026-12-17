@@ -56,6 +56,7 @@ pub fn dir_of(p: &str) -> String {
 }
 
 /// The last part of a path.
+#[cfg(any(windows, test))]
 pub fn base_of(p: &str) -> String {
     Path::new(p).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
@@ -146,10 +147,10 @@ pub fn size_of(p: &str) -> u64 {
         return meta.len();
     }
     walk_files(p, &mut |f| {
-        if let Ok(m) = fs::symlink_metadata(f) {
-            if m.is_file() {
-                n += m.len();
-            }
+        if let Ok(m) = fs::symlink_metadata(f)
+            && m.is_file()
+        {
+            n += m.len();
         }
     });
     n

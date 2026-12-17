@@ -135,10 +135,10 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
             Rc::new(move || {
                 let mut first = Ok(());
                 for n in &notes {
-                    if let Err(err) = n() {
-                        if first.is_ok() {
-                            first = Err(err);
-                        }
+                    if let Err(err) = n()
+                        && first.is_ok()
+                    {
+                        first = Err(err);
                     }
                 }
                 first
@@ -214,10 +214,10 @@ pub(crate) fn program_folders(e: &Env) -> Vec<String> {
     .filter(|d| !d.is_empty())
     .collect();
     for hive in ["HKCU", "HKLM"] {
-        if let Some(d) = e.sys.reg_value(hive, UNINSTALL_KEY, "InstallLocation") {
-            if !d.is_empty() {
-                out.push(crate::paths::clean(&d));
-            }
+        if let Some(d) = e.sys.reg_value(hive, UNINSTALL_KEY, "InstallLocation")
+            && !d.is_empty()
+        {
+            out.push(crate::paths::clean(&d));
         }
     }
     out
@@ -263,10 +263,10 @@ fn find_windows_notes(e: &Env, folders: &[String]) -> Vec<Undo> {
         }
     }
     for name in sys.reg_value_names(HIVE, TOASTS_KEY) {
-        if let Some((id, _)) = name.split_once('_') {
-            if ours(id) {
-                del_value(&mut out, TOASTS_KEY, &name);
-            }
+        if let Some((id, _)) = name.split_once('_')
+            && ours(id)
+        {
+            del_value(&mut out, TOASTS_KEY, &name);
         }
     }
     for name in sys.reg_value_names(HIVE, MUI_CACHE_KEY) {

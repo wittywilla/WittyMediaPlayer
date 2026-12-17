@@ -74,6 +74,7 @@ What a Windows machine has to check, because this port was written on a Mac:
 | Crate | Result |
 |---|---|
 | `wmp-core` | 61 passed |
+| `wmp-uninstall` | 26 passed (incl. the real registry, stopping programs and the Windows-only tests) |
 | `wmp-engine --features testing` at `01d7659` | 108 passed, 3 ignored (need a real disc), 1 failed: `modhost::tests::sums_are_read_strictly`, in the module-download code that decision 3 removes |
 
-Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-uninstall`, `wmp-updater`, `wmp-visual`, the window, the MSI and the portable ZIP.
+Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-updater`, `wmp-visual`, the window, the MSI and the portable ZIP.

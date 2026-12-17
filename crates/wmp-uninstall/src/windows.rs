@@ -10,7 +10,7 @@ use std::rc::Rc;
 use std::thread;
 use std::time::Duration;
 
-use crate::data::{SCRIPT_SETTINGS_FOLDER, plan_modules_override, plan_user_folders};
+use crate::data::{SCRIPT_SETTINGS_FOLDER, plan_user_folders};
 use crate::paths::{self, clean, join};
 use crate::plan::{Env, Group, Plan, Step, file_item, new_item};
 use crate::registry::{SHELL_FOLDERS_KEY, UNINSTALL_KEY, plan_registry, program_folders};
@@ -64,10 +64,10 @@ fn plan_program_folder(pl: &mut Plan, dir: &str, admin: bool) {
     let ours: std::collections::HashSet<String> = files.iter().map(|f| f.to_lowercase()).collect();
     let mut size = 0u64;
     for f in &files {
-        if let Ok(st) = fs::symlink_metadata(join(&[dir, &paths::from_slash(f)])) {
-            if st.is_file() {
-                size += st.len();
-            }
+        if let Ok(st) = fs::symlink_metadata(join(&[dir, &paths::from_slash(f)]))
+            && st.is_file()
+        {
+            size += st.len();
         }
     }
     let mut strangers = Vec::new();
@@ -101,10 +101,10 @@ fn remove_listed(dir: &str, files: &[String]) -> Result<(), String> {
     let mut folders = std::collections::BTreeSet::new();
     for f in files {
         let p = join(&[dir, &paths::from_slash(f)]);
-        if let Err(e) = paths::remove(&p) {
-            if !paths::is_not_found(&e) {
-                failed.push(f);
-            }
+        if let Err(e) = paths::remove(&p)
+            && !paths::is_not_found(&e)
+        {
+            failed.push(f);
         }
         let mut d = f.as_str();
         while let Some((parent, _)) = d.rsplit_once('/') {
@@ -117,12 +117,11 @@ fn remove_listed(dir: &str, files: &[String]) -> Result<(), String> {
     for d in folders {
         let _ = paths::remove(&join(&[dir, &paths::from_slash(&d)]));
     }
-    if !paths::not_empty(dir) {
-        if let Err(e) = paths::remove(dir) {
-            if !paths::is_not_found(&e) {
-                return Err(e.to_string());
-            }
-        }
+    if !paths::not_empty(dir)
+        && let Err(e) = paths::remove(dir)
+        && !paths::is_not_found(&e)
+    {
+        return Err(e.to_string());
     }
     if let Some(first) = failed.first() {
         return Err(format!("{} files were in use or locked, the first being {first}", failed.len()));
@@ -136,12 +135,9 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
     let (local_app, roaming) = (e.getenv("LOCALAPPDATA"), e.getenv("APPDATA"));
     let per_user = join(&[&local_app, "Programs", APP_NAME]);
 
-    // What runs. Downloaded modules run from the data folder, and a file in use can't be removed.
-    let modules = join(&[&local_app, APP_NAME, "modules"]);
+    // What runs: a file in use can't be removed.
     let mut seen_run = std::collections::HashSet::new();
-    let mut folders = program_folders(e);
-    folders.push(modules);
-    for dir in folders {
+    for dir in program_folders(e) {
         if dir.is_empty() || !seen_run.insert(dir.to_lowercase()) || !paths::is_dir(&dir) {
             continue;
         }
@@ -162,18 +158,18 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
 
     // The installer takes out what it put in, first: its database has to agree.
     for hive in ["HKLM", "HKCU"] {
-        if let Some(code) = e.sys.reg_value(hive, UNINSTALL_KEY, "ProductCode") {
-            if code.starts_with('{') {
-                let (sys, msiexec, c) = (e.sys.clone(), tool("msiexec.exe"), code.clone());
-                pl.add(new_item(
-                    "Windows Installer product",
-                    &code,
-                    Group::Program,
-                    hive == "HKLM",
-                    Step::Installer,
-                    Rc::new(move || run_msi(sys.as_ref(), &msiexec, &c)),
-                ));
-            }
+        if let Some(code) = e.sys.reg_value(hive, UNINSTALL_KEY, "ProductCode")
+            && code.starts_with('{')
+        {
+            let (sys, msiexec, c) = (e.sys.clone(), tool("msiexec.exe"), code.clone());
+            pl.add(new_item(
+                "Windows Installer product",
+                &code,
+                Group::Program,
+                hive == "HKLM",
+                Step::Installer,
+                Rc::new(move || run_msi(sys.as_ref(), &msiexec, &c)),
+            ));
         }
     }
 
@@ -189,10 +185,11 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
         (join(&[&e.getenv("PUBLIC"), "Desktop", &lnk]), true),
     ];
     // A desktop can have been moved, to OneDrive for one.
-    if let Some(d) = e.sys.reg_value("HKCU", SHELL_FOLDERS_KEY, "Desktop") {
-        if !d.is_empty() && !paths::same_path(&d, &desktop) {
-            shortcuts.push((join(&[&d, &lnk]), false));
-        }
+    if let Some(d) = e.sys.reg_value("HKCU", SHELL_FOLDERS_KEY, "Desktop")
+        && !d.is_empty()
+        && !paths::same_path(&d, &desktop)
+    {
+        shortcuts.push((join(&[&d, &lnk]), false));
     }
     for (path, admin) in shortcuts {
         if paths::exists(&path) {
@@ -202,17 +199,17 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
 
     // The program, wherever it is. Where the installer says it put it goes first, as that's right
     // about who can remove it.
-    if let Some(d) = e.sys.reg_value("HKCU", UNINSTALL_KEY, "InstallLocation") {
-        if !d.is_empty() {
-            let d = clean(&d);
-            let admin = paths::same_path(&d, &program_files);
-            plan_program_folder(pl, &d, admin);
-        }
+    if let Some(d) = e.sys.reg_value("HKCU", UNINSTALL_KEY, "InstallLocation")
+        && !d.is_empty()
+    {
+        let d = clean(&d);
+        let admin = paths::same_path(&d, &program_files);
+        plan_program_folder(pl, &d, admin);
     }
-    if let Some(d) = e.sys.reg_value("HKLM", UNINSTALL_KEY, "InstallLocation") {
-        if !d.is_empty() {
-            plan_program_folder(pl, &clean(&d), true);
-        }
+    if let Some(d) = e.sys.reg_value("HKLM", UNINSTALL_KEY, "InstallLocation")
+        && !d.is_empty()
+    {
+        plan_program_folder(pl, &clean(&d), true);
     }
     plan_program_folder(pl, &program_files, true);
     plan_program_folder(pl, &per_user, false);
@@ -220,10 +217,6 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
 
     // Settings and modules.
     plan_user_folders(pl, &local_app, &roaming, false);
-    let data = e.getenv("WMP_DATA");
-    if !data.is_empty() {
-        plan_modules_override(pl, &data);
-    }
     let temp = e.getenv("TEMP");
     if !temp.is_empty() {
         let d = join(&[&temp, SCRIPT_SETTINGS_FOLDER]);
