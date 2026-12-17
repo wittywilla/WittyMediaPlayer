@@ -487,7 +487,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.5",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5284,7 +5284,7 @@ dependencies = [
 [[package]]
 name = "witty-bluray"
 version = "0.7.0"
-source = "git+https://github.com/wittywilla/WittyBluray?rev=93921a4e0c280a1a257b4c8ed86e494faaecd37c#93921a4e0c280a1a257b4c8ed86e494faaecd37c"
+source = "git+https://github.com/wittywilla/WittyBluray?rev=2100d648d4a91e5c9e6f9b725218a8ed71c91007#2100d648d4a91e5c9e6f9b725218a8ed71c91007"
 dependencies = [
  "miniz_oxide 0.9.1",
  "png",
@@ -5310,7 +5310,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=512a0e9f7f6ea727ccc46689a025e84fee199805#512a0e9f7f6ea727ccc46689a025e84fee199805"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=363fad0640f4ce3931aadbe2fc779946c81c2c80#363fad0640f4ce3931aadbe2fc779946c81c2c80"
 dependencies = [
  "witty-isofs",
 ]
@@ -5318,7 +5318,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=512a0e9f7f6ea727ccc46689a025e84fee199805#512a0e9f7f6ea727ccc46689a025e84fee199805"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=363fad0640f4ce3931aadbe2fc779946c81c2c80#363fad0640f4ce3931aadbe2fc779946c81c2c80"
 dependencies = [
  "serde",
  "serde_json",
@@ -5329,7 +5329,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=24dd451a3a35004c93dfcb6d31340f719359c5ff#24dd451a3a35004c93dfcb6d31340f719359c5ff"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=ce2902064b8434306f2c14f2f691b99feacacc96#ce2902064b8434306f2c14f2f691b99feacacc96"
 dependencies = [
  "png",
  "serde",
@@ -5343,7 +5343,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=512a0e9f7f6ea727ccc46689a025e84fee199805#512a0e9f7f6ea727ccc46689a025e84fee199805"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=363fad0640f4ce3931aadbe2fc779946c81c2c80#363fad0640f4ce3931aadbe2fc779946c81c2c80"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
