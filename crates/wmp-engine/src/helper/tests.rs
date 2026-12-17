@@ -124,7 +124,7 @@ fn helper_makes_pages() {
     }
     let (mut names, mut installs) = (0, 0);
     walk(&doc.root, &mut |n| {
-        if n.kind == "ListItem" && (n.id == "mod-wittydvdplayer" || n.id == "mod-wittyblurayplayer") {
+        if n.component == "ListItem" && (n.id == "mod-wittydvdplayer" || n.id == "mod-wittyblurayplayer") {
             names += 1;
         }
         if n.action.as_ref().is_some_and(|a| a.op == "app.modules.install" && a.params.get("version") == Some(&json!("9.9.9"))) {

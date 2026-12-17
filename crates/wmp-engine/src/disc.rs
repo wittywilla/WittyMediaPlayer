@@ -10,12 +10,14 @@
 //! No copy protection is ever removed: a scrambled DVD or an AACS Blu-ray is refused by its engine with
 //! [`session::MSG_DVD_PROTECTED`] or [`session::MSG_BLURAY_PROTECTED`].
 
+mod bluray;
 mod dvd;
 mod guide;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
 
+pub use bluray::Bluray;
 pub use dvd::Dvd;
 
 #[cfg(test)]
@@ -297,9 +299,9 @@ impl Engines {
         Engines::default()
     }
 
-    /// The engines the player is built with: WittyDVD now, WittyBluray when its session lands.
+    /// The engines the player is built with: WittyDVD and WittyBluray.
     pub fn builtin() -> Engines {
-        Engines::new().with(Arc::new(Dvd))
+        Engines::new().with(Arc::new(Dvd)).with(Arc::new(Bluray))
     }
 
     /// Adds an engine, for the kind it says it plays.
@@ -355,4 +357,19 @@ impl Engines {
 
 fn open_fs(path: &Path) -> Result<Box<dyn DiscFs>, DiscError> {
     fs::open_path(path).map_err(|e| DiscError::refuse(session::CODE_UNREADABLE, &format!("This disc couldn't be read: {e}")))
+}
+
+/// The checks a disc image copy makes before it starts, answered by the built-in engines.
+impl crate::imaging::DiscChecks for Engines {
+    fn classify(&self, path: &Path) -> std::io::Result<String> {
+        classify(path).map(|k| k.as_str().to_string())
+    }
+
+    fn check_protected(&self, path: &Path, kind: &str, drive: bool) -> Result<(), crate::imaging::Refusal> {
+        let Some(kind) = Kind::parse(kind) else { return Ok(()) };
+        Engines::check_protected(self, path, kind, drive).map_err(|e| match e {
+            DiscError::Refused(r) => crate::imaging::Refusal { code: r.code, message: r.message },
+            DiscError::Failed(m) => crate::imaging::Refusal { code: crate::imaging::CODE_UNREADABLE.into(), message: m },
+        })
+    }
 }

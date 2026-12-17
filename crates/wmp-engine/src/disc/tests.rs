@@ -258,3 +258,22 @@ fn built_in_dvd_opens_a_synthetic_disc() {
     assert_eq!(guide.kind, "dvd");
     assert!(guide.feature.is_some(), "the synthetic film is found: {guide:?}");
 }
+
+// New: the built-in WittyBluray refuses an AACS disc before reading it, and both engines are listed.
+#[test]
+fn built_in_bluray_refuses_aacs() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(dir.path().join("BDMV/PLAYLIST")).unwrap();
+    std::fs::create_dir_all(dir.path().join("BDMV/STREAM")).unwrap();
+    std::fs::create_dir_all(dir.path().join("AACS")).unwrap();
+    std::fs::write(dir.path().join("AACS/Unit_Key_RO.inf"), b"x").unwrap();
+    std::fs::write(dir.path().join("BDMV/index.bdmv"), b"INDX0200").unwrap();
+    let engines = Engines::builtin();
+    let names: Vec<String> = engines.modules().into_iter().map(|m| m.name).collect();
+    assert_eq!(names, ["WittyDVD", "WittyBluray"]);
+    assert_eq!(classify(dir.path()).unwrap(), Kind::Bluray);
+    let err = engines.check_protected(dir.path(), Kind::Bluray, false).unwrap_err();
+    assert!(err.is_protected(), "{err:?}");
+    let err = engines.open(dir.path(), Kind::Bluray, false, Prefs::default()).err().expect("refused");
+    assert!(err.is_protected(), "{err:?}");
+}

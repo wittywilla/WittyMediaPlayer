@@ -2,7 +2,7 @@
 //! that is not playback (the start page, Settings, Disc modules, the Look page, the CD page, a disc's guide and
 //! WittyRemote), from the window's own state, with no server.
 //!
-//! A document is the same tree WittyMediaServer sends its apps (catalogue revision 8), so the window's renderer
+//! A document is the same tree WittyMediaServer sends its apps (the version witty-screens speaks, see [`sdui::VERSION`]), so the window's renderer
 //! can draw a page a server sent just the same. The provider is stateless: a request carries the page and a
 //! [`State`] (what the window keeps in its settings, and what the disc and CD sessions know). Drives and disc
 //! modules are read by the engine and put in the request. Actions the page offers are routes (`/page/<id>`) and
@@ -324,7 +324,7 @@ struct Builder {
 impl Builder {
     fn new(req: &Request) -> Builder {
         let viewport = (req.width > 0).then_some(Viewport { width: req.width, height: req.height });
-        Builder { req: req.clone(), title: String::new(), icon: String::new(), layout: Layout::desktop(viewport), kids: Vec::new() }
+        Builder { req: req.clone(), title: String::new(), icon: String::new(), layout: sdui::desktop_layout(viewport), kids: Vec::new() }
     }
 
     fn st(&self) -> &State {
@@ -342,7 +342,7 @@ impl Builder {
 
     fn document(self) -> Document {
         let mut root = Node {
-            kind: "Page".into(),
+            component: "Page".into(),
             id: "page".into(),
             props: props(json!({ "title": self.title })),
             children: self.kids,
@@ -351,18 +351,18 @@ impl Builder {
         sdui::stamp_focus(&mut root);
         let id = self.req.page.clone();
         Document {
-            version: sdui::SCHEMA_VERSION,
-            catalog: sdui::CATALOG_REVISION,
-            page: PageInfo { route: format!("/page/{id}"), id, kind: "custom".into(), title: self.title, icon: self.icon },
+            version: sdui::VERSION,
+            page: PageInfo { route: format!("/page/{id}"), id, kind: "custom".into(), title: self.title, icon: self.icon, ..PageInfo::default() },
             layout: Some(self.layout),
             root,
-            meta: Meta { source: "builtin".into(), ttl_seconds: 0 },
+            meta: Meta { source: "builtin".into(), ..Meta::default() },
+            ..Document::default()
         }
     }
 }
 
 fn node(kind: &str, id: &str, p: Props, children: Vec<Node>) -> Node {
-    Node { kind: kind.into(), id: clean_id(id), props: p, children, ..Node::default() }
+    Node { component: kind.into(), id: clean_id(id), props: p, children, ..Node::default() }
 }
 
 /// Keeps to the characters a node id may have, and at most 128 of them.

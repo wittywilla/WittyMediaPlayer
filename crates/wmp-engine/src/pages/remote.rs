@@ -5,7 +5,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 
-use super::sdui::{REMOTE_TABLE, Props};
+use super::sdui::Props;
 use super::*;
 
 /// What is playing, so the remote knows which keys stay dimmed.
@@ -62,7 +62,7 @@ pub struct RemoteTable {
 
 /// Reads the catalogue's remote table.
 pub fn load_remote() -> Result<RemoteTable, PageError> {
-    serde_json::from_str(REMOTE_TABLE).map_err(|e| PageError::RemoteTable(e.to_string()))
+    serde_json::from_value(witty_screens::catalogue::catalogue().remote.clone()).map_err(|e| PageError::RemoteTable(e.to_string()))
 }
 
 impl RemoteTable {

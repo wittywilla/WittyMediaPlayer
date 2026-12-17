@@ -136,26 +136,26 @@ fn texts_of(doc: &Document) -> String {
 fn every_page_is_a_valid_document() {
     for p in ALL_PAGES {
         let doc = decode(p);
-        assert!(doc.catalog == sdui::CATALOG_REVISION && doc.root.kind == "Page" && doc.page.id == *p, "{p}");
+        assert!(doc.version == sdui::VERSION && doc.root.component == "Page" && doc.page.id == *p, "{p}");
         let mut seen = std::collections::HashSet::new();
         let mut order = 0;
         walk(&doc.root, &mut |n| {
             assert!(valid_id(&n.id), "{p}: bad id {:?}", n.id);
             assert!(seen.insert(n.id.clone()), "{p}: duplicate id {:?}", n.id);
-            assert!(sdui::is_component(&n.kind), "{p}: {:?} is not in the catalogue", n.kind);
+            assert!(witty_screens::catalogue::component(&n.component).is_some(), "{p}: {:?} is not in the catalogue", n.component);
             if let Some(f) = &n.focus {
                 order += 1;
                 assert_eq!(f.order, order, "{p}: focus order of {}", n.id);
             }
             assert!(
-                !(sdui::focusable(n, false) && n.kind != "Card" && n.focus.is_none() && n.action.is_some()),
+                !(witty_screens::focusable(n, false) && n.component != "Card" && n.focus.is_none() && n.action.is_some()),
                 "{p}: {} can be acted on and has no focus",
                 n.id
             );
             if let Some(a) = &n.action {
                 match a.kind.as_str() {
                     ACT_NAVIGATE => {
-                        assert!(sdui::valid_route(&a.to), "{p}: {} routes to {:?}", n.id, a.to);
+                        assert!(witty_screens::valid_route(&a.to), "{p}: {} routes to {:?}", n.id, a.to);
                         if let Some(page) = a.to.strip_prefix("/page/") {
                             assert!(ALL_PAGES.contains(&page), "{p}: {} opens a page that doesn't exist: {:?}", n.id, a.to);
                         }
@@ -174,15 +174,15 @@ fn start_lists_drives_and_recent() {
     let doc = decode(PAGE_START);
     let (mut play, mut image, mut gone) = (Vec::new(), Vec::new(), Vec::new());
     walk(&doc.root, &mut |n| {
-        if n.kind == "Button" && n.id.ends_with("-play") {
+        if n.component == "Button" && n.id.ends_with("-play") {
             let mut label = n.props["label"].as_str().unwrap().to_string();
             if n.action.is_none() {
                 label.push_str("(off)");
             }
             play.push(label);
-        } else if n.kind == "Button" && n.id.ends_with("-image") {
+        } else if n.component == "Button" && n.id.ends_with("-image") {
             image.push(n.id.clone());
-        } else if n.kind == "ListItem" && n.props.get("trailing").and_then(Value::as_str) == Some("not found") {
+        } else if n.component == "ListItem" && n.props.get("trailing").and_then(Value::as_str) == Some("not found") {
             gone.push(n.id.clone());
             assert!(n.action.is_none(), "a missing file must not open");
         }
@@ -276,7 +276,7 @@ fn look_gives_each_theme_its_own_colours() {
     let doc = decode(PAGE_LOOK);
     let mut cards = Vec::new();
     walk(&doc.root, &mut |n| {
-        if n.kind == "Card" {
+        if n.component == "Card" {
             cards.push(n.clone());
         }
     });
@@ -290,7 +290,7 @@ fn cd_page() {
     let doc = decode(PAGE_CD);
     let (mut tracks, mut ticked) = (0, 0);
     walk(&doc.root, &mut |n| {
-        if n.kind == "Track" {
+        if n.component == "Track" {
             tracks += 1;
             if n.props["checked"] == true {
                 ticked += 1;
@@ -312,7 +312,7 @@ fn unknown_page() {
 #[test]
 fn document_is_json_as_the_server_writes_it() {
     let m = render_json(&request(PAGE_START)).unwrap();
-    for k in ["version", "catalog", "page", "layout", "root", "meta"] {
+    for k in ["version", "page", "layout", "root", "meta"] {
         assert!(m.get(k).is_some(), "no {k:?}");
     }
 }
@@ -441,7 +441,7 @@ fn modules_page_lists_each_module_and_its_install_offer() {
     let doc = decode_req(&req);
     let (mut names, mut installs) = (0, 0);
     walk(&doc.root, &mut |n| {
-        if n.kind == "ListItem" && (n.id == "mod-wittydvdplayer" || n.id == "mod-wittyblurayplayer") {
+        if n.component == "ListItem" && (n.id == "mod-wittydvdplayer" || n.id == "mod-wittyblurayplayer") {
             names += 1;
         }
         if n.action.as_ref().is_some_and(|a| a.op == "app.modules.install" && a.params.get("version") == Some(&Value::from("9.9.9"))) {
@@ -483,11 +483,47 @@ fn the_remote_table_is_the_catalogues() {
     }
 }
 
-/// Every page of a set of requests the Go provider answered, compared with what this one makes: the same tree,
-/// the same text, the same numbers. (The expected documents come without their layout, kept once per width.)
-// Was: new, the old pages were checked against the server's decoder only
+/// Reads a document the Go provider wrote (SDUI 1, catalogue 8) as a current one: the envelope is replaced, the tree
+/// is the same shape.
+fn as_current(mut v: Value) -> witty_screens::Document {
+    let m = v.as_object_mut().expect("a document is an object");
+    m.remove("catalog");
+    m.remove("layout");
+    m.insert("version".into(), sdui::VERSION.into());
+    serde_json::from_value(v).expect("the old tree reads as a current one")
+}
+
+/// What a page says and does, as a renderer is told it and without pixels: every part's text and action, and the
+/// order focus goes in; and each action in full, as the window carries it out.
+fn says_and_does(doc: &witty_screens::Document) -> Value {
+    let mut actions = Vec::new();
+    walk(&doc.root, &mut |n| {
+        if let Some(a) = &n.action {
+            actions.push(serde_json::json!({ "id": n.id, "action": a }));
+        }
+    });
+    let n = witty_screens::normalise(doc);
+    let text: Vec<Value> = n
+        .visible
+        .iter()
+        .map(|e| serde_json::json!({ "id": e.id, "type": e.kind, "text": e.text, "buttons": e.buttons, "action": e.action }))
+        .collect();
+    serde_json::json!({
+        "title": doc.page.title,
+        "text": text,
+        "plain": n.visible.iter().flat_map(|e| e.text.values()).map(|t| witty_screens::plain_text(t)).collect::<Vec<_>>(),
+        "actions": actions,
+        "focus": n.focus.order,
+        "start": n.focus.default,
+    })
+}
+
+/// Every page of a set of requests the Go provider answered, compared with what this one makes: the same text, the
+/// same actions and the same focus order. The expected documents are the Go provider's own (SDUI 1), kept as it
+/// wrote them; they are read as current documents and both are compared through `witty_screens::normalise`.
+// Was: new, the old pages were checked against the server's decoder only (replaces the comparison of raw v1 JSON)
 #[test]
-fn documents_match_what_the_go_provider_wrote() {
+fn documents_say_and_do_what_the_go_provider_wrote() {
     #[derive(serde::Deserialize)]
     struct Item {
         request: Request,
@@ -498,7 +534,6 @@ fn documents_match_what_the_go_provider_wrote() {
     struct Fixture {
         requests: Vec<Item>,
         expected: Vec<Value>,
-        layouts: BTreeMap<String, Value>,
     }
     let fx: Fixture = serde_json::from_str(include_str!("parity.json")).unwrap();
     assert_eq!(fx.requests.len(), fx.expected.len());
@@ -507,14 +542,51 @@ fn documents_match_what_the_go_provider_wrote() {
         req.modules = it.modules;
         req.drives = it.drives;
         let name = format!("#{i} {} at {}", req.page, req.width);
-        let got = match render_json(&req) {
-            Ok(mut v) => {
-                let layout = v.as_object_mut().unwrap().remove("layout").unwrap();
-                assert_eq!(layout, fx.layouts[&req.width.to_string()], "{name}: layout");
-                v
+        match render_json(&req) {
+            Ok(mut got) => {
+                got.as_object_mut().unwrap().remove("layout");
+                let got = serde_json::from_value::<witty_screens::Document>(got).expect(&name);
+                let want = as_current(want);
+                assert_eq!(says_and_does(&got), says_and_does(&want), "{name}");
             }
-            Err(e) => serde_json::json!({ "error": e.to_string() }),
-        };
-        assert_eq!(got, want, "{name}");
+            Err(e) => assert_eq!(serde_json::json!({ "error": e.to_string() }), want, "{name}"),
+        }
     }
+}
+
+/// Properties the player's own pages carry that the catalogue doesn't list. The window reads them: a key of
+/// WittyRemote (`key`, `dimmed`, `group`, `role`), the ticks and the rename of a CD track (`checked`, `toggle`,
+/// `rename`, `note`, `selectable`), a button's spoken name (`a11y`) and its tone. A client that doesn't know one
+/// ignores it, and the page still reads and acts.
+const PLAYER_PROPERTIES: &[&str] = &[
+    "Button.a11y",
+    "Button.dimmed",
+    "Button.group",
+    "Button.key",
+    "Button.tone",
+    "Stack.group",
+    "Stack.role",
+    "Track.checked",
+    "Track.note",
+    "Track.rename",
+    "Track.toggle",
+    "TrackList.selectable",
+];
+
+// Was: new, the catalogue of the version the window reads says which properties a node has
+#[test]
+fn every_property_is_one_the_catalogue_gives_the_component() {
+    let mut bad = std::collections::BTreeSet::new();
+    for p in ALL_PAGES {
+        walk(&decode(p).root, &mut |n| {
+            let spec = witty_screens::catalogue::component(&n.component).unwrap();
+            for key in n.props.keys() {
+                let full = format!("{}.{key}", n.component);
+                if !spec.props.iter().chain(&spec.rendered).any(|s| s.name == *key) && !PLAYER_PROPERTIES.contains(&full.as_str()) {
+                    bad.insert(full);
+                }
+            }
+        });
+    }
+    assert!(bad.is_empty(), "properties the catalogue doesn't have: {bad:?}");
 }
