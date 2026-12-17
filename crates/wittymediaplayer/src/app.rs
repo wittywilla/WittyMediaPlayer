@@ -1365,6 +1365,11 @@ impl Player {
                     self.disc_press(n);
                 }
             }
+            "disc-pointer" => {
+                if let Some((x, y)) = item.split_once(',').and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?))) {
+                    self.disc_pointer(x, y);
+                }
+            }
             "seek" => {
                 if let Ok(fraction) = item.parse::<f64>() {
                     if self.disc.is_some() {

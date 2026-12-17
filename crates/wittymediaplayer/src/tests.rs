@@ -590,6 +590,26 @@ fn chapter_buttons_are_for_discs() {
     }
 }
 
+#[test]
+fn java_picture_presses_reach_the_disc_as_pointer_actions() {
+    let mut w = fake_rig();
+    let (_d, path) = fake_dvd(&[]);
+    w.player.open_path(&path);
+    // Without a pointer the picture has no cells.
+    w.player.disc.as_mut().unwrap().bdj_view = Some(wmp_engine::disc::session::BdjView::default());
+    let scene = w.scene();
+    assert!(!scene.nodes.iter().any(|n| matches!(&n.action, Some(Action::Command { op, .. }) if op == "disc-pointer")));
+    w.player.disc.as_mut().unwrap().bdj_view = Some(wmp_engine::disc::session::BdjView { pointer: true, ..Default::default() });
+    let scene = w.scene();
+    let cells: Vec<_> = scene.nodes.iter().filter(|n| matches!(&n.action, Some(Action::Command { op, .. }) if op == "disc-pointer")).collect();
+    assert_eq!(cells.len(), 32 * 18);
+    let (x, y) = crate::disc::pointer_cell(16, 9);
+    assert_eq!((x, y), (990, 570));
+    let cell = cells.iter().find(|n| n.action == Some(Action::Command { op: "disc-pointer".into(), item: "990,570".into() })).expect("the middle cell");
+    w.player.act(cell.action.clone().unwrap(), &mut Ask::default());
+    assert!(message_of(&w).contains("pointer 990,570"), "the disc got the press: {}", message_of(&w));
+}
+
 // Was: tst_core.cpp:syntheticDvdsOfferTheirChoices
 #[test]
 fn synthetic_dvds_offer_their_choices() {

@@ -242,6 +242,8 @@ impl Session for FakeSession {
             "title" => self.play(a.ttn, 0.0),
             "ended" => self.stop("The disc ended."),
             "tick" => self.now.clone(),
+            // Says where the press landed, so a test can see it arrive.
+            "pointer" => self.stop(&format!("pointer {},{}", a.x, a.y)),
             _ => self.menu(),
         }
     }

@@ -90,7 +90,7 @@ pub struct Disc {
     pub bdj: Option<Feed>,
     pub bdj_url: Option<String>,
     bdj_count: u64,
-    bdj_view: Option<session::BdjView>,
+    pub(crate) bdj_view: Option<session::BdjView>,
     reader: Option<StopHandle>,
     lost: Option<Arc<AtomicBool>>,
     bad: Option<Arc<AtomicU64>>,
@@ -189,6 +189,18 @@ impl Disc {
         self.lost = None;
         self.bad = None;
     }
+}
+
+/// A Java menu's picture is cut into this many cells across and down, for a press to say where it landed.
+const POINTER_COLS: usize = 32;
+const POINTER_ROWS: usize = 18;
+/// The frame the applications draw on.
+const FRAME: (i64, i64) = (1920, 1080);
+
+/// The middle of a pointer cell, on the applications' frame.
+pub(crate) fn pointer_cell(col: usize, row: usize) -> (i64, i64) {
+    let (cw, ch) = (FRAME.0 / POINTER_COLS as i64, FRAME.1 / POINTER_ROWS as i64);
+    (col as i64 * cw + cw / 2, row as i64 * ch + ch / 2)
 }
 
 fn art_url(art: i64, kind: &str, n: i64, frame: i64) -> String {
@@ -1030,6 +1042,14 @@ impl Player {
         self.disc_act(a, false);
     }
 
+    /// A press on the Java applications' picture, at a place of their 1920 by 1080 frame.
+    pub(crate) fn disc_pointer(&mut self, x: i64, y: i64) {
+        if !self.disc.as_ref().is_some_and(|d| d.bdj_view.as_ref().is_some_and(|v| v.pointer)) {
+            return;
+        }
+        self.disc_act(Action { kind: "pointer".into(), x, y, ..Action::default() }, false);
+    }
+
     pub(crate) fn disc_press_selected(&mut self) {
         let Some(d) = self.disc.as_ref() else { return };
         if d.in_menu() && d.selected != 0 {
@@ -1521,6 +1541,18 @@ impl Player {
         // The Java applications' picture.
         if let Some(url) = d.bdj_url.clone().filter(|_| d.bdj_view.is_some()) {
             whole(scene, url);
+        }
+        // Where the applications take a pointer, the picture is a grid of cells that each say where they are.
+        if d.bdj_view.as_ref().is_some_and(|v| v.pointer) {
+            let (w, h) = (shape.w / POINTER_COLS as f32, shape.h / POINTER_ROWS as f32);
+            for row in 0..POINTER_ROWS {
+                for col in 0..POINTER_COLS {
+                    let (x, y) = pointer_cell(col, row);
+                    let cell = Rect::new(shape.x + w * col as f32, shape.y + h * row as f32, w + 0.5, h + 0.5);
+                    scene.push(&format!("disc-pointer-{col}-{row}"), cell, None, Paint::None).action =
+                        Some(SceneAction::Command { op: "disc-pointer".into(), item: format!("{x},{y}") });
+                }
+            }
         }
         // Subtitles the engine keeps outside the stream.
         if d.in_title() {

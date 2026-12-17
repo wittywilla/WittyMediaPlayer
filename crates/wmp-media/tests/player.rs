@@ -65,7 +65,7 @@ fn plays_a_clip() {
     let last = p.latest_frame().expect("a picture");
     assert_eq!((last.width, last.height), (320, 240));
     assert_eq!(last.pixels.len(), 320 * 240 * 4);
-    assert!(last.pixels.chunks_exact(4).all(|px| px[3] == 255));
+    assert!(last.pixels.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
     // The bars are really in it: the left bar is white, the right one black.
     assert!(last.pixels[4 * 10 + 20 * 320 * 4] > 200);
     assert!(last.pixels[4 * 310 + 20 * 320 * 4] < 40);
