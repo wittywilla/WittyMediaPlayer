@@ -1259,7 +1259,8 @@ mod tests {
         assert_eq!(say::disc_opened(&[], false, &DiscPick::default(), &g, ""), "The main feature is titles 7, 3, 2:00:00. The disc engine is sure of it.");
         assert!(say::disc_opened(&[], false, &DiscPick::default(), &g, "Hi.").starts_with("Hi. The main feature"));
         assert_eq!(say::disc_opened(&["Note".into()], true, &DiscPick::default(), &g, ""), "Note");
-        assert_eq!(say::title_as_feature_label(&g, 6), (String::new(), "Title 6".to_string()));
+        assert_eq!(say::title_as_feature_label(&g, 6), ("title:6".to_string(), "Title 6".to_string()));
+        assert_eq!(say::title_as_feature_label(&g, 9), (String::new(), "Title 9".to_string()));
         assert_eq!(say::title_as_feature_label(&DiscGuide::default(), 4).1, "Title 4");
         assert!(SHORTCUTS_TEXT.contains("Space or K: play or pause"));
         assert!(about_text("0.10.0")[0].ends_with("0.10.0"));

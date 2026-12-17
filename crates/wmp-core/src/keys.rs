@@ -230,11 +230,10 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
         _ => {}
     }
     // On the picture, or on the whole screen, the visualizer's own keys come first: the arrows change effect.
-    if ctx.visualizer_showing && (ctx.fullscreen || ctx.visualizer_focused) {
-        if let Some(v) = visualizer_key(key) {
+    if ctx.visualizer_showing && (ctx.fullscreen || ctx.visualizer_focused)
+        && let Some(v) = visualizer_key(key) {
             return Some(Action::Visualizer(v));
         }
-    }
     let disc = ctx.disc_active;
     match key {
         Key::Char('v') => Some(Action::ToggleVisualizer),
@@ -303,11 +302,10 @@ pub fn cd_action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
         return Some(Action::LeaveFullscreen);
     }
     // On its picture, the effects' own keys come first: the arrows change effect.
-    if ctx.cd_effects_showing && (ctx.cd_visual_full || ctx.cd_effects_focused) {
-        if let Some(v) = visualizer_key(key) {
+    if ctx.cd_effects_showing && (ctx.cd_visual_full || ctx.cd_effects_focused)
+        && let Some(v) = visualizer_key(key) {
             return Some(Action::Visualizer(v));
         }
-    }
     let on_slider = ctx.focus == Focus::Slider;
     let on_button = matches!(ctx.focus, Focus::Button | Focus::DiscButton);
     let on_list = ctx.focus == Focus::TrackList;

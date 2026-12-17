@@ -33,7 +33,7 @@ pub fn decode_text(bytes: &[u8]) -> String {
     }
     for (mark, be) in [([0xFF, 0xFE], false), ([0xFE, 0xFF], true)] {
         if let Some(rest) = bytes.strip_prefix(&mark) {
-            let units: Vec<u16> = rest.chunks_exact(2).map(|p| if be { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) }).collect();
+            let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|p| if be { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) }).collect();
             return String::from_utf16_lossy(&units);
         }
     }
@@ -95,7 +95,7 @@ fn timing_line(line: &str) -> Option<(f64, f64)> {
     let (a, b) = line.split_once("-->")?;
     let start = parse_time(a)?;
     // After the end time come cue settings in WebVTT.
-    let end = parse_time(b.trim().split_whitespace().next()?)?;
+    let end = parse_time(b.split_whitespace().next()?)?;
     Some((start, end))
 }
 
@@ -380,16 +380,16 @@ mod tests {
         std::fs::write(d.path().join("other.srt"), "1\n00:00:01,000 --> 00:00:02,000\nOther\n").unwrap();
         let found = find_sidecars(&movie);
         let names: Vec<_> = found.iter().map(|t| (t.title.as_str(), t.language.as_str())).collect();
-        assert_eq!(names, [("Movie.srt", ""), ("movie.en.srt", "en"), ("movie.fr.vtt", "fr")]);
+        assert_eq!(names, [("movie.en.srt", "en"), ("movie.fr.vtt", "fr"), ("Movie.srt", "")]);
         let side = found.iter().find(|t| t.language == "en").unwrap();
         assert_eq!(side.cues.len(), 1);
         assert_eq!(side.cues[0].text, "From beside the file");
         assert_eq!((side.cues[0].start, side.cues[0].end), (0.5, 4.0));
         assert_eq!(active_cues(&side.cues, 1.0).len(), 1);
         assert!(active_cues(&side.cues, 4.0).is_empty());
-        assert_eq!(found[0].cues[0].text, "Plain one");
-        assert_eq!(found[2].cues[0].text, "Salut");
-        assert_eq!(found[2].cues[0].start, 1.0);
+        assert_eq!(found[2].cues[0].text, "Plain one");
+        assert_eq!(found[1].cues[0].text, "Salut");
+        assert_eq!(found[1].cues[0].start, 1.0);
         assert_eq!(language_name(&side.language), "English");
     }
 

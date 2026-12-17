@@ -198,6 +198,7 @@ mod tests {
     }
 
     #[test]
+    #[allow(clippy::field_reassign_with_default)]
     fn settings_round_trip_and_keep_strangers_keys() {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("deep").join(FILE_NAME);

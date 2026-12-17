@@ -223,11 +223,10 @@ impl DiscGuide {
 
     /// What the guide says about a title, for the Titles menu: "trailer", "episode".
     pub fn detail_for(&self, title: i32) -> String {
-        if self.feature.valid() && self.feature.titles.len() > 1 {
-            if let Some(i) = self.feature.titles.iter().position(|&t| t == title) {
+        if self.feature.valid() && self.feature.titles.len() > 1
+            && let Some(i) = self.feature.titles.iter().position(|&t| t == title) {
                 return format!("part {} of the main feature", i + 1);
             }
-        }
         self.others.iter().find(|c| c.title == title).map(|c| c.detail.clone()).unwrap_or_default()
     }
 

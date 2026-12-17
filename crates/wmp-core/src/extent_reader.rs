@@ -166,15 +166,14 @@ impl ByteSource for ExtentReader {
             }
             // It won't read. Hand the demuxer zeros up to the next block and go on: both kinds of
             // stream resynchronise by themselves.
-            if let Some((k, _)) = self.locate(self.pos) {
-                if self.file_gone(self.extents[k].file) {
+            if let Some((k, _)) = self.locate(self.pos)
+                && self.file_gone(self.extents[k].file) {
                     self.failed_in_a_row += 1;
                     if self.failed_in_a_row >= GIVE_UP_AFTER {
                         self.lost.store(true, Ordering::SeqCst);
                         return Err(Stopped);
                     }
                 }
-            }
             let next = (self.pos / SKIP_BYTES + 1) * SKIP_BYTES;
             let fill = (next - self.pos).min(buf.len() as u64).min(self.total - self.pos) as usize;
             if fill == 0 {
