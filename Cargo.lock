@@ -5254,6 +5254,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "witty-dvd"
+version = "0.10.0"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=b2ee871042a9ed4be86b5491b44879de4a9e75da#b2ee871042a9ed4be86b5491b44879de4a9e75da"
+dependencies = [
+ "png",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+ "witty-disc-fs",
+ "witty-disc-session",
+ "witty-isofs",
+]
+
+[[package]]
 name = "witty-isofs"
 version = "0.5.0"
 source = "git+https://github.com/wittywilla/WittyDisc?rev=ce602323bd7dd386434960c20015d0d60f623bbc#ce602323bd7dd386434960c20015d0d60f623bbc"
@@ -5392,6 +5406,7 @@ dependencies = [
  "witty-cd",
  "witty-disc-fs",
  "witty-disc-session",
+ "witty-dvd",
 ]
 
 [[package]]

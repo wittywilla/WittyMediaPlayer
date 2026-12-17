@@ -10,10 +10,13 @@
 //! No copy protection is ever removed: a scrambled DVD or an AACS Blu-ray is refused by its engine with
 //! [`session::MSG_DVD_PROTECTED`] or [`session::MSG_BLURAY_PROTECTED`].
 
+mod dvd;
 mod guide;
 
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
+
+pub use dvd::Dvd;
 
 #[cfg(test)]
 mod tests;
@@ -267,7 +270,7 @@ pub trait DiscEngine: Send + Sync {
     /// different than in a file. A scrambled or encrypted disc is refused with [`DiscError::is_protected`].
     fn open(&self, fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError>;
     /// Refuses a disc that carries copy protection without starting a session (what imaging asks first).
-    fn check_protected(&self, fs: &dyn DiscFs, drive: bool) -> Result<(), DiscError>;
+    fn check_protected(&self, fs: Box<dyn DiscFs>, drive: bool) -> Result<(), DiscError>;
 }
 
 /// What the Disc modules page says of an engine's module.
@@ -292,6 +295,11 @@ impl Engines {
     /// No engines.
     pub fn new() -> Engines {
         Engines::default()
+    }
+
+    /// The engines the player is built with: WittyDVD now, WittyBluray when its session lands.
+    pub fn builtin() -> Engines {
+        Engines::new().with(Arc::new(Dvd))
     }
 
     /// Adds an engine, for the kind it says it plays.
@@ -338,7 +346,7 @@ impl Engines {
         match self.get(kind) {
             Some(e) => {
                 let fs = open_fs(path.as_ref())?;
-                e.check_protected(fs.as_ref(), drive)
+                e.check_protected(fs, drive)
             }
             None => Ok(()),
         }

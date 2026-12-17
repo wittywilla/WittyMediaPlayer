@@ -113,7 +113,9 @@ impl DiscEngine for FakeDisc {
     }
 
     fn open(&self, fs: Box<dyn DiscFs>, _drive: bool, _prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError> {
-        self.check_protected(fs.as_ref(), false)?;
+        if let Err(e) = protected_marker(self.kind, fs.as_ref()) {
+            return Err(e);
+        }
         Ok(Box::new(FakeSession {
             script: self.clone(),
             label: fs.label().to_string(),
@@ -126,7 +128,8 @@ impl DiscEngine for FakeDisc {
         }))
     }
 
-    fn check_protected(&self, fs: &dyn DiscFs, _drive: bool) -> Result<(), DiscError> {
+    fn check_protected(&self, fs: Box<dyn DiscFs>, _drive: bool) -> Result<(), DiscError> {
+        let fs = fs.as_ref();
         match self.kind {
             Kind::Dvd if marker(fs, "SCRAMBLED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED)),
             Kind::Bluray if marker(fs, "ENCRYPTED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_BLURAY_PROTECTED)),
@@ -330,5 +333,13 @@ impl DiscSession for FakeSession {
         let all = g.feature.iter().chain(&g.versions).chain(&g.episodes).chain(g.play_all.iter()).chain(&g.others);
         let c = all.into_iter().find(|c| c.id == id).cloned().ok_or_else(missing)?;
         Ok(self.play(c.title, c.start_sec))
+    }
+}
+
+fn protected_marker(kind: Kind, fs: &dyn DiscFs) -> Result<(), DiscError> {
+    match kind {
+        Kind::Dvd if marker(fs, "SCRAMBLED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED)),
+        Kind::Bluray if marker(fs, "ENCRYPTED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_BLURAY_PROTECTED)),
+        _ => Ok(()),
     }
 }

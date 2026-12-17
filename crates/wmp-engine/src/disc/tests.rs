@@ -243,3 +243,18 @@ fn a_fake_session_gives_its_guide() {
     let g = s.guide().unwrap();
     assert_eq!(g.feature.unwrap().title, 1);
 }
+
+// New: the built-in WittyDVD opens a synthetic disc through the player's engine list, and gives its guide.
+#[test]
+fn built_in_dvd_opens_a_synthetic_disc() {
+    let disc = witty_dvd::testkit::discs::simple_movie();
+    let dir = disc.write_folder().expect("synthetic disc");
+    let engines = Engines::builtin();
+    assert_eq!(engines.modules()[0].name, "WittyDVD");
+    assert_eq!(classify(dir.path()).unwrap(), Kind::Dvd);
+    engines.check_protected(dir.path(), Kind::Dvd, false).expect("a plain synthetic disc isn't protected");
+    let mut open = engines.open(dir.path(), Kind::Dvd, false, Prefs::default()).expect("opens");
+    let guide = open.guide().expect("guide");
+    assert_eq!(guide.kind, "dvd");
+    assert!(guide.feature.is_some(), "the synthetic film is found: {guide:?}");
+}

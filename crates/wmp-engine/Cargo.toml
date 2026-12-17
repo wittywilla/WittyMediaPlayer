@@ -18,6 +18,7 @@ sha2 = "0.10"
 base64 = "0.22"
 
 # disc, pages, helper
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "b2ee871042a9ed4be86b5491b44879de4a9e75da" }
 witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "ce602323bd7dd386434960c20015d0d60f623bbc" }
 witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "ce602323bd7dd386434960c20015d0d60f623bbc" }
 
@@ -33,6 +34,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 testing = []
 
 [dev-dependencies]
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "b2ee871042a9ed4be86b5491b44879de4a9e75da", features = ["testkit"] }
 tempfile.workspace = true
 
 [lints]
