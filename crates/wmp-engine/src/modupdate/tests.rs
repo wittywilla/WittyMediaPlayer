@@ -159,3 +159,36 @@ fn sums_are_read_strictly() {
     assert_eq!(default_keys().len(), 1);
     assert!(verify_sums(b"x", b"!!", &default_keys()).is_err());
 }
+
+// New: RELEASE-CHANNELS.md. A player is offered its own channel's releases and steadier ones, never less steady.
+#[test]
+fn releases_follow_the_players_channel() {
+    assert_eq!(Channel::of("0.1.4-alpha"), Channel::Alpha);
+    assert_eq!(Channel::of("v0.1.4-alpha.2"), Channel::Alpha);
+    assert_eq!(Channel::of("0.2.0-beta"), Channel::Beta);
+    assert_eq!(Channel::of("0.2.0-rc.1"), Channel::Beta);
+    assert_eq!(Channel::of("1.0.0"), Channel::Stable);
+    assert_eq!(Channel::parse("master"), Some(Channel::Stable));
+    assert_eq!(Channel::parse("sideways"), None);
+    assert!(Channel::Alpha.takes(Channel::Stable) && Channel::Alpha.takes(Channel::Alpha));
+    assert!(!Channel::Stable.takes(Channel::Beta) && !Channel::Beta.takes(Channel::Alpha));
+
+    let (mut c, feed) = setup();
+    feed.release("0.1.5-alpha", true, None);
+    feed.release("0.1.6-beta", true, None);
+    feed.release("0.1.4", false, None);
+    // An alpha player takes the newest of every channel.
+    assert_eq!(c.check("0.1.4-alpha").latest, "0.1.6-beta");
+    // A beta player skips the alpha.
+    c.channel = Some(Channel::Beta);
+    assert_eq!(c.check("0.1.3-beta").latest, "0.1.6-beta");
+    // A stable player never sees a pre-release, even one named like a release but marked as a pre-release.
+    c.channel = Some(Channel::Stable);
+    assert_eq!(c.check("0.1.3").latest, "0.1.4");
+    feed.release("0.1.7", true, None);
+    assert_eq!(c.check("0.1.3").latest, "0.1.4");
+    // The channel from the version, when none is given.
+    c.channel = None;
+    assert_eq!(c.check("0.1.3").latest, "0.1.4");
+    assert_eq!(c.check("0.1.3-alpha").latest, "0.1.7");
+}

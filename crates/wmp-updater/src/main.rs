@@ -3,7 +3,7 @@
 //! to carry the project's signature (checked by `wmp_engine::modupdate`, which has no network code itself).
 //!
 //! ```text
-//! wittymediaplayer-updater --check
+//! wittymediaplayer-updater --check [--channel nightly|alpha|beta|stable]
 //! wittymediaplayer-updater --cd-lookup <disc id> <toc> <tracks>
 //! wittymediaplayer-updater --cd-cover <release id>
 //! ```
@@ -122,13 +122,22 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
     ExitCode::FAILURE
 }
 
+/// Looks for a newer player on its channel or a steadier one. The window passes its channel; without one, the
+/// running version's own channel is used, so a stable player never sees a pre-release.
+fn check(channel: Option<modupdate::Channel>) -> ExitCode {
+    let mut c = Checker::new(Net::new(Where::Modules, Duration::from_secs(60)));
+    c.channel = channel;
+    say(&serde_json::to_value(c.check(CURRENT)).unwrap_or(Value::Null));
+    ExitCode::SUCCESS
+}
+
 fn run(args: &[String]) -> ExitCode {
     match args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
-        ["--check"] => {
-            let c = Checker::new(Net::new(Where::Modules, Duration::from_secs(60)));
-            say(&serde_json::to_value(c.check(CURRENT)).unwrap_or(Value::Null));
-            ExitCode::SUCCESS
-        }
+        ["--check"] => check(None),
+        ["--check", "--channel", name] => match modupdate::Channel::parse(name) {
+            Some(channel) => check(Some(channel)),
+            None => fail(format!("{name} isn't a release channel: nightly, alpha, beta or stable")),
+        },
         ["--cd-lookup", disc, toc, tracks] => {
             let net = Net::new(Where::Lookups, Duration::from_secs(30));
             match cdlookup::lookup(&net, cdlookup::BASE, disc, toc, tracks.parse().unwrap_or(0)) {
@@ -150,7 +159,7 @@ fn run(args: &[String]) -> ExitCode {
             }
         }
         _ => {
-            eprintln!("wittymediaplayer-updater --check | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id>");
+            eprintln!("wittymediaplayer-updater --check [--channel <name>] | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id>");
             ExitCode::from(2)
         }
     }

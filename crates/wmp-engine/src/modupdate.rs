@@ -174,7 +174,47 @@ pub fn allowed(raw: &str) -> bool {
     host == "github.com" || host == "api.github.com" || host.ends_with(".githubusercontent.com")
 }
 
-/// Reads a release tag of the player: `v1.2.3`.
+/// How steady a release is, from least to most. Nightlies never carry a `v*` tag (RELEASE-CHANNELS.md), so no
+/// tagged release is one; the variant is there for a nightly player, which takes alpha and steadier releases.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Channel {
+    Nightly,
+    Alpha,
+    Beta,
+    Stable,
+}
+
+impl Channel {
+    /// The channel a version belongs to: `-alpha` is alpha, `-beta` and `-rc` are beta, no suffix is stable.
+    /// Any other suffix counts as alpha, the least steady channel that releases.
+    pub fn of(version: &str) -> Channel {
+        let v = version.strip_prefix('v').unwrap_or(version);
+        match v.split_once('-').map(|(_, pre)| pre.split(['.', '+']).next().unwrap_or("").to_ascii_lowercase()) {
+            None => Channel::Stable,
+            Some(pre) if pre == "beta" || pre == "rc" => Channel::Beta,
+            Some(pre) if pre == "nightly" => Channel::Nightly,
+            Some(_) => Channel::Alpha,
+        }
+    }
+
+    pub fn parse(name: &str) -> Option<Channel> {
+        match name.to_ascii_lowercase().as_str() {
+            "nightly" => Some(Channel::Nightly),
+            "alpha" => Some(Channel::Alpha),
+            "beta" => Some(Channel::Beta),
+            "stable" | "master" => Some(Channel::Stable),
+            _ => None,
+        }
+    }
+
+    /// Whether a release of `release`'s channel may reach a player on this one: the same channel or a steadier one.
+    pub fn takes(self, release: Channel) -> bool {
+        release >= self
+    }
+}
+
+/// Reads a release tag of the player: `v1.2.3-alpha`.
 pub fn version_of(tag: &str) -> Option<&str> {
     let v = tag.strip_prefix('v')?;
     valid(v).then_some(v)
@@ -207,12 +247,14 @@ pub struct Checker<F: Fetch> {
     /// Where releases are listed. Tests point it elsewhere, along with `any_host`.
     pub api: String,
     pub any_host: bool,
+    /// The player's channel. `None` takes it from the running version.
+    pub channel: Option<Channel>,
 }
 
 impl<F: Fetch> Checker<F> {
     /// A checker for GitHub, over HTTPS only, with the project's key.
     pub fn new(fetch: F) -> Self {
-        Checker { fetch, keys: default_keys(), platform: Platform::current(), api: GITHUB_API.into(), any_host: false }
+        Checker { fetch, keys: default_keys(), platform: Platform::current(), api: GITHUB_API.into(), any_host: false, channel: None }
     }
 
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
@@ -255,12 +297,15 @@ impl<F: Fetch> Checker<F> {
                 return out;
             }
         };
-        let host_pre = prerelease(current);
+        let channel = self.channel.unwrap_or_else(|| Channel::of(current));
         let mut list: Vec<(&str, &GhRelease)> = all
             .iter()
             .filter_map(|g| version_of(&g.tag).map(|v| (v, g)))
-            // A pre-release only goes to a player that's one itself.
-            .filter(|(v, g)| !g.draft && compare(v, current) == Ordering::Greater && (host_pre || !(prerelease(v) || g.prerelease)))
+            // Only the player's own channel or a steadier one. GitHub's pre-release mark never reaches a stable player.
+            .filter(|(v, g)| {
+                let of = if g.prerelease { Channel::of(v).min(Channel::Beta) } else { Channel::of(v) };
+                !g.draft && compare(v, current) == Ordering::Greater && channel.takes(of)
+            })
             .collect();
         list.sort_by(|a, b| compare(b.0, a.0));
         for (v, g) in list.into_iter().take(TOO_MANY) {
