@@ -134,7 +134,7 @@ fn find_encoder(name: &str) -> Option<*const AVCodec> {
 }
 
 fn ff_error(code: c_int) -> String {
-    let mut buf = [0 as std::ffi::c_char; AV_ERROR_MAX_STRING_SIZE as usize];
+    let mut buf = [0 as std::ffi::c_char; AV_ERROR_MAX_STRING_SIZE];
     // SAFETY: buf is as long as av_strerror is told, and is NUL-terminated by it.
     unsafe {
         av_strerror(code, buf.as_mut_ptr(), buf.len());

@@ -15,7 +15,7 @@ use ffm::software::{resampling, scaling};
 use ffm::{ChannelLayout, Dictionary, Rational, codec, format, frame, media};
 use std::collections::VecDeque;
 use std::io::{Read, Seek};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
@@ -31,7 +31,6 @@ pub const ALLOWED_PROTOCOLS: &str = "file";
 
 const MAX_VIDEO_QUEUE: usize = 32 * 1024 * 1024;
 const MAX_AUDIO_QUEUE: usize = 6 * 1024 * 1024;
-const MAX_SIDECAR_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_CUES: usize = 4000;
 
 fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -407,9 +406,9 @@ impl Shared {
     fn flush_all(&self, target: f64) {
         self.vq.clear();
         self.aq.clear();
-        let gen = self.seek_gen.fetch_add(1, Ordering::AcqRel) + 1;
-        self.audio_gen.store(gen, Ordering::Release);
-        self.audio.clear(gen);
+        let generation = self.seek_gen.fetch_add(1, Ordering::AcqRel) + 1;
+        self.audio_gen.store(generation, Ordering::Release);
+        self.audio.clear(generation);
         self.audio_started.store(false, Ordering::Release);
         self.drop_video_until.store(target);
         self.drop_audio_until.store(target);
@@ -567,60 +566,6 @@ fn cue_from(sub: &codec::subtitle::Subtitle, start: f64, end: f64, frame: (u32, 
     (cue.image.is_some() || !cue.text.is_empty()).then_some(cue)
 }
 
-/// Subtitle files next to a video: same name, then optionally a language, then .srt .ass .ssa or .vtt.
-fn sidecar_files(video: &Path) -> Vec<(PathBuf, String)> {
-    let (Some(dir), Some(stem)) = (video.parent(), video.file_stem().map(|s| s.to_string_lossy().to_lowercase())) else { return Vec::new() };
-    let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    let mut found = Vec::new();
-    let Ok(rd) = std::fs::read_dir(dir) else { return found };
-    for e in rd.flatten() {
-        let name = e.file_name().to_string_lossy().to_string();
-        let lower = name.to_lowercase();
-        let Some((rest, ext)) = lower.rsplit_once('.') else { continue };
-        if !matches!(ext, "srt" | "ass" | "ssa" | "vtt") {
-            continue;
-        }
-        let lang = if rest == stem {
-            String::new()
-        } else if let Some(l) = rest.strip_prefix(&format!("{stem}.")) {
-            if (2..=8).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-') { l.to_string() } else { continue }
-        } else {
-            continue;
-        };
-        if e.metadata().map(|m| m.len() > MAX_SIDECAR_BYTES).unwrap_or(true) {
-            continue;
-        }
-        found.push((e.path(), lang));
-    }
-    found.sort();
-    found
-}
-
-fn read_sidecar(sh: &Shared, path: &Path) -> Vec<SubtitleCue> {
-    let mut out = Vec::new();
-    let Ok(mut input) = format::input_with_dictionary(&path, open_options(SUBTITLE_FORMATS, ALLOWED_PROTOCOLS)) else { return out };
-    let Some(st) = input.streams().next() else { return out };
-    let (idx, tb) = (st.index(), st.time_base());
-    let Some((mut dec, _)) = open_subtitle(&st) else { return out };
-    for (stream, pkt) in input.packets() {
-        if sh.stop.load(Ordering::Acquire) || out.len() >= MAX_CUES {
-            break;
-        }
-        if stream.index() != idx {
-            continue;
-        }
-        let mut sub = codec::subtitle::Subtitle::new();
-        if dec.decode(&pkt, &mut sub).unwrap_or(false) {
-            let start = pkt.pts().map(|p| ff::seconds(p, tb)).unwrap_or(0.0);
-            let end = start + if pkt.duration() > 0 { ff::seconds(pkt.duration(), tb) } else { 4.0 };
-            if let Some(c) = cue_from(&sub, start, end, (0, 0), sh.next_cue.fetch_add(1, Ordering::Relaxed)) {
-                out.push(c);
-            }
-        }
-    }
-    out
-}
-
 fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice>>) -> Result<Opened, String> {
     let (input, path, is_cd) = open_input(sh, src)?;
     let mut input = input;
@@ -629,19 +574,14 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
     let mut audio_tracks: Vec<TrackInfo> = Vec::new();
     let mut embedded_subs: Vec<TrackInfo> = Vec::new();
     if let (Some(p), false) = (&path, is_cd) {
-        for (file, lang) in sidecar_files(p) {
-            let cues = read_sidecar(sh, &file);
-            if cues.is_empty() {
-                continue;
-            }
-            sub_tracks.push(TrackInfo {
-                index: sidecars.len() as i32,
-                external: true,
-                language: lang,
-                title: file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
-                ..Default::default()
-            });
-            sidecars.push(cues);
+        for side in wmp_core::subtitles::find_sidecars(p) {
+            sub_tracks.push(TrackInfo { index: sidecars.len() as i32, external: true, language: side.language, title: side.title, ..Default::default() });
+            sidecars.push(
+                side.cues
+                    .iter()
+                    .map(|c| SubtitleCue { start: c.start, end: c.end, text: c.text.clone(), image: None, forced: false, id: sh.next_cue.fetch_add(1, Ordering::Relaxed) })
+                    .collect(),
+            );
         }
     }
     let mut cover = None;
@@ -762,7 +702,6 @@ struct Demux {
     s_index: i32,
     sdec: Option<(ffm::decoder::Subtitle, Rational)>,
     sidecars: Vec<Vec<SubtitleCue>>,
-    hw: Option<Arc<ff::HwDevice>>,
 }
 
 impl Demux {
@@ -793,7 +732,7 @@ impl Demux {
         self.sh.flush_all(sec);
         let mut ts = (sec * f64::from(ffm::ffi::AV_TIME_BASE)) as i64;
         ts += self.start_us;
-        if let Err(e) = self.input.seek(ts, ..=ts) {
+        if let Err(e) = self.input.seek(ts, ..ts) {
             log::debug!("seek: {e}");
         }
     }
@@ -992,7 +931,7 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         }
     };
     let Opened { input, vdec, adec, sdec, v_index, a_index, s_index, start_us, sidecars } = opened;
-    let d = Demux { sh, input, start_us, v_index, a_index, s_index, sdec, sidecars, hw };
+    let d = Demux { sh, input, start_us, v_index, a_index, s_index, sdec, sidecars };
     d.run(vdec, adec);
 }
 
@@ -1043,15 +982,15 @@ impl Presenter {
                 if late > 0.08 && sh.got_frame.load(Ordering::Acquire) {
                     sh.frames_dropped.fetch_add(1, Ordering::Relaxed);
                     if late > 0.25 && !self.was_late {
-                        dec.skip_frame(ffm::codec::Discard::NonReference);
-                        dec.skip_loop_filter(ffm::codec::Discard::All);
+                        dec.skip_frame(ffm::codec::discard::Discard::NonReference);
+                        dec.skip_loop_filter(ffm::codec::discard::Discard::All);
                         self.was_late = true;
                     }
                     return;
                 }
                 if self.was_late && late < 0.04 {
-                    dec.skip_frame(ffm::codec::Discard::Default);
-                    dec.skip_loop_filter(ffm::codec::Discard::Default);
+                    dec.skip_frame(ffm::codec::discard::Discard::Default);
+                    dec.skip_loop_filter(ffm::codec::discard::Discard::Default);
                     self.was_late = false;
                 }
             }
@@ -1148,7 +1087,7 @@ impl Presenter {
 
 fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start_us: i64) {
     let mut p = Presenter { sh: sh.clone(), tb, start_us, scaler: None, out: frame::Video::empty(), spare: None, convert_secs: 0.003, was_late: false };
-    let mut receive = |p: &mut Presenter, dec: &mut ffm::decoder::Video| {
+    let receive = |p: &mut Presenter, dec: &mut ffm::decoder::Video| {
         loop {
             if p.sh.stop.load(Ordering::Acquire) {
                 return;
@@ -1220,9 +1159,9 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     c.dec.flush();
                 }
                 // Let what's queued play out before calling it done.
-                let gen = sh.audio_gen.load(Ordering::Acquire);
-                sh.audio.wait_drained(gen, &sh.stop);
-                if sh.audio_gen.load(Ordering::Acquire) == gen && !sh.stop.load(Ordering::Acquire) {
+                let generation = sh.audio_gen.load(Ordering::Acquire);
+                sh.audio.wait_drained(generation, &sh.stop);
+                if sh.audio_gen.load(Ordering::Acquire) == generation && !sh.stop.load(Ordering::Acquire) {
                     let last = sh.audio.position_sec();
                     if last >= 0.0 {
                         sh.set_wall(last);
@@ -1233,13 +1172,13 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
             }
             Item::Packet(pkt) => {
                 let Some(c) = cur.as_mut() else { continue };
-                let gen = sh.audio_gen.load(Ordering::Acquire);
+                let generation = sh.audio_gen.load(Ordering::Acquire);
                 if c.dec.send_packet(&pkt).is_err() {
                     continue;
                 }
                 let mut f = frame::Audio::empty();
                 while !sh.stop.load(Ordering::Acquire) && c.dec.receive_frame(&mut f).is_ok() {
-                    let mut t = match f.timestamp() {
+                    let t = match f.timestamp() {
                         Some(ts) => ff::seconds(ts, c.tb) - start_us as f64 / 1e6,
                         None => next_pts,
                     };
@@ -1255,7 +1194,11 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                         }
                         sh.drop_audio_until.store(-1.0);
                     }
-                    let layout = if f.channel_layout().is_empty() { ChannelLayout::default(f.channels() as i32) } else { f.channel_layout() };
+                    // A layout the decoder left unsaid is the usual one for that many channels.
+                    if f.channel_layout().is_empty() {
+                        f.set_channel_layout(ChannelLayout::default(f.channels() as i32));
+                    }
+                    let layout = f.channel_layout();
                     if swr.as_ref().is_none_or(|s| s.fmt != f.format() || s.rate != f.rate() || s.channels != f.channels()) {
                         match resampling::Context::get(f.format(), layout, f.rate(), format::Sample::I16(format::sample::Type::Packed), ChannelLayout::STEREO, out_rate) {
                             Ok(ctx) => swr = Some(Resampler { ctx, fmt: f.format(), rate: f.rate(), channels: f.channels() }),
@@ -1271,7 +1214,7 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     samples.clear();
                     samples.extend(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
                     sh.audio_started.store(true, Ordering::Release);
-                    if !sh.audio.write(&samples, t.max(0.0), gen, &sh.stop) {
+                    if !sh.audio.write(&samples, t.max(0.0), generation, &sh.stop) {
                         break;
                     }
                 }
@@ -1351,8 +1294,8 @@ impl Player {
         let previous = lock(&self.session).take();
         self.retire(previous);
         // Far enough on that nothing a finished session counted can meet it.
-        let gen = self.generation.fetch_add(1 << 32, Ordering::AcqRel) + (1 << 32);
-        self.audio.clear(gen);
+        let generation = self.generation.fetch_add(1 << 32, Ordering::AcqRel) + (1 << 32);
+        self.audio.clear(generation);
         *lock(&self.out.frame) = None;
         let demux = Arc::new(Signal::default());
         let paused = self.paused.load(Ordering::Acquire);
@@ -1380,8 +1323,8 @@ impl Player {
             position: AtomicF64::new(0.0),
             duration: AtomicF64::new(0.0),
             audio_started: AtomicBool::new(false),
-            audio_gen: AtomicU64::new(gen),
-            seek_gen: AtomicU64::new(gen),
+            audio_gen: AtomicU64::new(generation),
+            seek_gen: AtomicU64::new(generation),
             v_index: AtomicI32::new(-1),
             a_index: AtomicI32::new(-1),
             wall: Mutex::new(Wall { base: -1.0, at: Instant::now(), paused }),
@@ -1406,8 +1349,8 @@ impl Player {
         let s = lock(&self.session).take();
         if s.is_some() {
             self.retire(s);
-            let gen = self.generation.fetch_add(1 << 32, Ordering::AcqRel) + (1 << 32);
-            self.audio.clear(gen);
+            let generation = self.generation.fetch_add(1 << 32, Ordering::AcqRel) + (1 << 32);
+            self.audio.clear(generation);
         }
         *lock(&self.out.frame) = None;
     }

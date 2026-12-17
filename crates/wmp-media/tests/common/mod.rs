@@ -221,11 +221,14 @@ pub fn decode_pcm(path: &Path) -> Vec<u8> {
     let mut dec = codec::context::Context::from_parameters(params).unwrap().decoder().audio().unwrap();
     let mut swr: Option<ffm::software::resampling::Context> = None;
     let mut out = Vec::new();
-    let mut take = |dec: &mut ffm::decoder::Audio, swr: &mut Option<ffm::software::resampling::Context>, out: &mut Vec<u8>| {
+    let take = |dec: &mut ffm::decoder::Audio, swr: &mut Option<ffm::software::resampling::Context>, out: &mut Vec<u8>| {
         let mut f = frame::Audio::empty();
         while dec.receive_frame(&mut f).is_ok() {
+            if f.channel_layout().is_empty() {
+                f.set_channel_layout(ChannelLayout::default(f.channels() as i32));
+            }
             if swr.is_none() {
-                let layout = if f.channel_layout().is_empty() { ChannelLayout::default(f.channels() as i32) } else { f.channel_layout() };
+                let layout = f.channel_layout();
                 *swr = ffm::software::resampling::Context::get(f.format(), layout, f.rate(), Sample::I16(SampleType::Packed), ChannelLayout::STEREO, 44100).ok();
             }
             let mut o = frame::Audio::empty();

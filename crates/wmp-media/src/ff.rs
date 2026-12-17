@@ -205,7 +205,7 @@ pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &fra
 pub enum SubRect {
     Text(String),
     Ass(String),
-    Bitmap { x: i32, y: i32, w: u32, h: u32, rgba: Vec<u8>, forced: bool },
+    Bitmap { x: i32, y: i32, w: u32, h: u32, rgba: Vec<u8> },
 }
 
 /// What a decoded subtitle holds.
@@ -238,7 +238,7 @@ pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
                             rgba.extend_from_slice(&[r, g, b, a]);
                         }
                     }
-                    out.push((SubRect::Bitmap { x: (*rc).x, y: (*rc).y, w: w as u32, h: h as u32, rgba, forced }, forced));
+                    out.push((SubRect::Bitmap { x: (*rc).x, y: (*rc).y, w: w as u32, h: h as u32, rgba }, forced));
                 }
                 _ => {}
             }

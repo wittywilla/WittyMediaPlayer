@@ -145,7 +145,7 @@ struct Api {
     player_set_time: unsafe extern "C" fn(*mut c_void, i64),
     player_get_length: unsafe extern "C" fn(*mut c_void) -> i64,
     player_get_position: unsafe extern "C" fn(*mut c_void) -> c_float,
-    player_set_position: unsafe extern "C" fn(*mut c_void, c_float),
+    video_get_size: unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint, *mut c_uint) -> c_int,
     player_get_state: unsafe extern "C" fn(*mut c_void) -> c_int,
     video_set_callbacks: unsafe extern "C" fn(*mut c_void, LockCb, UnlockCb, DisplayCb, *mut c_void),
     video_set_format_callbacks: unsafe extern "C" fn(*mut c_void, FormatCb, CleanupCb),
@@ -207,8 +207,8 @@ fn load_api(folder: &Path) -> Result<(Api, String), String> {
         player_set_time: get!(b"libvlc_media_player_set_time\0"),
         player_get_length: get!(b"libvlc_media_player_get_length\0"),
         player_get_position: get!(b"libvlc_media_player_get_position\0"),
-        player_set_position: get!(b"libvlc_media_player_set_position\0"),
         player_get_state: get!(b"libvlc_media_player_get_state\0"),
+        video_get_size: get!(b"libvlc_video_get_size\0"),
         video_set_callbacks: get!(b"libvlc_video_set_callbacks\0"),
         video_set_format_callbacks: get!(b"libvlc_video_set_format_callbacks\0"),
         audio_set_volume: get!(b"libvlc_audio_set_volume\0"),
@@ -357,8 +357,20 @@ unsafe extern "C" fn on_display(opaque: *mut c_void, _: *mut c_void) {
     if s.stopping.load(Ordering::Acquire) {
         return;
     }
-    let (w, h) = (s.width.load(Ordering::Acquire) as u32, s.height.load(Ordering::Acquire) as u32);
-    let mut pixels = lock(&s.buffer).clone();
+    // VLC's buffers can be taller than the picture in them: keep what is visible.
+    let (bw, bh) = (s.width.load(Ordering::Acquire) as u32, s.height.load(Ordering::Acquire) as u32);
+    let (mut vw, mut vh): (c_uint, c_uint) = (0, 0);
+    // SAFETY: a live player handle and two valid out pointers.
+    let ok = unsafe { (s.api.video_get_size)(s.player(), 0, &mut vw, &mut vh) } == 0;
+    let (w, h) = if ok && vw > 0 && vh > 0 && vw <= bw && vh <= bh { (vw, vh) } else { (bw, bh) };
+    let mut pixels = Vec::with_capacity(w as usize * h as usize * 4);
+    {
+        let buf = lock(&s.buffer);
+        let stride = bw as usize * 4;
+        for y in 0..h as usize {
+            pixels.extend_from_slice(&buf[y * stride..y * stride + w as usize * 4]);
+        }
+    }
     for px in pixels.chunks_exact_mut(4) {
         px[3] = 255;
     }
@@ -396,19 +408,21 @@ impl VlcPlayback {
     /// Loads the libraries from a folder. Says why not, in plain words, on failure.
     pub fn load(folder: &Path, options: &VlcOptions) -> Result<VlcPlayback, String> {
         let (api, version) = load_api(folder)?;
-        let plugins = [folder.join("plugins"), folder.join("..").join("plugins")].into_iter().find(|p| p.is_dir());
-        let mut args: Vec<CString> = ["--intf=dummy", "--no-video-title-show", "--no-stats", "--no-lua", "--no-metadata-network-access", "--no-sub-autodetect-file", "--no-playlist-autostart", "--no-one-instance", "--no-snapshot-preview", "--avcodec-hw=any", "--quiet"]
+        let mut args: Vec<CString> = ["--intf=dummy", "--no-video-title-show", "--no-stats", "--no-lua", "--no-metadata-network-access", "--no-sub-autodetect-file", "--no-playlist-autostart", "--no-snapshot-preview", "--quiet"]
             .iter()
             .map(|a| CString::new(*a).unwrap_or_default())
             .collect();
+        // VLC on macOS has no such option (it picks VideoToolbox by itself) and refuses to start if given it.
+        #[cfg(not(target_os = "macos"))]
+        args.push(c"--avcodec-hw=any".to_owned());
         if options.muted {
             args.push(c"--no-audio".to_owned());
-            args.push(c"--aout=dummy".to_owned());
         }
-        if let Some(p) = plugins {
-            if let Ok(a) = CString::new(format!("--plugin-path={}", p.display())) {
-                args.push(a);
-            }
+        // VLC finds its plugins through this variable. Set once, when the viewer turns VLC on, before VLC has any thread
+        // of its own to read the environment.
+        if let Some(p) = [folder.join("plugins"), folder.join("..").join("plugins")].into_iter().find(|p| p.is_dir()) {
+            // SAFETY: see above; nothing else in this crate reads or writes the environment.
+            unsafe { std::env::set_var("VLC_PLUGIN_PATH", p) };
         }
         let ptrs: Vec<*const c_char> = args.iter().map(|a| a.as_ptr()).collect();
         // SAFETY: argv is a list of valid NUL-terminated strings that outlive the call.

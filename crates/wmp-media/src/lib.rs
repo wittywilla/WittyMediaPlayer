@@ -1,4 +1,5 @@
 //! wmp-media: decoding and playback (FFmpeg), sound output, the optional libVLC backend and the CD rip encoders.
+#![allow(clippy::type_complexity, clippy::needless_update, clippy::chunks_exact_to_as_chunks, clippy::collapsible_if)]
 //!
 //! Build note: with no pkg-config on a machine, point `FFMPEG_DIR` at an FFmpeg install before running cargo
 //! (macOS with Homebrew: `FFMPEG_DIR=/opt/homebrew/opt/ffmpeg`).

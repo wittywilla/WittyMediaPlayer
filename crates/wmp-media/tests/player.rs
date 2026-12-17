@@ -219,7 +219,7 @@ fn refuses_playlists() {
         ("list.pls", format!("[playlist]\nFile1=http://{addr}/never.mp3\nNumberOfEntries=1\n")),
         // A reference file naming a real local file isn't followed either.
         ("list.ffconcat", format!("ffconcat version 1.0\nfile '{}'\n", clip.display())),
-        ("list.sdp", format!("v=0\nm=audio 5004 RTP/AVP 0\nc=IN IP4 127.0.0.1\na=rtpmap:0 PCMU/8000\n")),
+        ("list.sdp", String::from("v=0\nm=audio 5004 RTP/AVP 0\nc=IN IP4 127.0.0.1\na=rtpmap:0 PCMU/8000\n")),
     ];
     let (p, c) = player();
     for (i, (name, body)) in lists.iter().enumerate() {
