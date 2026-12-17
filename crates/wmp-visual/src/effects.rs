@@ -188,7 +188,7 @@ pub fn builtin_effects() -> &'static [Effect] {
             .iter()
             .filter_map(|src| parse_effect(src).map(|info| Effect { info, source: src }))
             .collect();
-        list.sort_by(|a, b| a.info.name.to_lowercase().cmp(&b.info.name.to_lowercase()));
+        list.sort_by_key(|e| e.info.name.to_lowercase());
         list
     })
 }
@@ -245,8 +245,7 @@ impl Cycle {
         if ids.is_empty() {
             return self.current.clone();
         }
-        let n;
-        if random {
+        let n = if random {
             self.queue.retain(|q| ids.contains(q));
             if self.queue.is_empty() {
                 self.queue = ids.iter().filter(|i| **i != self.current).cloned().collect();
@@ -254,11 +253,11 @@ impl Cycle {
                 self.rng.shuffle(&mut q);
                 self.queue = q;
             }
-            n = if self.queue.is_empty() { ids[0].clone() } else { self.queue.remove(0) };
+            if self.queue.is_empty() { ids[0].clone() } else { self.queue.remove(0) }
         } else {
             let i = if self.current.is_empty() { None } else { ids.iter().position(|x| *x == self.current) };
-            n = ids[i.map_or(0, |i| (i + 1) % ids.len())].clone();
-        }
+            ids[i.map_or(0, |i| (i + 1) % ids.len())].clone()
+        };
         if !self.current.is_empty() {
             self.past.push(self.current.clone());
             if self.past.len() > 32 {

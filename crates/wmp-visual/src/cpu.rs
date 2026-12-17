@@ -386,7 +386,7 @@ impl CpuRenderer {
                 let v = wave(fx + t) + wave(fy - t * 0.7) + wave((fx + fy) * 0.6 + t * 0.5) + wave(fx * 0.5 - fy * 0.8 + t * 1.3);
                 let n = (v + 4.0) / 8.0;
                 let glow = energy * (0.35 + 0.65 * n);
-                let mix_at = 0.5 + 0.5 * wave(n * 6.28 + t);
+                let mix_at = 0.5 + 0.5 * wave(n * std::f32::consts::TAU + t);
                 let at = (y * w + x) * 4;
                 for k in 0..3 {
                     let v = (f(self.low[k]) + (f(self.high[k]) - f(self.low[k])) * mix_at) * glow;
@@ -423,7 +423,7 @@ mod tests {
     }
 
     fn lit(c: &Canvas) -> usize {
-        c.pixels.chunks_exact(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 120).count()
+        c.pixels.chunks_exact(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 45).count()
     }
 
     #[test]

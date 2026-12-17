@@ -11,6 +11,51 @@ use std::time::{Duration, Instant};
 /// Frames the ring holds: over half a second at any common rate.
 pub const CAPACITY: usize = 1 << 15;
 
+/// Anything that hands over the newest stereo frames: the player's own tap, a closure, a test.
+/// The window adapts the audio output's tap to this, so this crate needs nothing from it.
+pub trait SampleSource: Send + Sync {
+    /// Turned on while the visualizer is on screen, so the audio thread copies only then.
+    fn set_enabled(&self, on: bool);
+    /// Fills `out` (interleaved stereo, `frames` frames) with the newest samples, oldest first;
+    /// silence when idle.
+    fn read(&self, out: &mut [i16], frames: usize);
+    /// The sample rate, if it can say.
+    fn rate(&self) -> u32 {
+        48000
+    }
+}
+
+impl SampleSource for SampleTap {
+    fn set_enabled(&self, on: bool) {
+        SampleTap::set_enabled(self, on);
+    }
+    fn read(&self, out: &mut [i16], frames: usize) {
+        self.read_interleaved(&mut out[..frames * 2], 0);
+    }
+    fn rate(&self) -> u32 {
+        SampleTap::rate(self)
+    }
+}
+
+/// A source made from a closure and an on/off switch.
+pub struct FnSource<R: Fn(&mut [i16], usize) + Send + Sync, E: Fn(bool) + Send + Sync> {
+    pub read: R,
+    pub enable: E,
+    pub rate: u32,
+}
+
+impl<R: Fn(&mut [i16], usize) + Send + Sync, E: Fn(bool) + Send + Sync> SampleSource for FnSource<R, E> {
+    fn set_enabled(&self, on: bool) {
+        (self.enable)(on);
+    }
+    fn read(&self, out: &mut [i16], frames: usize) {
+        (self.read)(out, frames);
+    }
+    fn rate(&self) -> u32 {
+        self.rate
+    }
+}
+
 /// The visualizer's bit among the tap's users.
 pub const USER_VISUALIZER: u32 = 1;
 

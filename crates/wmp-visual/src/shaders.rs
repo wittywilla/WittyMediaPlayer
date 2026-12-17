@@ -42,7 +42,7 @@ const HEADER: &str = "#version 450
 #define WV_IN(n) layout(location = n) in
 #define WV_OUT(n) layout(location = n) out
 #define WV_VOUT(n) layout(location = n) out
-#define WV_VERTEX_ID gl_VertexIndex
+#define WV_VERTEX_ID int(gl_VertexIndex)
 #define WV_TEX(t, uv) textureLod(sampler2D(t, wv_smp), uv, 0.0)
 layout(set = 0, binding = 5) uniform sampler wv_smp;
 ";
@@ -87,13 +87,13 @@ pub fn quad_frag() -> Result<String, ShaderError> {
 
 /// An effect's fragment shader, from its own source.
 pub fn effect_frag(source: &str, feedback: bool) -> Result<String, ShaderError> {
-    let flags = if feedback { "#define WV_FEEDBACK\n" } else { "" };
+    let flags = if feedback { "#define WV_FEEDBACK 1\n" } else { "" };
     Ok(split_samplers(&format!("{HEADER}{flags}{}{}{}{}\n{}", lf(FRAME), lf(LIB), section("effect-head")?, lf(source), section("effect-tail")?)))
 }
 
 /// The vertex shader of an effect that draws quads.
 pub fn quad_vert(source: &str) -> Result<String, ShaderError> {
-    Ok(split_samplers(&format!("{HEADER}#define WV_QUAD\n{}{}{}\n{}", lf(FRAME), lf(LIB), lf(source), section("quad-vert")?)))
+    Ok(split_samplers(&format!("{HEADER}#define WV_QUAD 1\n{}{}{}\n{}", lf(FRAME), lf(LIB), lf(source), section("quad-vert")?)))
 }
 
 /// GLSL to validated WGSL. `what` names it in errors.

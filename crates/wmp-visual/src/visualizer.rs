@@ -14,7 +14,7 @@ use crate::cpu::{style_infos, CpuRenderer, Style};
 use crate::effects::{builtin_effects, builtin_palettes, Budget, Palettes, Rng, Settings};
 use crate::gpu::{DrawInput, GpuError, GpuRenderer};
 use crate::limiter::{FlashLimiter, GUARD, GUARD_CALM};
-use crate::tap::{SampleTap, TapReader};
+use crate::tap::{SampleSource, SampleTap, TapReader};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -45,6 +45,7 @@ pub const DEFAULT_MAX_LONG_EDGE: u32 = 960;
 pub struct Visualizer {
     backend: Backend,
     tap: Arc<SampleTap>,
+    source: Option<Arc<dyn SampleSource>>,
     reader: TapReader,
     controls: Controls,
     analyzer: Analyzer,
@@ -100,6 +101,7 @@ impl Visualizer {
         let mut v = Visualizer {
             backend,
             tap: Arc::new(SampleTap::new()),
+            source: None,
             reader: TapReader::default(),
             from_id: controls.current().to_string(),
             controls,
@@ -169,6 +171,16 @@ impl Visualizer {
         self.tap.clone()
     }
 
+    /// Takes the sound from somewhere else (the player's own tap, adapted), instead of this
+    /// visualizer's [`SampleTap`].
+    pub fn set_source(&mut self, source: Arc<dyn SampleSource>) {
+        self.source = Some(source);
+    }
+
+    fn rate(&self) -> u32 {
+        self.source.as_ref().map_or_else(|| self.tap.rate(), |s| s.rate())
+    }
+
     pub fn controls(&self) -> &Controls {
         &self.controls
     }
@@ -227,6 +239,9 @@ impl Visualizer {
         }
         self.running = on;
         self.tap.set_enabled(on);
+        if let Some(s) = &self.source {
+            s.set_enabled(on);
+        }
         self.last = None;
         if on {
             // It comes up gently each time.
@@ -273,7 +288,19 @@ impl Visualizer {
     }
 
     fn read_audio(&mut self, dt: f64) {
-        let moving = self.tap.read(&mut self.reader, &mut self.left, &mut self.right);
+        let moving = if let Some(s) = self.source.clone() {
+            let mut buf = vec![0i16; FFT_SIZE * 2];
+            s.read(&mut buf, FFT_SIZE);
+            let mut any = false;
+            for i in 0..FFT_SIZE {
+                any |= buf[i * 2] != 0 || buf[i * 2 + 1] != 0;
+                self.left[i] = buf[i * 2] as f32 / 32768.0;
+                self.right[i] = buf[i * 2 + 1] as f32 / 32768.0;
+            }
+            any
+        } else {
+            self.tap.read(&mut self.reader, &mut self.left, &mut self.right)
+        };
         if moving {
             self.ever_heard = true;
         }
@@ -352,7 +379,8 @@ impl Visualizer {
     }
 
     fn step_gpu(&mut self, dt: f64, calm: bool) -> Result<(), VisualError> {
-        self.analyzer.process(&self.left, &self.right, self.tap.rate(), dt);
+        let rate = self.rate();
+        self.analyzer.process(&self.left, &self.right, rate, dt);
         let a = self.analyzer.frame().clone();
         let intensity = self.controls.settings.intensity;
         self.time += dt * if calm { 0.6 } else { 1.0 };
@@ -432,7 +460,8 @@ impl Visualizer {
             stereo.push((self.left[i].clamp(-1.0, 1.0) * 32767.0) as i16);
             stereo.push((self.right[i].clamp(-1.0, 1.0) * 32767.0) as i16);
         }
-        self.cpu.listen(&stereo, self.tap.rate());
+        let rate = self.rate();
+        self.cpu.listen(&stereo, rate);
         // Small, and scaled up by the window.
         let (w, h) = self.draw_size();
         let (w, h) = (w.min(480) as usize, h.min(270) as usize);
@@ -591,6 +620,33 @@ mod tests {
         }
         let _ = at;
         assert!(crate::limiter::worst_flashes_per_second(&shown, &times) <= 3);
+    }
+
+    #[test]
+    fn a_borrowed_source_is_switched_with_the_screen() {
+        use std::sync::atomic::{AtomicBool, Ordering};
+        let on = Arc::new(AtomicBool::new(false));
+        let flag = on.clone();
+        let mut v = Visualizer::software();
+        v.set_source(Arc::new(crate::tap::FnSource {
+            read: |out: &mut [i16], frames: usize| {
+                for i in 0..frames {
+                    let x = ((i as f64 * 0.2).sin() * 20000.0) as i16;
+                    out[i * 2] = x;
+                    out[i * 2 + 1] = x;
+                }
+            },
+            enable: move |b| flag.store(b, Ordering::Relaxed),
+            rate: 48000,
+        }));
+        v.set_running(true);
+        assert!(on.load(Ordering::Relaxed));
+        for _ in 0..5 {
+            v.step_dt(0.016).unwrap();
+        }
+        assert!(v.hearing() && v.cpu.level() > 0.0);
+        v.set_running(false);
+        assert!(!on.load(Ordering::Relaxed));
     }
 
     #[test]

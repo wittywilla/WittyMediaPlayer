@@ -11,6 +11,13 @@
 //! * [`controls`]: next, previous, random, favourite, strength and calm.
 //! * [`visualizer`]: all of it together, for the window.
 #![forbid(unsafe_code)]
+// The ports keep the shape of the code they come from (index loops over the FFT and tiles).
+#![allow(
+    clippy::needless_range_loop,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::should_implement_trait,
+    clippy::collapsible_if
+)]
 
 pub mod analysis;
 pub mod controls;
@@ -28,5 +35,5 @@ pub use controls::{ControlKey, Controls};
 pub use effects::{Budget, Cycle, EffectInfo, Palettes, Settings};
 pub use limiter::{FlashLimiter, GuardLimits, GUARD, GUARD_CALM};
 pub use spectrum::spectrum_bands;
-pub use tap::SampleTap;
+pub use tap::{FnSource, SampleSource, SampleTap};
 pub use visualizer::{Frame, VisualError, Visualizer};

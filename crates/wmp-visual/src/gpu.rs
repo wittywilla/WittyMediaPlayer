@@ -562,14 +562,8 @@ pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue, String)> {
 /// Runs a future to its end on this thread, with no runtime (only wgpu's own futures, which
 /// are ready at once on native).
 fn pollster_block<F: std::future::Future>(f: F) -> F::Output {
-    use std::sync::Arc;
-    use std::task::{Context, Poll, Wake, Waker};
-    struct Noop;
-    impl Wake for Noop {
-        fn wake(self: Arc<Self>) {}
-    }
-    let waker = Waker::from(Arc::new(Noop));
-    let mut cx = Context::from_waker(&waker);
+    use std::task::{Context, Poll, Waker};
+    let mut cx = Context::from_waker(Waker::noop());
     let mut f = std::pin::pin!(f);
     loop {
         if let Poll::Ready(v) = f.as_mut().poll(&mut cx) {

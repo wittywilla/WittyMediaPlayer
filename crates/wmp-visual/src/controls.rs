@@ -89,7 +89,7 @@ impl Controls {
     }
 
     pub fn is_favourite(&self) -> bool {
-        self.settings.favourites.iter().any(|f| *f == self.cycle.current)
+        self.settings.favourites.contains(&self.cycle.current)
     }
 
     pub fn set_system_less_motion(&mut self, on: bool) {
