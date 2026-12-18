@@ -16,6 +16,7 @@ mod device;
 pub mod encoder;
 mod ff;
 pub mod music;
+pub mod picture;
 pub mod player;
 pub mod ripper;
 pub mod subs;
