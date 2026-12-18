@@ -28,6 +28,8 @@ PKG="$OUT/WittyMediaPlayer-$VERSION-windows-amd64"
 export PATH="/mingw64/bin:$FF/bin:$PATH"
 export FFMPEG_DIR="$(cygpath -m "$FF")"
 export LIBCLANG_PATH="$(cygpath -m /mingw64/bin)"
+# clang's AMX intrinsics headers make bindgen emit a struct Rust rejects; FFmpeg needs none of them.
+export BINDGEN_EXTRA_CLANG_ARGS="-D__AMXINTRIN_H -D__AMXFP8INTRIN_H -D__AMXMOVRSINTRIN_H -D__AMX_AVX512INTRIN_H -D__AMX_BF16TRANSPOSEINTRIN_H -D__AMX_COMPLEXINTRIN_H -D__AMX_COMPLEXTRANSPOSEINTRIN_H -D__AMX_FP16INTRIN_H -D__AMX_FP16TRANSPOSEINTRIN_H -D__AMX_MOVRS_TRANSPOSEINTRIN_H -D__AMX_TF32INTRIN_H -D__AMX_TF32TRANSPOSEINTRIN_H -D__AMX_TRANSPOSEINTRIN_H"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
 rustup target add "$TARGET" >/dev/null
 

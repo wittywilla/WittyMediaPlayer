@@ -98,7 +98,7 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
   [ "$ARCH" = x86_64 ] && ASM=(--x86asmexe=nasm)
   (
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
-    PKG_CONFIG_PATH="$P/lib/pkgconfig" ./configure --prefix="$P" --enable-shared --disable-static --enable-version3 ${ASM[@]+"${ASM[@]}"} \
+    PKG_CONFIG_PATH="$P/lib/pkgconfig" ./configure --prefix="$P" --enable-shared --disable-static --enable-version3 --pkg-config-flags=--static ${ASM[@]+"${ASM[@]}"} \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter \
       --disable-everything --enable-zlib --enable-pthreads \
       --enable-libmp3lame --enable-libopus --enable-libvorbis \
