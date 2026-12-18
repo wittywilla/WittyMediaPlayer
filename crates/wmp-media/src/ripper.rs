@@ -159,7 +159,11 @@ fn write_report(job: &RipJob, results: &[RipResult]) -> Option<PathBuf> {
         env!("CARGO_PKG_VERSION"),
         &iso_now(),
     );
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok()?;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .ok()?;
     f.write_all(text.as_bytes()).ok()?;
     Some(path)
 }

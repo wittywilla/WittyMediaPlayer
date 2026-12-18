@@ -256,7 +256,12 @@ fn ripper_copies_tracks() {
             "{report}"
         );
         // The text is wmp-core's: the same lines the 0.9 report had.
-        for line in ["Format: ", "Reading: checked twice, drive offset 0 samples", "Track 01: ", "Track 03: "] {
+        for line in [
+            "Format: ",
+            "Reading: checked twice, drive offset 0 samples",
+            "Track 01: ",
+            "Track 03: ",
+        ] {
             assert!(report.contains(line), "{line}: {report}");
         }
         let path = fin.2.unwrap();
