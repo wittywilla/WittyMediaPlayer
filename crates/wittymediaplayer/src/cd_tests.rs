@@ -282,7 +282,7 @@ fn a_disc_waits_to_be_asked_and_plays_through_the_built_in_decoder() {
     let (mut w, _src, _cue, _pcm) = cd_rig(&[450, 450]);
     let_it_work(&mut w, 300);
     assert!(!w.player.cd_is_playing());
-    assert!(!w.player.playback().has_media(), "nothing is open in the player");
+    assert!(!w.player.playback().has_media, "nothing is open in the player");
     assert_eq!(w.player.cd_current(), Some(0));
     assert_eq!(w.player.cd_status(), say::tracks(2));
     assert!(!w.player.cd.as_ref().unwrap().streaming);
@@ -335,7 +335,7 @@ fn opening_a_disc_again_starts_clean_and_remembers_no_names() {
     w.player.open_path(&cue);
     assert!(w.settle(15000, |p| p.cd.as_ref().is_some_and(|c| c.generation > first)), "the CD opens again: {}", message_of(&w));
     assert!(!w.player.cd_is_playing());
-    assert!(!w.player.playback().has_media(), "playback stopped first");
+    assert!(!w.player.playback().has_media, "playback stopped first");
     let sheet = w.player.cd_sheet().unwrap();
     assert_eq!((sheet.album.as_str(), sheet.artist.as_str()), ("Made Here", "The Testers"));
     assert_eq!(sheet.rows[0].title, "Song 1");
@@ -428,7 +428,7 @@ fn next_and_previous_move_the_selection_and_stop_at_the_ends() {
     w.player.cd_previous();
     w.player.cd_previous();
     assert_eq!(w.player.cd_current(), Some(0));
-    assert!(!w.player.playback().has_media());
+    assert!(!w.player.playback().has_media);
     // A track that isn't there can't be played.
     w.player.cd_play_track(7);
     assert!(!w.player.cd.as_ref().unwrap().streaming);
@@ -483,7 +483,7 @@ fn the_end_of_the_disc_stops_playing_and_says_so() {
     assert!(w.settle(20000, |p| p.cd_status() == say::END_OF_DISC), "the end of the disc is said: {}", w.player.cd_status());
     assert!(!w.player.cd_is_playing());
     assert!(!w.player.cd.as_ref().unwrap().streaming);
-    assert!(!w.player.playback().has_media());
+    assert!(!w.player.playback().has_media);
     // Called by hand while something plays, it stops it.
     w.player.cd_play_track(0);
     assert!(w.player.cd_ended());
