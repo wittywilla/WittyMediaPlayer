@@ -6,6 +6,7 @@
 use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -90,6 +91,17 @@ pub fn find_updater() -> Option<PathBuf> {
 /// with. Its error answer, a program that won't start, one that takes longer than `limit`, and one that says
 /// nothing readable are all errors, in words.
 pub fn run_updater(path: &Path, args: &[String], limit: Duration) -> Result<Value, String> {
+    run_updater_until(path, args, limit, &AtomicBool::new(false))
+}
+
+/// [`run_updater`], given up when `stop` is set: the program is ended, so nothing is left asking for a disc that has
+/// been closed.
+pub fn run_updater_until(
+    path: &Path,
+    args: &[String],
+    limit: Duration,
+    stop: &AtomicBool,
+) -> Result<Value, String> {
     let mut child = Command::new(path)
         .args(args)
         .stdin(Stdio::null())
@@ -110,6 +122,11 @@ pub fn run_updater(path: &Path, args: &[String], limit: Duration) -> Result<Valu
     loop {
         match child.try_wait() {
             Ok(Some(_)) => break,
+            Ok(None) if stop.load(Ordering::Acquire) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err("Stopped.".into());
+            }
             Ok(None) if Instant::now() < end => std::thread::sleep(Duration::from_millis(20)),
             Ok(None) => {
                 let _ = child.kill();
@@ -224,5 +241,23 @@ mod tests {
                 .unwrap_err()
                 .contains("wouldn't start")
         );
+    }
+
+    // Closing a disc ends a lookup still running for it.
+    #[cfg(unix)]
+    #[test]
+    fn a_stopped_lookup_ends_the_program() {
+        let dir = tempfile::tempdir().unwrap();
+        let slow = script(dir.path(), "sleep 30");
+        let stop = Arc::new(AtomicBool::new(false));
+        let flag = stop.clone();
+        let started = Instant::now();
+        let asking = std::thread::spawn(move || {
+            run_updater_until(&slow, &[], Duration::from_secs(60), &flag)
+        });
+        std::thread::sleep(Duration::from_millis(100));
+        stop.store(true, Ordering::Release);
+        assert_eq!(asking.join().unwrap().unwrap_err(), "Stopped.");
+        assert!(started.elapsed() < Duration::from_secs(10));
     }
 }

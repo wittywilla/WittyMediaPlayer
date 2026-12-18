@@ -36,6 +36,7 @@ pub fn from_key_event(pressed: Pressed, ctrl: bool, shift: bool, alt: bool) -> O
             NamedKey::Enter => Key::Enter,
             NamedKey::Escape => Key::Escape,
             NamedKey::Backspace => Key::Backspace,
+            NamedKey::F2 => Key::F2,
             NamedKey::Home => Key::Home,
             NamedKey::End => Key::End,
             NamedKey::PageUp => Key::PageUp,
@@ -106,6 +107,10 @@ mod tests {
         assert_eq!(
             key(Pressed::Named(NamedKey::F5), false, false),
             Some((Key::Other, Mods::NONE))
+        );
+        assert_eq!(
+            key(Pressed::Named(NamedKey::F2), false, false),
+            Some((Key::F2, Mods::NONE))
         );
     }
 

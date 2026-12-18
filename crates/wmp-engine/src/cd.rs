@@ -94,6 +94,8 @@ const TRIES: usize = 4;
 const SECTOR_TRIES: usize = 8;
 /// Stops a track that clearly isn't going to read: about 30 seconds of it.
 const TOO_MANY_BAD: i64 = 2250;
+/// How far away a read goes to empty the drive's cache: about 10 MB, more than drives keep.
+const FLUSH_DISTANCE: i64 = 4500;
 
 /// Why reading didn't work, in plain words.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -340,6 +342,37 @@ impl Reader<'_> {
         res
     }
 
+    /// Reads one sector far from `at`, so that the next read of `at` comes from the disc and not from what the drive
+    /// keeps of its last reads. Two reads that agree only count when both came from the disc. What it reads is
+    /// thrown away, and a failure doesn't matter.
+    fn flush_cache(&mut self, at: i64, sectors: usize) -> Result<(), CdError> {
+        let tracks = &self.src.info().tracks;
+        let lo = tracks
+            .iter()
+            .map(|t| t.pregap.min(t.start))
+            .min()
+            .unwrap_or(0);
+        let hi = tracks.iter().map(|t| t.end).max().unwrap_or(0);
+        let end = at + sectors as i64;
+        if hi - lo <= sectors as i64 {
+            return Ok(());
+        }
+        let far = if end + FLUSH_DISTANCE < hi {
+            end + FLUSH_DISTANCE
+        } else if at - FLUSH_DISTANCE >= lo {
+            at - FLUSH_DISTANCE
+        } else if hi - end > at - lo {
+            hi - 1
+        } else {
+            lo
+        };
+        let mut sector = [0u8; SECTOR_BYTES];
+        if self.src.read_sectors(far, &mut sector).error == Some(CdError::DiscGone) {
+            return Err(CdError::DiscGone);
+        }
+        Ok(())
+    }
+
     /// Reads sectors with retries, then one by one, and leaves what never reads as silence, counted.
     fn read_range(&mut self, first: i64, count: usize, buf: &mut [u8]) -> Result<i64, CdError> {
         for attempt in 0..TRIES {
@@ -387,8 +420,10 @@ impl Reader<'_> {
 }
 
 /// Reads one track and hands its samples to `out` in order. With `secure` it reads everything twice, delivering on
-/// the second pass only what agrees with the first; where they differ, it reads until two reads match. Nothing is
-/// held on disk, and a chunk of memory is all it needs however long the track is.
+/// the second pass only what agrees with the first; where they differ, it reads until two reads match, emptying the
+/// drive's cache before each so that every read comes from the disc. A stretch that never reads the same twice is
+/// silence in the copy, and counted. Nothing is held on disk, and a chunk of memory is all it needs however long the
+/// track is.
 pub fn rip_track(
     src: &mut dyn CdSource,
     t: &Track,
@@ -435,6 +470,10 @@ pub fn rip_track(
             }
         }
     }
+    if secure {
+        // A track shorter than the drive's cache would otherwise have its second pass read from it.
+        r.flush_cache(t.start, total)?;
+    }
     let mut crc = Crc32::new();
     // `first` is only filled in for a secure read, so the chunks are counted rather than zipped with it.
     #[allow(clippy::needless_range_loop)]
@@ -452,6 +491,7 @@ pub fn rip_track(
                 let mut settled = false;
                 for _ in 0..SECTOR_TRIES {
                     r.report.retries += 1;
+                    r.flush_cache(at, n)?;
                     bad = r.read(at, n, p)?;
                     sum = discid::crc32(p);
                     if sum == prev {
@@ -461,7 +501,8 @@ pub fn rip_track(
                     prev = sum;
                 }
                 if !settled {
-                    // It reads differently every time: as good as unreadable.
+                    // It reads differently every time: as good as unreadable, and silent like an unreadable sector.
+                    p.fill(0);
                     r.report.unreadable += n as i64;
                     bad = 0;
                 }
@@ -730,6 +771,9 @@ mod tests {
         jitter: HashMap<i64, i64>,
         reads: usize,
         exact: bool,
+        /// A drive's cache: asking again for the range read last gives what it gave then, without reading.
+        caching: bool,
+        last: Option<(i64, Vec<u8>)>,
     }
 
     impl CdSource for FakeDisc {
@@ -741,6 +785,24 @@ mod tests {
         }
         fn read_sectors(&mut self, lba: i64, p: &mut [u8]) -> ReadResult {
             self.reads += 1;
+            if self.caching
+                && let Some((at, kept)) = &self.last
+                && *at == lba
+                && kept.len() == p.len()
+            {
+                p.copy_from_slice(kept);
+                return ReadResult::ok(p.len());
+            }
+            let r = self.read_disc(lba, p);
+            if self.caching && r.error.is_none() {
+                self.last = Some((lba, p.to_vec()));
+            }
+            r
+        }
+    }
+
+    impl FakeDisc {
+        fn read_disc(&mut self, lba: i64, p: &mut [u8]) -> ReadResult {
             for s in 0..p.len() / SECTOR_BYTES {
                 let sec = lba + s as i64;
                 if let Some(f) = self.fail.get_mut(&sec)
@@ -810,6 +872,8 @@ mod tests {
             jitter: HashMap::new(),
             reads: 0,
             exact: false,
+            caching: false,
+            last: None,
         }
     }
 
@@ -899,6 +963,60 @@ mod tests {
             "it should have settled on the true samples"
         );
         assert_eq!(rep.quality(), "Read correctly, after some retries");
+    }
+
+    // A drive answers a second read of the same place from its cache, so two reads in a row would agree on a wrong
+    // read. Emptying the cache before each re-read makes them come from the disc.
+    #[test]
+    fn rereads_come_from_the_disc_not_the_cache() {
+        let mut f = disc(300);
+        f.caching = true;
+        f.jitter.insert(60, 3); // three wrong reads, each different
+        let (got, rep) = rip(&mut f, 0, SECURE);
+        let rep = rep.unwrap();
+        assert_eq!(
+            got,
+            f.pcm[..150 * SECTOR_BYTES],
+            "a cached wrong read was taken as settled: {rep:?}"
+        );
+        assert!(
+            rep.disagreed == 1 && rep.unreadable == 0 && rep.verified,
+            "{rep:?}"
+        );
+    }
+
+    // A track shorter than the cache: its second pass would come straight from it.
+    #[test]
+    fn a_short_tracks_second_pass_comes_from_the_disc() {
+        let mut f = disc(60);
+        f.caching = true;
+        f.jitter.insert(10, 1); // the first read of this sector is wrong
+        let (got, rep) = rip(&mut f, 0, SECURE);
+        let rep = rep.unwrap();
+        assert_eq!(
+            got,
+            f.pcm[..30 * SECTOR_BYTES],
+            "the second pass read the first one back from the cache: {rep:?}"
+        );
+        assert_eq!(rep.disagreed, 1, "{rep:?}");
+    }
+
+    // A stretch that reads differently every time is silence in the copy, as the report says.
+    #[test]
+    fn what_never_settles_is_silent() {
+        let mut f = disc(300);
+        f.jitter.insert(60, 1 << 20);
+        let (got, rep) = rip(&mut f, 0, SECURE);
+        let rep = rep.unwrap();
+        let chunk = 40 * SECTOR_BYTES..80 * SECTOR_BYTES;
+        assert!(
+            got[chunk.clone()].iter().all(|&b| b == 0),
+            "the unsettled chunk should be silent"
+        );
+        assert_eq!(got[..chunk.start], f.pcm[..chunk.start]);
+        assert_eq!(got[chunk.end..], f.pcm[chunk.end..150 * SECTOR_BYTES]);
+        assert!(rep.unreadable == 40 && !rep.verified, "{rep:?}");
+        assert_eq!(rep.quality(), "40 sectors couldn't be read and are silent");
     }
 
     // Without verifying, a bad read isn't noticed, which is why secure is the default.
@@ -1290,6 +1408,8 @@ mod tests {
             jitter: HashMap::new(),
             reads: 0,
             exact: true,
+            caching: false,
+            last: None,
         };
         let dir = tempfile::tempdir().unwrap();
         let err = write_image(

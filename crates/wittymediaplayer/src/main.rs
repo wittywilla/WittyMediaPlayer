@@ -20,6 +20,8 @@ mod updates;
 mod work;
 
 #[cfg(test)]
+mod cd_tests;
+#[cfg(test)]
 mod tests;
 
 fn main() {

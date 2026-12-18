@@ -870,6 +870,8 @@ pub fn menu_bar(s: &MenuState) -> Vec<Menu> {
 pub enum ControlId {
     Previous,
     PlayPause,
+    /// The CD screen's: stop, and stay on the screen.
+    Stop,
     Next,
     Mute,
     DiscMenu,
@@ -900,6 +902,8 @@ pub struct ControlBarModel {
     playing: bool,
     has_media: bool,
     disc: bool,
+    /// The CD screen's bar: tracks rather than chapters, a stop button, no disc menus or track choices.
+    cd: bool,
     seekable: bool,
     fullscreen: bool,
     volume: i32,
@@ -918,6 +922,7 @@ impl Default for ControlBarModel {
             playing: false,
             has_media: false,
             disc: false,
+            cd: false,
             seekable: false,
             fullscreen: false,
             volume: 100,
@@ -964,6 +969,11 @@ impl ControlBarModel {
 
     pub fn set_disc_mode(&mut self, disc: bool) {
         self.disc = disc;
+    }
+
+    /// The CD screen's bar: Previous track, Play or pause, Stop, Next track, the volume and the visuals.
+    pub fn set_cd_mode(&mut self, cd: bool) {
+        self.cd = cd;
     }
 
     pub fn set_seekable(&mut self, on: bool) {
@@ -1024,13 +1034,29 @@ impl ControlBarModel {
             checked,
         };
         let chapters = self.has_media && self.disc;
+        let cd = self.cd;
+        let (prev, prev_tip, next, next_tip) = if cd {
+            (
+                "Previous track",
+                "Previous track (P)",
+                "Next track",
+                "Next track (N)",
+            )
+        } else {
+            (
+                "Previous chapter",
+                "Previous chapter (P)",
+                "Next chapter",
+                "Next chapter (N)",
+            )
+        };
         vec![
             b(
                 ControlId::Previous,
-                "Previous chapter",
-                "Previous chapter (P)",
+                prev,
+                prev_tip,
                 Icon::Prev,
-                chapters,
+                chapters || cd,
                 true,
                 None,
             ),
@@ -1043,16 +1069,25 @@ impl ControlBarModel {
                 } else {
                     Icon::Play
                 },
-                self.has_media,
+                self.has_media || cd,
                 true,
                 None,
             ),
             b(
+                ControlId::Stop,
+                "Stop",
+                "Stop (S)",
+                Icon::Stop,
+                self.has_media,
+                cd,
+                None,
+            ),
+            b(
                 ControlId::Next,
-                "Next chapter",
-                "Next chapter (N)",
+                next,
+                next_tip,
                 Icon::Next,
-                chapters,
+                chapters || cd,
                 true,
                 None,
             ),
@@ -1071,7 +1106,7 @@ impl ControlBarModel {
                 "Disc menu (M)",
                 Icon::Menu,
                 true,
-                self.disc,
+                self.disc && !cd,
                 None,
             ),
             b(
@@ -1080,7 +1115,7 @@ impl ControlBarModel {
                 "Title menu (T)",
                 Icon::Title,
                 true,
-                self.disc,
+                self.disc && !cd,
                 None,
             ),
             b(
@@ -1089,7 +1124,7 @@ impl ControlBarModel {
                 "Audio track (A)",
                 Icon::Audio,
                 self.has_audio,
-                true,
+                !cd,
                 None,
             ),
             b(
@@ -1098,7 +1133,7 @@ impl ControlBarModel {
                 "Subtitles (S)",
                 Icon::Subtitles,
                 self.has_subs,
-                true,
+                !cd,
                 None,
             ),
             b(
@@ -1124,7 +1159,7 @@ impl ControlBarModel {
                     Icon::Fullscreen
                 },
                 true,
-                true,
+                !cd,
                 None,
             ),
         ]
@@ -1334,6 +1369,45 @@ mod tests {
         assert_eq!(on(&bar), (false, false));
         assert_eq!(bar.button(ControlId::Previous).name, "Previous chapter");
         assert_eq!(bar.button(ControlId::Next).name, "Next chapter");
+    }
+
+    // Was: src/cdpage.cpp:build (the gel buttons: Previous track, Play or pause, Stop, Next track)
+    // The CD screen's bar moves by tracks, stops, and has no disc menus, track choices or full screen.
+    #[test]
+    fn the_cd_bar_moves_by_tracks_and_stops() {
+        let mut bar = ControlBarModel::new();
+        bar.set_cd_mode(true);
+        let shown: Vec<ControlId> = bar
+            .buttons()
+            .into_iter()
+            .filter(|b| b.visible)
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ControlId::Previous,
+                ControlId::PlayPause,
+                ControlId::Stop,
+                ControlId::Next,
+                ControlId::Mute,
+                ControlId::Visualizer
+            ]
+        );
+        let p = bar.button(ControlId::Previous);
+        assert_eq!(
+            (p.name.as_str(), p.tooltip.as_str(), p.enabled),
+            ("Previous track", "Previous track (P)", true)
+        );
+        assert_eq!(bar.button(ControlId::Next).tooltip, "Next track (N)");
+        // Play starts a stopped disc; Stop needs something playing.
+        assert!(bar.button(ControlId::PlayPause).enabled);
+        assert!(!bar.button(ControlId::Stop).enabled);
+        bar.set_has_media(true);
+        assert_eq!(bar.button(ControlId::Stop).tooltip, "Stop (S)");
+        assert!(bar.button(ControlId::Stop).enabled);
+        bar.set_cd_mode(false);
+        assert!(!bar.button(ControlId::Stop).visible);
     }
 
     #[test]

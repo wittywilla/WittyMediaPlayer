@@ -116,7 +116,15 @@ impl Builder {
         if !c.year.is_empty() {
             head.push(c.year.clone());
         }
-        head.push(format!("{} tracks", c.tracks.len()));
+        head.push(format!(
+            "{} {}",
+            c.tracks.len(),
+            if c.tracks.len() == 1 {
+                "track"
+            } else {
+                "tracks"
+            }
+        ));
         self.add(text("album", &title, "pageTitle"));
         self.add(caption("album-sub", &head.join(" · ")));
         self.add(list(
@@ -158,14 +166,21 @@ impl Builder {
         let mut tracks = Vec::with_capacity(c.tracks.len());
         for t in &c.tracks {
             let num = t.number.to_string();
+            // The tick box says what ticking does: this track is copied.
+            let tick = if t.title.is_empty() {
+                format!("Copy track {}", t.number)
+            } else {
+                format!("Copy track {}, {}", t.number, t.title)
+            };
             let mut p = props(json!({
                 "title": if t.title.is_empty() { format!("Track {}", t.number) } else { t.title.clone() },
                 "number": t.number,
                 "durationSec": t.duration_sec as i64,
                 "checked": t.checked,
                 "itemId": num,
-                "toggle": { "op": "app.cd.toggle", "item": num },
-                "rename": { "op": "app.cd.rename", "item": num },
+                "toggle": command("app.cd.toggle", &num, None),
+                "tickLabel": tick,
+                "rename": command("app.cd.rename", &num, None),
             }));
             if !t.artist.is_empty() {
                 p.insert("artist".into(), json!(t.artist));
@@ -176,11 +191,11 @@ impl Builder {
             if t.percent > 0 && t.percent < 100 {
                 p.insert("progress".into(), Value::from(t.percent as f64 / 100.0));
             }
-            if !t.result.is_empty() {
-                p.insert("result".into(), json!(t.result));
-            }
+            // A short result after the length: how its copy went, or why it isn't copied.
             if t.data {
                 p.insert("note".into(), json!("Data track: not copied"));
+            } else if !t.result.is_empty() {
+                p.insert("note".into(), json!(t.result));
             }
             let mut n = node("Track", &format!("track-{}", t.number), p, vec![]);
             if !t.data {
@@ -191,7 +206,7 @@ impl Builder {
         self.add(node(
             "TrackList",
             "tracks",
-            props(json!({ "showNumbers": true, "showArtist": c.artist.is_empty(), "showDuration": true, "selectable": true })),
+            props(json!({ "showNumbers": true, "showArtist": c.artist.is_empty(), "showDuration": true })),
             tracks,
         ));
         let mut lookup = button(

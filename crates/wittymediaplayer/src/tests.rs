@@ -46,9 +46,9 @@ impl DriveProbe for NoDrives {
 }
 
 /// A window with no sound, no drives and no window, keeping its settings in a folder of its own.
-struct Rig {
-    player: Player,
-    dir: tempfile::TempDir,
+pub(crate) struct Rig {
+    pub(crate) player: Player,
+    pub(crate) dir: tempfile::TempDir,
     text: Text,
     /// Everything the shell was asked while the player's threads worked, as text.
     asked: String,
@@ -79,12 +79,12 @@ fn rig_engines(settings: Settings, engines: Engines) -> Rig {
     }
 }
 
-fn rig() -> Rig {
+pub(crate) fn rig() -> Rig {
     rig_with(Settings::default())
 }
 
 impl Rig {
-    fn scene(&mut self) -> Scene {
+    pub(crate) fn scene(&mut self) -> Scene {
         self.player.scene_at(SIZE, &mut self.text)
     }
 
@@ -99,7 +99,7 @@ impl Rig {
         self.player.act(action, &mut Ask::default());
     }
 
-    fn key(&mut self, key: Key) -> bool {
+    pub(crate) fn key(&mut self, key: Key) -> bool {
         self.player.key(key, Mods::NONE, &mut Ask::default())
     }
 
@@ -108,7 +108,7 @@ impl Rig {
     }
 
     /// Lets the player's threads work, calling `wake` as the shell would, until the condition holds.
-    fn settle(&mut self, ms: u64, cond: impl Fn(&Player) -> bool) -> bool {
+    pub(crate) fn settle(&mut self, ms: u64, cond: impl Fn(&Player) -> bool) -> bool {
         let end = Instant::now() + Duration::from_millis(ms);
         loop {
             let mut ask = Ask::default();
@@ -135,7 +135,7 @@ impl Rig {
     }
 }
 
-fn names(scene: &Scene) -> Vec<String> {
+pub(crate) fn names(scene: &Scene) -> Vec<String> {
     scene
         .nodes
         .iter()
@@ -143,7 +143,7 @@ fn names(scene: &Scene) -> Vec<String> {
         .collect()
 }
 
-fn find<'a>(scene: &'a Scene, label: &str) -> Option<&'a Node> {
+pub(crate) fn find<'a>(scene: &'a Scene, label: &str) -> Option<&'a Node> {
     scene
         .nodes
         .iter()
@@ -686,8 +686,16 @@ fn the_visualizer_is_for_music_and_v_toggles_it() {
     assert_eq!(w.player.screen(), Screen::Pages);
     w.play(30.0);
     assert!(w.player.playback().is_audio_only());
+    // The first time, the notice about flashing light comes first; Not now leaves everything as it was.
     assert!(w.key(Key::Char('v')));
+    assert!(w.player.dialog_is_open());
+    w.press("Not now");
+    assert!(!w.player.dialog_is_open());
+    assert_eq!(w.player.screen(), Screen::Playing);
+    assert!(w.key(Key::Char('v')));
+    w.press("Turn on");
     assert_eq!(w.player.screen(), Screen::Visualizer);
+    assert!(w.player.settings.flashing_notice_seen(), "it is asked once");
     // Its pictures come, and its own keys change the effect while it has the keyboard.
     assert!(w.settle(5000, |p| p.alarm().is_some()));
     assert!(w.key(Key::Right), "the arrows are the visualizer's here");
@@ -777,7 +785,7 @@ fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
     (dir, path)
 }
 
-fn message_of(w: &Rig) -> String {
+pub(crate) fn message_of(w: &Rig) -> String {
     w.player
         .shown_message()
         .map(|m| m.body.clone())
@@ -1060,6 +1068,7 @@ fn key_events_give_the_right_actions() {
     assert!(w.player.is_fullscreen());
     assert!(w.event(typed('f', false)));
     assert!(!w.player.is_fullscreen());
+    w.player.settings.set_flashing_notice_seen();
     assert!(w.event(typed('v', false)));
     assert_eq!(w.player.screen(), Screen::Visualizer);
     assert!(w.event(typed('v', false)));
@@ -1206,7 +1215,7 @@ fn the_dock_sheet_opens_with_its_button_and_back_closes_it_first() {
 // ---------------------------------------------------------------- the CD screen, the dialogs, the remote, the updates
 
 /// A synthetic CD image (a cue and a bin), opened in the window.
-fn cd_rig(sectors: &[usize]) -> (Rig, tempfile::TempDir, String, Vec<u8>) {
+pub(crate) fn cd_rig(sectors: &[usize]) -> (Rig, tempfile::TempDir, String, Vec<u8>) {
     let src = tempfile::tempdir().unwrap();
     let (cue, pcm) = wmp_engine::cd::testing::cd_image(src.path(), sectors);
     let mut w = rig();
@@ -1273,7 +1282,13 @@ fn cd_screen_copies() {
     );
     // A WAV is the disc's own samples after a header.
     let wav = std::fs::read(out.path().join("02 Song 2.wav")).unwrap();
-    assert_eq!(&wav[44..], &pcm[150 * 2352..]);
+    // The samples follow the `data` chunk, whatever chunks of tags come before it.
+    let data = wav
+        .windows(4)
+        .position(|w| w == b"data")
+        .expect("a data chunk")
+        + 8;
+    assert_eq!(&wav[data..], &pcm[150 * 2352..]);
 }
 
 // Was: tests/tst_core.cpp:cdScreenKeysAndNames

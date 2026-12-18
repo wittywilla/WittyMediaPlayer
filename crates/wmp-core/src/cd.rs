@@ -339,10 +339,94 @@ pub fn report_text(job: &RipJob, results: &[RipResult], version: &str, when: &st
     l.join("\n") + "\n"
 }
 
+/// The theme the CD screen's classic look starts from, and the colours it changes: the early-desktop glass blues, a
+/// teal gel and amber (the old CD page's).
+pub const CLASSIC_THEME: &str = "midnight";
+pub const CLASSIC_COLOURS: &[(&str, &str)] = &[
+    ("bg", "#0c132c"),
+    ("bg2", "#16234a"),
+    ("bg3", "#1c2d5c"),
+    ("bg4", "#243a6e"),
+    ("accent", "#2fd6c0"),
+    ("accentHover", "#26bca8"),
+    ("accentFg", "#05101c"),
+    ("accentText", "#2fd6c0"),
+    ("accentSoft", "#2fd6c024"),
+    ("accentLine", "#2fd6c073"),
+    ("brandAccent", "#ffb43c"),
+    ("controlLine", "#2fd6c0"),
+    ("focus", "#ffb43c"),
+];
+
+/// What the Look choice says.
+pub fn look_name(classic: bool) -> &'static str {
+    if classic { "Classic" } else { "App theme" }
+}
+
+/// What the CD screen's now-playing strip says about the track it is on.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct NowPlaying {
+    /// The track's name.
+    pub title: String,
+    /// "Artist, Album", or whichever of them there is.
+    pub artist: String,
+    /// The readout: "03 01:25", or "03 -02:40" counting down.
+    pub lcd: String,
+}
+
+/// How far into the track at `index` a position of the whole disc is, in seconds, never below 0.
+pub fn within_track(info: &CdInfo, index: usize, position: f64) -> f64 {
+    let len = info.tracks.get(index).map_or(0.0, CdTrack::seconds);
+    (position - info.start_of(index)).clamp(0.0, len.max(0.0))
+}
+
+/// The now-playing strip for the track at `index`, `within` seconds into it (0 while stopped). `left` counts down.
+pub fn now_playing(sheet: &CdSheet, index: usize, within: f64, left: bool) -> NowPlaying {
+    let (Some(track), Some(row)) = (sheet.info.tracks.get(index), sheet.rows.get(index)) else {
+        return NowPlaying {
+            title: "No disc".into(),
+            artist: String::new(),
+            lcd: "-- --:--".into(),
+        };
+    };
+    let who = if track.performer.is_empty() {
+        sheet.artist.as_str()
+    } else {
+        track.performer.as_str()
+    };
+    let artist = match (who.is_empty(), sheet.album.is_empty()) {
+        (true, _) => sheet.album.clone(),
+        (false, true) => who.to_string(),
+        (false, false) => format!("{who}, {}", sheet.album),
+    };
+    let len = track.seconds();
+    let shown = (if left {
+        (len - within).max(0.0)
+    } else {
+        within.max(0.0)
+    }) as i64;
+    let lcd = format!(
+        "{:02} {}{:02}:{:02}",
+        track.number,
+        if left { "-" } else { "" },
+        shown / 60,
+        shown % 60
+    );
+    NowPlaying {
+        title: row.title.clone(),
+        artist,
+        lcd,
+    }
+}
+
 /// What the CD screen says.
 pub mod say {
+    /// "1 track", "2 tracks".
+    pub fn count(n: usize) -> String {
+        format!("{n} {}", if n == 1 { "track" } else { "tracks" })
+    }
     pub fn tracks(n: usize) -> String {
-        format!("{n} tracks.")
+        format!("{}.", count(n))
     }
     pub const END_OF_DISC: &str = "The end of the disc.";
     pub const TICK_FIRST: &str = "Tick the tracks to copy first.";
@@ -356,19 +440,27 @@ pub mod say {
         "MusicBrainz couldn't be reached. You can still type the names in.";
     pub const LOOKUP_UNKNOWN: &str =
         "MusicBrainz doesn't know this disc yet. You can type the names in.";
+    /// The readout's name, for a screen reader.
+    pub const LCD: &str = "Track and time. Click to switch between time gone and time left.";
+    pub const COVER: &str = "The album's cover";
+    pub const NO_COVER: &str = "No cover";
+    pub const SEEK: &str = "Position in this track";
+    pub const LOOK: &str = "How this screen looks";
     pub const NAMES_APPLIED: &str =
         "Names from MusicBrainz. You can change any of them: choose a track and press F2.";
 
     pub fn copying(n: usize) -> String {
-        format!("Copying {n} tracks…")
+        format!("Copying {}…", count(n))
     }
     pub fn stopped(good: usize, total: usize) -> String {
+        let were = if good == 1 { "was" } else { "were" };
         format!(
-            "Stopped. {good} of {total} tracks were finished, and the unfinished file was removed."
+            "Stopped. {good} of {} {were} finished, and the unfinished file was removed.",
+            count(total)
         )
     }
     pub fn copied(good: usize, total: usize, folder: &str) -> String {
-        format!("Copied {good} of {total} tracks to {folder}.")
+        format!("Copied {good} of {} to {folder}.", count(total))
     }
     /// A ripped track's note on the panel.
     pub fn busy_opening() -> &'static str {
@@ -448,7 +540,54 @@ mod tests {
         ));
         assert!(report.contains("Track 03: not copied. Unreadable."));
         assert_eq!(report_file_name("A/B"), "A_B - copy report.txt");
-        assert_eq!(say::copied(1, 1, "/out"), "Copied 1 of 1 tracks to /out.");
+        assert_eq!(say::copied(1, 1, "/out"), "Copied 1 of 1 track to /out.");
+    }
+
+    // 0.9 said "1 tracks." and "Copying 1 tracks…".
+    #[test]
+    fn one_track_is_a_track() {
+        assert_eq!(
+            (say::tracks(1), say::tracks(2), say::tracks(0)),
+            ("1 track.".into(), "2 tracks.".into(), "0 tracks.".into())
+        );
+        assert_eq!(
+            (say::copying(1), say::copying(3)),
+            ("Copying 1 track…".into(), "Copying 3 tracks…".into())
+        );
+        assert_eq!(say::copied(2, 3, "/out"), "Copied 2 of 3 tracks to /out.");
+        assert_eq!(
+            say::stopped(1, 4),
+            "Stopped. 1 of 4 tracks was finished, and the unfinished file was removed."
+        );
+        assert_eq!(
+            say::stopped(0, 1),
+            "Stopped. 0 of 1 track were finished, and the unfinished file was removed."
+        );
+    }
+
+    // A lookup names the release's tracks by their place on it, which is the order of the disc's audio tracks: on a
+    // disc whose first track is data, the music starts at track 2 and is the release's track 1.
+    #[test]
+    fn lookup_names_go_by_place_among_the_audio_tracks() {
+        let info = CdInfo::from_json(
+            &json!({"path":"/d/disc.cue","drive":false,"discId":"x","toc":"y",
+            "tracks":[{"number":1,"audio":false,"start":0,"end":150},{"number":2,"audio":true,"start":150,"end":300},{"number":3,"audio":true,"start":300,"end":450}]}),
+        );
+        let mut sheet = CdSheet::new(info);
+        sheet.apply_match(&json!({"title":"An Album","tracks":[{"number":1,"title":"First"},{"number":2,"title":"Second"}]}));
+        assert_eq!(
+            sheet
+                .info
+                .tracks
+                .iter()
+                .map(|t| t.number)
+                .collect::<Vec<_>>(),
+            [2, 3]
+        );
+        assert_eq!(
+            (sheet.rows[0].title.as_str(), sheet.rows[1].title.as_str()),
+            ("First", "Second")
+        );
     }
 
     // Was: tests/tst_core.cpp:cdScreenKeysAndNames (the names; keys are in the keys module)
@@ -477,5 +616,80 @@ mod tests {
         assert_eq!(sheet.checked_tracks(), [2]);
         sheet.all(true);
         assert_eq!(sheet.checked_tracks(), [1, 2]);
+    }
+
+    // Was: src/cdpage.cpp:showTrack, tick (the now-playing labels and the LCD)
+    #[test]
+    fn now_playing_says_the_track_the_artist_and_the_time() {
+        let mut sheet = CdSheet::new(disc());
+        // A first track of five minutes.
+        sheet.info.tracks[0].end = 300 * 75;
+        sheet.album = "Made Here".into();
+        sheet.artist = "The Testers".into();
+        let np = now_playing(&sheet, 0, 85.4, false);
+        assert_eq!(np.title, sheet.rows[0].title);
+        assert_eq!(np.artist, "The Testers, Made Here");
+        assert_eq!(np.lcd, format!("{:02} 01:25", sheet.info.tracks[0].number));
+        // Counting down: what is left of the track, with a minus.
+        let len = sheet.info.tracks[0].seconds();
+        let left = (len - 85.4) as i64;
+        assert_eq!(
+            now_playing(&sheet, 0, 85.4, true).lcd,
+            format!(
+                "{:02} -{:02}:{:02}",
+                sheet.info.tracks[0].number,
+                left / 60,
+                left % 60
+            )
+        );
+        // Stopped: the track's time is still shown, from its start.
+        assert!(now_playing(&sheet, 0, 0.0, false).lcd.ends_with(" 00:00"));
+        // A track's own performer goes first; with no names, the album alone or nothing.
+        sheet.info.tracks[0].performer = "A Guest".into();
+        assert_eq!(
+            now_playing(&sheet, 0, 0.0, false).artist,
+            "A Guest, Made Here"
+        );
+        sheet.info.tracks[0].performer.clear();
+        sheet.artist.clear();
+        assert_eq!(now_playing(&sheet, 0, 0.0, false).artist, "Made Here");
+        sheet.album.clear();
+        assert_eq!(now_playing(&sheet, 0, 0.0, false).artist, "");
+        assert_eq!(
+            now_playing(&sheet, 99, 0.0, false),
+            NowPlaying {
+                title: "No disc".into(),
+                artist: String::new(),
+                lcd: "-- --:--".into()
+            }
+        );
+    }
+
+    #[test]
+    fn within_track_is_the_time_into_the_track() {
+        let info = disc();
+        let start = info.start_of(1);
+        assert_eq!(within_track(&info, 1, start + 1.5), 1.5);
+        assert_eq!(within_track(&info, 1, start - 4.0), 0.0);
+        assert_eq!(
+            within_track(&info, 1, start + 1.0e6),
+            info.tracks[1].seconds()
+        );
+    }
+
+    #[test]
+    fn the_classic_look_is_whole_colours() {
+        for (token, colour) in CLASSIC_COLOURS {
+            let hex = colour.trim_start_matches('#');
+            assert!(
+                colour.starts_with('#') && (hex.len() == 6 || hex.len() == 8),
+                "{token}"
+            );
+            assert!(hex.chars().all(|c| c.is_ascii_hexdigit()), "{token}");
+        }
+        assert_eq!(
+            (look_name(true), look_name(false)),
+            ("Classic", "App theme")
+        );
     }
 }

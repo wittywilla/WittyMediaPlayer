@@ -255,7 +255,21 @@ fn ripper_copies_tracks() {
             report.contains("Track 01") && report.contains(&done[1].crc),
             "{report}"
         );
-        assert_eq!(fin.2.unwrap().parent().unwrap(), folder);
+        // The text is wmp-core's: the same lines the 0.9 report had.
+        for line in [
+            "Format: ",
+            "Reading: checked twice, drive offset 0 samples",
+            "Track 01: ",
+            "Track 03: ",
+        ] {
+            assert!(report.contains(line), "{line}: {report}");
+        }
+        let path = fin.2.unwrap();
+        assert_eq!(path.parent().unwrap(), folder);
+        assert_eq!(
+            path.file_name().unwrap().to_string_lossy(),
+            wmp_core::cd::report_file_name("Made Here")
+        );
     }
     let one = folder.join("01 Song 1.flac");
     let three = folder.join("03 Song 3.flac");
