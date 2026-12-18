@@ -1283,7 +1283,11 @@ fn cd_screen_copies() {
     // A WAV is the disc's own samples after a header.
     let wav = std::fs::read(out.path().join("02 Song 2.wav")).unwrap();
     // The samples follow the `data` chunk, whatever chunks of tags come before it.
-    let data = wav.windows(4).position(|w| w == b"data").expect("a data chunk") + 8;
+    let data = wav
+        .windows(4)
+        .position(|w| w == b"data")
+        .expect("a data chunk")
+        + 8;
     assert_eq!(&wav[data..], &pcm[150 * 2352..]);
 }
 
