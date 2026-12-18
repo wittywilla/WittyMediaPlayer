@@ -610,6 +610,29 @@ fn java_picture_presses_reach_the_disc_as_pointer_actions() {
     assert!(message_of(&w).contains("pointer 990,570"), "the disc got the press: {}", message_of(&w));
 }
 
+// Music under a still: the disc's second stream plays hidden beside the first, on the same output, and goes when the
+// disc shows none.
+#[test]
+fn disc_music_plays_hidden_beside_the_picture() {
+    let mut w = fake_rig();
+    let (_d, path) = fake_dvd(&[]);
+    w.player.open_path(&path);
+    assert!(w.player.disc.is_some(), "opens: {}", message_of(&w));
+    let wav = clip(w.dir.path(), 2.0);
+    let len = std::fs::metadata(&wav).unwrap().len() as i64;
+    let media = wmp_engine::disc::session::Media { kind: "clip".into(), token: "music-1".into(), files: vec![wav], extents: vec![[0, 0, len]], ..Default::default() };
+    w.player.disc_music(Some(&media));
+    let out = w.player.playback().audio_output().clone();
+    assert!(w.settle(8000, |_| out.music_queued_sec() > 0.05), "the music is queued on the shared output");
+    assert!(w.player.playback().has_music());
+    // The same token goes on; none stops it.
+    w.player.disc_music(Some(&media));
+    assert!(w.player.playback().has_music());
+    w.player.disc_music(None);
+    assert!(!w.player.playback().has_music());
+    assert_eq!(out.music_queued_sec(), 0.0);
+}
+
 // Was: tst_core.cpp:syntheticDvdsOfferTheirChoices
 #[test]
 fn synthetic_dvds_offer_their_choices() {

@@ -11,7 +11,7 @@ use witty_paint::Video;
 use witty_shell::Waker;
 use wmp_core::menus::{ControlBarModel, Track, TrackState};
 use wmp_media::vlc::{self, Segment, VlcInput, VlcOptions, VlcPlayback};
-use wmp_media::{TimeSegment, Timeline, AudioOutput, Event, MediaSource, OpenOptions, Player, SubtitleCue, TrackInfo, VideoFrame};
+use wmp_media::{Music, TimeSegment, Timeline, AudioOutput, Event, MediaSource, OpenOptions, Player, SubtitleCue, TrackInfo, VideoFrame};
 
 /// What the player's threads leave for the window.
 #[derive(Default)]
@@ -51,6 +51,8 @@ pub struct Playback {
     pub through_vlc: bool,
     /// The stretches of the disc title VLC plays, empty for anything else.
     segments: Vec<Segment>,
+    /// Music beside the picture (a slideshow's sound), and the stream it is made of.
+    music: Option<(Music, String)>,
     /// Where the media is, and what to call it.
     pub path: Option<String>,
     pub name: String,
@@ -102,6 +104,7 @@ impl Playback {
             waker,
             through_vlc: false,
             segments: Vec::new(),
+            music: None,
             path: None,
             name: String::new(),
             frame: None,
@@ -258,7 +261,30 @@ impl Playback {
         self.bar.set_playing(false);
     }
 
+    /// Plays a second, hidden stream mixed into the output: a still's or slideshow's music. The same `token` is the
+    /// same stream, which goes on playing.
+    pub fn play_music(&mut self, io: Box<dyn wmp_media::ByteSource>, name: &str, token: &str, looping: bool) {
+        if self.music.as_ref().is_some_and(|(_, t)| t == token) {
+            return;
+        }
+        self.stop_music();
+        let music = Music::play(self.audio.clone(), MediaSource::Stream { io, name: name.to_string() }, looping);
+        self.music = Some((music, token.to_string()));
+    }
+
+    pub fn stop_music(&mut self) {
+        if let Some((music, _)) = self.music.take() {
+            music.stop();
+        }
+    }
+
+    #[cfg(test)]
+    pub fn has_music(&self) -> bool {
+        self.music.is_some()
+    }
+
     pub fn stop(&mut self) {
+        self.stop_music();
         self.display_aspect = None;
         self.ff.stop();
         if let Some(vlc) = &self.vlc {
@@ -359,6 +385,8 @@ impl Playback {
 
     fn apply_volume(&self) {
         let v = if self.muted { 0.0 } else { f64::from(self.volume) / 100.0 };
+        // The music is on the output whichever player has the picture.
+        self.audio.set_volume(v);
         match (&self.vlc, self.through_vlc) {
             (Some(vlc), true) => vlc.set_volume(v),
             _ => self.ff.set_volume(v),

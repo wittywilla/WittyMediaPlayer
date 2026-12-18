@@ -107,6 +107,10 @@ struct Ring {
     anchor: Option<(f64, Instant)>,
     moving: bool,
     idle: bool,
+    /// A second stream mixed in beside the main one: music under a still. It has no clock, and never moves the
+    /// picture's.
+    music: VecDeque<i16>,
+    music_generation: u64,
 }
 
 struct Shared {
@@ -134,10 +138,28 @@ impl Shared {
         }
     }
 
+    /// Adds what the music has queued into `out`, clipping rather than wrapping.
+    fn mix_music(r: &mut Ring, out: &mut [i16], vol: f32) {
+        let n = out.len().min(r.music.len()) & !1;
+        for (o, m) in out[..n].iter_mut().zip(r.music.drain(..n)) {
+            *o = (i32::from(*o) + (f32::from(m) * vol) as i32).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+        }
+    }
+
     /// The device side: fills `out` (stereo i16) with sound, or silence when there is none.
     fn pull(&self, out: &mut [i16]) {
         let mut r = lock(&self.ring);
         let want = out.len();
+        if !r.paused && r.samples.is_empty() && !r.music.is_empty() {
+            // Only the music: the picture's clock has nothing to follow.
+            out.fill(0);
+            let vol = f32::from_bits(self.volume.load(Ordering::Relaxed));
+            Self::mix_music(&mut r, out, vol);
+            r.moving = false;
+            drop(r);
+            self.room.notify_all();
+            return;
+        }
         if r.paused || r.samples.is_empty() {
             out.fill(0);
             if !r.paused && !r.idle {
@@ -165,6 +187,7 @@ impl Shared {
             *o = (b[i] as f32 * vol) as i16;
         }
         out[n..].fill(0);
+        Self::mix_music(&mut r, out, vol);
         if n < want {
             self.underruns.fetch_add(1, Ordering::Relaxed);
         }
@@ -222,6 +245,8 @@ impl AudioOutput {
                 anchor: None,
                 moving: false,
                 idle: true,
+                music: VecDeque::new(),
+                music_generation: 0,
             }),
             room: Condvar::new(),
             data: Condvar::new(),
@@ -278,7 +303,7 @@ impl AudioOutput {
                 {
                     // Idle costs nothing: wait until there is something to play.
                     let mut r = lock(&shared.ring);
-                    while (r.paused || r.samples.is_empty()) && !shared.stopped.load(Ordering::Acquire) {
+                    while (r.paused || (r.samples.is_empty() && r.music.is_empty())) && !shared.stopped.load(Ordering::Acquire) {
                         if r.moving {
                             r.moving = false;
                         }
@@ -328,6 +353,43 @@ impl AudioOutput {
             self.shared.data.notify_all();
         }
         true
+    }
+
+    /// Queues sound for the music beside the main stream: it is mixed into the same output and has no clock of its own
+    /// to the picture. Waits for room like [`write`](Self::write); false when it was stopped, cleared or aborted.
+    pub fn write_music(&self, stereo: &[i16], generation: u64, abort: &AtomicBool) -> bool {
+        let cap = (self.shared.rate as f64 * RING_SECONDS) as usize * CHANNELS;
+        let mut r = lock(&self.shared.ring);
+        let mut at = 0;
+        while at < stereo.len() {
+            if self.shared.stopped.load(Ordering::Acquire) || abort.load(Ordering::Acquire) || r.music_generation != generation {
+                return false;
+            }
+            let room = cap.saturating_sub(r.music.len()) & !1;
+            if room == 0 {
+                r = self.shared.room.wait_timeout(r, Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner()).0;
+                continue;
+            }
+            let n = room.min(stereo.len() - at);
+            r.music.extend(&stereo[at..at + n]);
+            at += n;
+            self.shared.data.notify_all();
+        }
+        true
+    }
+
+    /// Drops the music queued and refuses what older music still writes.
+    pub fn clear_music(&self, generation: u64) {
+        let mut r = lock(&self.shared.ring);
+        r.music.clear();
+        r.music_generation = generation;
+        drop(r);
+        self.shared.room.notify_all();
+    }
+
+    /// Seconds of music waiting to be heard.
+    pub fn music_queued_sec(&self) -> f64 {
+        lock(&self.shared.ring).music.len() as f64 / (CHANNELS as f64 * self.shared.rate as f64)
     }
 
     /// Makes a waiting [`write`](Self::write) look at its abort flag.
@@ -465,5 +527,41 @@ impl AudioOutput {
     #[doc(hidden)]
     pub fn pull_for_test(&self, out: &mut [i16]) {
         self.shared.pull(out);
+    }
+}
+
+#[cfg(test)]
+mod music_tests {
+    use super::*;
+
+    fn pulled(out: &AudioOutput, n: usize) -> Vec<i16> {
+        let mut buf = vec![0i16; n];
+        out.pull_for_test(&mut buf);
+        buf
+    }
+
+    // Music is added to the main stream, and plays alone when there is none, without touching the picture's clock.
+    #[test]
+    fn music_mixes_into_the_main_stream() {
+        let out = AudioOutput::build(NULL_RATE, false);
+        let stop = AtomicBool::new(false);
+        out.clear(1);
+        out.clear_music(1);
+        assert!(out.write_music(&[100; 8], 1, &stop));
+        let alone = pulled(&out, 4);
+        assert_eq!(alone, vec![100; 4], "only the music");
+        assert!(out.position_sec() < 0.0, "the picture's clock didn't start");
+        assert!(out.write(&[1000; 4], 5.0, 1, &stop));
+        let both = pulled(&out, 4);
+        assert_eq!(both, vec![1100; 4], "main and music add up");
+        assert!(out.position_sec() >= 0.0, "the main stream has the clock");
+        // Loud sums clip instead of wrapping.
+        assert!(out.write(&[i16::MAX; 2], 6.0, 1, &stop));
+        assert!(out.write_music(&[i16::MAX; 2], 1, &stop));
+        assert_eq!(pulled(&out, 2), vec![i16::MAX; 2]);
+        // A cleared music is gone, and an old generation is refused.
+        out.clear_music(2);
+        assert!(!out.write_music(&[1; 2], 1, &stop));
+        assert_eq!(out.music_queued_sec(), 0.0);
     }
 }

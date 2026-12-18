@@ -465,7 +465,7 @@ struct Opened {
     sidecars: Vec<Vec<SubtitleCue>>,
 }
 
-fn open_options(formats: &str, protocols: &str) -> Dictionary<'static> {
+pub(crate) fn open_options(formats: &str, protocols: &str) -> Dictionary<'static> {
     let mut d = Dictionary::new();
     d.set("format_whitelist", formats);
     d.set("protocol_whitelist", protocols);

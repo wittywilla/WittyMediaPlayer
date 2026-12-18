@@ -465,6 +465,7 @@ impl Player {
         }
         self.thumbs.clear();
         self.hover_chapter = None;
+        self.pb.stop_music();
         self.pb.display_aspect = None;
         self.pb.bar.set_disc_mode(false);
         self.pb.bar.set_chapters(Vec::new());
@@ -601,16 +602,24 @@ impl Player {
         if p.timer_sec > 0.0 {
             d.nav_at = Some(Instant::now() + Duration::from_millis((p.timer_sec * 1000.0) as u64 + 150));
         }
-        if let Some(music) = &p.music {
-            // Music under a still: a second stream on its own clock. The window decodes one stream, so the engine's
-            // sub-path audio waits for a second output; the menu itself works without it.
-            log::debug!("the disc has music of its own in {} places, not played here", music.extents.len());
-        }
+        self.disc_music(p.music.as_ref());
         self.disc_subtitle_stream();
         self.disc_load_art();
         self.disc_effect_start();
         self.disc_refresh_layer();
         self.disc_changed();
+    }
+
+    /// Music under a still or a slideshow: a second stream on its own clock, mixed in beside the first. It goes on
+    /// while its token stays, and stops when the disc shows none.
+    pub(crate) fn disc_music(&mut self, music: Option<&Media>) {
+        let Some(media) = music.filter(|m| m.kind == "clip" && !m.extents.is_empty()) else {
+            self.pb.stop_music();
+            return;
+        };
+        let Some(reader) = thumbs::reader_for(media) else { return };
+        let name = if media.container == "mpegts" { "music.m2ts" } else { "music.vob" };
+        self.pb.play_music(Box::new(reader), name, &media.token, true);
     }
 
     /// Plays a clip's bytes through the player.

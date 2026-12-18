@@ -314,3 +314,22 @@ fn disc_time_follows_the_titles_segments() {
     assert!(wait_until(5000, || (p.position() - 100.5).abs() < 0.6), "a seek is a disc time: {}", p.position());
     p.stop();
 }
+
+// Music beside the picture: a second stream on its own thread, mixed into the same (null) output.
+#[test]
+fn music_plays_beside_the_main_stream() {
+    use wmp_media::Music;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("music.mkv");
+    make_clip(&path, 1);
+    let audio = NullSink::new();
+    let m = Music::play(audio.clone(), MediaSource::File(path), true);
+    assert!(wait_until(8000, || audio.music_queued_sec() > 0.1), "the music is queued");
+    assert!(audio.queued_sec() == 0.0, "the main stream is not touched");
+    // It loops: still queued well after one pass of the 1 s piece has been heard.
+    assert!(wait_until(8000, || audio.frames_written() == 0 && audio.music_queued_sec() > 0.1));
+    std::thread::sleep(std::time::Duration::from_millis(1500));
+    assert!(audio.music_queued_sec() > 0.05, "it started over");
+    m.stop();
+    assert_eq!(audio.music_queued_sec(), 0.0, "stopping takes it out of the output");
+}
