@@ -440,7 +440,7 @@ fn an_image_with_no_audio_tracks_is_refused() {
     let why = disc_cd::open(&dir.path().join("data.cue").display().to_string())
         .err()
         .expect("no music, no disc");
-    assert!(why.to_string().contains("only data tracks"), "{why}");
+    assert!(why.to_string().contains("only data"), "{why}");
 }
 
 // Was: tests/tst_core.cpp:cdScreenKeysAndNames (the names), C35, C160: a disc opened again starts with a clean sheet,

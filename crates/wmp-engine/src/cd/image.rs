@@ -15,7 +15,8 @@ struct ImageSource {
 }
 
 pub(super) fn open_image(path: &Path) -> Result<Box<dyn CdSource>, CdError> {
-    let disc = Disc::open_audio(Arc::new(StdFs), path).map_err(|e| CdError::Other(e.to_string()))?;
+    let disc =
+        Disc::open_audio(Arc::new(StdFs), path).map_err(|e| CdError::Other(e.to_string()))?;
     let mut info = Info::new();
     info.path = path.to_string_lossy().into_owned();
     info.title = disc.text.title.clone();
