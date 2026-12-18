@@ -46,9 +46,9 @@ impl DriveProbe for NoDrives {
 }
 
 /// A window with no sound, no drives and no window, keeping its settings in a folder of its own.
-struct Rig {
-    player: Player,
-    dir: tempfile::TempDir,
+pub(crate) struct Rig {
+    pub(crate) player: Player,
+    pub(crate) dir: tempfile::TempDir,
     text: Text,
     /// Everything the shell was asked while the player's threads worked, as text.
     asked: String,
@@ -79,12 +79,12 @@ fn rig_engines(settings: Settings, engines: Engines) -> Rig {
     }
 }
 
-fn rig() -> Rig {
+pub(crate) fn rig() -> Rig {
     rig_with(Settings::default())
 }
 
 impl Rig {
-    fn scene(&mut self) -> Scene {
+    pub(crate) fn scene(&mut self) -> Scene {
         self.player.scene_at(SIZE, &mut self.text)
     }
 
@@ -99,7 +99,7 @@ impl Rig {
         self.player.act(action, &mut Ask::default());
     }
 
-    fn key(&mut self, key: Key) -> bool {
+    pub(crate) fn key(&mut self, key: Key) -> bool {
         self.player.key(key, Mods::NONE, &mut Ask::default())
     }
 
@@ -108,7 +108,7 @@ impl Rig {
     }
 
     /// Lets the player's threads work, calling `wake` as the shell would, until the condition holds.
-    fn settle(&mut self, ms: u64, cond: impl Fn(&Player) -> bool) -> bool {
+    pub(crate) fn settle(&mut self, ms: u64, cond: impl Fn(&Player) -> bool) -> bool {
         let end = Instant::now() + Duration::from_millis(ms);
         loop {
             let mut ask = Ask::default();
@@ -135,7 +135,7 @@ impl Rig {
     }
 }
 
-fn names(scene: &Scene) -> Vec<String> {
+pub(crate) fn names(scene: &Scene) -> Vec<String> {
     scene
         .nodes
         .iter()
@@ -143,7 +143,7 @@ fn names(scene: &Scene) -> Vec<String> {
         .collect()
 }
 
-fn find<'a>(scene: &'a Scene, label: &str) -> Option<&'a Node> {
+pub(crate) fn find<'a>(scene: &'a Scene, label: &str) -> Option<&'a Node> {
     scene
         .nodes
         .iter()
@@ -785,7 +785,7 @@ fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
     (dir, path)
 }
 
-fn message_of(w: &Rig) -> String {
+pub(crate) fn message_of(w: &Rig) -> String {
     w.player
         .shown_message()
         .map(|m| m.body.clone())
@@ -1215,7 +1215,7 @@ fn the_dock_sheet_opens_with_its_button_and_back_closes_it_first() {
 // ---------------------------------------------------------------- the CD screen, the dialogs, the remote, the updates
 
 /// A synthetic CD image (a cue and a bin), opened in the window.
-fn cd_rig(sectors: &[usize]) -> (Rig, tempfile::TempDir, String, Vec<u8>) {
+pub(crate) fn cd_rig(sectors: &[usize]) -> (Rig, tempfile::TempDir, String, Vec<u8>) {
     let src = tempfile::tempdir().unwrap();
     let (cue, pcm) = wmp_engine::cd::testing::cd_image(src.path(), sectors);
     let mut w = rig();
