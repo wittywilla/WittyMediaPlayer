@@ -215,6 +215,7 @@ fn a_slow_card_is_never_more_than_two_frames_behind() {
     let Some(mut b) = bench((640, 360)) else {
         return eprintln!("no graphics API here: skipped");
     };
+    b.r.prepare_builtin("skyline").unwrap();
     for _ in 0..120 {
         b.draw("skyline", None, 0.0, false);
         assert!(b.r.frames_in_flight() <= 2, "{}", b.r.frames_in_flight());

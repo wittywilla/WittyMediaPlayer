@@ -30,8 +30,8 @@ pub use encoder::{
 };
 pub use music::Music;
 pub use player::{
-    ByteSource, CoverArt, Event, Hdr, MediaSource, OpenOptions, Pixels, Planes, Player, PlayerStats, Primaries, Status,
-    Transfer, VideoFrame,
+    ByteSource, CoverArt, Event, Hdr, MediaSource, OpenOptions, Pixels, Planes, Player,
+    PlayerStats, Primaries, Status, Transfer, VideoFrame,
 };
 pub use ripper::{
     CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob,

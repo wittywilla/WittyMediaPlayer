@@ -64,6 +64,9 @@ pub struct CdScreen {
     pub overall: i64,
     pub show_overall: bool,
     ripper: CdRipper,
+    /// A copy was started and its last word hasn't reached the screen yet. The ripper's thread can be done
+    /// before that: the screen stays busy until it has shown how the copy ended.
+    copying: bool,
     rip_total: usize,
     rip_done: usize,
     results: Vec<wmp_media::RipResult>,
@@ -88,7 +91,7 @@ pub struct CdScreen {
 
 impl CdScreen {
     pub fn busy(&self) -> bool {
-        self.ripper.running() || self.image.is_some()
+        self.copying || self.ripper.running() || self.image.is_some()
     }
 
     /// The drive is reading for a copy or an image, so it can't also play.
@@ -450,6 +453,7 @@ impl Player {
             overall: 0,
             show_overall: false,
             ripper: CdRipper::new(),
+            copying: false,
             rip_total: 0,
             rip_done: 0,
             results: Vec::new(),
@@ -1102,6 +1106,7 @@ impl Player {
         cd.opts.save_to(&mut self.settings.cd);
         cd.results.clear();
         cd.rip_total = job.tracks.len();
+        cd.copying = true;
         cd.rip_done = 0;
         cd.overall = 0;
         cd.show_overall = true;
@@ -1183,6 +1188,7 @@ impl Player {
                 report_path,
             } => {
                 cd.report = report_path.is_some();
+                cd.copying = false;
                 cd.show_overall = false;
                 let good = cd.results.iter().filter(|r| r.ok).count();
                 finish_rows(&mut cd.rows, stopped);
