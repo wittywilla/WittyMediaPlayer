@@ -98,4 +98,4 @@ Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-updater`, `wm
 
 ## C++ and CMake removed
 
-`src/`, `tests/`, `CMakeLists.txt` and the unused `resources/themes` and `resources/tokens.json` (copies of what is now in `crates/wmp-core/themes`) are deleted; README, DESIGN and CLAUDE describe the Rust workspace, and `docs/LICENSES.md` lists the crates' licences. Of `tests/tst_core.cpp`'s slots, `cdScreenMakesImage` and the three `engineClient*` slots have no Rust test: the engine client and its helper process no longer exist (decision 2). `cdScreenMakesImage` is not ported and is listed here so it isn't lost.
+`src/`, `tests/`, `CMakeLists.txt` and the unused `resources/themes` and `resources/tokens.json` (copies of what is now in `crates/wmp-core/themes`) are deleted; README, DESIGN and CLAUDE describe the Rust workspace, and `docs/LICENSES.md` lists the crates' licences. Every slot of `tests/tst_core.cpp` has a Rust test, `cdScreenMakesImage` (`cd_screen_makes_image`) and the three `engineClient*` slots (`engine_client_protocol`, `engine_client_helper_gone`, `engine_client_survives_its_helper_crashing`) included.

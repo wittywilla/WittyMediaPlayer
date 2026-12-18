@@ -58,10 +58,20 @@ fn rig_with(settings: Settings) -> Rig {
     rig_engines(settings, Engines::builtin())
 }
 
-fn rig_engines(settings: Settings, engines: Engines) -> Rig {
+pub(crate) fn rig_engines(settings: Settings, engines: Engines) -> Rig {
+    rig_configured(settings, engines, |_| {})
+}
+
+/// A window whose engine is set up further by `tweak` (a shorter limit on how long a disc may take, say).
+pub(crate) fn rig_configured(
+    settings: Settings,
+    engines: Engines,
+    tweak: impl FnOnce(&mut Config),
+) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut config = Config::new("0.10.0-test", engines);
     config.drives = Box::new(NoDrives);
+    tweak(&mut config);
     let player = Player::with(Parts {
         waker: Waker::new(|| {}),
         audio: NullSink::new(),
@@ -88,7 +98,7 @@ impl Rig {
         self.player.scene_at(SIZE, &mut self.text)
     }
 
-    fn press(&mut self, label: &str) {
+    pub(crate) fn press(&mut self, label: &str) {
         let scene = self.scene();
         let node = find(&scene, label)
             .unwrap_or_else(|| panic!("no {label:?} on the screen: {:?}", names(&scene)));
@@ -103,7 +113,7 @@ impl Rig {
         self.player.key(key, Mods::NONE, &mut Ask::default())
     }
 
-    fn event(&mut self, event: Event) -> bool {
+    pub(crate) fn event(&mut self, event: Event) -> bool {
         self.player.event(event, &mut Ask::default())
     }
 
@@ -176,7 +186,7 @@ fn tone(path: &Path, seconds: f64) {
 }
 
 /// A tone with a subtitle file beside it.
-fn clip(dir: &Path, seconds: f64) -> String {
+pub(crate) fn clip(dir: &Path, seconds: f64) -> String {
     let path: PathBuf = dir.join("tone.wav");
     tone(&path, seconds);
     std::fs::write(
@@ -771,7 +781,7 @@ fn fake_rig() -> Rig {
 }
 
 /// A folder that looks like a DVD to the scripted engine, with extra marker files.
-fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
+pub(crate) fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("DISC");
     for f in ["VIDEO_TS/VIDEO_TS.IFO", "VIDEO_TS/VTS_01_1.VOB"]

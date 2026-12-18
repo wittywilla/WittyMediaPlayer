@@ -3,7 +3,7 @@
   "name": "Aero Sunset",
   "description": "Golden-hour glass, orange to pink to violet.",
   "author": "WittyMediaServer",
-  "version": "3",
+  "version": "6",
   "scheme": "light",
   "builtin": true,
   "preview": {
@@ -24,11 +24,11 @@
           },
           {
             "at": 50,
-            "color": "#ffa06a"
+            "color": "#ffc4a0"
           },
           {
             "at": 100,
-            "color": "#d46bb8"
+            "color": "#f0c3e4"
           }
         ]
       },
@@ -90,11 +90,11 @@
         "stops": [
           {
             "at": 0,
-            "color": "#e88acb"
+            "color": "#f1c4e8"
           },
           {
             "at": 100,
-            "color": "#a54fb8"
+            "color": "#e1c7f1"
           }
         ]
       }
@@ -122,15 +122,15 @@
     "bg4": "#edd4c6",
     "fg": "#4a1b3a",
     "fg2": "#7a3d62",
-    "fg3": "#865468",
+    "fg3": "#6e4556",
     "accent": "#b23800",
     "accentHover": "#e06b36",
     "accentFg": "#ffffff",
-    "accentText": "#ae3f0f",
-    "brandAccent": "#ae3f0f",
-    "danger": "#b8222f",
-    "ok": "#116b45",
-    "warn": "#8a5300",
+    "accentText": "#8f340c",
+    "brandAccent": "#8f340c",
+    "danger": "#ab202c",
+    "ok": "#106441",
+    "warn": "#7d4b00",
     "border": "#4a1b3a1a",
     "borderStrong": "#4a1b3a33",
     "controlLine": "#99757d",
@@ -138,10 +138,10 @@
     "pressed": "#4a1b3a1f",
     "accentSoft": "#b2380024",
     "accentLine": "#b2380073",
-    "okSoft": "#116b4521",
-    "warnSoft": "#8a530021",
-    "dangerSoft": "#b8222f1c",
-    "focus": "#ae3f0f",
+    "okSoft": "#10644121",
+    "warnSoft": "#7d4b0021",
+    "dangerSoft": "#ab202c1c",
+    "focus": "#8f340c",
     "onImage": "#ffffff",
     "scrim": "#000000ad",
     "overlay": "#14182073"
@@ -204,7 +204,7 @@
   },
   "tv": {
     "ringColor": "#4a1b3a",
-    "heroScrim": 0.78,
+    "heroScrim": 0.89,
     "tvText": "#431834"
   }
 }

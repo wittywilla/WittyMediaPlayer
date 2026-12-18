@@ -3,14 +3,14 @@
   "name": "Paper",
   "description": "Warm off-white and rust, easy on the eyes by day.",
   "author": "WittyMediaServer",
-  "version": "4",
+  "version": "6",
   "scheme": "light",
   "builtin": true,
   "preview": {
     "bg": "#f6f2ea",
     "surface": "#ece6da",
     "text": "#221d16",
-    "accent": "#a14b1b"
+    "accent": "#97461b"
   },
   "colors": {
     "bg": "#f6f2ea",
@@ -20,25 +20,25 @@
     "fg": "#221d16",
     "fg2": "#574e41",
     "fg3": "#6d6354",
-    "accent": "#a14b1b",
+    "accent": "#97461b",
     "accentHover": "#8a3f16",
     "accentFg": "#ffffff",
-    "accentText": "#a14b1b",
-    "brandAccent": "#a14b1b",
-    "danger": "#b8222f",
-    "ok": "#116b45",
-    "warn": "#8a5300",
+    "accentText": "#93441a",
+    "brandAccent": "#93441a",
+    "danger": "#b2212d",
+    "ok": "#116944",
+    "warn": "#824e00",
     "border": "#221d161a",
     "borderStrong": "#221d1633",
     "controlLine": "#8b8272",
     "hover": "#221d1612",
     "pressed": "#221d161f",
-    "accentSoft": "#a14b1b24",
-    "accentLine": "#a14b1b73",
-    "okSoft": "#116b4521",
-    "warnSoft": "#8a530021",
-    "dangerSoft": "#b8222f1c",
-    "focus": "#a14b1b",
+    "accentSoft": "#97461b24",
+    "accentLine": "#97461b73",
+    "okSoft": "#11694421",
+    "warnSoft": "#824e0021",
+    "dangerSoft": "#b2212d1c",
+    "focus": "#93441a",
     "onImage": "#ffffff",
     "scrim": "#000000ad",
     "overlay": "#14182073"
@@ -101,7 +101,7 @@
   },
   "tv": {
     "ringColor": "#221d16",
-    "heroScrim": 0.76,
+    "heroScrim": 0.81,
     "tvText": "#1f1a14"
   }
 }

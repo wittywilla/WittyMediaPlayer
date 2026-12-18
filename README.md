@@ -49,7 +49,7 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
 
 It doesn't do these yet:
 
-- Blu-ray menus written in Java don't run. The disc plays its titles instead, and the window says so.
+- Blu-ray menus written in Java run where Java is found. Without it the disc plays its titles instead, and the window says so.
 - Sound is stereo with the built-in playback. Surround tracks are mixed down.
 - Packages are for Windows, and an AppImage for Linux that hasn't been tried on Linux yet. None for macOS. Nothing in
   the design stops other systems: see [DESIGN.md](DESIGN.md).

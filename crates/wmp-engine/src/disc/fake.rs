@@ -3,14 +3,19 @@
 //!
 //! Files of the folder steer it, as a real disc's contents would steer a real engine:
 //! `VIDEO_TS/SCRAMBLED` or `BDMV/ENCRYPTED` make the engine refuse the disc as copy-protected (nothing is ever
-//! unlocked); `PANIC` or `HANG` anywhere in the disc's files make starting it panic or never return.
+//! unlocked); `PANIC` or `HANG` anywhere in the disc's files make starting it panic or never return, and
+//! `PANIC_ON_ACTION` or `HANG_ON_ACTION` do the same for the first action the player sends it.
+//!
+//! A test can also script what the disc does: [`FakeDisc::angles`] (a title with several camera angles),
+//! [`FakeDisc::then`] (the clip that follows when one ends), [`FakeDisc::menu`] (a menu with buttons, pictures,
+//! timers and a forced action) and [`FakeDisc::log`] (every action the player sent).
 
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use witty_disc_session::{
-    self as session, Action, BoxError, Extent, Info, Location, Prefs, Presentation, Session, Start,
-    SubEvent, TitleInfo, TitleView, new_media,
+    self as session, Action, BoxError, ButtonView, Extent, Info, Location, Media, Prefs,
+    Presentation, Session, Start, SubEvent, TitleInfo, TitleView, new_media,
 };
 
 use super::{DiscEngine, DiscError, DiscFs, DiscSession, Guide, GuideChoice, Kind, ModuleInfo};
@@ -26,6 +31,65 @@ pub struct FakeTitle {
     pub chapters: i64,
 }
 
+/// Every action the player sent a scripted disc, in order.
+pub type ActionLog = Arc<Mutex<Vec<Action>>>;
+
+/// One button of a scripted menu.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FakeButton {
+    /// The buttons the arrows lead to (button numbers from 1; 0 stays where it is).
+    pub up: i64,
+    /// Down.
+    pub down: i64,
+    /// Left.
+    pub left: i64,
+    /// Right.
+    pub right: i64,
+    /// The title pressing it plays: the button's command.
+    pub plays: i64,
+}
+
+/// A scripted menu. Button `i` (counting from 1) lies one row below button `i - 1`, and the menu has an overlay
+/// picture and a highlight picture for every button.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct FakeMenu {
+    /// The buttons.
+    pub buttons: Vec<FakeButton>,
+    /// A clip that plays behind the menu: a file and its length in bytes. None: the pictures are all there is.
+    pub clip: Option<(String, i64)>,
+    /// A button the disc presses by itself `action_at_sec` into the clip.
+    pub forced_action: i64,
+    /// When.
+    pub action_at_sec: f64,
+    /// The buttons only work from this second of the clip.
+    pub buttons_from_sec: f64,
+    /// The disc's navigation timer: after this many seconds the player sends `tick`.
+    pub timer_sec: f64,
+    /// The title the disc goes to when its timer runs out.
+    pub timer_plays: i64,
+}
+
+impl FakeMenu {
+    /// A column of buttons, one for each title, the arrows moving between them.
+    pub fn column(titles: &[i64]) -> FakeMenu {
+        let n = titles.len() as i64;
+        FakeMenu {
+            buttons: titles
+                .iter()
+                .enumerate()
+                .map(|(i, t)| FakeButton {
+                    up: i as i64,
+                    down: if i as i64 + 1 < n { i as i64 + 2 } else { 0 },
+                    left: 0,
+                    right: 0,
+                    plays: *t,
+                })
+                .collect(),
+            ..FakeMenu::default()
+        }
+    }
+}
+
 /// The scripted engine.
 #[derive(Debug, Clone)]
 pub struct FakeDisc {
@@ -36,6 +100,10 @@ pub struct FakeDisc {
     /// The title that plays every episode, and where each starts.
     episodes: Option<(i64, Vec<f64>)>,
     version: String,
+    angles: i64,
+    follows: Vec<(i64, i64)>,
+    log: Option<ActionLog>,
+    menu: Option<FakeMenu>,
 }
 
 impl FakeDisc {
@@ -64,6 +132,10 @@ impl FakeDisc {
             editions: Vec::new(),
             episodes: None,
             version: "0.0.0-fake".into(),
+            angles: 1,
+            follows: Vec::new(),
+            log: None,
+            menu: None,
         }
     }
 
@@ -96,6 +168,34 @@ impl FakeDisc {
     #[must_use]
     pub fn episodes(mut self, title: i64, starts: &[f64]) -> FakeDisc {
         self.episodes = Some((title, starts.to_vec()));
+        self
+    }
+
+    /// Says every title has this many camera angles; an `angle` action plays the one asked for.
+    #[must_use]
+    pub fn angles(mut self, n: i64) -> FakeDisc {
+        self.angles = n.max(1);
+        self
+    }
+
+    /// Says title `next` plays when title `ended` ends (or is skipped); a title with nothing after it ends the disc.
+    #[must_use]
+    pub fn then(mut self, ended: i64, next: i64) -> FakeDisc {
+        self.follows.push((ended, next));
+        self
+    }
+
+    /// Keeps every action the player sends in `log`.
+    #[must_use]
+    pub fn log(mut self, log: ActionLog) -> FakeDisc {
+        self.log = Some(log);
+        self
+    }
+
+    /// Gives the disc a menu: it opens on it, and the menu key leads back to it.
+    #[must_use]
+    pub fn menu(mut self, menu: FakeMenu) -> FakeDisc {
+        self.menu = Some(menu);
         self
     }
 
@@ -155,7 +255,11 @@ impl DiscEngine for FakeDisc {
             panics: marker(fs.as_ref(), "PANIC"),
             hangs: marker(fs.as_ref(), "HANG"),
             panics_on_action: marker(fs.as_ref(), "PANIC_ON_ACTION"),
+            hangs_on_action: marker(fs.as_ref(), "HANG_ON_ACTION"),
             serial: 0,
+            playing: None,
+            angle: 1,
+            selected: 1,
             now: Presentation::default(),
             closed: false,
         }))
@@ -183,7 +287,14 @@ struct FakeSession {
     panics: bool,
     hangs: bool,
     panics_on_action: bool,
+    hangs_on_action: bool,
     serial: i64,
+    /// The title playing, if one is.
+    playing: Option<i64>,
+    /// The angle playing.
+    angle: i64,
+    /// The button selected in a scripted menu.
+    selected: i64,
     now: Presentation,
     closed: bool,
 }
@@ -211,23 +322,115 @@ impl FakeSession {
     }
 
     fn stop(&mut self, reason: &str) -> Presentation {
+        self.playing = None;
         let p = session::stop_presentation(self.serial + 1, reason);
         self.present(p)
     }
 
     fn menu(&mut self) -> Presentation {
-        let p = Presentation {
-            kind: "menu".into(),
-            reason: String::new(),
-            ..Presentation::default()
-        };
+        self.playing = None;
+        self.selected = 1;
+        let p = self.menu_picture();
         self.present(p)
+    }
+
+    /// The menu as it shows now.
+    fn menu_picture(&self) -> Presentation {
+        let Some(m) = &self.script.menu else {
+            return Presentation {
+                kind: "menu".into(),
+                reason: String::new(),
+                ..Presentation::default()
+            };
+        };
+        let buttons = m
+            .buttons
+            .iter()
+            .enumerate()
+            .map(|(i, b)| ButtonView {
+                n: i as i64 + 1,
+                x1: 20,
+                y1: 20 + 60 * i as i64,
+                x2: 200,
+                y2: 60 + 60 * i as i64,
+                up: b.up,
+                down: b.down,
+                left: b.left,
+                right: b.right,
+                lit: true,
+                ..ButtonView::default()
+            })
+            .collect();
+        let media = m.clip.as_ref().map(|(file, len)| Media {
+            kind: "clip".into(),
+            token: "fake-menu".into(),
+            files: vec![file.clone()],
+            extents: vec![[0, 0, *len]],
+            r#loop: true,
+            duration: 2.0,
+            still_sec: -1.0,
+            ..Media::default()
+        });
+        Presentation {
+            kind: "menu".into(),
+            media,
+            menu: Some(session::Menu {
+                width: 720,
+                height: 480,
+                aspect: "16:9".into(),
+                buttons,
+                selected: self.selected,
+                art: 1,
+                has_overlay: true,
+                has_highlights: true,
+                buttons_from_sec: m.buttons_from_sec,
+                forced_action: m.forced_action,
+                action_at_sec: m.action_at_sec,
+                ..session::Menu::default()
+            }),
+            timer_sec: m.timer_sec,
+            ..Presentation::default()
+        }
+    }
+
+    /// The same menu again with another button lit: the same screen, so the same serial.
+    fn highlight(&mut self, n: i64) -> Presentation {
+        let count = self
+            .script
+            .menu
+            .as_ref()
+            .map_or(0, |m| m.buttons.len() as i64);
+        if (1..=count).contains(&n) {
+            self.selected = n;
+        }
+        let p = self.menu_picture();
+        self.now = Presentation {
+            serial: self.serial,
+            ..p
+        };
+        self.now.clone()
+    }
+
+    /// A button pressed: its command is to play its title.
+    fn press(&mut self, n: i64) -> Presentation {
+        let plays = self
+            .script
+            .menu
+            .as_ref()
+            .and_then(|m| m.buttons.get(usize::try_from(n - 1).ok()?))
+            .map(|b| b.plays);
+        match plays {
+            Some(t) => self.play(t, 0.0),
+            None => self.now.clone(),
+        }
     }
 
     fn play(&mut self, n: i64, start_sec: f64) -> Presentation {
         let Some(t) = self.title(n).cloned() else {
             return self.stop(&format!("There is no title {n} on this disc."));
         };
+        self.playing = Some(n);
+        let angle = self.angle.clamp(1, self.script.angles);
         let extents = vec![Extent {
             file: self.stream().into(),
             offset: 0,
@@ -239,7 +442,11 @@ impl FakeSession {
             } else {
                 "mpeg"
             },
-            &format!("fake-{n}"),
+            &if angle > 1 {
+                format!("fake-{n}-g{angle}")
+            } else {
+                format!("fake-{n}")
+            },
             &[extents],
             &[t.duration],
         );
@@ -257,7 +464,8 @@ impl FakeSession {
                 .collect(),
             sub_n: -1,
             forced_stream: -1,
-            angles: 1,
+            angle,
+            angles: self.script.angles,
             frame_w: 720,
             frame_h: 480,
             aspect: "16:9".into(),
@@ -317,9 +525,49 @@ impl Session for FakeSession {
         if self.panics_on_action {
             panic!("the scripted disc is hostile");
         }
+        if self.hangs_on_action {
+            std::thread::sleep(Duration::from_secs(60));
+        }
+        if let Some(log) = &self.script.log {
+            log.lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .push(a.clone());
+        }
+        let scripted = self.script.menu.is_some();
         match a.kind.as_str() {
             "title" => self.play(a.ttn, 0.0),
-            "ended" => self.stop("The disc ended."),
+            // The clip is over or skipped: the next one, or the end of the disc.
+            "ended" => {
+                let next = self.playing.and_then(|t| {
+                    self.script
+                        .follows
+                        .iter()
+                        .find(|(from, _)| *from == t)
+                        .map(|(_, to)| *to)
+                });
+                match next {
+                    Some(n) => self.play(n, 0.0),
+                    None => self.stop("The disc ended."),
+                }
+            }
+            "angle" => {
+                self.angle = if (1..=self.script.angles).contains(&a.stream) {
+                    a.stream
+                } else {
+                    1
+                };
+                match self.playing {
+                    Some(t) => self.play(t, a.position_sec),
+                    None => self.now.clone(),
+                }
+            }
+            "select" if scripted => self.highlight(a.button),
+            "press" if scripted => self.press(a.button),
+            // The disc's own timer ran out.
+            "tick" if scripted => match self.script.menu.as_ref().map(|m| m.timer_plays) {
+                Some(t) if t != 0 => self.play(t, 0.0),
+                _ => self.now.clone(),
+            },
             "tick" => self.now.clone(),
             // Says where the press landed, so a test can see it arrive.
             "pointer" => self.stop(&format!("pointer {},{}", a.x, a.y)),
@@ -340,6 +588,9 @@ impl Session for FakeSession {
 
     fn art(&mut self, art: i64, _kind: &str, _n: i64, _f: i64) -> Option<Vec<u8>> {
         // The eight bytes every PNG starts with.
+        if self.script.menu.is_some() {
+            return (art == 1).then(tiny_png);
+        }
         (art == 1).then(|| vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a])
     }
 
@@ -479,4 +730,58 @@ fn protected_marker(kind: Kind, fs: &dyn DiscFs) -> Result<(), DiscError> {
         )),
         _ => Ok(()),
     }
+}
+
+/// A picture of four by four opaque blue pixels, as a PNG: what a scripted menu draws for its overlay and highlights.
+fn tiny_png() -> Vec<u8> {
+    fn crc32(parts: &[&[u8]]) -> u32 {
+        let mut c = !0u32;
+        for part in parts {
+            for &b in *part {
+                c ^= u32::from(b);
+                for _ in 0..8 {
+                    c = if c & 1 != 0 {
+                        0xedb8_8320 ^ (c >> 1)
+                    } else {
+                        c >> 1
+                    };
+                }
+            }
+        }
+        !c
+    }
+    fn chunk(out: &mut Vec<u8>, kind: &[u8; 4], data: &[u8]) {
+        out.extend_from_slice(&(data.len() as u32).to_be_bytes());
+        out.extend_from_slice(kind);
+        out.extend_from_slice(data);
+        out.extend_from_slice(&crc32(&[kind, data]).to_be_bytes());
+    }
+    // Four rows of a filter byte (none) and four RGBA pixels.
+    let mut raw = Vec::new();
+    for _ in 0..4 {
+        raw.push(0);
+        for _ in 0..4 {
+            raw.extend_from_slice(&[0, 0, 255, 255]);
+        }
+    }
+    let (mut a, mut b) = (1u32, 0u32);
+    for &x in &raw {
+        a = (a + u32::from(x)) % 65521;
+        b = (b + a) % 65521;
+    }
+    // zlib: a header, one stored block, the checksum.
+    let mut z = vec![0x78, 0x01, 0x01];
+    z.extend_from_slice(&(raw.len() as u16).to_le_bytes());
+    z.extend_from_slice(&(!(raw.len() as u16)).to_le_bytes());
+    z.extend_from_slice(&raw);
+    z.extend_from_slice(&((b << 16) | a).to_be_bytes());
+    let mut ihdr = Vec::new();
+    ihdr.extend_from_slice(&4u32.to_be_bytes());
+    ihdr.extend_from_slice(&4u32.to_be_bytes());
+    ihdr.extend_from_slice(&[8, 6, 0, 0, 0]);
+    let mut out = vec![0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a];
+    chunk(&mut out, b"IHDR", &ihdr);
+    chunk(&mut out, b"IDAT", &z);
+    chunk(&mut out, b"IEND", &[]);
+    out
 }

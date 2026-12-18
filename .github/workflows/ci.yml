@@ -33,6 +33,25 @@ jobs:
         run: |
           python3 -c 'import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]' .github/workflows/*.yml
           for f in scripts/*.sh scripts/test/*.sh packaging/linux/AppRun; do bash -n "$f" || exit 1; done
+      # The themes, tokens, icons and brand pictures are copies of WittyMediaServer's (the one source).
+      # --check changes nothing and fails when a copy has drifted: run scripts/sync-themes.sh and
+      # scripts/sync-brand.sh against that checkout to bring them up to date.
+      - name: Server checkout for the sync scripts
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: wittywilla/WittyMediaServer
+          ref: alpha
+          path: WittyMediaServer
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
+        with:
+          go-version-file: WittyMediaServer/go.mod
+      - name: Themes and brand are in sync (--check)
+        env:
+          WITTY_SERVER: ${{ github.workspace }}/WittyMediaServer
+        run: |
+          sh scripts/sync-themes.sh --check
+          sh scripts/sync-brand.sh --check
 
   # The player is Rust, all of it: no Go, no C++, no CMake. vendor/ is skipped: third-party crates there
   # ship C headers (ffmpeg-sys-next's hwcontext stubs) their build needs.

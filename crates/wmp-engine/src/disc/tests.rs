@@ -426,3 +426,269 @@ fn built_in_bluray_refuses_aacs() {
         .expect("refused");
     assert!(err.is_protected(), "{err:?}");
 }
+
+// ---------------------------------------------------------------- real engine, synthetic DVDs: angles and menus
+
+use std::io::{Seek, SeekFrom, Write};
+
+use super::session::{Action as SessionAction, Start as SessionStart};
+
+fn key_action(k: &str) -> SessionAction {
+    SessionAction {
+        kind: "key".into(),
+        key: k.into(),
+        ..SessionAction::default()
+    }
+}
+
+// New: on a film with a three-angle block, asking for angle 2 makes the engine play angle 2's stream (a longer cut
+// here), from the place the film was at; angles the title doesn't have fall back to the first.
+#[test]
+fn built_in_dvd_plays_the_angle_asked_for() {
+    let disc = witty_dvd::testkit::discs::multi_angle();
+    let dir = disc.write_folder().expect("synthetic disc");
+    let engines = Engines::builtin();
+    let mut open = engines
+        .open(dir.path(), Kind::Dvd, false, Prefs::default())
+        .expect("opens");
+    let s = open.contract();
+    let p = s.start(&SessionStart::Title { ttn: 1, chapter: 1 });
+    let t = p.title.clone().expect("a title");
+    assert_eq!((p.kind.as_str(), t.angle, t.angles), ("title", 1, 3));
+    let first = p.media.clone().expect("a stream").token;
+
+    // Three minutes into the block's first cell.
+    let at = 8.0 * 300.0 + 120.0;
+    let q = s.do_action(SessionAction {
+        kind: "angle".into(),
+        stream: 2,
+        position_sec: at,
+        ..SessionAction::default()
+    });
+    let qt = q.title.clone().expect("a title");
+    assert_eq!((q.kind.as_str(), qt.angle), ("title", 2), "angle 2 plays");
+    assert!(
+        (qt.start_sec - at).abs() < 1.0,
+        "the film goes on from {at}, not {}",
+        qt.start_sec
+    );
+    assert!(
+        (qt.duration - (t.duration + 60.0)).abs() < 1.0,
+        "angle 2 is a minute longer: {} against {}",
+        qt.duration,
+        t.duration
+    );
+    assert_ne!(q.media.expect("a stream").token, first, "another stream");
+
+    let r = s.do_action(SessionAction {
+        kind: "angle".into(),
+        stream: 9,
+        position_sec: at,
+        ..SessionAction::default()
+    });
+    assert_eq!(
+        r.title.expect("a title").angle,
+        1,
+        "an angle the title doesn't have plays the first"
+    );
+}
+
+const PCI_START_PTM: usize = 0x0c;
+const PCI_HLISS: usize = 0x60;
+const PCI_HLISPTM: usize = 0x62;
+const PCI_BTNSEPTM: usize = 0x6a;
+const PCI_FOACBTNN: usize = 0x75;
+const PCI_BTNCOLIT: usize = 0x76;
+const PCI_BTNIT: usize = 0x8e;
+const BTN_SIZE: usize = 18;
+
+fn put32(b: &mut [u8], at: usize, v: u32) {
+    b[at..at + 4].copy_from_slice(&v.to_be_bytes());
+}
+
+/// A button's rectangle in a PCI packet.
+fn put_rect(pci: &mut [u8], i: usize, x0: usize, x1: usize, y0: usize, y1: usize) {
+    let b = PCI_BTNIT + i * BTN_SIZE;
+    pci[b] = pci[b] & 0xc0 | (x0 >> 4) as u8;
+    pci[b + 1] = ((x0 & 0x0f) as u8) << 4 | (x1 >> 8) as u8;
+    pci[b + 2] = (x1 & 0xff) as u8;
+    pci[b + 3] = pci[b + 3] & 0xc0 | (y0 >> 4) as u8;
+    pci[b + 4] = ((y0 & 0x0f) as u8) << 4 | (y1 >> 8) as u8;
+    pci[b + 5] = (y1 & 0xff) as u8;
+}
+
+fn write_at(path: &Path, at: u64, bytes: &[u8]) {
+    let mut f = fs::OpenOptions::new().write(true).open(path).unwrap();
+    f.seek(SeekFrom::Start(at)).unwrap();
+    f.write_all(bytes).unwrap();
+}
+
+/// A sector holding one sub-picture unit: a 4 by 2 picture of one opaque colour at (10, 20), shown at once.
+fn spu_sector() -> Vec<u8> {
+    // The pixel data (run-length coded rows), then one display control sequence: colour, contrast, area, pixel
+    // addresses, start display, end.
+    let pix = [0x11u8, 0x11];
+    let seq = [
+        0x03, 0x00, 0x10, // SET_COLOR: code 1 -> palette 1
+        0x04, 0x00, 0xf0, // SET_CONTR: code 1 opaque
+        0x05, 0x00, 0xa0, 0x0d, 0x01, 0x40, 0x15, // SET_DAREA x 10..13, y 20..21
+        0x06, 0x00, 0x04, 0x00, 0x05, // SET_DSPXA
+        0x01, 0xff, // start display, end of sequence
+    ];
+    let mut unit = vec![0u8, 0, 0, 0];
+    unit.extend_from_slice(&pix);
+    let table = unit.len();
+    unit.extend_from_slice(&[0, 0, (table >> 8) as u8, table as u8]);
+    unit.extend_from_slice(&seq);
+    let len = unit.len() as u16;
+    unit[..2].copy_from_slice(&len.to_be_bytes());
+    unit[2..4].copy_from_slice(&(table as u16).to_be_bytes());
+    let mut b = vec![0u8; 2048];
+    b[..5].copy_from_slice(&[0, 0, 1, 0xba, 0x44]);
+    let pes = 3 + 5 + 1 + unit.len();
+    b[14..18].copy_from_slice(&[0, 0, 1, 0xbd]);
+    b[18..20].copy_from_slice(&(pes as u16).to_be_bytes());
+    b[20..23].copy_from_slice(&[0x81, 0x80, 5]);
+    b[23] = 0x21; // a time stamp of 0
+    b[24..26].copy_from_slice(&1u16.to_be_bytes());
+    b[26..28].copy_from_slice(&1u16.to_be_bytes());
+    b[28] = 0x20; // sub-picture stream 0
+    b[29..29 + unit.len()].copy_from_slice(&unit);
+    b
+}
+
+/// A disc whose first play is a title menu of two buttons: button 1 (down: 2) lies where the menu's sub-picture
+/// draws and plays title 2, button 2 (up: 1) plays title 1. With `timed`, its buttons work from half a second in
+/// and the disc presses button 2 by itself eight seconds in.
+fn menu_disc(timed: bool) -> witty_dvd::testkit::TempDir {
+    use witty_dvd::testkit::{button_pci, jump_tt, nav_sector};
+    let t = witty_dvd::testkit::discs::guarded_feature()
+        .write_folder()
+        .unwrap();
+    let mut pci = button_pci(&[jump_tt(2), jump_tt(1)]);
+    pci[PCI_HLISS + 1] = 1;
+    put_rect(&mut pci, 0, 8, 16, 18, 24);
+    put_rect(&mut pci, 1, 8, 16, 40, 46);
+    pci[PCI_BTNIT + 7] = 2; // button 1: down is 2
+    pci[PCI_BTNIT + BTN_SIZE + 6] = 1; // button 2: up is 1
+    pci[PCI_BTNCOLIT..PCI_BTNCOLIT + 4].copy_from_slice(&[0x00, 0x11, 0x00, 0xf0]);
+    pci[PCI_BTNCOLIT + 4..PCI_BTNCOLIT + 8].copy_from_slice(&[0x00, 0x11, 0x00, 0xf0]);
+    if timed {
+        const START: u32 = 90_000;
+        put32(&mut pci, PCI_START_PTM, START);
+        put32(&mut pci, PCI_HLISPTM, START + 45_000);
+        put32(&mut pci, PCI_BTNSEPTM, START + 8 * 90_000);
+        pci[PCI_FOACBTNN] = 2;
+    }
+    let mut dsi = vec![0u8; 0x3fa];
+    dsi[8..12].copy_from_slice(&3u32.to_be_bytes()); // the VOBU is the cell: four sectors
+    let vob = t.path().join("VIDEO_TS/VIDEO_TS.VOB");
+    write_at(&vob, 0, &nav_sector(&pci, &dsi));
+    write_at(&vob, 2048, &spu_sector());
+    t
+}
+
+fn open_menu(dir: &Path) -> Box<dyn DiscSession> {
+    Engines::builtin()
+        .open(dir, Kind::Dvd, false, Prefs::default())
+        .expect("opens")
+}
+
+// New: the built-in WittyDVD draws a menu's buttons with their pictures: an overlay the size of the menu, and a
+// highlight for the button that has one.
+#[test]
+fn built_in_dvd_menu_has_buttons_with_pictures() {
+    let t = menu_disc(false);
+    let mut open = open_menu(t.path());
+    let s = open.contract();
+    let p = s.start(&SessionStart::Disc);
+    let m = p.menu.clone().expect("a menu");
+    assert!(
+        p.kind == "menu" && m.buttons.len() == 2 && m.selected == 1,
+        "{p:?}"
+    );
+    assert!(m.has_overlay && m.has_highlights, "{m:?}");
+    assert!(m.buttons[0].lit && !m.buttons[1].lit, "{:?}", m.buttons);
+    let size = |png: &[u8]| {
+        assert_eq!(&png[..8], &[0x89, b'P', b'N', b'G', 0x0d, 0x0a, 0x1a, 0x0a]);
+        (
+            i64::from(u32::from_be_bytes(png[16..20].try_into().unwrap())),
+            i64::from(u32::from_be_bytes(png[20..24].try_into().unwrap())),
+        )
+    };
+    let overlay = s.art(m.art, "overlay", 0, 0).expect("an overlay picture");
+    assert_eq!(size(&overlay), (m.width, m.height), "as big as the menu");
+    let lit = s
+        .art(m.art, "highlight", 1, 0)
+        .expect("button 1's highlight picture");
+    assert_eq!(size(&lit), (m.width, m.height));
+    assert!(s.art(m.art, "highlight", 9, 0).is_none(), "no such button");
+}
+
+// New: moving among the buttons changes the one that is selected, and pressing one runs its command (a jump to a
+// title): the disc goes on from the menu to that title.
+#[test]
+fn built_in_dvd_menu_moves_and_runs_a_buttons_command() {
+    let t = menu_disc(false);
+    let mut open = open_menu(t.path());
+    let s = open.contract();
+    let selected = |p: &Presentation| p.menu.as_ref().map_or(0, |m| m.selected);
+    s.start(&SessionStart::Disc);
+    assert_eq!(selected(&s.do_action(key_action("down"))), 2);
+    assert_eq!(selected(&s.do_action(key_action("up"))), 1);
+    assert_eq!(
+        selected(&s.do_action(key_action("left"))),
+        1,
+        "no link: it stays"
+    );
+    // Button 2's command plays title 1.
+    s.do_action(key_action("down"));
+    let p = s.do_action(SessionAction {
+        kind: "press".into(),
+        button: 2,
+        ..SessionAction::default()
+    });
+    assert!(
+        p.kind == "title" && p.title.as_ref().is_some_and(|t| t.ttn == 1),
+        "{p:?}"
+    );
+    // Button 1's command plays title 2, from a fresh menu.
+    let mut open = open_menu(t.path());
+    let s = open.contract();
+    s.start(&SessionStart::Disc);
+    let p = s.do_action(SessionAction {
+        kind: "press".into(),
+        button: 1,
+        ..SessionAction::default()
+    });
+    assert!(
+        p.kind == "title" && p.title.as_ref().is_some_and(|t| t.ttn == 2),
+        "{p:?}"
+    );
+}
+
+// New: a menu that is timed says so: its buttons work from a moment on, and the button the disc presses by itself is
+// named with when; pressing it, as the window does when the time comes, runs its command.
+#[test]
+fn built_in_dvd_menu_is_timed_and_forces_an_action() {
+    let t = menu_disc(true);
+    let mut open = open_menu(t.path());
+    let s = open.contract();
+    let p = s.start(&SessionStart::Disc);
+    let m = p.menu.clone().expect("a menu");
+    assert_eq!(
+        m.buttons_from_sec, 0.5,
+        "the buttons work from half a second"
+    );
+    assert_eq!(m.forced_action, 2, "the disc presses button 2 itself");
+    assert_eq!(m.action_at_sec, 8.0, "eight seconds in");
+    let p = s.do_action(SessionAction {
+        kind: "press".into(),
+        button: m.forced_action,
+        ..SessionAction::default()
+    });
+    assert!(
+        p.kind == "title" && p.title.as_ref().is_some_and(|t| t.ttn == 1),
+        "the forced button's command ran: {p:?}"
+    );
+}
