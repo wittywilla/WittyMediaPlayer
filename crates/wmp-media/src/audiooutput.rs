@@ -319,19 +319,28 @@ impl AudioOutput {
         let h = std::thread::Builder::new()
             .name("wmp-null-sink".into())
             .spawn(move || {
+                // Plays at the speed of real time, measured, not counted in ticks: a system that wakes late (Windows'
+                // timer is 15.6 ms or coarser) plays the audio that time is owed, so the clock never runs slow.
                 let step = (shared.rate as usize / 100) * CHANNELS;
                 let mut buf = vec![0i16; step];
+                let (mut since, mut played) = (std::time::Instant::now(), 0u64);
                 loop {
                     {
                         // Idle costs nothing: wait until there is something to play.
                         let mut r = lock(&shared.ring);
+                        let mut waited = false;
                         while (r.paused || (r.samples.is_empty() && r.music.is_empty()))
                             && !shared.stopped.load(Ordering::Acquire)
                         {
                             if r.moving {
                                 r.moving = false;
                             }
+                            waited = true;
                             r = shared.data.wait(r).unwrap_or_else(|e| e.into_inner());
+                        }
+                        if waited {
+                            // Time spent idle or paused isn't owed.
+                            (since, played) = (std::time::Instant::now(), 0);
                         }
                     }
                     if shared.stopped.load(Ordering::Acquire) {
@@ -341,7 +350,19 @@ impl AudioOutput {
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         _ => return,
                     }
-                    shared.pull(&mut buf);
+                    let due = (since.elapsed().as_secs_f64() * shared.rate as f64) as u64;
+                    // Never more than a quarter second at once: a long stall isn't made up in a burst.
+                    let owed = due.saturating_sub(played).min(shared.rate as u64 / 4);
+                    if due.saturating_sub(played) > owed {
+                        played = due - owed;
+                    }
+                    let mut left = owed as usize * CHANNELS;
+                    while left > 0 {
+                        let n = left.min(step);
+                        shared.pull(&mut buf[..n]);
+                        left -= n;
+                    }
+                    played += owed;
                 }
             });
         *lock(&self.thread) = h.ok();
@@ -621,5 +642,28 @@ mod music_tests {
         out.clear_music(2);
         assert!(!out.write_music(&[1; 2], 1, &stop));
         assert_eq!(out.music_queued_sec(), 0.0);
+    }
+
+    // Was: the null sink counted 10 ms per tick, and Windows wakes a 10 ms wait after 15.6 ms or more, so its clock
+    // ran at a third of real time. It now follows the time that has really passed.
+    #[test]
+    fn the_null_sink_keeps_real_time() {
+        let out = NullSink::new();
+        let stop = AtomicBool::new(false);
+        out.clear(1);
+        let second = vec![0i16; NULL_RATE as usize * CHANNELS];
+        let start = std::time::Instant::now();
+        assert!(out.write(&second, 0.0, 1, &stop));
+        std::thread::sleep(Duration::from_millis(600));
+        let (pos, wall) = (out.position_sec(), start.elapsed().as_secs_f64());
+        assert!(
+            pos <= wall + 0.02,
+            "ran ahead: {pos:.3} s played in {wall:.3} s"
+        );
+        assert!(
+            pos >= wall - 0.15,
+            "ran slow: {pos:.3} s played in {wall:.3} s"
+        );
+        out.stop();
     }
 }
