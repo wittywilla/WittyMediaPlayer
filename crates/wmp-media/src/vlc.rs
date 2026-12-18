@@ -101,18 +101,25 @@ pub fn fraction_at(segments: &[Segment], sec: f64) -> f64 {
     0.0
 }
 
+// libVLC's names, the installed runtime's first. A stock install has only the versioned files
+// (libvlc.so.5, libvlccore.so.9); the unversioned names come from development packages.
 #[cfg(windows)]
-const LIB_NAME: &str = "libvlc.dll";
+const LIB_NAMES: &[&str] = &["libvlc.dll"];
 #[cfg(windows)]
-const CORE_NAME: &str = "libvlccore.dll";
+const CORE_NAMES: &[&str] = &["libvlccore.dll"];
 #[cfg(target_os = "macos")]
-const LIB_NAME: &str = "libvlc.dylib";
+const LIB_NAMES: &[&str] = &["libvlc.5.dylib", "libvlc.dylib"];
 #[cfg(target_os = "macos")]
-const CORE_NAME: &str = "libvlccore.dylib";
+const CORE_NAMES: &[&str] = &["libvlccore.9.dylib", "libvlccore.dylib"];
 #[cfg(all(unix, not(target_os = "macos")))]
-const LIB_NAME: &str = "libvlc.so";
+const LIB_NAMES: &[&str] = &["libvlc.so.5", "libvlc.so"];
 #[cfg(all(unix, not(target_os = "macos")))]
-const CORE_NAME: &str = "libvlccore.so";
+const CORE_NAMES: &[&str] = &["libvlccore.so.9", "libvlccore.so"];
+
+/// The first of `names` that is in `folder`.
+fn in_folder(folder: &Path, names: &[&str]) -> Option<PathBuf> {
+    names.iter().map(|n| folder.join(n)).find(|p| p.exists())
+}
 
 /// Where VLC is installed on this computer, if anywhere. Only ever reads.
 pub fn detect_folder() -> Option<PathBuf> {
@@ -146,7 +153,9 @@ pub fn detect_folder() -> Option<PathBuf> {
             places.push(PathBuf::from(d));
         }
     }
-    places.into_iter().find(|p| p.join(LIB_NAME).exists())
+    places
+        .into_iter()
+        .find(|p| in_folder(p, LIB_NAMES).is_some())
 }
 
 type OpenCb = unsafe extern "C" fn(*mut c_void, *mut *mut c_void, *mut u64) -> c_int;
@@ -226,13 +235,15 @@ const STATE_ENDED: c_int = 6;
 const STATE_ERROR: c_int = 7;
 
 fn load_api(folder: &Path) -> Result<(Api, String), String> {
-    if folder.as_os_str().is_empty() || !folder.join(LIB_NAME).exists() {
+    let (Some(lib_path), Some(core_path)) =
+        (in_folder(folder, LIB_NAMES), in_folder(folder, CORE_NAMES))
+    else {
         return Err("VLC's libraries aren't in that folder.".to_string());
-    }
+    };
     // SAFETY: loading a shared library runs its initialisers; these are VLC's own, from a folder the viewer chose.
     let (core, lib) = unsafe {
-        let core = Library::new(folder.join(CORE_NAME));
-        let lib = Library::new(folder.join(LIB_NAME));
+        let core = Library::new(core_path);
+        let lib = Library::new(lib_path);
         match (core, lib) {
             (Ok(c), Ok(l)) => (c, l),
             _ => {
@@ -908,6 +919,37 @@ fn poll(api: Arc<Api>, s: Arc<Session>, out: Arc<Out>, start_paused: bool) {
             if state != STATE_ENDED {
                 sent_ended = false;
             }
+        }
+    }
+}
+
+#[cfg(test)]
+mod names {
+    use super::*;
+
+    // Was: VLC could only be found through the development packages' unversioned names.
+    #[test]
+    fn a_runtime_only_install_is_found_by_its_versioned_names() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(in_folder(dir.path(), LIB_NAMES).is_none());
+        // Only the last name is unversioned; a stock install has the first.
+        std::fs::write(dir.path().join(LIB_NAMES[0]), b"").unwrap();
+        std::fs::write(dir.path().join(CORE_NAMES[0]), b"").unwrap();
+        assert_eq!(
+            in_folder(dir.path(), LIB_NAMES),
+            Some(dir.path().join(LIB_NAMES[0]))
+        );
+        assert_eq!(
+            in_folder(dir.path(), CORE_NAMES),
+            Some(dir.path().join(CORE_NAMES[0]))
+        );
+        // With both present, the installed runtime's name wins.
+        if let Some(dev) = LIB_NAMES.last().filter(|n| **n != LIB_NAMES[0]) {
+            std::fs::write(dir.path().join(dev), b"").unwrap();
+            assert_eq!(
+                in_folder(dir.path(), LIB_NAMES),
+                Some(dir.path().join(LIB_NAMES[0]))
+            );
         }
     }
 }
