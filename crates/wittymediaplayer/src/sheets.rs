@@ -23,11 +23,11 @@ use crate::work::{Done, Lines};
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum TextFor {
     /// A track's name, by its number.
-    CdTrack(i32),
+    Track(i32),
     /// `album`, `artist` or `year`.
-    CdField(&'static str),
-    CdTemplate,
-    CdOffset,
+    Field(&'static str),
+    Template,
+    Offset,
 }
 
 /// A disc the image dialog can copy.

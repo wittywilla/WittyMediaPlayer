@@ -559,7 +559,7 @@ impl Player {
                         format!("Name of track {number}"),
                         "Name".into(),
                         title,
-                        TextFor::CdTrack(number),
+                        TextFor::Track(number),
                     );
                 }
             }
@@ -579,7 +579,7 @@ impl Player {
                         cd.sheet.album.clone(),
                     ),
                 };
-                self.ask_text(title.into(), label.into(), value, TextFor::CdField(field));
+                self.ask_text(title.into(), label.into(), value, TextFor::Field(field));
             }
             "app.cd.lookup" => self.cd_lookup(),
             "app.cd.copy" => self.cd_copy(),
@@ -604,12 +604,12 @@ impl Player {
                     "Drive offset".into(),
                     "Samples (most drives: 0)".into(),
                     value,
-                    TextFor::CdOffset,
+                    TextFor::Offset,
                 );
             }
             "app.cd.template" => {
                 let value = cd.opts.template.clone();
-                self.ask_text("How files are named".into(), "You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder.".into(), value, TextFor::CdTemplate);
+                self.ask_text("How files are named".into(), "You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder.".into(), value, TextFor::Template);
             }
             other => log::debug!("the CD screen has nothing for {other}"),
         }
@@ -623,22 +623,22 @@ impl Player {
             return Ok(());
         };
         match what {
-            TextFor::CdTrack(number) => {
+            TextFor::Track(number) => {
                 if let (false, Some(r)) = (text.is_empty(), cd.row_of(number)) {
                     cd.sheet.rows[r].title = text.to_string();
                 }
             }
-            TextFor::CdField(field) => match field {
+            TextFor::Field(field) => match field {
                 "artist" => cd.sheet.artist = text.to_string(),
                 "year" => cd.sheet.year = text.to_string(),
                 _ => cd.sheet.album = text.to_string(),
             },
-            TextFor::CdTemplate => {
+            TextFor::Template => {
                 if !text.is_empty() {
                     cd.opts.template = text.to_string();
                 }
             }
-            TextFor::CdOffset => match text.parse::<i32>() {
+            TextFor::Offset => match text.parse::<i32>() {
                 Ok(n) if (-5000..=5000).contains(&n) => cd.opts.offset = n,
                 _ => return Err("Type a whole number between -5000 and 5000.".into()),
             },

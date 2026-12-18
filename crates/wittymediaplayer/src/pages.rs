@@ -303,7 +303,6 @@ impl Pages {
                 status: self.java_status.clone(),
             }),
             theme_import: true,
-            ..pages::State::default()
         }
     }
 
