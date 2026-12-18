@@ -191,7 +191,9 @@ fn make(
     }
     player.stop();
     let frame = shown?;
-    Some(shrink(frame.width, frame.height, &frame.pixels))
+    // The planes become colour the way the screen would show them, so the picture matches.
+    let rgba = crate::playback::as_video(&frame).to_rgba()?;
+    Some(shrink(frame.width, frame.height, &rgba))
 }
 
 /// The extents of a presentation's media as a reader of the bytes.

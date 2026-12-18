@@ -231,6 +231,36 @@ pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &fra
     }
 }
 
+/// Makes a YUV-to-YUV conversion change only the layout and bit depth: the matrix and the range stay as they were.
+pub fn keep_colours(sws: &mut ffmpeg_next::software::scaling::Context, full: bool) {
+    // SAFETY: the scaler is live; sws_getCoefficients returns a static table.
+    unsafe {
+        let table = sws_getCoefficients(SWS_CS_DEFAULT as c_int);
+        sws_setColorspaceDetails(sws.as_mut_ptr(), table, full as c_int, table, full as c_int, 0, 1 << 16, 1 << 16);
+    }
+}
+
+/// The brightest the picture gets, in nits, from its side data: the content light level (MaxCLL), else the mastering
+/// display's maximum luminance. Read as plain bytes of `AVContentLightMetadata` (two `u32`) and
+/// `AVMasteringDisplayMetadata` (primaries and white point as 18 rationals, min and max luminance as rationals).
+pub fn peak_nits(f: &frame::Video) -> Option<f32> {
+    use ffmpeg_next::frame::side_data::Type;
+    let int = |b: &[u8], at: usize| b.get(at..at + 4).map(|v| i32::from_le_bytes([v[0], v[1], v[2], v[3]]));
+    if let Some(sd) = f.side_data(Type::ContentLightLevel) {
+        if let Some(cll) = int(sd.data(), 0).filter(|v| *v > 0) {
+            return Some(cll as f32);
+        }
+    }
+    let sd = f.side_data(Type::MasteringDisplayMetadata)?;
+    let b = sd.data();
+    // max_luminance sits after 6 + 2 rationals (16 ints) and min_luminance: 16 * 4 + 8 = 72; has_luminance at 84.
+    if int(b, 84)? == 0 {
+        return None;
+    }
+    let (num, den) = (int(b, 72)?, int(b, 76)?);
+    (num > 0 && den > 0).then(|| num as f32 / den as f32)
+}
+
 /// One piece of a decoded subtitle.
 pub enum SubRect {
     Text(String),

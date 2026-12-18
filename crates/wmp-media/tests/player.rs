@@ -76,11 +76,19 @@ fn plays_a_clip() {
     assert!(shown > 100, "only {shown} pictures");
     let last = p.latest_frame().expect("a picture");
     assert_eq!((last.width, last.height), (320, 240));
-    assert_eq!(last.pixels.len(), 320 * 240 * 4);
-    assert!(last.pixels.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
+    // 8-bit 4:2:0 stays NV12: a plane of Y, then U and V pairs at half size, with no padding.
+    let wmp_media::Pixels::Nv12(planes) = &last.pixels else {
+        panic!("NV12 expected, got {:?}", last.pixels);
+    };
+    assert_eq!((planes.y_stride, planes.uv_stride), (320, 320));
+    assert_eq!((planes.y.len(), planes.uv.len()), (320 * 240, 320 * 120));
+    assert!(last.hdr.is_none() && !last.full_range);
+    let rgba = rgba_of(&last);
+    assert_eq!(rgba.len(), 320 * 240 * 4);
+    assert!(rgba.as_chunks::<4>().0.iter().all(|px| px[3] == 255));
     // The bars are really in it: the left bar is white, the right one black.
-    assert!(last.pixels[4 * 10 + 20 * 320 * 4] > 200);
-    assert!(last.pixels[4 * 310 + 20 * 320 * 4] < 40);
+    assert!(rgba[4 * 10 + 20 * 320 * 4] > 200);
+    assert!(rgba[4 * 310 + 20 * 320 * 4] < 40);
     let st = p.stats();
     assert!(
         st.audio_frames > 48000 * 3,
@@ -451,4 +459,78 @@ fn music_plays_beside_the_main_stream() {
         0.0,
         "stopping takes it out of the output"
     );
+}
+
+/// Opens a clip on a paused player and returns the first picture.
+fn first_picture(clip: std::path::PathBuf) -> std::sync::Arc<wmp_media::VideoFrame> {
+    let (p, c) = player();
+    p.open(MediaSource::File(clip));
+    assert!(wait_until(|| p.latest_frame().is_some()), "no picture: {:?} {:?}", p.status(), c.failed.lock().unwrap());
+    let f = p.latest_frame().unwrap();
+    p.stop();
+    f
+}
+
+fn tenbit(tags: Tags, full: bool) -> std::sync::Arc<wmp_media::VideoFrame> {
+    let dir = tempfile::tempdir().unwrap();
+    let clip = dir.path().join("ten.mkv");
+    make_tenbit_clip(&clip, tags, full);
+    first_picture(clip)
+}
+
+fn p010(f: &wmp_media::VideoFrame) -> &wmp_media::Planes {
+    let wmp_media::Pixels::P010(p) = &f.pixels else {
+        panic!("P010 expected, got {:?}", f.pixels);
+    };
+    p
+}
+
+#[test]
+fn ten_bit_video_is_p010() {
+    let f = tenbit(Tags::Sdr, false);
+    let p = p010(&f);
+    // Two bytes a sample, rows with no padding.
+    assert_eq!((p.y_stride, p.uv_stride), (640, 640));
+    assert_eq!((p.y.len(), p.uv.len()), (640 * 240, 640 * 120));
+    assert!(f.hdr.is_none() && !f.full_range);
+    // The codes sit in the top ten bits: the left bar's white is 940 << 6, the right one's black 64 << 6.
+    let code = |x: usize| u16::from_le_bytes([p.y[20 * 640 + x * 2], p.y[20 * 640 + x * 2 + 1]]) >> 6;
+    assert_eq!(code(10), 940);
+    assert_eq!(code(310), 64);
+    let rgba = rgba_of(&f);
+    assert!(rgba[4 * 10 + 20 * 320 * 4] > 200 && rgba[4 * 310 + 20 * 320 * 4] < 40);
+}
+
+#[test]
+fn hdr10_stream_reports_pq_bt2020_and_its_peak() {
+    let f = tenbit(Tags::Hdr10, false);
+    p010(&f);
+    assert_eq!(
+        f.hdr,
+        Some(wmp_media::Hdr {
+            transfer: wmp_media::Transfer::Pq,
+            primaries: wmp_media::Primaries::Bt2020,
+            peak_nits: Some(1000.0),
+        })
+    );
+    assert!(!f.full_range);
+}
+
+#[test]
+fn hlg_stream_reports_hlg_bt2020() {
+    let f = tenbit(Tags::Hlg, false);
+    p010(&f);
+    let hdr = f.hdr.expect("HLG");
+    assert_eq!((hdr.transfer, hdr.primaries), (wmp_media::Transfer::Hlg, wmp_media::Primaries::Bt2020));
+    assert_eq!(hdr.peak_nits, None);
+}
+
+#[test]
+fn range_follows_the_stream() {
+    assert!(!tenbit(Tags::Hdr10, false).full_range);
+    let full = tenbit(Tags::Hdr10, true);
+    assert!(full.full_range);
+    let p = p010(&full);
+    // Full range keeps its codes: white is 1023.
+    assert_eq!(u16::from_le_bytes([p.y[20 * 640 + 20], p.y[20 * 640 + 21]]) >> 6, 1023);
 }

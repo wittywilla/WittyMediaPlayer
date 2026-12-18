@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use witty_paint::Video;
+use witty_paint::{Hdr, Pixels, Planes, Primaries, Transfer, Video};
 use witty_shell::Waker;
 use wmp_core::menus::{ControlBarModel, Track, TrackState};
 use wmp_media::vlc::{self, Segment, VlcInput, VlcOptions, VlcPlayback};
@@ -638,12 +638,7 @@ impl Playback {
 
     /// The film's newest picture, for the scene.
     pub fn video(&self) -> Option<Video<'_>> {
-        self.frame.as_ref().map(|f| Video {
-            width: f.width,
-            height: f.height,
-            pixels: &f.pixels,
-            serial: f.serial,
-        })
+        self.frame.as_deref().map(as_video)
     }
 
     /// The picture's shape, width over height.
@@ -662,6 +657,38 @@ impl Playback {
     }
 }
 
+/// A decoded picture as the drawing side takes it: the planes or RGBA as they are, with their HDR and range tags.
+pub fn as_video(f: &wmp_media::VideoFrame) -> Video<'_> {
+    use wmp_media::Pixels as Mine;
+    let planes = |p: &wmp_media::Planes| Planes {
+        y: &p.y,
+        y_stride: p.y_stride,
+        uv: &p.uv,
+        uv_stride: p.uv_stride,
+    };
+    Video {
+        width: f.width,
+        height: f.height,
+        pixels: match &f.pixels {
+            Mine::Rgba(v) => Pixels::Rgba(v),
+            Mine::Nv12(p) => Pixels::Nv12(planes(p)),
+            Mine::P010(p) => Pixels::P010(planes(p)),
+        },
+        hdr: f.hdr.map(|h| Hdr {
+            transfer: match h.transfer {
+                wmp_media::Transfer::Pq => Transfer::Pq,
+                wmp_media::Transfer::Hlg => Transfer::Hlg,
+            },
+            primaries: match h.primaries {
+                wmp_media::Primaries::Bt2020 => Primaries::Bt2020,
+            },
+            peak_nits: h.peak_nits,
+        }),
+        full_range: f.full_range,
+        serial: f.serial,
+    }
+}
+
 impl Drop for Playback {
     fn drop(&mut self) {
         self.ff.stop();
@@ -674,6 +701,37 @@ mod tests {
     use std::time::{Duration, Instant};
     use wmp_core::extent_reader::{Extent, ExtentReader};
     use wmp_media::NullSink;
+
+    #[test]
+    fn a_frame_is_handed_over_with_its_planes_and_tags() {
+        let frame = wmp_media::VideoFrame {
+            width: 4,
+            height: 2,
+            pixels: wmp_media::Pixels::P010(wmp_media::Planes {
+                y: vec![1; 16],
+                y_stride: 8,
+                uv: vec![2; 8],
+                uv_stride: 8,
+            }),
+            hdr: Some(wmp_media::Hdr {
+                transfer: wmp_media::Transfer::Hlg,
+                primaries: wmp_media::Primaries::Bt2020,
+                peak_nits: Some(1000.0),
+            }),
+            full_range: true,
+            serial: 7,
+            pts: 0.0,
+        };
+        let v = as_video(&frame);
+        let Pixels::P010(p) = v.pixels else { panic!("P010 expected") };
+        assert_eq!((p.y_stride, p.uv_stride, p.y.len(), p.uv.len()), (8, 8, 16, 8));
+        assert_eq!(
+            v.hdr,
+            Some(Hdr { transfer: Transfer::Hlg, primaries: Primaries::Bt2020, peak_nits: Some(1000.0) })
+        );
+        assert!(v.full_range && v.is_whole());
+        assert_eq!(v.serial, 7);
+    }
 
     fn bars() -> ExtentReader {
         let path = std::path::PathBuf::from(concat!(

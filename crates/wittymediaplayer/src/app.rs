@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use witty_page::Space;
-use witty_paint::{Pictures, Video};
+use witty_paint::{Pictures, Pixels, Video};
 use witty_scene::{Access, Action, Direction, NodeId, Paint, Rect, Rgba, Role, Scene};
 use witty_shell::{App, Ask, Event, Geometry, Options, Viewport, Waker};
 use witty_text::Text;
@@ -1506,7 +1506,9 @@ impl App for Player {
                 self.viz.as_mut().and_then(|v| v.frame()).map(|f| Video {
                     width: f.width,
                     height: f.height,
-                    pixels: f.pixels,
+                    pixels: Pixels::Rgba(f.pixels),
+                    hdr: None,
+                    full_range: false,
                     serial: f.serial,
                 })
             }

@@ -9,7 +9,7 @@
 //! opens. Pictures arrive as RGBA in [`VlcPlayback::latest_frame`].
 #![allow(unsafe_code)]
 
-use crate::player::{ByteSource, Event, PlayerStats, VideoFrame};
+use crate::player::{ByteSource, Event, Pixels, PlayerStats, VideoFrame};
 use crate::subs::TrackInfo;
 use libloading::Library;
 use std::ffi::{CStr, CString, c_char, c_float, c_int, c_uint, c_void};
@@ -478,7 +478,9 @@ unsafe extern "C" fn on_display(opaque: *mut c_void, _: *mut c_void) {
     *lock(&s.out.frame) = Some(Arc::new(VideoFrame {
         width: w,
         height: h,
-        pixels,
+        pixels: Pixels::Rgba(pixels),
+        hdr: None,
+        full_range: false,
         serial,
         pts: 0.0,
     }));

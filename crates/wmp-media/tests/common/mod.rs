@@ -402,3 +402,167 @@ pub fn likeness(a: &[u8], b: &[u8]) -> f64 {
         ab / (aa.sqrt() * bb.sqrt())
     }
 }
+
+/// A picture as 8-bit RGBA, for tests that check colours: BT.709, nearest chroma, HDR not tone-mapped.
+pub fn rgba_of(f: &wmp_media::VideoFrame) -> Vec<u8> {
+    use wmp_media::Pixels;
+    let (w, h) = (f.width as usize, f.height as usize);
+    let planes = match &f.pixels {
+        Pixels::Rgba(v) => return v.clone(),
+        Pixels::Nv12(p) | Pixels::P010(p) => p,
+    };
+    let ten = matches!(f.pixels, Pixels::P010(_));
+    let at = |plane: &[u8], stride: usize, x: usize, y: usize| -> f32 {
+        if ten {
+            f32::from(u16::from_le_bytes([plane[y * stride + x * 2], plane[y * stride + x * 2 + 1]])) / 64.0
+        } else {
+            f32::from(plane[y * stride + x])
+        }
+    };
+    let scale = if ten { 4.0 } else { 1.0 };
+    let (lo, span, cspan) = if f.full_range { (0.0, 255.0, 255.0) } else { (16.0, 219.0, 224.0) };
+    let mut out = Vec::with_capacity(w * h * 4);
+    for y in 0..h {
+        for x in 0..w {
+            let l = ((at(&planes.y, planes.y_stride, x, y) / scale - lo) / span).clamp(0.0, 1.0);
+            let u = (at(&planes.uv, planes.uv_stride, x / 2 * 2, y / 2) / scale - 128.0) / cspan;
+            let v = (at(&planes.uv, planes.uv_stride, x / 2 * 2 + 1, y / 2) / scale - 128.0) / cspan;
+            let rgb = [l + 1.5748 * v, l - 0.1873 * u - 0.4681 * v, l + 1.8556 * u];
+            out.extend(rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
+            out.push(255);
+        }
+    }
+    out
+}
+
+/// How a ten-bit test clip describes itself.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Tags {
+    /// BT.709, nothing HDR.
+    Sdr,
+    /// BT.2020, PQ, with mastering display (peak 1000 nits) and content light level (MaxCLL 1000, MaxFALL 400).
+    Hdr10,
+    /// BT.2020, HLG, with no light levels.
+    Hlg,
+}
+
+/// Puts side data on a stream's parameters, so the container carries it.
+fn add_stream_side_data(
+    par: *mut ffm::ffi::AVCodecParameters,
+    kind: ffm::ffi::AVPacketSideDataType,
+    bytes: &[u8],
+) {
+    // SAFETY: `par` is a live stream's parameters; the new entry owns `bytes.len()` bytes, which are filled at once.
+    unsafe {
+        let sd = ffm::ffi::av_packet_side_data_new(
+            &mut (*par).coded_side_data,
+            &mut (*par).nb_coded_side_data,
+            kind,
+            bytes.len(),
+            0,
+        );
+        assert!(!sd.is_null(), "side data");
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), (*sd).data, bytes.len());
+    }
+}
+
+/// A second of 10-bit 4:2:0 colour bars (320x240, yuv420p10le) in a Matroska file, losslessly coded with FFV1 (always
+/// built in). The stream says what `tags` says, and `full_range` for its range. Video only.
+pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
+    use ffm::color::{Primaries, Range, Space, TransferCharacteristic as Trc};
+    init();
+    let mut out = format::output(path).expect("output");
+    let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
+    let vcodec = encoder::find(codec::Id::FFV1).expect("ffv1 encoder");
+    let mut venc = codec::context::Context::new_with_codec(vcodec).encoder().video().unwrap();
+    venc.set_width(WIDTH);
+    venc.set_height(HEIGHT);
+    venc.set_format(Pixel::YUV420P10LE);
+    venc.set_time_base(Rational(1, 25));
+    venc.set_frame_rate(Some(Rational(25, 1)));
+    let (primaries, trc, space) = match tags {
+        Tags::Sdr => (Primaries::BT709, Trc::BT709, Space::BT709),
+        Tags::Hdr10 => (Primaries::BT2020, Trc::SMPTE2084, Space::BT2020NCL),
+        Tags::Hlg => (Primaries::BT2020, Trc::ARIB_STD_B67, Space::BT2020NCL),
+    };
+    venc.set_color_primaries(primaries);
+    venc.set_color_transfer_characteristic(trc);
+    venc.set_colorspace(space);
+    venc.set_color_range(if full_range { Range::JPEG } else { Range::MPEG });
+    if global {
+        venc.set_flags(codec::Flags::GLOBAL_HEADER);
+    }
+    let mut venc = venc.open_as(vcodec).expect("open ffv1");
+    let vidx = {
+        let mut st = out.add_stream(vcodec).unwrap();
+        st.set_parameters(&venc);
+        if tags == Tags::Hdr10 {
+            // AVMasteringDisplayMetadata: R, G, B primaries and the white point as x/y over 50000, then min and max
+            // luminance over 10000 (0.0001 and 1000 nits), then has_primaries and has_luminance.
+            let mut mastering = Vec::new();
+            let rationals = [
+                (34000, 50000), (16000, 50000), // R
+                (13250, 50000), (34500, 50000), // G
+                (7500, 50000), (3000, 50000),   // B
+                (15635, 50000), (16450, 50000), // white point
+                (1, 10000), (10_000_000, 10000), // min, max luminance
+            ];
+            for (n, d) in rationals {
+                mastering.extend(i32::to_le_bytes(n));
+                mastering.extend(i32::to_le_bytes(d));
+            }
+            mastering.extend(1i32.to_le_bytes());
+            mastering.extend(1i32.to_le_bytes());
+            let mut light = Vec::new();
+            light.extend(1000u32.to_le_bytes());
+            light.extend(400u32.to_le_bytes());
+            // SAFETY: the stream is live and not yet written.
+            let par = unsafe { (*st.as_mut_ptr()).codecpar };
+            add_stream_side_data(par, ffm::ffi::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA, &mastering);
+            add_stream_side_data(par, ffm::ffi::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL, &light);
+        }
+        st.index()
+    };
+    out.write_header().expect("header");
+    let tb = out.stream(vidx).unwrap().time_base();
+    let mut packet = codec::packet::Packet::empty();
+    let mut vf = frame::Video::new(Pixel::YUV420P10LE, WIDTH, HEIGHT);
+    let (w, h) = (WIDTH as usize, HEIGHT as usize);
+    // Eight bars from white to black, in limited or full range codes (10 bits).
+    let ys: [u16; 8] = if full_range {
+        [1023, 900, 700, 600, 430, 330, 170, 0]
+    } else {
+        [940, 840, 680, 600, 440, 360, 200, 64]
+    };
+    for n in 0..25u32 {
+        let (stride, data) = (vf.stride(0), vf.data_mut(0));
+        for y in 0..h {
+            for x in 0..w {
+                let v = if y < 8 && x.abs_diff((n as usize * 3) % w) < 6 { ys[7] } else { ys[x * 8 / w] };
+                data[y * stride + x * 2..y * stride + x * 2 + 2].copy_from_slice(&v.to_le_bytes());
+            }
+        }
+        for p in 1..3 {
+            let (stride, data) = (vf.stride(p), vf.data_mut(p));
+            for y in 0..h / 2 {
+                for x in 0..w / 2 {
+                    data[y * stride + x * 2..y * stride + x * 2 + 2].copy_from_slice(&512u16.to_le_bytes());
+                }
+            }
+        }
+        vf.set_pts(Some(n as i64));
+        venc.send_frame(&vf).unwrap();
+        while venc.receive_packet(&mut packet).is_ok() {
+            packet.set_stream(vidx);
+            packet.rescale_ts(Rational(1, 25), tb);
+            packet.write_interleaved(&mut out).unwrap();
+        }
+    }
+    venc.send_eof().unwrap();
+    while venc.receive_packet(&mut packet).is_ok() {
+        packet.set_stream(vidx);
+        packet.rescale_ts(Rational(1, 25), tb);
+        packet.write_interleaved(&mut out).unwrap();
+    }
+    out.write_trailer().unwrap();
+}

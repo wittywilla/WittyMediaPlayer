@@ -60,6 +60,19 @@ Each was made without waiting, as the owner asks; each can change.
 10. **`ffmpeg-sys-next` is vendored** (`vendor/ffmpeg-sys-next`, `[patch.crates-io]`) with bindgen restricted to FFmpeg's own API.
     *Why:* unrestricted, it generates clang's AMX types on windows-gnu, which Rust rejects, and upstream has no hook. Drop it when upstream restricts bindgen; `PATCH.md` has the diff.
 
+11. **Video reaches the window as the decoder's YUV planes, and the GPU does the colour and HDR tone mapping.**
+    `wmp_media::VideoFrame` carries NV12 (8-bit 4:2:0), P010 (10-bit 4:2:0, and any HDR) or RGBA, plus `hdr` (PQ or HLG
+    with BT.2020, and a peak in nits from the content light level or mastering display) and `full_range`; the window
+    hands them to `witty_paint::Video`, whose shader (`video.wgsl`) converts and tone-maps, with `Video::to_rgba` on
+    the CPU only where there is no GPU. swscale only changes layout and depth (never to RGBA for these), frames
+    already in NV12 or P010 are copied plain, and everything else (RGB, palettes, other chroma) still becomes RGBA.
+    VLC and the visualizer stay RGBA. *Why:* the RGBA conversion was the biggest per-frame CPU cost on weak PCs, and
+    the tone map needs the HDR tags. *Checked:* the client's GPU path is verified on real hardware (Metal, NV12, P010
+    and HDR, GPU equal to CPU), and the tests here make real 10-bit HDR10 and HLG streams (FFV1 in Matroska, BT.2020,
+    PQ or HLG, mastering display and content light level) and check what our decoder reports. Not yet tried: an HDR
+    stream from a real source decoded by our engine and watched on an HDR display; the test clips cover the metadata
+    as far as it goes.
+
 - **One FFmpeg: 8.1.** The release scripts and CI build FFmpeg 8.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 8.1 with a plain message, rather than the code carrying version checks.
 
 ## Windows handoff

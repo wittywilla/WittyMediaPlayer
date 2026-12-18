@@ -82,16 +82,84 @@ impl Default for OpenOptions {
     }
 }
 
-/// The newest picture, ready to draw: 8-bit RGBA, rows one after the other with no gaps, opaque.
+/// The newest picture, ready to draw. Plain video arrives as the decoder's own YUV planes (NV12, or P010 for 10-bit and
+/// HDR) so the GPU does the colour work; anything else is 8-bit RGBA.
 #[derive(Debug)]
 pub struct VideoFrame {
     pub width: u32,
     pub height: u32,
-    pub pixels: Vec<u8>,
+    pub pixels: Pixels,
+    /// `None` is SDR.
+    pub hdr: Option<Hdr>,
+    /// Y'CbCr that uses every code rather than 16 to 235 (64 to 940 in 10 bits). Only for the planes.
+    pub full_range: bool,
     /// Changes whenever the picture does.
     pub serial: u64,
     /// When it belongs, in seconds.
     pub pts: f64,
+}
+
+/// How a [`VideoFrame`]'s bytes are laid out. Mirrors what the drawing side takes, without depending on it.
+#[derive(Debug)]
+pub enum Pixels {
+    /// 8 bits per channel, rows one after the other with no gaps, opaque.
+    Rgba(Vec<u8>),
+    /// 8-bit 4:2:0: a plane of Y, then a plane of U and V pairs at half the width and height.
+    Nv12(Planes),
+    /// 10-bit 4:2:0: like NV12, but each sample is a little-endian `u16` with its ten bits at the top (`code << 6`).
+    P010(Planes),
+}
+
+/// The two planes of NV12 or P010. Strides are in bytes.
+#[derive(Debug, Default)]
+pub struct Planes {
+    pub y: Vec<u8>,
+    pub y_stride: usize,
+    pub uv: Vec<u8>,
+    pub uv_stride: usize,
+}
+
+/// What HDR video says about itself (BT.2020 primaries).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Hdr {
+    pub transfer: Transfer,
+    pub primaries: Primaries,
+    /// The brightest the picture gets, if the stream says.
+    pub peak_nits: Option<f32>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Primaries {
+    Bt2020,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Transfer {
+    /// SMPTE ST 2084 (HDR10, Dolby Vision's base layer).
+    Pq,
+    /// ARIB STD-B67 (BT.2100 HLG).
+    Hlg,
+}
+
+/// The picture's HDR description from its colour tags: PQ or HLG transfer with BT.2020 primaries. `peak_nits` comes
+/// from the content light level, else the mastering display's brightest.
+pub fn hdr_from_tags(
+    trc: ffm::color::TransferCharacteristic,
+    primaries: ffm::color::Primaries,
+    peak_nits: Option<f32>,
+) -> Option<Hdr> {
+    use ffm::color::{Primaries, TransferCharacteristic as T};
+    let transfer = match trc {
+        T::SMPTE2084 => Transfer::Pq,
+        T::ARIB_STD_B67 => Transfer::Hlg,
+        _ => return None,
+    };
+    // HDR is BT.2020: an HDR transfer on anything else is a mislabelled stream, drawn as SDR.
+    (primaries == Primaries::BT2020).then_some(Hdr {
+        transfer,
+        primaries: Primaries::Bt2020,
+        peak_nits: peak_nits.filter(|p| *p > 0.0),
+    })
 }
 
 /// What the window is told as things happen. Handlers run on the player's threads: do little and wake your loop.
@@ -1183,7 +1251,7 @@ struct Presenter {
     sh: Arc<Shared>,
     tb: Rational,
     start_us: i64,
-    scaler: Option<(scaling::Context, format::Pixel, u32, u32)>,
+    scaler: Option<(scaling::Context, format::Pixel, u32, u32, bool)>,
     out: frame::Video,
     spare: Option<Arc<VideoFrame>>,
     convert_secs: f64,
@@ -1291,7 +1359,10 @@ impl Presenter {
         }
     }
 
-    /// RGBA from whatever the decoder gave: only done for frames that are shown.
+    /// What the window draws, from whatever the decoder gave: only done for frames that are shown. 4:2:0 video stays
+    /// YUV (NV12, or P010 for 10 bits and HDR) for the GPU to turn into colour; frames already in that layout, as
+    /// hardware decoders give them, are copied plain, and swscale only changes the layout or depth. Anything else
+    /// (RGB, palettes, other chroma) becomes RGBA.
     fn convert(&mut self, f: &frame::Video, t: f64) -> Option<VideoFrame> {
         let downloaded;
         let src = if ff::is_hw_frame(f) {
@@ -1304,53 +1375,118 @@ impl Presenter {
         if w == 0 || h == 0 {
             return None;
         }
-        if self
-            .scaler
-            .as_ref()
-            .is_none_or(|(_, sf, sw, shh)| *sf != fmt || *sw != w || *shh != h)
-        {
-            let mut ctx = scaling::Context::get(
-                fmt,
-                w,
-                h,
-                format::Pixel::RGBA,
-                w,
-                h,
-                scaling::Flags::FAST_BILINEAR,
-            )
-            .ok()?;
-            ff::set_colorspace(&mut ctx, src);
-            self.scaler = Some((ctx, fmt, w, h));
-            self.out = frame::Video::new(format::Pixel::RGBA, w, h);
-        }
-        let (ctx, ..) = self.scaler.as_mut()?;
-        ctx.run(src, &mut self.out).ok()?;
-        let stride = self.out.stride(0);
-        let data = self.out.data(0);
-        let row = w as usize * 4;
-        // Reuse the buffer of the picture the window has finished with, when it has.
-        let mut pixels = match self.spare.take().map(Arc::try_unwrap) {
-            Some(Ok(old)) => old.pixels,
-            _ => Vec::new(),
+        // The tags are on the decoder's frame (a download may not carry them).
+        let hdr = hdr_from_tags(f.color_transfer_characteristic(), f.color_primaries(), ff::peak_nits(f))
+            .or_else(|| hdr_from_tags(src.color_transfer_characteristic(), src.color_primaries(), ff::peak_nits(src)));
+        let full_range = fmt == format::Pixel::YUVJ420P
+            || f.color_range() == ffm::color::Range::JPEG
+            || src.color_range() == ffm::color::Range::JPEG;
+        let kind = match (layout_of(fmt), hdr.is_some()) {
+            (Layout::Rgba, _) => Layout::Rgba,
+            (_, true) => Layout::P010,
+            (kind, false) => kind,
         };
-        pixels.clear();
-        pixels.reserve(row * h as usize);
-        for y in 0..h as usize {
-            let line = &data[y * stride..y * stride + row];
-            pixels.extend_from_slice(line);
+        let dst_fmt = match kind {
+            Layout::Nv12 => format::Pixel::NV12,
+            Layout::P010 => format::Pixel::P010LE,
+            Layout::Rgba => format::Pixel::RGBA,
+        };
+        // Already in the layout: no scaler.
+        let direct = fmt == dst_fmt;
+        if !direct
+            && self
+                .scaler
+                .as_ref()
+                .is_none_or(|(_, sf, sw, shh, sr)| *sf != fmt || *sw != w || *shh != h || *sr != full_range)
+                || self.out.format() != dst_fmt
+        {
+            let mut ctx = scaling::Context::get(fmt, w, h, dst_fmt, w, h, scaling::Flags::FAST_BILINEAR).ok()?;
+            if kind == Layout::Rgba {
+                ff::set_colorspace(&mut ctx, src);
+            } else {
+                ff::keep_colours(&mut ctx, full_range);
+            }
+            self.scaler = Some((ctx, fmt, w, h, full_range));
+            self.out = frame::Video::new(dst_fmt, w, h);
         }
-        // Opaque, as the drawing side expects.
-        for px in pixels.chunks_exact_mut(4) {
-            px[3] = 255;
-        }
+        let converted = if direct {
+            src
+        } else {
+            let (ctx, ..) = self.scaler.as_mut()?;
+            ctx.run(src, &mut self.out).ok()?;
+            &self.out
+        };
+        // Reuse the buffers of the picture the window has finished with, when it has.
+        let old = match self.spare.take().map(Arc::try_unwrap) {
+            Some(Ok(old)) => Some(old.pixels),
+            _ => None,
+        };
+        let (wu, hu) = (w as usize, h as usize);
+        let pixels = match kind {
+            Layout::Rgba => {
+                let mut pixels = match old {
+                    Some(Pixels::Rgba(v)) => v,
+                    _ => Vec::new(),
+                };
+                copy_rows(&mut pixels, converted, 0, wu * 4, hu);
+                // Opaque, as the drawing side expects.
+                for px in pixels.chunks_exact_mut(4) {
+                    px[3] = 255;
+                }
+                Pixels::Rgba(pixels)
+            }
+            Layout::Nv12 | Layout::P010 => {
+                let bytes = if kind == Layout::P010 { 2 } else { 1 };
+                let (cw, ch) = (wu.div_ceil(2), hu.div_ceil(2));
+                let mut planes = match old {
+                    Some(Pixels::Nv12(p) | Pixels::P010(p)) => p,
+                    _ => Planes::default(),
+                };
+                planes.y_stride = wu * bytes;
+                planes.uv_stride = cw * 2 * bytes;
+                copy_rows(&mut planes.y, converted, 0, planes.y_stride, hu);
+                copy_rows(&mut planes.uv, converted, 1, planes.uv_stride, ch);
+                if kind == Layout::P010 { Pixels::P010(planes) } else { Pixels::Nv12(planes) }
+            }
+        };
         let serial = self.sh.out.serial.fetch_add(1, Ordering::AcqRel) + 1;
         Some(VideoFrame {
             width: w,
             height: h,
             pixels,
+            hdr,
+            full_range,
             serial,
             pts: t,
         })
+    }
+}
+
+/// How a decoded picture is handed on.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Layout {
+    Nv12,
+    P010,
+    Rgba,
+}
+
+/// 8-bit 4:2:0 goes out as NV12, 10-bit (and 12-bit) 4:2:0 as P010; every other format becomes RGBA.
+fn layout_of(fmt: format::Pixel) -> Layout {
+    use format::Pixel as P;
+    match fmt {
+        P::NV12 | P::NV21 | P::YUV420P | P::YUVJ420P | P::YUVA420P => Layout::Nv12,
+        P::P010LE | P::P010BE | P::YUV420P10LE | P::YUV420P10BE | P::YUV420P12LE | P::YUV420P12BE => Layout::P010,
+        _ => Layout::Rgba,
+    }
+}
+
+/// Copies `rows` rows of `row` bytes of one plane into `out`, dropping the decoder's padding.
+fn copy_rows(out: &mut Vec<u8>, f: &frame::Video, plane: usize, row: usize, rows: usize) {
+    let (stride, data) = (f.stride(plane), f.data(plane));
+    out.clear();
+    out.reserve(row * rows);
+    for y in 0..rows {
+        out.extend_from_slice(&data[y * stride..y * stride + row]);
     }
 }
 
@@ -1881,6 +2017,43 @@ impl Drop for Player {
                 break;
             }
             std::thread::sleep(Duration::from_millis(10));
+        }
+    }
+}
+
+#[cfg(test)]
+mod format_tests {
+    use super::*;
+    use ffm::color::{Primaries as P, TransferCharacteristic as T};
+
+    #[test]
+    fn hdr_tags_map_to_hdr() {
+        let pq = hdr_from_tags(T::SMPTE2084, P::BT2020, Some(1000.0));
+        assert_eq!(
+            pq,
+            Some(Hdr { transfer: Transfer::Pq, primaries: Primaries::Bt2020, peak_nits: Some(1000.0) })
+        );
+        let hlg = hdr_from_tags(T::ARIB_STD_B67, P::BT2020, None);
+        assert_eq!(hlg.map(|h| (h.transfer, h.peak_nits)), Some((Transfer::Hlg, None)));
+        // A zero peak is no peak.
+        assert_eq!(hdr_from_tags(T::SMPTE2084, P::BT2020, Some(0.0)).and_then(|h| h.peak_nits), None);
+        // SDR, or HDR transfer on other primaries, is SDR.
+        assert_eq!(hdr_from_tags(T::BT709, P::BT709, None), None);
+        assert_eq!(hdr_from_tags(T::BT709, P::BT2020, None), None);
+        assert_eq!(hdr_from_tags(T::SMPTE2084, P::BT709, None), None);
+    }
+
+    #[test]
+    fn layouts_follow_chroma_and_depth() {
+        use format::Pixel as F;
+        for f in [F::YUV420P, F::YUVJ420P, F::NV12, F::NV21, F::YUVA420P] {
+            assert_eq!(layout_of(f), Layout::Nv12, "{f:?}");
+        }
+        for f in [F::YUV420P10LE, F::P010LE, F::YUV420P12LE] {
+            assert_eq!(layout_of(f), Layout::P010, "{f:?}");
+        }
+        for f in [F::RGBA, F::BGRA, F::YUV444P, F::YUV422P, F::PAL8, F::GRAY8] {
+            assert_eq!(layout_of(f), Layout::Rgba, "{f:?}");
         }
     }
 }

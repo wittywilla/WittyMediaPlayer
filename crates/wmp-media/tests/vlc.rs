@@ -79,7 +79,7 @@ fn vlc_plays_a_clip() {
     assert!(wait_until(|| frames.load(Ordering::Relaxed) > 10));
     let last = v.latest_frame().unwrap();
     assert_eq!(last.width, 320);
-    assert_eq!(last.pixels.len(), 320 * 240 * 4);
+    assert!(matches!(&last.pixels, wmp_media::Pixels::Rgba(v) if v.len() == 320 * 240 * 4));
     assert!(wait_until(|| v.position() > 0.5));
     assert!((v.duration() - 5.0).abs() < 0.5, "{}", v.duration());
     assert!(
