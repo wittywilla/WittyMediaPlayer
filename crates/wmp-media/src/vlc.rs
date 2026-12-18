@@ -15,7 +15,7 @@ use libloading::Library;
 use std::ffi::{CStr, CString, c_char, c_float, c_int, c_uint, c_void};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicI32, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -63,6 +63,23 @@ pub fn time_at(segments: &[Segment], fraction: f64) -> f64 {
             return g.start_sec + if g.bytes > 0 { at as f64 / g.bytes as f64 } else { 0.0 } * g.duration_sec;
         }
         at -= g.bytes;
+    }
+    0.0
+}
+
+/// A time on the title's timeline as a byte place (0..1 of the stream): the other way round from [`time_at`].
+pub fn fraction_at(segments: &[Segment], sec: f64) -> f64 {
+    let total: i64 = segments.iter().map(|g| g.bytes).sum();
+    if total <= 0 {
+        return 0.0;
+    }
+    let mut before = 0i64;
+    for (i, g) in segments.iter().enumerate() {
+        if sec < g.start_sec + g.duration_sec || i + 1 == segments.len() {
+            let inside = if g.duration_sec > 0.0 { ((sec - g.start_sec) / g.duration_sec).clamp(0.0, 1.0) } else { 0.0 };
+            return (before as f64 + inside * g.bytes as f64) / total as f64;
+        }
+        before += g.bytes;
     }
     0.0
 }
@@ -145,6 +162,7 @@ struct Api {
     player_set_time: unsafe extern "C" fn(*mut c_void, i64),
     player_get_length: unsafe extern "C" fn(*mut c_void) -> i64,
     player_get_position: unsafe extern "C" fn(*mut c_void) -> c_float,
+    player_set_position: unsafe extern "C" fn(*mut c_void, c_float),
     video_get_size: unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint, *mut c_uint) -> c_int,
     player_get_state: unsafe extern "C" fn(*mut c_void) -> c_int,
     video_set_callbacks: unsafe extern "C" fn(*mut c_void, LockCb, UnlockCb, DisplayCb, *mut c_void),
@@ -207,6 +225,7 @@ fn load_api(folder: &Path) -> Result<(Api, String), String> {
         player_set_time: get!(b"libvlc_media_player_set_time\0"),
         player_get_length: get!(b"libvlc_media_player_get_length\0"),
         player_get_position: get!(b"libvlc_media_player_get_position\0"),
+        player_set_position: get!(b"libvlc_media_player_set_position\0"),
         player_get_state: get!(b"libvlc_media_player_get_state\0"),
         video_get_size: get!(b"libvlc_video_get_size\0"),
         video_set_callbacks: get!(b"libvlc_video_set_callbacks\0"),
@@ -270,6 +289,8 @@ struct Session {
     got_frame: AtomicBool,
     buffer: Mutex<Vec<u8>>,
     playing_ticks: AtomicI32,
+    /// Where to go once it plays (0..1 of the stream, as f32 bits); 0 is the start.
+    start_at: AtomicU32,
 }
 
 impl Session {
@@ -458,6 +479,11 @@ impl VlcPlayback {
 
     /// Starts playing; problems come back at once or as [`Event::Failed`].
     pub fn open(&self, input: VlcInput, container: Option<&str>) -> Result<(), String> {
+        self.open_at(input, container, 0.0)
+    }
+
+    /// Starts playing a stream at a byte place (0..1 of it): a disc's title begins at its sync point.
+    pub fn open_at(&self, input: VlcInput, container: Option<&str>, start_fraction: f32) -> Result<(), String> {
         self.stop();
         *lock(&self.out.frame) = None;
         let (reader, size, demux): (Box<dyn ByteSource>, u64, String) = match input {
@@ -490,6 +516,7 @@ impl VlcPlayback {
             got_frame: AtomicBool::new(false),
             buffer: Mutex::new(Vec::new()),
             playing_ticks: AtomicI32::new(0),
+            start_at: AtomicU32::new(start_fraction.to_bits()),
         });
         let opaque = Arc::as_ptr(&session) as *mut c_void;
         // SAFETY: handles are created in order and stored into the session (which is not shared yet, so the pointer
@@ -558,6 +585,26 @@ impl VlcPlayback {
         if let Some(s) = self.session() {
             // SAFETY: live player handle.
             unsafe { (self.api.player_set_time)(s.player(), (sec.max(0.0) * 1000.0) as i64) };
+        }
+    }
+
+    /// Goes to a byte place (0..1 of the stream): how a disc's stream is sought, by where the engine says the time is.
+    pub fn seek_fraction(&self, fraction: f32) {
+        if let Some(s) = self.session() {
+            // SAFETY: live player handle.
+            unsafe { (self.api.player_set_position)(s.player(), fraction.clamp(0.0, 1.0)) };
+        }
+    }
+
+    /// Plays the same stream again from its start, also after it ended.
+    pub fn restart(&self) {
+        if let Some(s) = self.session() {
+            // SAFETY: live player handle; play on a finished player starts the media again (its reader is rewound by
+            // the open callback).
+            unsafe {
+                (self.api.player_play)(s.player());
+                (self.api.player_set_position)(s.player(), 0.0);
+            }
         }
     }
 
@@ -700,6 +747,11 @@ fn poll(api: Arc<Api>, s: Arc<Session>, out: Arc<Out>, start_paused: bool) {
                 sent_opened = true;
                 emit(Event::Opened);
                 emit(Event::TracksChanged);
+                let start = f32::from_bits(s.start_at.load(Ordering::Acquire));
+                if start > 0.0 {
+                    // SAFETY: as above.
+                    unsafe { (api.player_set_position)(s.player(), start) };
+                }
             }
         }
         if !first_frame && s.frames_shown.load(Ordering::Relaxed) > 0 {
