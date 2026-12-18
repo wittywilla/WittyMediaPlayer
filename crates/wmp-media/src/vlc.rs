@@ -346,6 +346,9 @@ struct Session {
     frames_shown: AtomicI64,
     width: AtomicI32,
     height: AtomicI32,
+    /// The visible picture inside VLC's buffer, as the event thread last asked VLC (0 = not known yet). Asked
+    /// there, never from VLC's own display callback: calling into libVLC from its callbacks can deadlock it.
+    visible: AtomicU64,
     has_video: AtomicBool,
     got_frame: AtomicBool,
     buffer: Mutex<Vec<u8>>,
@@ -455,10 +458,9 @@ unsafe extern "C" fn on_display(opaque: *mut c_void, _: *mut c_void) {
         s.width.load(Ordering::Acquire) as u32,
         s.height.load(Ordering::Acquire) as u32,
     );
-    let (mut vw, mut vh): (c_uint, c_uint) = (0, 0);
-    // SAFETY: a live player handle and two valid out pointers.
-    let ok = unsafe { (s.api.video_get_size)(s.player(), 0, &mut vw, &mut vh) } == 0;
-    let (w, h) = if ok && vw > 0 && vh > 0 && vw <= bw && vh <= bh {
+    let seen = s.visible.load(Ordering::Acquire);
+    let (vw, vh) = ((seen >> 32) as u32, seen as u32);
+    let (w, h) = if vw > 0 && vh > 0 && vw <= bw && vh <= bh {
         (vw, vh)
     } else {
         (bw, bh)
@@ -626,6 +628,7 @@ impl VlcPlayback {
             frames_shown: AtomicI64::new(0),
             width: AtomicI32::new(0),
             height: AtomicI32::new(0),
+            visible: AtomicU64::new(0),
             has_video: AtomicBool::new(false),
             got_frame: AtomicBool::new(false),
             buffer: Mutex::new(Vec::new()),
@@ -889,6 +892,13 @@ fn poll(api: Arc<Api>, s: Arc<Session>, out: Arc<Out>, start_paused: bool) {
         std::thread::sleep(Duration::from_millis(100));
         // SAFETY: as above.
         let state = unsafe { (api.player_get_state)(s.player()) };
+        let (mut vw, mut vh): (c_uint, c_uint) = (0, 0);
+        // SAFETY: a live player handle and two valid out pointers; this thread is ours, not one of VLC's callbacks.
+        if unsafe { (api.video_get_size)(s.player(), 0, &mut vw, &mut vh) } == 0 && vw > 0 && vh > 0
+        {
+            s.visible
+                .store(((vw as u64) << 32) | vh as u64, Ordering::Release);
+        }
         if state == STATE_PLAYING || state == STATE_PAUSED {
             s.playing_ticks.fetch_add(1, Ordering::Relaxed);
             if !sent_opened {
