@@ -19,15 +19,28 @@ pub fn init() {
 pub const HUNG: Duration = Duration::from_secs(90);
 
 /// Waits until the condition holds; false only if it never does before the run counts as hung.
+/// A wait over a second says how long it took and where (seen with `--nocapture`), so a slow ending shows up.
+#[track_caller]
 pub fn wait_until(mut cond: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + HUNG;
-    while Instant::now() < end {
-        if cond() {
-            return true;
-        }
+    let at = std::panic::Location::caller();
+    let start = Instant::now();
+    let end = start + HUNG;
+    let mut ok = cond();
+    while !ok && Instant::now() < end {
         std::thread::sleep(Duration::from_millis(10));
+        ok = cond();
     }
-    cond()
+    let took = start.elapsed();
+    if took > Duration::from_secs(1) {
+        eprintln!(
+            "waited {:.2} s at {}:{} ({})",
+            took.as_secs_f64(),
+            at.file(),
+            at.line(),
+            if ok { "done" } else { "hung" }
+        );
+    }
+    ok
 }
 
 /// 16-bit stereo 44.1 kHz of two tones, `sectors` CD sectors long (2352 bytes each, 75 to the second).
