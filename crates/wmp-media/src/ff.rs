@@ -236,7 +236,16 @@ pub fn keep_colours(sws: &mut ffmpeg_next::software::scaling::Context, full: boo
     // SAFETY: the scaler is live; sws_getCoefficients returns a static table.
     unsafe {
         let table = sws_getCoefficients(SWS_CS_DEFAULT as c_int);
-        sws_setColorspaceDetails(sws.as_mut_ptr(), table, full as c_int, table, full as c_int, 0, 1 << 16, 1 << 16);
+        sws_setColorspaceDetails(
+            sws.as_mut_ptr(),
+            table,
+            full as c_int,
+            table,
+            full as c_int,
+            0,
+            1 << 16,
+            1 << 16,
+        );
     }
 }
 
@@ -245,7 +254,10 @@ pub fn keep_colours(sws: &mut ffmpeg_next::software::scaling::Context, full: boo
 /// `AVMasteringDisplayMetadata` (primaries and white point as 18 rationals, min and max luminance as rationals).
 pub fn peak_nits(f: &frame::Video) -> Option<f32> {
     use ffmpeg_next::frame::side_data::Type;
-    let int = |b: &[u8], at: usize| b.get(at..at + 4).map(|v| i32::from_le_bytes([v[0], v[1], v[2], v[3]]));
+    let int = |b: &[u8], at: usize| {
+        b.get(at..at + 4)
+            .map(|v| i32::from_le_bytes([v[0], v[1], v[2], v[3]]))
+    };
     if let Some(sd) = f.side_data(Type::ContentLightLevel) {
         if let Some(cll) = int(sd.data(), 0).filter(|v| *v > 0) {
             return Some(cll as f32);

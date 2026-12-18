@@ -465,7 +465,12 @@ fn music_plays_beside_the_main_stream() {
 fn first_picture(clip: std::path::PathBuf) -> std::sync::Arc<wmp_media::VideoFrame> {
     let (p, c) = player();
     p.open(MediaSource::File(clip));
-    assert!(wait_until(|| p.latest_frame().is_some()), "no picture: {:?} {:?}", p.status(), c.failed.lock().unwrap());
+    assert!(
+        wait_until(|| p.latest_frame().is_some()),
+        "no picture: {:?} {:?}",
+        p.status(),
+        c.failed.lock().unwrap()
+    );
     let f = p.latest_frame().unwrap();
     p.stop();
     f
@@ -494,7 +499,8 @@ fn ten_bit_video_is_p010() {
     assert_eq!((p.y.len(), p.uv.len()), (640 * 240, 640 * 120));
     assert!(f.hdr.is_none() && !f.full_range);
     // The codes sit in the top ten bits: the left bar's white is 940 << 6, the right one's black 64 << 6.
-    let code = |x: usize| u16::from_le_bytes([p.y[20 * 640 + x * 2], p.y[20 * 640 + x * 2 + 1]]) >> 6;
+    let code =
+        |x: usize| u16::from_le_bytes([p.y[20 * 640 + x * 2], p.y[20 * 640 + x * 2 + 1]]) >> 6;
     assert_eq!(code(10), 940);
     assert_eq!(code(310), 64);
     let rgba = rgba_of(&f);
@@ -521,7 +527,10 @@ fn hlg_stream_reports_hlg_bt2020() {
     let f = tenbit(Tags::Hlg, false);
     p010(&f);
     let hdr = f.hdr.expect("HLG");
-    assert_eq!((hdr.transfer, hdr.primaries), (wmp_media::Transfer::Hlg, wmp_media::Primaries::Bt2020));
+    assert_eq!(
+        (hdr.transfer, hdr.primaries),
+        (wmp_media::Transfer::Hlg, wmp_media::Primaries::Bt2020)
+    );
     assert_eq!(hdr.peak_nits, None);
 }
 
@@ -532,5 +541,8 @@ fn range_follows_the_stream() {
     assert!(full.full_range);
     let p = p010(&full);
     // Full range keeps its codes: white is 1023.
-    assert_eq!(u16::from_le_bytes([p.y[20 * 640 + 20], p.y[20 * 640 + 21]]) >> 6, 1023);
+    assert_eq!(
+        u16::from_le_bytes([p.y[20 * 640 + 20], p.y[20 * 640 + 21]]) >> 6,
+        1023
+    );
 }

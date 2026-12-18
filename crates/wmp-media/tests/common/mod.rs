@@ -414,19 +414,27 @@ pub fn rgba_of(f: &wmp_media::VideoFrame) -> Vec<u8> {
     let ten = matches!(f.pixels, Pixels::P010(_));
     let at = |plane: &[u8], stride: usize, x: usize, y: usize| -> f32 {
         if ten {
-            f32::from(u16::from_le_bytes([plane[y * stride + x * 2], plane[y * stride + x * 2 + 1]])) / 64.0
+            f32::from(u16::from_le_bytes([
+                plane[y * stride + x * 2],
+                plane[y * stride + x * 2 + 1],
+            ])) / 64.0
         } else {
             f32::from(plane[y * stride + x])
         }
     };
     let scale = if ten { 4.0 } else { 1.0 };
-    let (lo, span, cspan) = if f.full_range { (0.0, 255.0, 255.0) } else { (16.0, 219.0, 224.0) };
+    let (lo, span, cspan) = if f.full_range {
+        (0.0, 255.0, 255.0)
+    } else {
+        (16.0, 219.0, 224.0)
+    };
     let mut out = Vec::with_capacity(w * h * 4);
     for y in 0..h {
         for x in 0..w {
             let l = ((at(&planes.y, planes.y_stride, x, y) / scale - lo) / span).clamp(0.0, 1.0);
             let u = (at(&planes.uv, planes.uv_stride, x / 2 * 2, y / 2) / scale - 128.0) / cspan;
-            let v = (at(&planes.uv, planes.uv_stride, x / 2 * 2 + 1, y / 2) / scale - 128.0) / cspan;
+            let v =
+                (at(&planes.uv, planes.uv_stride, x / 2 * 2 + 1, y / 2) / scale - 128.0) / cspan;
             let rgb = [l + 1.5748 * v, l - 0.1873 * u - 0.4681 * v, l + 1.8556 * u];
             out.extend(rgb.map(|c| (c.clamp(0.0, 1.0) * 255.0 + 0.5) as u8));
             out.push(255);
@@ -474,7 +482,10 @@ pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
     let mut out = format::output(path).expect("output");
     let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
     let vcodec = encoder::find(codec::Id::FFV1).expect("ffv1 encoder");
-    let mut venc = codec::context::Context::new_with_codec(vcodec).encoder().video().unwrap();
+    let mut venc = codec::context::Context::new_with_codec(vcodec)
+        .encoder()
+        .video()
+        .unwrap();
     venc.set_width(WIDTH);
     venc.set_height(HEIGHT);
     venc.set_format(Pixel::YUV420P10LE);
@@ -501,11 +512,16 @@ pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
             // luminance over 10000 (0.0001 and 1000 nits), then has_primaries and has_luminance.
             let mut mastering = Vec::new();
             let rationals = [
-                (34000, 50000), (16000, 50000), // R
-                (13250, 50000), (34500, 50000), // G
-                (7500, 50000), (3000, 50000),   // B
-                (15635, 50000), (16450, 50000), // white point
-                (1, 10000), (10_000_000, 10000), // min, max luminance
+                (34000, 50000),
+                (16000, 50000), // R
+                (13250, 50000),
+                (34500, 50000), // G
+                (7500, 50000),
+                (3000, 50000), // B
+                (15635, 50000),
+                (16450, 50000), // white point
+                (1, 10000),
+                (10_000_000, 10000), // min, max luminance
             ];
             for (n, d) in rationals {
                 mastering.extend(i32::to_le_bytes(n));
@@ -518,8 +534,16 @@ pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
             light.extend(400u32.to_le_bytes());
             // SAFETY: the stream is live and not yet written.
             let par = unsafe { (*st.as_mut_ptr()).codecpar };
-            add_stream_side_data(par, ffm::ffi::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA, &mastering);
-            add_stream_side_data(par, ffm::ffi::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL, &light);
+            add_stream_side_data(
+                par,
+                ffm::ffi::AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA,
+                &mastering,
+            );
+            add_stream_side_data(
+                par,
+                ffm::ffi::AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL,
+                &light,
+            );
         }
         st.index()
     };
@@ -538,7 +562,11 @@ pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
         let (stride, data) = (vf.stride(0), vf.data_mut(0));
         for y in 0..h {
             for x in 0..w {
-                let v = if y < 8 && x.abs_diff((n as usize * 3) % w) < 6 { ys[7] } else { ys[x * 8 / w] };
+                let v = if y < 8 && x.abs_diff((n as usize * 3) % w) < 6 {
+                    ys[7]
+                } else {
+                    ys[x * 8 / w]
+                };
                 data[y * stride + x * 2..y * stride + x * 2 + 2].copy_from_slice(&v.to_le_bytes());
             }
         }
@@ -546,7 +574,8 @@ pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
             let (stride, data) = (vf.stride(p), vf.data_mut(p));
             for y in 0..h / 2 {
                 for x in 0..w / 2 {
-                    data[y * stride + x * 2..y * stride + x * 2 + 2].copy_from_slice(&512u16.to_le_bytes());
+                    data[y * stride + x * 2..y * stride + x * 2 + 2]
+                        .copy_from_slice(&512u16.to_le_bytes());
                 }
             }
         }

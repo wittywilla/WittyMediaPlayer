@@ -1376,8 +1376,18 @@ impl Presenter {
             return None;
         }
         // The tags are on the decoder's frame (a download may not carry them).
-        let hdr = hdr_from_tags(f.color_transfer_characteristic(), f.color_primaries(), ff::peak_nits(f))
-            .or_else(|| hdr_from_tags(src.color_transfer_characteristic(), src.color_primaries(), ff::peak_nits(src)));
+        let hdr = hdr_from_tags(
+            f.color_transfer_characteristic(),
+            f.color_primaries(),
+            ff::peak_nits(f),
+        )
+        .or_else(|| {
+            hdr_from_tags(
+                src.color_transfer_characteristic(),
+                src.color_primaries(),
+                ff::peak_nits(src),
+            )
+        });
         let full_range = fmt == format::Pixel::YUVJ420P
             || f.color_range() == ffm::color::Range::JPEG
             || src.color_range() == ffm::color::Range::JPEG;
@@ -1394,13 +1404,14 @@ impl Presenter {
         // Already in the layout: no scaler.
         let direct = fmt == dst_fmt;
         if !direct
-            && self
-                .scaler
-                .as_ref()
-                .is_none_or(|(_, sf, sw, shh, sr)| *sf != fmt || *sw != w || *shh != h || *sr != full_range)
-                || self.out.format() != dst_fmt
+            && self.scaler.as_ref().is_none_or(|(_, sf, sw, shh, sr)| {
+                *sf != fmt || *sw != w || *shh != h || *sr != full_range
+            })
+            || self.out.format() != dst_fmt
         {
-            let mut ctx = scaling::Context::get(fmt, w, h, dst_fmt, w, h, scaling::Flags::FAST_BILINEAR).ok()?;
+            let mut ctx =
+                scaling::Context::get(fmt, w, h, dst_fmt, w, h, scaling::Flags::FAST_BILINEAR)
+                    .ok()?;
             if kind == Layout::Rgba {
                 ff::set_colorspace(&mut ctx, src);
             } else {
@@ -1446,7 +1457,11 @@ impl Presenter {
                 planes.uv_stride = cw * 2 * bytes;
                 copy_rows(&mut planes.y, converted, 0, planes.y_stride, hu);
                 copy_rows(&mut planes.uv, converted, 1, planes.uv_stride, ch);
-                if kind == Layout::P010 { Pixels::P010(planes) } else { Pixels::Nv12(planes) }
+                if kind == Layout::P010 {
+                    Pixels::P010(planes)
+                } else {
+                    Pixels::Nv12(planes)
+                }
             }
         };
         let serial = self.sh.out.serial.fetch_add(1, Ordering::AcqRel) + 1;
@@ -1475,7 +1490,12 @@ fn layout_of(fmt: format::Pixel) -> Layout {
     use format::Pixel as P;
     match fmt {
         P::NV12 | P::NV21 | P::YUV420P | P::YUVJ420P | P::YUVA420P => Layout::Nv12,
-        P::P010LE | P::P010BE | P::YUV420P10LE | P::YUV420P10BE | P::YUV420P12LE | P::YUV420P12BE => Layout::P010,
+        P::P010LE
+        | P::P010BE
+        | P::YUV420P10LE
+        | P::YUV420P10BE
+        | P::YUV420P12LE
+        | P::YUV420P12BE => Layout::P010,
         _ => Layout::Rgba,
     }
 }
@@ -2031,12 +2051,22 @@ mod format_tests {
         let pq = hdr_from_tags(T::SMPTE2084, P::BT2020, Some(1000.0));
         assert_eq!(
             pq,
-            Some(Hdr { transfer: Transfer::Pq, primaries: Primaries::Bt2020, peak_nits: Some(1000.0) })
+            Some(Hdr {
+                transfer: Transfer::Pq,
+                primaries: Primaries::Bt2020,
+                peak_nits: Some(1000.0)
+            })
         );
         let hlg = hdr_from_tags(T::ARIB_STD_B67, P::BT2020, None);
-        assert_eq!(hlg.map(|h| (h.transfer, h.peak_nits)), Some((Transfer::Hlg, None)));
+        assert_eq!(
+            hlg.map(|h| (h.transfer, h.peak_nits)),
+            Some((Transfer::Hlg, None))
+        );
         // A zero peak is no peak.
-        assert_eq!(hdr_from_tags(T::SMPTE2084, P::BT2020, Some(0.0)).and_then(|h| h.peak_nits), None);
+        assert_eq!(
+            hdr_from_tags(T::SMPTE2084, P::BT2020, Some(0.0)).and_then(|h| h.peak_nits),
+            None
+        );
         // SDR, or HDR transfer on other primaries, is SDR.
         assert_eq!(hdr_from_tags(T::BT709, P::BT709, None), None);
         assert_eq!(hdr_from_tags(T::BT709, P::BT2020, None), None);
