@@ -153,7 +153,12 @@ fn write_report(job: &RipJob, results: &[RipResult]) -> Option<PathBuf> {
     use std::io::Write;
     let folder = results.iter().find(|r| r.ok)?.path.parent()?.to_path_buf();
     let path = unique_path(&folder.join(wmp_core::cd::report_file_name(&job.album)))?;
-    let text = wmp_core::cd::report_text(&core_job(job), &core_results(results), env!("CARGO_PKG_VERSION"), &iso_now());
+    let text = wmp_core::cd::report_text(
+        &core_job(job),
+        &core_results(results),
+        env!("CARGO_PKG_VERSION"),
+        &iso_now(),
+    );
     let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok()?;
     f.write_all(text.as_bytes()).ok()?;
     Some(path)

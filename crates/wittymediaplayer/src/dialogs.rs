@@ -103,7 +103,9 @@ mod tests {
 
     #[test]
     fn the_open_dialog_lists_video_audio_and_disc_images() {
-        for e in ["mkv", "mp4", "flac", "cue", "toc", "ccd", "nrg", "chd", "bin", "iso", "img"] {
+        for e in [
+            "mkv", "mp4", "flac", "cue", "toc", "ccd", "nrg", "chd", "bin", "iso", "img",
+        ] {
             assert!(lists(e), "{e}");
         }
         assert!(!lists("m3u"), "playlists aren't offered");
