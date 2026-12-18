@@ -101,12 +101,12 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
   (
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
     PKG_CONFIG_PATH="$P/lib/pkgconfig" ./configure --prefix="$P" --enable-shared --disable-static --enable-version3 --pkg-config-flags=--static ${ASM[@]+"${ASM[@]}"} \
-      --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter \
+      --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
       --disable-everything --enable-zlib --enable-pthreads \
       --enable-libmp3lame --enable-libopus --enable-libvorbis $EXTRA_CONFIGURE \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
       --enable-decoder="$(list "$DEC")" --enable-demuxer="$(list "$DMX")" --enable-parser="$(list "$PAR")" \
-      --enable-bsf="$(list "$BSF")" --enable-protocol=file \
+      --enable-bsf="$(list "$BSF")" --enable-filter="$FILTERS" --enable-protocol=file \
       --extra-cflags="-I$P/include" --extra-ldflags="-L$P/lib $RPATH" --extra-libs="-lm" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
     make -s -j"$JOBS" >"$T/ffmpeg-build.log" 2>&1 || { tail -30 "$T/ffmpeg-build.log"; exit 1; }

@@ -43,7 +43,7 @@ Each was made without waiting, as the owner asks; each can change.
    `--drives`, `--image`, `--cd-image`, `--cd-rip`, `--cd-stream` and `--version` work as before. A copy started
    from the window runs on a thread and stops through a cancel flag instead of a closed stdin. *Why:* there is no
    helper to start; the flags stay for scripts and tests.
-5. **Decoding is FFmpeg through `ffmpeg-next`** (only `avcodec`, `avformat`, `swresample`, `swscale`), opened with a
+5. **Decoding is FFmpeg through `ffmpeg-next`** (only `avcodec`, `avformat`, `avfilter` for the speed control, `swresample`, `swscale`), opened with a
    protocol whitelist of `file` and the player's own byte reader, so nothing can reach the network even with a
    system FFmpeg. Release builds use the minimal FFmpeg from `scripts/setup-toolchain*.sh` (`--disable-network`, no
    libbluray, libdvdread or libdvdnav), which `scripts/check-package*.sh` checks. Hardware decoding: VideoToolbox,

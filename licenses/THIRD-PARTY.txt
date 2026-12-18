@@ -11,7 +11,7 @@ Cargo.lock in the source, and each crate's own licence travels in its source.
 
 
 FFMPEG 8.1
-avcodec, avformat, avutil, swresample, swscale
+avcodec, avfilter, avformat, avutil, swresample, swscale
 Copyright (C) the FFmpeg developers
 Licensed under the GNU Lesser General Public License version 3 or later (LGPL-3.0.txt,
 GPL-3.0.txt). This is an LGPL build: it has no GPL or non-free parts.

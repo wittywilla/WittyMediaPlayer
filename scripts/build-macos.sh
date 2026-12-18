@@ -43,7 +43,7 @@ sed "s/@VERSION@/${VERSION%%-*}/; s/@BUILD@/$VERSION/" "$HERE/packaging/macos/In
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # FFmpeg's libraries travel inside the bundle, found through @rpath.
-for lib in libavcodec.62 libavformat.62 libavutil.60 libswresample.6 libswscale.9; do
+for lib in libavcodec.62 libavformat.62 libavutil.60 libswresample.6 libswscale.9 libavfilter.11; do
   cp -L "$FF/lib/$lib.dylib" "$APP/Contents/Frameworks/"
 done
 chmod u+w "$APP"/Contents/Frameworks/*.dylib

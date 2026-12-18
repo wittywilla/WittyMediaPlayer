@@ -44,7 +44,7 @@ cp "$REL/wittymediaplayer.exe" "$PKG/wittymediaplayer.exe"
 cp "$REL/wittymediaplayer-uninstall.exe" "$PKG/Uninstall WittyMediaPlayer.exe"
 cp "$REL/wittymediaplayer-updater.exe" "$PKG/bin/"
 strip --strip-unneeded "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG/bin/wittymediaplayer-updater.exe" 2>/dev/null || true
-for lib in avcodec-62 avformat-62 avutil-60 swresample-6 swscale-9; do cp "$FF/bin/$lib.dll" "$PKG/"; done
+for lib in avcodec-62 avformat-62 avutil-60 swresample-6 swscale-9 avfilter-11; do cp "$FF/bin/$lib.dll" "$PKG/"; done
 
 # Any MinGW runtime library a program or FFmpeg DLL imports (libwinpthread, libgcc, ...) comes
 # along; Windows' own libraries aren't in /mingw64/bin, so they never match.
