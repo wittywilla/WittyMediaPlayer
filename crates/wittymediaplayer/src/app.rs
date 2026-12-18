@@ -822,8 +822,15 @@ impl Player {
         }
         let folder = self.settings.vlc_folder.clone();
         self.pages.vlc_status = match self.pb.enable_vlc(&folder) {
-            Ok(version) => {
-                format!("Found VLC {version}. It takes effect the next time you open something.")
+            Ok(found) => {
+                let ready = format!(
+                    "Found VLC {}. It takes effect the next time you open something.",
+                    found.version
+                );
+                match found.fell_back {
+                    Some(note) => format!("{note} {ready}"),
+                    None => ready,
+                }
             }
             Err(why) => why,
         };

@@ -25,6 +25,14 @@ struct Inbox {
 
 /// What came since the window last looked.
 #[derive(Debug, Default)]
+/// VLC, loaded.
+#[derive(Clone, Debug, PartialEq)]
+pub struct VlcFound {
+    pub version: String,
+    /// Set when the chosen folder couldn't be used and VLC was found elsewhere on this computer: why, and where.
+    pub fell_back: Option<String>,
+}
+
 pub struct Heard {
     /// A new picture is waiting.
     pub frame: bool,
@@ -125,13 +133,34 @@ impl Playback {
     }
 
     /// VLC's libraries from a folder (an empty one looks for VLC), or why not.
-    pub fn enable_vlc(&mut self, folder: &str) -> Result<String, String> {
-        let folder = if folder.is_empty() {
-            wmp_media::vlc::detect_folder().ok_or("VLC wasn't found on this computer. Install it from videolan.org, or choose its folder.")?
-        } else {
-            folder.into()
+    /// Loads VLC from the folder the viewer chose, or from where it's installed when none is chosen. A chosen
+    /// folder that doesn't hold VLC falls back to looking on this computer, and says so.
+    pub fn enable_vlc(&mut self, folder: &str) -> Result<VlcFound, String> {
+        let options = VlcOptions { muted: cfg!(test) };
+        let look = || {
+            wmp_media::vlc::detect_folder().ok_or_else(|| {
+                "VLC wasn't found on this computer. Install it from videolan.org, or choose its folder.".to_string()
+            })
         };
-        let vlc = VlcPlayback::load(&folder, &VlcOptions { muted: cfg!(test) })?;
+        let (vlc, fell_back) = if folder.is_empty() {
+            (VlcPlayback::load(&look()?, &options)?, None)
+        } else {
+            match VlcPlayback::load(Path::new(folder), &options) {
+                Ok(vlc) => (vlc, None),
+                Err(why) => {
+                    let not_there =
+                        format!("The folder chosen for VLC, {folder}, can't be used: {why}");
+                    let found = look().map_err(|more| format!("{not_there} {more}"))?;
+                    let vlc = VlcPlayback::load(&found, &options)
+                        .map_err(|more| format!("{not_there} {more}"))?;
+                    let note = format!(
+                        "{not_there} The VLC found at {} is used instead.",
+                        found.display()
+                    );
+                    (vlc, Some(note))
+                }
+            }
+        };
         let (sink, wake) = (self.inbox.clone(), self.waker.clone());
         vlc.set_event_handler(move |event| {
             if event == Event::Frame {
@@ -143,7 +172,7 @@ impl Playback {
         });
         let version = vlc.version().to_string();
         self.vlc = Some(vlc);
-        Ok(version)
+        Ok(VlcFound { version, fell_back })
     }
 
     pub fn disable_vlc(&mut self) {
@@ -674,6 +703,42 @@ mod tests {
                 },
             ],
         )
+    }
+
+    // A chosen folder that doesn't hold VLC says so in words, then looks on this computer: VLC found there is used
+    // and the note says where; with none, both reasons are given. It never fails without saying why.
+    #[test]
+    fn a_wrong_vlc_folder_says_so_and_looks_on_this_computer() {
+        let empty = tempfile::tempdir().unwrap();
+        let folder = empty.path().display().to_string();
+        let mut pb = Playback::new(NullSink::new(), Waker::new(|| {}), 0, true);
+        let installed = wmp_media::vlc::detect_folder();
+        match pb.enable_vlc(&folder) {
+            Ok(found) => {
+                let note = found.fell_back.expect("the wrong folder is mentioned");
+                assert!(
+                    note.contains(&folder) && note.contains("can't be used"),
+                    "{note}"
+                );
+                let at = installed
+                    .expect("VLC was found, so it is installed")
+                    .display()
+                    .to_string();
+                assert!(note.contains(&at), "{note}");
+                assert!(!found.version.is_empty());
+            }
+            Err(why) => {
+                assert!(
+                    installed.is_none(),
+                    "VLC is installed but wasn't used: {why}"
+                );
+                assert!(
+                    why.contains(&folder) && why.contains("can't be used"),
+                    "{why}"
+                );
+                assert!(why.contains("wasn't found on this computer"), "{why}");
+            }
+        }
     }
 
     // A disc's stream plays through VLC (muted) when VLC is there: the time follows the title's segments, and the
