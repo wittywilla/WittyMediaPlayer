@@ -660,12 +660,14 @@ impl Playback {
 /// A decoded picture as the drawing side takes it: the planes or RGBA as they are, with their HDR and range tags.
 pub fn as_video(f: &wmp_media::VideoFrame) -> Video<'_> {
     use wmp_media::Pixels as Mine;
-    let planes = |p: &wmp_media::Planes| Planes {
-        y: &p.y,
-        y_stride: p.y_stride,
-        uv: &p.uv,
-        uv_stride: p.uv_stride,
-    };
+    fn planes(p: &wmp_media::Planes) -> Planes<'_> {
+        Planes {
+            y: &p.y,
+            y_stride: p.y_stride,
+            uv: &p.uv,
+            uv_stride: p.uv_stride,
+        }
+    }
     Video {
         width: f.width,
         height: f.height,
