@@ -36,6 +36,7 @@ pub fn from_key_event(pressed: Pressed, ctrl: bool, shift: bool, alt: bool) -> O
             NamedKey::Enter => Key::Enter,
             NamedKey::Escape => Key::Escape,
             NamedKey::Backspace => Key::Backspace,
+            NamedKey::F2 => Key::F2,
             NamedKey::Home => Key::Home,
             NamedKey::End => Key::End,
             NamedKey::PageUp => Key::PageUp,
@@ -91,22 +92,11 @@ mod tests {
         let char = |c| key(Pressed::Char(c), false, false);
         assert_eq!(char('k'), Some((Key::Char('k'), Mods::NONE)));
         assert_eq!(char('7'), Some((Key::Digit(7), Mods::NONE)));
-        assert_eq!(
-            key(Pressed::Named(NamedKey::Space), false, false),
-            Some((Key::Space, Mods::NONE))
-        );
-        assert_eq!(
-            key(Pressed::Char('o'), true, true),
-            Some((Key::Char('o'), Mods::CTRL_SHIFT))
-        );
-        assert_eq!(
-            key(Pressed::Named(NamedKey::PageDown), false, false),
-            Some((Key::PageDown, Mods::NONE))
-        );
-        assert_eq!(
-            key(Pressed::Named(NamedKey::F5), false, false),
-            Some((Key::Other, Mods::NONE))
-        );
+        assert_eq!(key(Pressed::Named(NamedKey::Space), false, false), Some((Key::Space, Mods::NONE)));
+        assert_eq!(key(Pressed::Char('o'), true, true), Some((Key::Char('o'), Mods::CTRL_SHIFT)));
+        assert_eq!(key(Pressed::Named(NamedKey::PageDown), false, false), Some((Key::PageDown, Mods::NONE)));
+        assert_eq!(key(Pressed::Named(NamedKey::F5), false, false), Some((Key::Other, Mods::NONE)));
+        assert_eq!(key(Pressed::Named(NamedKey::F2), false, false), Some((Key::F2, Mods::NONE)));
     }
 
     #[test]

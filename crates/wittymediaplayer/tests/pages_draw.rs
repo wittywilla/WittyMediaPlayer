@@ -266,34 +266,12 @@ fn the_cd_page_draws_from_a_synthetic_cd() {
             "the CD page offers {op}"
         );
     }
-    // A track being copied carries `progress`, which the client's debug builds refuse to draw for a Track (the
-    // catalogue gives Track no progress colours), so it is not drawn here.
-    // Busy, and from a file's rip with no drive.
-    let busy = CD {
-        busy: true,
-        percent: 30,
-        status: "Copying".into(),
-        report: "Done".into(),
-        ..cd.clone()
-    };
-    draw(
-        "cd busy",
-        &request(
-            pages::PAGE_CD,
-            State {
-                cd: Some(busy),
-                ..base()
-            },
-        ),
-    );
-    draw(
-        "cd image",
-        &request(
-            pages::PAGE_CD,
-            State {
-                cd: Some(CD { drive: false, ..cd }),
-                ..base()
-            },
-        ),
-    );
+    // Busy, with a track being copied (it carries `progress`) and one done, and from a file's rip with no drive.
+    let mut busy = CD { busy: true, percent: 30, status: "Copying".into(), report: "Done".into(), ..cd.clone() };
+    busy.tracks[0].percent = 40;
+    busy.tracks[0].result = "40%".into();
+    busy.tracks[1].result = "Done, checked".into();
+    busy.tracks[1].playing = true;
+    draw("cd busy", &request(pages::PAGE_CD, State { cd: Some(busy), ..base() }));
+    draw("cd image", &request(pages::PAGE_CD, State { cd: Some(CD { drive: false, ..cd }), ..base() }));
 }

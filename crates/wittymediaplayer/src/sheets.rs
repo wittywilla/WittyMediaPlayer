@@ -66,7 +66,22 @@ pub enum Dialog {
         matches: Vec<Value>,
     },
     Image(ImageDialog),
+    /// The notice about flashing light, before any visuals first start; then where they show.
+    Flashing(Visuals),
 }
+
+/// Where visuals show: over the whole window, or on the CD screen under its page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Visuals {
+    Window,
+    CdScreen,
+}
+
+/// The notice about flashing light.
+pub const FLASHING_TITLE: &str = "Before the visuals start";
+pub const FLASHING_BODY: &str = "The visuals are moving light that follows the music, and they can flash. Flashing light can harm \
+     people with photosensitive epilepsy. A flash limiter keeps every picture under the limits of WCAG 2.3.1, and calm mode makes them \
+     slower and softer. This is asked once.";
 
 fn size_text(bytes: f64) -> String {
     if bytes >= 1024.0 * 1024.0 * 1024.0 {
@@ -171,6 +186,10 @@ impl Player {
                     },
                 );
             }
+            Dialog::Flashing(_) => {
+                let buttons = [SheetButton { label: "Not now", name: SHEET_CANCEL, primary: false, enabled: true }, SheetButton { label: "Turn on", name: SHEET_OK, primary: true, enabled: true }];
+                chrome::sheet(ui, scene, &Sheet { title: FLASHING_TITLE, body: FLASHING_BODY, buttons: &buttons, ..Sheet::default() });
+            }
             Dialog::Image(d) => {
                 let choices: Vec<(String, bool)> = d
                     .sources
@@ -235,9 +254,13 @@ impl Player {
     }
 
     pub(crate) fn dialog_accept(&mut self) {
-        let Some(Dialog::Text { value, then, .. }) = &self.dialog else {
-            return;
-        };
+        if let Some(Dialog::Flashing(then)) = self.dialog {
+            self.dialog = None;
+            self.settings.set_flashing_notice_seen();
+            self.save();
+            return self.visuals_start(then);
+        }
+        let Some(Dialog::Text { value, then, .. }) = &self.dialog else { return };
         let (value, then) = (value.clone(), *then);
         match self.cd_text(then, &value) {
             Ok(()) => self.dialog = None,
