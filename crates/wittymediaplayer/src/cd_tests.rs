@@ -2162,8 +2162,11 @@ fn a_tracks_tick_box_ticks_it_and_f2_there_renames_it() {
         })
         .unwrap_or_else(|| panic!("track 2's tick box: {:?}", names(&scene)));
     let before = w.player.cd_sheet().unwrap().rows[1].checked;
-    w.player
-        .act(tick.action.clone().unwrap(), &mut witty_shell::Ask::default());
+    witty_shell::App::act(
+        &mut w.player,
+        tick.action.clone().unwrap(),
+        &mut witty_shell::Ask::default(),
+    );
     assert_ne!(w.player.cd_sheet().unwrap().rows[1].checked, before);
     assert_eq!(
         crate::cd::focus_of(&scene, tick.id),
