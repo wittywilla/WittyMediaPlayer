@@ -686,8 +686,16 @@ fn the_visualizer_is_for_music_and_v_toggles_it() {
     assert_eq!(w.player.screen(), Screen::Pages);
     w.play(30.0);
     assert!(w.player.playback().is_audio_only());
+    // The first time, the notice about flashing light comes first; Not now leaves everything as it was.
     assert!(w.key(Key::Char('v')));
+    assert!(w.player.dialog_is_open());
+    w.press("Not now");
+    assert!(!w.player.dialog_is_open());
+    assert_eq!(w.player.screen(), Screen::Playing);
+    assert!(w.key(Key::Char('v')));
+    w.press("Turn on");
     assert_eq!(w.player.screen(), Screen::Visualizer);
+    assert!(w.player.settings.flashing_notice_seen(), "it is asked once");
     // Its pictures come, and its own keys change the effect while it has the keyboard.
     assert!(w.settle(5000, |p| p.alarm().is_some()));
     assert!(w.key(Key::Right), "the arrows are the visualizer's here");
@@ -1060,6 +1068,7 @@ fn key_events_give_the_right_actions() {
     assert!(w.player.is_fullscreen());
     assert!(w.event(typed('f', false)));
     assert!(!w.player.is_fullscreen());
+    w.player.settings.set_flashing_notice_seen();
     assert!(w.event(typed('v', false)));
     assert_eq!(w.player.screen(), Screen::Visualizer);
     assert!(w.event(typed('v', false)));
@@ -1273,7 +1282,9 @@ fn cd_screen_copies() {
     );
     // A WAV is the disc's own samples after a header.
     let wav = std::fs::read(out.path().join("02 Song 2.wav")).unwrap();
-    assert_eq!(&wav[44..], &pcm[150 * 2352..]);
+    // The samples follow the `data` chunk, whatever chunks of tags come before it.
+    let data = wav.windows(4).position(|w| w == b"data").expect("a data chunk") + 8;
+    assert_eq!(&wav[data..], &pcm[150 * 2352..]);
 }
 
 // Was: tests/tst_core.cpp:cdScreenKeysAndNames
