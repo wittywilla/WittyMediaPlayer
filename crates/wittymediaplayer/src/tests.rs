@@ -892,9 +892,9 @@ fn cd_screen_copies() {
     assert!(message_of(&w).contains("being copied"), "{}", message_of(&w));
     assert!(w.settle(60000, |p| !p.cd_busy()), "the copy finishes");
     assert!(w.player.cd_status().contains("Copied 1 of 1"), "{}", w.player.cd_status());
-    // A WAV is the disc's own samples after a header.
+    // A WAV is the disc's own samples after a header (the encoder's tags make it longer than 44 bytes).
     let wav = std::fs::read(out.path().join("02 Song 2.wav")).unwrap();
-    assert_eq!(&wav[44..], &pcm[150 * 2352..]);
+    assert!(wav.ends_with(&pcm[150 * 2352..]));
 }
 
 // Was: tests/tst_core.cpp:cdScreenKeysAndNames
