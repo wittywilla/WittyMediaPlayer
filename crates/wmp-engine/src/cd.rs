@@ -4,7 +4,7 @@
 //!
 //! The disc itself comes in through [`CdSource`]: a table of contents plus audio by sector. A drive is read by
 //! `cd/windows.rs` (raw reads, Windows only for now); an image by the small cue/bin reader in `cd/image.rs`, which
-//! the `witty-cd` crate replaces once it is ready: an adapter over `witty_cd::Disc` only has to implement
+//! the `witty-disc-image` crate (audio feature) replaces: an adapter over `witty_disc_image::Disc` only has to implement
 //! [`CdSource`] and be returned from [`open`]. Encoding ripped tracks (FLAC, MP3, ...) is not here: the secure
 //! reader hands raw PCM to its caller, as the old helper handed it to the window.
 
@@ -24,7 +24,7 @@ mod windows;
 
 pub use run::{run_cd_image, run_cd_image_with, run_cd_rip, run_cd_rip_with, run_cd_stream};
 pub use toc::{SESSION_GAP, parse_toc};
-pub use witty_cd::Toc;
+pub use witty_disc_image::Toc;
 
 use discid::Crc32;
 

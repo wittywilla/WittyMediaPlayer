@@ -1,4 +1,4 @@
-//! The CRC-32 (IEEE) of delivered samples, for comparing copies. Disc IDs come from `witty_cd::Toc`.
+//! The CRC-32 (IEEE) of delivered samples, for comparing copies. Disc IDs come from `witty_disc_image::Toc`.
 
 /// The CRC-32 (IEEE) of a stretch of samples, for comparing copies.
 #[derive(Debug, Clone)]

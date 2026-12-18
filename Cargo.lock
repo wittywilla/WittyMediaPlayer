@@ -5254,7 +5254,7 @@ dependencies = [
 [[package]]
 name = "witty-bluray"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyBluray?rev=700d10a9fb06b7319c1dfe9661476d42281dd66f#700d10a9fb06b7319c1dfe9661476d42281dd66f"
+source = "git+https://github.com/wittywilla/WittyBluray?rev=ca693c4ccada1474632701af2ab6831613e01fcc#ca693c4ccada1474632701af2ab6831613e01fcc"
 dependencies = [
  "libc",
  "miniz_oxide 0.9.1",
@@ -5269,20 +5269,9 @@ dependencies = [
 ]
 
 [[package]]
-name = "witty-cd"
-version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyCD?rev=7e013448fa004aa16c2a826a75b10057444fc176#7e013448fa004aa16c2a826a75b10057444fc176"
-dependencies = [
- "base64 0.22.1",
- "miniz_oxide 0.8.9",
- "serde",
- "sha1",
-]
-
-[[package]]
 name = "witty-disc-check"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=4e02d93#4e02d936a0b221f7ecbe355bcfa6311aba3c9399"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5293,15 +5282,26 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=4e02d93#4e02d936a0b221f7ecbe355bcfa6311aba3c9399"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "witty-isofs",
 ]
 
 [[package]]
+name = "witty-disc-image"
+version = "0.5.0"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
+dependencies = [
+ "base64 0.22.1",
+ "miniz_oxide 0.8.9",
+ "serde",
+ "sha1",
+]
+
+[[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=4e02d93#4e02d936a0b221f7ecbe355bcfa6311aba3c9399"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "serde",
  "serde_json",
@@ -5312,7 +5312,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=04ad0bb3ac9e8b0e633bb8e3f504ad9476ed756a#04ad0bb3ac9e8b0e633bb8e3f504ad9476ed756a"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=12b0974fcf76cf5f429f830906694c3f31855263#12b0974fcf76cf5f429f830906694c3f31855263"
 dependencies = [
  "png",
  "serde",
@@ -5327,7 +5327,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=4e02d93#4e02d936a0b221f7ecbe355bcfa6311aba3c9399"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5336,7 +5336,7 @@ dependencies = [
 [[package]]
 name = "witty-page"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0#fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "log",
  "self_cell",
@@ -5348,7 +5348,7 @@ dependencies = [
 [[package]]
 name = "witty-paint"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0#fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "log",
  "parley",
@@ -5365,12 +5365,12 @@ dependencies = [
 [[package]]
 name = "witty-scene"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0#fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 
 [[package]]
 name = "witty-screens"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 dependencies = [
  "jiff",
  "regex-lite",
@@ -5383,12 +5383,12 @@ dependencies = [
 [[package]]
 name = "witty-screens-assets"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=449fadc#449fadcaf909d36bec5025662143509c15c62d97"
+source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
 
 [[package]]
 name = "witty-shell"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0#fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "accesskit",
  "accesskit_android",
@@ -5415,7 +5415,7 @@ dependencies = [
 [[package]]
 name = "witty-text"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0#fafe195b714ecef78ba7c8c0f9364a55ffa2e2f0"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "fontique",
  "parley",
@@ -5477,8 +5477,8 @@ dependencies = [
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
  "witty-bluray",
- "witty-cd",
  "witty-disc-fs",
+ "witty-disc-image",
  "witty-disc-session",
  "witty-dvd",
  "witty-screens",

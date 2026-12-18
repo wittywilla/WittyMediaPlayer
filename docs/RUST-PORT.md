@@ -25,7 +25,7 @@ Each was made without waiting, as the owner asks; each can change.
    `witty-page`), pinned by commit. *Why:* the player then looks and behaves like the client on every platform, and
    its SDUI pages are laid out by the same WittyScreens code as the client's. Qt goes.
 2. **No helper process** (refines the shared plan's decision 4). The built-in disc engines (`witty-dvd`,
-   `witty-bluray`, `witty-cd`, on WittyDisc's `witty-isofs` and `witty-disc-session`) are linked in. Every disc call
+   `witty-bluray`, on WittyDisc's `witty-isofs` and `witty-disc-session`, with CD images through WittyDisc's `witty-disc-image` and its audio feature) are linked in. Every disc call
    runs on a worker thread under `catch_unwind` with a time limit (`wmp_engine::guard`). A panic or a call that hangs
    is reported as "This disc may be damaged" and the window keeps going, which is what MPL-089 asked of the helper.
    *Why:* the Go helper existed because Go couldn't be linked into a Qt app; Rust engines are memory-safe, and one

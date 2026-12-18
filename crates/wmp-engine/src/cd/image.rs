@@ -1,11 +1,11 @@
-//! CD images (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, `.iso`, `.img`, `.bin`): a thin adapter over `witty_cd::Disc`,
+//! CD images (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, `.iso`, `.img`, `.bin`): a thin adapter over `witty_disc_image::Disc`,
 //! which knows every form they come in.
 
 use std::path::Path;
 use std::sync::Arc;
 
-use witty_cd::Disc;
-use witty_cd::fs::StdFs;
+use witty_disc_image::Disc;
+use witty_disc_image::fs::StdFs;
 
 use super::{CdError, CdSource, Info, ReadResult, SECTOR_BYTES, Track, info_of_toc};
 
@@ -15,7 +15,7 @@ struct ImageSource {
 }
 
 pub(super) fn open_image(path: &Path) -> Result<Box<dyn CdSource>, CdError> {
-    let disc = Disc::open(Arc::new(StdFs), path).map_err(|e| CdError::Other(e.to_string()))?;
+    let disc = Disc::open_audio(Arc::new(StdFs), path).map_err(|e| CdError::Other(e.to_string()))?;
     let mut info = Info::new();
     info.path = path.to_string_lossy().into_owned();
     info.title = disc.text.title.clone();
@@ -62,7 +62,7 @@ impl CdSource for ImageSource {
         for (i, s) in body.chunks_mut(SECTOR_BYTES).enumerate() {
             let at = lba + i as i64;
             // The engine refuses sectors off the disc; offset correction can reach for them.
-            if !(0..witty_cd::MAX_SECTORS).contains(&at) {
+            if !(0..witty_disc_image::MAX_SECTORS).contains(&at) {
                 s.fill(0);
             } else if let Err(e) = self.disc.read_sectors(at, s) {
                 return ReadResult::failed(done - rest.len() + i * SECTOR_BYTES, e.into());

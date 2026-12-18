@@ -27,8 +27,8 @@ png = "0.18"
 [dev-dependencies]
 tempfile.workspace = true
 wmp-engine = { workspace = true, features = ["testing"] }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "04ad0bb3ac9e8b0e633bb8e3f504ad9476ed756a", features = ["testkit"] }
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "700d10a9fb06b7319c1dfe9661476d42281dd66f", features = ["synth"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "12b0974fcf76cf5f429f830906694c3f31855263", features = ["testkit"] }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "ca693c4ccada1474632701af2ab6831613e01fcc", features = ["synth"] }
 
 [lints]
 workspace = true
