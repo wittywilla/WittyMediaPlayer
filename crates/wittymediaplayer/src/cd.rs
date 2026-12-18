@@ -72,6 +72,11 @@ impl CdScreen {
         self.ripper.running() || self.image.is_some()
     }
 
+    /// The drive is reading for a copy or an image, so it can't also play.
+    fn drive_in_use(&self) -> bool {
+        drive_in_use(self.busy(), self.sheet.info.drive)
+    }
+
     fn row_of(&self, number: i32) -> Option<usize> {
         self.sheet
             .info
@@ -663,7 +668,7 @@ impl Player {
         if index >= cd.sheet.info.tracks.len() {
             return;
         }
-        if cd.ripper.running() && cd.sheet.info.drive {
+        if cd.drive_in_use() {
             return self.cd_say(say::DRIVE_BUSY);
         }
         cd.current = index;
@@ -885,14 +890,7 @@ impl Player {
                 cd.report = report_path.is_some();
                 cd.show_overall = false;
                 let good = cd.results.iter().filter(|r| r.ok).count();
-                for row in cd.rows.iter_mut().filter(|r| r.percent.is_some()) {
-                    row.percent = None;
-                    row.result = if stopped {
-                        "Stopped".into()
-                    } else {
-                        String::new()
-                    };
-                }
+                finish_rows(&mut cd.rows, stopped);
                 let words = if stopped {
                     say::stopped(good, cd.rip_total)
                 } else if !message.is_empty() {
@@ -1130,9 +1128,43 @@ impl Player {
     }
 }
 
+/// Whether a drive is too busy to play: copying and making an image both read it. An image file can do both.
+fn drive_in_use(busy: bool, drive: bool) -> bool {
+    busy && drive
+}
+
+/// The rows when a copy ends: the one copying, and those still waiting, say it stopped; nothing is left "Waiting".
+fn finish_rows(rows: &mut [Row], stopped: bool) {
+    for row in rows.iter_mut().filter(|r| r.percent.is_some() || r.result == "Waiting") {
+        row.percent = None;
+        row.result = if stopped { "Stopped".into() } else { String::new() };
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    // 0.9 left the tracks still queued saying "Waiting" after a stopped copy.
+    #[test]
+    fn a_stopped_copy_leaves_nothing_waiting() {
+        let row = |percent: Option<i64>, result: &str| Row { percent, result: result.into() };
+        let mut rows = vec![row(None, "Done, checked"), row(Some(40), "40%"), row(None, "Waiting"), row(None, "")];
+        finish_rows(&mut rows, true);
+        let results: Vec<_> = rows.iter().map(|r| (r.percent, r.result.as_str())).collect();
+        assert_eq!(results, [(None, "Done, checked"), (None, "Stopped"), (None, "Stopped"), (None, "")]);
+        let mut rows = vec![row(None, "Waiting")];
+        finish_rows(&mut rows, false);
+        assert_eq!(rows[0].result, "");
+    }
+
+    // 0.9 let a drive play while it made an image of the disc.
+    #[test]
+    fn a_drive_making_an_image_or_a_copy_doesnt_play() {
+        assert!(drive_in_use(true, true));
+        assert!(!drive_in_use(true, false), "an image file plays while it's copied");
+        assert!(!drive_in_use(false, true));
+    }
 
     #[test]
     fn base64_is_read() {
