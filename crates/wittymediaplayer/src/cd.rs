@@ -14,7 +14,12 @@ use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use wmp_core::cd::{CdInfo, CdSheet, RipJob as NamedJob, say};
+use witty_paint::Pictures;
+use witty_scene::{Action, NodeId, Role, Scene};
+use wmp_core::keys::Focus;
+use witty_text::Text;
+use wmp_core::cd::{CdInfo, CdSheet, NowPlaying, RipJob as NamedJob, now_playing, say, within_track};
+use wmp_core::menus::{ControlBarModel, ControlId};
 use wmp_core::rip::{RipOptions, rip_format, rip_formats, rip_relative_path};
 use wmp_engine::cd as disc_cd;
 use wmp_engine::pages::{self, CD, CDTrack};
@@ -23,8 +28,10 @@ use wmp_media::{
 };
 
 use crate::app::{Player, Screen};
+use crate::chrome::{self, BarView, Ui};
+use crate::iconpic;
 use crate::sheets::{Dialog, TextFor};
-use crate::work::{Done, Lines, run_updater};
+use crate::work::{Done, Lines, run_updater_until};
 
 /// How long the updater gets to look a disc up.
 const LOOKUP_LIMIT: Duration = Duration::from_secs(60);
@@ -63,6 +70,16 @@ pub struct CdScreen {
     pub looking: bool,
     /// The cover a lookup found, for the copies' tags.
     pub cover: Vec<u8>,
+    /// The cover's name among the window's pictures, once it has been made into one.
+    pub cover_url: Option<String>,
+    /// The readout counts down what is left of the track.
+    pub left: bool,
+    /// The visuals show on the screen, under the page.
+    pub visuals: bool,
+    /// Set when the disc closes: ends its lookups and cover fetches.
+    asking: Arc<AtomicBool>,
+    /// Set by the stream when the disc is taken out of its drive.
+    gone: Arc<AtomicBool>,
     /// Which CD this is, so a late answer for an earlier one is ignored.
     pub generation: u64,
 }
@@ -121,6 +138,8 @@ struct DiscPcm {
     src: Box<dyn disc_cd::CdSource>,
     layout: disc_cd::Layout,
     size: u64,
+    /// Set when the disc is taken out of its drive while it plays.
+    gone: Arc<AtomicBool>,
 }
 
 /// The offset of the first sample, after the WAV header the engine's stream form starts with.
@@ -135,18 +154,22 @@ impl CdPcmSource for DiscPcm {
         if pos >= self.size {
             return Ok(0);
         }
-        disc_cd::read_stream(self.src.as_mut(), self.layout, buf, pos as i64 + HEADER)
-            .map_err(|e| io::Error::other(e.to_string()))
+        disc_cd::read_stream(self.src.as_mut(), self.layout, buf, pos as i64 + HEADER).map_err(|e| {
+            if e == disc_cd::CdError::DiscGone {
+                self.gone.store(true, Ordering::Release);
+            }
+            io::Error::other(sentence(&e))
+        })
     }
 }
 
 /// Opens the disc for playing: what `MediaSource::Cd` calls on the player's thread.
-fn pcm_opener(path: String) -> wmp_media::player::CdOpener {
+fn pcm_opener(path: String, gone: Arc<AtomicBool>) -> wmp_media::player::CdOpener {
     Box::new(move || {
         let src = disc_cd::open(&path).map_err(|e| sentence(&e))?;
         let layout = disc_cd::stream_layout(src.info());
         let size = (layout.last - layout.first).max(0) as u64 * disc_cd::SECTOR_BYTES as u64;
-        Ok(Box::new(DiscPcm { src, layout, size }) as Box<dyn CdPcmSource>)
+        Ok(Box::new(DiscPcm { src, layout, size, gone }) as Box<dyn CdPcmSource>)
     })
 }
 
@@ -362,6 +385,11 @@ impl Player {
         let opts = RipOptions::from_settings(&self.settings.cd, &music_folder());
         let rows = vec![Row::default(); info.tracks.len()];
         self.cd_generation += 1;
+        // An image is opened again from the recent list; a drive is in the drive list already.
+        if !info.drive {
+            self.settings.remember_recent(&info.path);
+            self.save();
+        }
         self.cd = Some(CdScreen {
             sheet: CdSheet::new(info),
             opts,
@@ -381,13 +409,23 @@ impl Player {
             image: None,
             looking: false,
             cover: Vec::new(),
+            cover_url: None,
+            left: false,
+            visuals: false,
+            asking: Arc::new(AtomicBool::new(false)),
+            gone: Arc::new(AtomicBool::new(false)),
             generation: self.cd_generation,
         });
         self.screen = Screen::Cd;
+        self.cd_focus = (wmp_core::keys::Focus::Picture, None);
         self.pages.home();
         self.pages.show(pages::PAGE_CD);
         self.set_window_title(&label);
         self.status(&status);
+        // Visuals that were on come back, once the notice about flashing has been read.
+        if self.settings.cd.visuals_on && self.settings.flashing_notice_seen() {
+            self.visuals_start(crate::sheets::Visuals::CdScreen);
+        }
     }
 
     /// A copy or an image is under way, so nothing else may open over it.
@@ -395,12 +433,21 @@ impl Player {
         self.cd.as_ref().is_some_and(CdScreen::busy)
     }
 
-    /// Ends the CD screen's work: what plays stops, and what was looked up is let go.
+    /// Ends the CD screen's work. Everything stops: what plays, a copy (its unfinished file is removed), an image, and a lookup or cover fetch.
     pub(crate) fn cd_close(&mut self) {
-        if self.cd.is_some() {
-            self.pb.stop();
+        let Some(cd) = self.cd.take() else { return };
+        self.pb.stop();
+        cd.asking.store(true, Ordering::Release);
+        if let Some(stop) = &cd.image {
+            // The image's thread removes what it had written.
+            stop.store(true, Ordering::Release);
         }
-        self.cd = None;
+        if self.screen != Screen::Visualizer {
+            self.viz_off();
+        }
+        self.pictures.retain(|u| !u.starts_with("cd:cover:"));
+        // The copier stops and waits for its thread as it goes, which removes the unfinished file.
+        drop(cd);
     }
 
     pub(crate) fn cd_say(&mut self, words: &str) {
@@ -660,6 +707,143 @@ impl Player {
         self.cd.as_ref().is_some_and(|c| c.streaming) && self.pb.playing()
     }
 
+    // ---------------------------------------------------------------- the now-playing strip and the bar
+
+    fn cd_bar(&self) -> Option<CdBar> {
+        let cd = self.cd.as_ref()?;
+        let index = cd.current;
+        let open = cd.streaming && self.pb.has_media;
+        let length = cd.sheet.info.tracks.get(index).map_or(0.0, |t| t.seconds());
+        let within = if open { within_track(&cd.sheet.info, index, self.pb.position()) } else { 0.0 };
+        let mut bar = ControlBarModel::new();
+        bar.set_cd_mode(true);
+        bar.set_has_media(open);
+        bar.set_seekable(open);
+        bar.set_playing(open && self.pb.playing());
+        bar.set_position(within, length);
+        bar.set_volume(self.pb.volume, self.pb.muted);
+        bar.set_visualizer(self.screen == Screen::Visualizer || self.cd_visuals_on());
+        Some(CdBar { now: now_playing(&cd.sheet, index, within, cd.left), bar, within, length, cover: cd.cover_url.clone() })
+    }
+
+    /// How much of the window's foot the CD screen keeps under its page: the bar, the strip, and its visuals.
+    pub(crate) fn cd_foot(&self) -> f32 {
+        chrome::CONTROLS_H + chrome::NOW_H + if self.cd_visuals_on() { chrome::VISUALS_H } else { 0.0 }
+    }
+
+    /// The strip and the control bar under the CD's page.
+    pub(crate) fn cd_chrome(&mut self, scene: &mut Scene, text: &mut Text) {
+        let Some(b) = self.cd_bar() else { return };
+        let theme = self.cd_theme();
+        let finish = self.look.finish();
+        let mut ui = Ui { theme: &theme, finish: &finish, text };
+        if self.cd_visuals_on() {
+            let style = self.viz.as_ref().map_or_else(String::new, |v| v.controls().current_name().to_string());
+            chrome::cd_visuals(&ui, scene, &style);
+        }
+        let look = wmp_core::cd::look_name(self.settings.cd.classic);
+        chrome::now_playing(&mut ui, scene, &b.now, b.cover.as_deref(), look);
+        let pictures = &mut self.pictures;
+        let view = BarView { model: &b.bar, position: b.within, duration: b.length, volume: self.pb.volume, muted: self.pb.muted, seek_name: say::SEEK };
+        chrome::control_bar(&mut ui, scene, &view, &mut |icon, colour| iconpic::ensure(pictures, icon, 48, colour));
+    }
+
+    /// A press on the bar under the CD's page.
+    pub(crate) fn cd_control(&mut self, id: ControlId) {
+        match id {
+            ControlId::PlayPause => self.cd_toggle_play(),
+            ControlId::Stop => self.cd_stop_playing(),
+            ControlId::Previous => self.cd_previous(),
+            ControlId::Next => self.cd_next(),
+            ControlId::Mute => self.toggle_mute(),
+            ControlId::Visualizer => self.toggle_visualizer(),
+            other => log::debug!("the CD screen's bar has no {other:?}"),
+        }
+        self.pages.changed();
+    }
+
+    /// The seek bar: a place in the track the screen is on, never another.
+    pub(crate) fn cd_seek_in_track(&mut self, fraction: f64) {
+        let Some(cd) = &mut self.cd else { return };
+        if !cd.streaming || !self.pb.has_media {
+            return;
+        }
+        let Some(t) = cd.sheet.info.tracks.get(cd.current) else { return };
+        let at = cd.sheet.info.start_of(cd.current) + t.seconds() * fraction.clamp(0.0, 1.0);
+        cd.seek_target = Some((at, 0));
+        self.pb.seek(at);
+        self.pages.changed();
+    }
+
+    /// A press on the readout: time gone, or time left.
+    pub(crate) fn cd_switch_time(&mut self) {
+        if let Some(cd) = &mut self.cd {
+            cd.left = !cd.left;
+        }
+        self.pages.changed();
+    }
+
+    // ---------------------------------------------------------------- the look
+
+    /// The CD screen's colours: its classic look's, or the app theme's.
+    pub(crate) fn cd_theme(&mut self) -> witty_scene::Theme {
+        self.cd_look().scene.clone()
+    }
+
+    /// The look the CD screen wears. The classic one is made once and kept while the theme's finish stays.
+    pub(crate) fn cd_look(&mut self) -> &crate::look::Look {
+        if !self.settings.cd.classic {
+            return &self.look;
+        }
+        if self.classic_look.as_ref().is_none_or(|l| l.flat != self.look.flat) {
+            self.classic_look = Some(self.look.classic());
+        }
+        self.classic_look.as_ref().unwrap_or(&self.look)
+    }
+
+    /// The Look choice: Classic, or the app's theme. It is kept for every disc.
+    pub(crate) fn cd_switch_look(&mut self) {
+        self.settings.cd.classic = !self.settings.cd.classic;
+        self.save();
+        self.pages.changed();
+    }
+
+    // ---------------------------------------------------------------- visuals
+
+    pub(crate) fn cd_visuals_on(&self) -> bool {
+        self.cd.as_ref().is_some_and(|c| c.visuals)
+    }
+
+    /// E: the visuals on the screen, under the page, or off again. They are remembered for the next disc.
+    pub(crate) fn cd_toggle_visuals(&mut self) {
+        if !self.cd_visuals_on() {
+            return self.ask_flashing(crate::sheets::Visuals::CdScreen);
+        }
+        if let Some(cd) = &mut self.cd {
+            cd.visuals = false;
+        }
+        if !self.viz_showing() {
+            self.viz_off();
+        }
+        self.settings.cd.visuals_on = false;
+        self.save();
+        self.pages.changed();
+    }
+
+    /// The visuals have started on the screen.
+    pub(crate) fn cd_visuals_shown(&mut self) {
+        let Some(cd) = &mut self.cd else { return };
+        cd.visuals = true;
+        self.settings.cd.visuals_on = true;
+        self.save();
+        self.pages.changed();
+    }
+
+    #[allow(dead_code)]
+    pub fn cd_now_playing(&self) -> Option<NowPlaying> {
+        self.cd_bar().map(|b| b.now)
+    }
+
     // ---------------------------------------------------------------- playing
 
     /// Plays a track of the disc: the stream opens at its start, or the open one moves there.
@@ -687,7 +871,7 @@ impl Player {
         } else {
             cd.streaming = true;
             let name = self.title.clone();
-            self.pb.open_cd(pcm_opener(path), &name, at);
+            self.pb.open_cd(pcm_opener(path, cd.gone.clone()), &name, at);
         }
         self.cd_say(&words);
         self.start_tick();
@@ -773,6 +957,27 @@ impl Player {
             }
         }
         false
+    }
+
+    /// The disc was taken out of its drive while it played: the screen closes and says so. True when that is what
+    /// happened.
+    pub(crate) fn cd_disc_gone(&mut self) -> bool {
+        if !self.cd.as_ref().is_some_and(|c| c.streaming && c.gone.load(Ordering::Acquire)) {
+            return false;
+        }
+        self.cd_stop_playing();
+        self.status("");
+        self.go_home();
+        self.show_message("", wmp_core::menus::say::DISC_TAKEN_OUT);
+        true
+    }
+
+    /// Says that the disc was taken out (a test's way in: no drive can be emptied in a test).
+    #[allow(dead_code)]
+    pub fn cd_take_disc_out(&mut self) {
+        if let Some(cd) = &self.cd {
+            cd.gone.store(true, Ordering::Release);
+        }
     }
 
     /// The disc played to its end.
@@ -1020,19 +1225,9 @@ impl Player {
         };
         cd.looking = true;
         let info = &cd.sheet.info;
-        let args = [
-            "--cd-lookup".to_string(),
-            info.disc_id.clone(),
-            info.toc.clone(),
-            info.tracks.len().to_string(),
-        ];
-        let (work, generation) = (self.work.clone(), cd.generation);
-        std::thread::spawn(move || {
-            work.post(Done::Lookup(
-                generation,
-                run_updater(&updater, &args, LOOKUP_LIMIT),
-            ))
-        });
+        let args = ["--cd-lookup".to_string(), info.disc_id.clone(), info.toc.clone(), info.tracks.len().to_string()];
+        let (work, generation, stop) = (self.work.clone(), cd.generation, cd.asking.clone());
+        std::thread::spawn(move || work.post(Done::Lookup(generation, run_updater_until(&updater, &args, LOOKUP_LIMIT, &stop))));
         self.cd_say(say::LOOKING_UP);
     }
 
@@ -1091,18 +1286,12 @@ impl Player {
         cd.sheet.apply_match(found);
         cd.lookup_note = "Names from MusicBrainz.".into();
         let release = cd.sheet.cover_release.clone();
-        let generation = cd.generation;
+        let (generation, stop) = (cd.generation, cd.asking.clone());
         if let (Some(release), Some(updater)) = (release, self.updater.clone()) {
             let work = self.work.clone();
             std::thread::spawn(move || {
-                let answer =
-                    run_updater(&updater, &["--cd-cover".to_string(), release], LOOKUP_LIMIT)
-                        .and_then(|v| {
-                            v["cover"]
-                                .as_str()
-                                .and_then(from_base64)
-                                .ok_or_else(|| "There was no cover.".to_string())
-                        });
+                let answer = run_updater_until(&updater, &["--cd-cover".to_string(), release], LOOKUP_LIMIT, &stop)
+                    .and_then(|v| v["cover"].as_str().and_then(from_base64).ok_or_else(|| "There was no cover.".to_string()));
                 work.post(Done::Cover(generation, answer));
             });
         }
@@ -1114,8 +1303,12 @@ impl Player {
         // Only a picture is kept: anything else changes nothing.
         if cd.generation == generation
             && let Ok(bytes) = answer
-            && (bytes.starts_with(&[0xff, 0xd8]) || bytes.starts_with(b"\x89PNG"))
+            && let Some(picture) = cover_picture(&bytes)
         {
+            let url = format!("cd:cover:{generation}");
+            self.pictures.retain(|u| !u.starts_with("cd:cover:"));
+            self.pictures.insert(url.clone(), picture);
+            cd.cover_url = Some(url);
             cd.cover = bytes;
             cd.lookup_note = "Names and cover from MusicBrainz.".into();
             self.pages.changed();
@@ -1125,6 +1318,40 @@ impl Player {
     #[allow(dead_code)]
     pub fn cd_cover_len(&self) -> usize {
         self.cd.as_ref().map_or(0, |c| c.cover.len())
+    }
+}
+
+/// The cover drawn on the CD screen: a JPEG or a PNG, no larger than it is shown (twice over, for sharp screens).
+/// `None` for what isn't a picture, which then changes nothing.
+fn cover_picture(bytes: &[u8]) -> Option<Arc<witty_paint::Pixmap>> {
+    const SIDE: u32 = 2 * chrome::NOW_H as u32;
+    let (w, h, rgba) = if bytes.starts_with(b"\x89PNG") { crate::disc::decode_png(bytes)? } else { wmp_media::picture::jpeg_rgba(bytes, SIDE)? };
+    Pictures::from_rgba(w, h, &rgba)
+}
+
+/// What the CD screen's strip and bar show.
+struct CdBar {
+    now: NowPlaying,
+    bar: ControlBarModel,
+    within: f64,
+    length: f64,
+    cover: Option<String>,
+}
+
+/// What a key on the CD screen should take the focused node for: the page (its tracks, and the track's number when it
+/// is on one), a slider of the bar, one of its buttons, or something else, where the screen's own keys work.
+pub(crate) fn focus_of(scene: &Scene, id: NodeId) -> (Focus, Option<String>) {
+    let Some(node) = scene.nodes.iter().find(|n| n.id == id) else { return (Focus::Picture, None) };
+    if node.access.as_ref().is_some_and(|a| a.role == Role::Slider) {
+        return (Focus::Slider, None);
+    }
+    match &node.action {
+        Some(Action::Command { op, item }) if op == "app.cd.play" => (Focus::TrackList, Some(item.clone())),
+        Some(Action::Command { op, .. }) if op.starts_with("app.") => (Focus::TrackList, None),
+        Some(Action::Navigate(_) | Action::Back | Action::Frame(_)) => (Focus::TrackList, None),
+        Some(Action::Command { op, .. }) if op == "control" => (Focus::Button, None),
+        Some(Action::App(chrome::APP_CD_LCD | chrome::APP_CD_LOOK)) => (Focus::Button, None),
+        _ => (Focus::Picture, None),
     }
 }
 
