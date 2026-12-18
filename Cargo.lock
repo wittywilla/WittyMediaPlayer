@@ -5434,7 +5434,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "winresource",
  "witty-bluray",
  "witty-dvd",
  "witty-page",
@@ -5447,6 +5446,7 @@ dependencies = [
  "wmp-engine",
  "wmp-media",
  "wmp-visual",
+ "wmp-winres",
 ]
 
 [[package]]
@@ -5509,7 +5509,7 @@ dependencies = [
  "tempfile",
  "windows-sys 0.101.0",
  "winreg 0.56.0",
- "winresource",
+ "wmp-winres",
 ]
 
 [[package]]
@@ -5523,6 +5523,7 @@ dependencies = [
  "thiserror 2.0.21",
  "ureq",
  "wmp-engine",
+ "wmp-winres",
 ]
 
 [[package]]
@@ -5537,6 +5538,13 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "wgpu",
+]
+
+[[package]]
+name = "wmp-winres"
+version = "0.10.0-alpha"
+dependencies = [
+ "winresource",
 ]
 
 [[package]]

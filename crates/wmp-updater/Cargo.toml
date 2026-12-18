@@ -6,6 +6,9 @@ rust-version.workspace = true
 license.workspace = true
 publish = false
 
+[build-dependencies]
+wmp-winres.workspace = true
+
 [[bin]]
 name = "wittymediaplayer-updater"
 path = "src/main.rs"

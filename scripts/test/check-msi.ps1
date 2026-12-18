@@ -142,11 +142,7 @@ if (-not $root) {
   foreach ($exe in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "bin\wittymediaplayer-updater.exe") {
     $v = (Get-Item -LiteralPath (Join-Path $dir $exe)).VersionInfo
     Write-Host ("{0,-36} description=[{1}] product=[{2}] version=[{3}] file=[{4}] original=[{5}] copyright=[{6}]" -f $exe, $v.FileDescription, $v.ProductName, $v.ProductVersion, $v.FileVersion, $v.OriginalFilename, $v.LegalCopyright)
-    # The window and the uninstaller carry a full version resource. The updater has no window, so it only needs a version.
-    if ($exe -like "bin\*") {
-      if (-not $v.ProductVersion -or -not $v.ProductVersion.StartsWith($Version)) { Fail "$exe's version is wrong" }
-      continue
-    }
+    # Every program carries the same full set of details (crates/wmp-winres).
     if (-not $v.FileDescription -or $v.ProductName -ne "WittyMediaPlayer" -or -not $v.ProductVersion.StartsWith($Version) -or $v.OriginalFilename -ne (Split-Path $exe -Leaf)) { Fail "$exe's details are wrong" }
     Add-Type -AssemblyName System.Drawing
     $icon = [System.Drawing.Icon]::ExtractAssociatedIcon((Join-Path $dir $exe))
