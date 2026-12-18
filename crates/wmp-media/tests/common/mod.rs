@@ -212,6 +212,52 @@ pub fn make_clip(path: &Path, seconds: u32) {
     out.write_trailer().unwrap();
 }
 
+/// Colour bars as an MPEG transport stream (what a Blu-ray title is made of), `seconds` long.
+pub fn make_ts(path: &Path, seconds: u32) {
+    init();
+    let mut out = format::output_as(path, "mpegts").expect("output");
+    let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
+    let vcodec = encoder::find(codec::Id::MPEG2VIDEO).expect("mpeg2 encoder");
+    let mut venc = codec::context::Context::new_with_codec(vcodec).encoder().video().unwrap();
+    venc.set_width(WIDTH);
+    venc.set_height(HEIGHT);
+    venc.set_format(Pixel::YUV420P);
+    venc.set_time_base(Rational(1, 25));
+    venc.set_frame_rate(Some(Rational(25, 1)));
+    venc.set_bit_rate(400_000);
+    venc.set_gop(12);
+    if global {
+        venc.set_flags(codec::Flags::GLOBAL_HEADER);
+    }
+    let mut venc = venc.open_as(vcodec).expect("open mpeg2");
+    let vidx = {
+        let mut st = out.add_stream(vcodec).unwrap();
+        st.set_parameters(&venc);
+        st.index()
+    };
+    out.write_header().expect("header");
+    let tb = out.stream(vidx).unwrap().time_base();
+    let mut packet = codec::packet::Packet::empty();
+    let mut vf = frame::Video::new(Pixel::YUV420P, WIDTH, HEIGHT);
+    for n in 0..seconds * 25 {
+        bars(&mut vf, n);
+        vf.set_pts(Some(i64::from(n)));
+        venc.send_frame(&vf).unwrap();
+        while venc.receive_packet(&mut packet).is_ok() {
+            packet.set_stream(vidx);
+            packet.rescale_ts(Rational(1, 25), tb);
+            packet.write_interleaved(&mut out).unwrap();
+        }
+    }
+    venc.send_eof().unwrap();
+    while venc.receive_packet(&mut packet).is_ok() {
+        packet.set_stream(vidx);
+        packet.rescale_ts(Rational(1, 25), tb);
+        packet.write_interleaved(&mut out).unwrap();
+    }
+    out.write_trailer().unwrap();
+}
+
 /// What a file's audio decodes to: 16-bit stereo at 44.1 kHz.
 pub fn decode_pcm(path: &Path) -> Vec<u8> {
     init();

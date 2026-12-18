@@ -28,6 +28,8 @@ use wmp_engine::pages;
 use crate::app::{Player, Screen};
 use crate::bdj::Feed;
 use crate::chrome::{self, SubLook, Ui};
+use crate::playback::DiscStream;
+use wmp_media::vlc;
 use crate::thumbs;
 
 /// How much of an outside subtitle track is asked for at a time, in seconds.
@@ -625,8 +627,33 @@ impl Player {
         d.lost = Some(lost);
         d.bad = Some(bad);
         let name = if media.container == "mpegts" { "title.m2ts" } else { "title.vob" };
-        self.pb.open_stream(Box::new(reader), name, &label, media.start_sec.max(0.0));
+        // When VLC is the viewer's choice, it plays the disc's bytes as it plays a file (never its own disc modules).
+        let vlc = self.disc_wants_vlc().then(|| DiscStream {
+            container: media.container.clone(),
+            start_offset: media.start_offset.max(0) as u64,
+            segments: media
+                .segments
+                .iter()
+                .map(|g| vlc::Segment { bytes: g.bytes, start_sec: g.start_sec, duration_sec: g.duration, base_pts: g.base_pts })
+                .collect(),
+        });
+        self.pb.open_stream(Box::new(reader), name, &label, media.start_sec.max(0.0), vlc);
         self.start_tick();
+    }
+
+    /// Whether the disc plays through VLC: the viewer chose it and its libraries load.
+    fn disc_wants_vlc(&mut self) -> bool {
+        if !self.settings.use_vlc {
+            return false;
+        }
+        if !self.pb.vlc_ready() {
+            let folder = self.settings.vlc_folder.clone();
+            if let Err(why) = self.pb.enable_vlc(&folder) {
+                log::info!("VLC is not used for this disc: {why}");
+                return false;
+            }
+        }
+        true
     }
 
     /// The status line, the chapters on the bar and the menus follow the disc.
@@ -655,6 +682,13 @@ impl Player {
             self.pb.select_subtitle(-1, false);
             return;
         };
+        if self.pb.through_vlc {
+            // VLC names a stream by the id the container gives it.
+            let container = d.media.as_ref().map_or("mpeg", |m| m.container.as_str());
+            let id = vlc::disc_stream_id(container, track.id as i32);
+            self.pb.select_subtitle(id, false);
+            return;
+        }
         let mut ids: Vec<i64> = t.subtitles.iter().filter(|s| !s.external).map(|s| s.id).collect();
         ids.sort_unstable();
         let at = ids.iter().position(|i| *i == track.id).unwrap_or(0);
@@ -670,6 +704,12 @@ impl Player {
         let Some(d) = self.disc.as_ref() else { return };
         let Some(t) = d.title.as_ref().filter(|_| d.in_title()) else { return };
         let Some(track) = t.audio.iter().find(|a| a.n == t.audio_n) else { return };
+        if self.pb.through_vlc {
+            let container = d.media.as_ref().map_or("mpeg", |m| m.container.as_str());
+            let id = vlc::disc_stream_id(container, track.id as i32);
+            self.pb.select_audio(id);
+            return;
+        }
         let mut ids: Vec<i64> = t.audio.iter().map(|a| a.id).collect();
         ids.sort_unstable();
         let at = ids.iter().position(|i| *i == track.id).unwrap_or(0);
