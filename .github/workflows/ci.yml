@@ -52,6 +52,25 @@ jobs:
         run: |
           sh scripts/sync-themes.sh --check
           sh scripts/sync-brand.sh --check
+      # When a copy has drifted, the files as the server's generator draws them here, ready to commit.
+      - name: Drawn copies, when they drifted
+        if: failure()
+        env:
+          WITTY_SERVER: ${{ github.workspace }}/WittyMediaServer
+        run: |
+          sh scripts/sync-themes.sh
+          sh scripts/sync-brand.sh
+          git status --porcelain | awk '{print $2}' | grep -v '^WittyMediaServer' > drifted.txt || true
+          cat drifted.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: failure()
+        with:
+          name: drifted-copies
+          path: |
+            resources/
+            crates/wmp-core/themes/
+            drifted.txt
+          if-no-files-found: ignore
 
   # The player is Rust, all of it: no Go, no C++, no CMake. vendor/ is skipped: third-party crates there
   # ship C headers (ffmpeg-sys-next's hwcontext stubs) their build needs.

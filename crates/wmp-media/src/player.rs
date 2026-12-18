@@ -1256,9 +1256,16 @@ struct Presenter {
     spare: Option<Arc<VideoFrame>>,
     convert_secs: f64,
     was_late: bool,
+    /// The seek this thread has caught up with: the last flush it took from its queue. A frame decoded while a
+    /// newer seek is on its way comes from before that seek and is never shown, nor moves the clock.
+    seen_gen: u64,
 }
 
 impl Presenter {
+    fn stale(&self) -> bool {
+        self.sh.seek_gen.load(Ordering::Acquire) != self.seen_gen
+    }
+
     fn frame_time(&self, f: &frame::Video) -> f64 {
         match f.timestamp() {
             Some(ts) => ff::seconds(ts, self.tb) - self.start_us as f64 / 1e6,
@@ -1273,6 +1280,9 @@ impl Presenter {
             let mut i = lock(&sh.info);
             i.stats.width = f.width();
             i.stats.height = f.height();
+        }
+        if self.stale() {
+            return;
         }
         let t = self.frame_time(&f);
         let target = sh.drop_video_until.load();
@@ -1343,7 +1353,7 @@ impl Presenter {
         // A pause pressed while this frame was being made holds it back too: the picture and the clock stop
         // where the viewer paused, not one frame later.
         sh.wait_while_paused();
-        if sh.stop.load(Ordering::Acquire) {
+        if sh.stop.load(Ordering::Acquire) || self.stale() {
             return;
         }
         if t >= 0.0 {
@@ -1520,6 +1530,7 @@ fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start
         spare: None,
         convert_secs: 0.003,
         was_late: false,
+        seen_gen: sh.seek_gen.load(Ordering::Acquire),
     };
     let receive = |p: &mut Presenter, dec: &mut ffm::decoder::Video| {
         loop {
@@ -1536,7 +1547,10 @@ fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start
     while let Some(item) = sh.vq.pop(&sh.stop) {
         sh.wait_while_paused();
         match item {
-            Item::Flush => dec.flush(),
+            Item::Flush => {
+                dec.flush();
+                p.seen_gen = sh.seek_gen.load(Ordering::Acquire);
+            }
             Item::Swap(_) => {}
             Item::Eof => {
                 let _ = dec.send_eof();

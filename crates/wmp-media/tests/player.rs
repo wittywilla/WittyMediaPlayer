@@ -162,6 +162,32 @@ fn seeks_in_a_clip() {
     assert!(p.position() >= 1.0, "{}", p.position());
 }
 
+// Was: a frame decoded just before a seek back could still be shown after it and move the clock to where
+// the seek came from, so every frame after the seek counted as late and none was shown.
+#[test]
+fn seeking_back_and_forth_always_lands() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("long.mkv");
+    make_clip(&path, 15);
+    let (p, _c) = player();
+    p.open(MediaSource::File(path));
+    assert!(wait_until(|| p.position() > 0.2));
+    for _ in 0..4 {
+        p.seek(9.0);
+        assert!(
+            wait_until(|| (9.0..11.5).contains(&p.position())),
+            "{}",
+            p.position()
+        );
+        p.seek(2.0);
+        assert!(
+            wait_until(|| (2.0..4.5).contains(&p.position())),
+            "{}",
+            p.position()
+        );
+    }
+}
+
 #[test]
 fn skips_back_and_forward_ten_seconds() {
     let dir = tempfile::tempdir().unwrap();
