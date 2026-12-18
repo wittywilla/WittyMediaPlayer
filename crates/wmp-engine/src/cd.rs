@@ -347,7 +347,11 @@ impl Reader<'_> {
     /// thrown away, and a failure doesn't matter.
     fn flush_cache(&mut self, at: i64, sectors: usize) -> Result<(), CdError> {
         let tracks = &self.src.info().tracks;
-        let lo = tracks.iter().map(|t| t.pregap.min(t.start)).min().unwrap_or(0);
+        let lo = tracks
+            .iter()
+            .map(|t| t.pregap.min(t.start))
+            .min()
+            .unwrap_or(0);
         let hi = tracks.iter().map(|t| t.end).max().unwrap_or(0);
         let end = at + sectors as i64;
         if hi - lo <= sectors as i64 {
@@ -861,7 +865,16 @@ mod tests {
                 ..Track::default()
             },
         ];
-        FakeDisc { pcm: tone(sectors as usize), inf, fail: HashMap::new(), jitter: HashMap::new(), reads: 0, exact: false, caching: false, last: None }
+        FakeDisc {
+            pcm: tone(sectors as usize),
+            inf,
+            fail: HashMap::new(),
+            jitter: HashMap::new(),
+            reads: 0,
+            exact: false,
+            caching: false,
+            last: None,
+        }
     }
 
     fn rip(f: &mut FakeDisc, n: usize, opt: Options) -> (Vec<u8>, Result<Report, CdError>) {
@@ -961,8 +974,15 @@ mod tests {
         f.jitter.insert(60, 3); // three wrong reads, each different
         let (got, rep) = rip(&mut f, 0, SECURE);
         let rep = rep.unwrap();
-        assert_eq!(got, f.pcm[..150 * SECTOR_BYTES], "a cached wrong read was taken as settled: {rep:?}");
-        assert!(rep.disagreed == 1 && rep.unreadable == 0 && rep.verified, "{rep:?}");
+        assert_eq!(
+            got,
+            f.pcm[..150 * SECTOR_BYTES],
+            "a cached wrong read was taken as settled: {rep:?}"
+        );
+        assert!(
+            rep.disagreed == 1 && rep.unreadable == 0 && rep.verified,
+            "{rep:?}"
+        );
     }
 
     // A track shorter than the cache: its second pass would come straight from it.
@@ -973,7 +993,11 @@ mod tests {
         f.jitter.insert(10, 1); // the first read of this sector is wrong
         let (got, rep) = rip(&mut f, 0, SECURE);
         let rep = rep.unwrap();
-        assert_eq!(got, f.pcm[..30 * SECTOR_BYTES], "the second pass read the first one back from the cache: {rep:?}");
+        assert_eq!(
+            got,
+            f.pcm[..30 * SECTOR_BYTES],
+            "the second pass read the first one back from the cache: {rep:?}"
+        );
         assert_eq!(rep.disagreed, 1, "{rep:?}");
     }
 
@@ -985,7 +1009,10 @@ mod tests {
         let (got, rep) = rip(&mut f, 0, SECURE);
         let rep = rep.unwrap();
         let chunk = 40 * SECTOR_BYTES..80 * SECTOR_BYTES;
-        assert!(got[chunk.clone()].iter().all(|&b| b == 0), "the unsettled chunk should be silent");
+        assert!(
+            got[chunk.clone()].iter().all(|&b| b == 0),
+            "the unsettled chunk should be silent"
+        );
         assert_eq!(got[..chunk.start], f.pcm[..chunk.start]);
         assert_eq!(got[chunk.end..], f.pcm[chunk.end..150 * SECTOR_BYTES]);
         assert!(rep.unreadable == 40 && !rep.verified, "{rep:?}");
@@ -1367,8 +1394,23 @@ mod tests {
     #[test]
     fn data_tracks_are_not_copied() {
         let mut info = Info::new();
-        info.tracks = vec![Track { number: 1, pregap: 0, start: 0, end: 100, ..Track::default() }];
-        let mut f = FakeDisc { pcm: vec![], inf: info, fail: HashMap::new(), jitter: HashMap::new(), reads: 0, exact: true, caching: false, last: None };
+        info.tracks = vec![Track {
+            number: 1,
+            pregap: 0,
+            start: 0,
+            end: 100,
+            ..Track::default()
+        }];
+        let mut f = FakeDisc {
+            pcm: vec![],
+            inf: info,
+            fail: HashMap::new(),
+            jitter: HashMap::new(),
+            reads: 0,
+            exact: true,
+            caching: false,
+            last: None,
+        };
         let dir = tempfile::tempdir().unwrap();
         let err = write_image(
             &mut f,

@@ -116,7 +116,15 @@ impl Builder {
         if !c.year.is_empty() {
             head.push(c.year.clone());
         }
-        head.push(format!("{} {}", c.tracks.len(), if c.tracks.len() == 1 { "track" } else { "tracks" }));
+        head.push(format!(
+            "{} {}",
+            c.tracks.len(),
+            if c.tracks.len() == 1 {
+                "track"
+            } else {
+                "tracks"
+            }
+        ));
         self.add(text("album", &title, "pageTitle"));
         self.add(caption("album-sub", &head.join(" · ")));
         self.add(list(

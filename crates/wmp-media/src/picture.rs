@@ -11,7 +11,10 @@ pub fn jpeg_rgba(bytes: &[u8], side: u32) -> Option<(u32, u32, Vec<u8>)> {
     }
     crate::init();
     let codec = ffmpeg_next::decoder::find(codec::Id::MJPEG)?;
-    let mut decoder = codec::Context::new_with_codec(codec).decoder().video().ok()?;
+    let mut decoder = codec::Context::new_with_codec(codec)
+        .decoder()
+        .video()
+        .ok()?;
     decoder.send_packet(&Packet::copy(bytes)).ok()?;
     decoder.send_eof().ok()?;
     let mut picture = frame::Video::empty();
@@ -21,8 +24,20 @@ pub fn jpeg_rgba(bytes: &[u8], side: u32) -> Option<(u32, u32, Vec<u8>)> {
         return None;
     }
     let scale = (f64::from(side) / f64::from(w.max(h))).min(1.0);
-    let (ow, oh) = (((f64::from(w) * scale).round() as u32).max(1), ((f64::from(h) * scale).round() as u32).max(1));
-    let mut scaler = scaling::Context::get(picture.format(), w, h, format::Pixel::RGBA, ow, oh, scaling::Flags::BILINEAR).ok()?;
+    let (ow, oh) = (
+        ((f64::from(w) * scale).round() as u32).max(1),
+        ((f64::from(h) * scale).round() as u32).max(1),
+    );
+    let mut scaler = scaling::Context::get(
+        picture.format(),
+        w,
+        h,
+        format::Pixel::RGBA,
+        ow,
+        oh,
+        scaling::Flags::BILINEAR,
+    )
+    .ok()?;
     let mut out = frame::Video::new(format::Pixel::RGBA, ow, oh);
     scaler.run(&picture, &mut out).ok()?;
     let (stride, row) = (out.stride(0), ow as usize * 4);

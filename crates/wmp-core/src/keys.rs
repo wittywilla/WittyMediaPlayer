@@ -700,18 +700,57 @@ mod tests {
             ..ctx
         };
         assert_eq!(cd(Key::Left, &closed), Some(Action::Nothing));
-        let on_list = Context { focus: Focus::TrackList, ..ctx };
-        assert_eq!((cd(Key::Space, &on_list), cd(Key::Left, &on_list), cd(Key::Up, &on_list)), (None, None, None));
-        assert_eq!((cd(Key::F2, &on_list), cd(Key::F2, &ctx)), (Some(Action::CdRename), None));
+        let on_list = Context {
+            focus: Focus::TrackList,
+            ..ctx
+        };
+        assert_eq!(
+            (
+                cd(Key::Space, &on_list),
+                cd(Key::Left, &on_list),
+                cd(Key::Up, &on_list)
+            ),
+            (None, None, None)
+        );
+        assert_eq!(
+            (cd(Key::F2, &on_list), cd(Key::F2, &ctx)),
+            (Some(Action::CdRename), None)
+        );
         // Away from the list, Space plays and the arrows seek and change the volume.
-        let on_picture = Context { focus: Focus::Picture, ..ctx };
-        assert_eq!((cd(Key::Space, &on_picture), cd(Key::Up, &on_picture)), (Some(Action::CdTogglePlay), Some(Action::VolumeBy(5))));
-        let on_slider = Context { focus: Focus::Slider, ..ctx };
-        assert_eq!((cd(Key::Left, &on_slider), cd(Key::Down, &on_slider), cd(Key::Space, &on_slider)), (None, None, Some(Action::CdTogglePlay)));
+        let on_picture = Context {
+            focus: Focus::Picture,
+            ..ctx
+        };
+        assert_eq!(
+            (cd(Key::Space, &on_picture), cd(Key::Up, &on_picture)),
+            (Some(Action::CdTogglePlay), Some(Action::VolumeBy(5)))
+        );
+        let on_slider = Context {
+            focus: Focus::Slider,
+            ..ctx
+        };
+        assert_eq!(
+            (
+                cd(Key::Left, &on_slider),
+                cd(Key::Down, &on_slider),
+                cd(Key::Space, &on_slider)
+            ),
+            (None, None, Some(Action::CdTogglePlay))
+        );
         // On the screen's own visuals with the focus, the arrows change the style.
-        let fx_here = Context { cd_effects_showing: true, cd_effects_focused: true, ..on_picture };
-        assert_eq!(cd(Key::Right, &fx_here), Some(Action::Visualizer(VisualizerKey::NextEffect)));
-        let on_button = Context { focus: Focus::Button, ..ctx };
+        let fx_here = Context {
+            cd_effects_showing: true,
+            cd_effects_focused: true,
+            ..on_picture
+        };
+        assert_eq!(
+            cd(Key::Right, &fx_here),
+            Some(Action::Visualizer(VisualizerKey::NextEffect))
+        );
+        let on_button = Context {
+            focus: Focus::Button,
+            ..ctx
+        };
         assert_eq!(cd(Key::Space, &on_button), None);
         assert_eq!(
             cd(

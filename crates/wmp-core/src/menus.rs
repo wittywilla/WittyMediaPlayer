@@ -1036,29 +1036,115 @@ impl ControlBarModel {
         let chapters = self.has_media && self.disc;
         let cd = self.cd;
         let (prev, prev_tip, next, next_tip) = if cd {
-            ("Previous track", "Previous track (P)", "Next track", "Next track (N)")
+            (
+                "Previous track",
+                "Previous track (P)",
+                "Next track",
+                "Next track (N)",
+            )
         } else {
-            ("Previous chapter", "Previous chapter (P)", "Next chapter", "Next chapter (N)")
+            (
+                "Previous chapter",
+                "Previous chapter (P)",
+                "Next chapter",
+                "Next chapter (N)",
+            )
         };
         vec![
-            b(ControlId::Previous, prev, prev_tip, Icon::Prev, chapters || cd, true, None),
+            b(
+                ControlId::Previous,
+                prev,
+                prev_tip,
+                Icon::Prev,
+                chapters || cd,
+                true,
+                None,
+            ),
             b(
                 ControlId::PlayPause,
                 if self.playing { "Pause" } else { "Play" },
                 "Play or pause (Space)",
-                if self.playing { Icon::Pause } else { Icon::Play },
+                if self.playing {
+                    Icon::Pause
+                } else {
+                    Icon::Play
+                },
                 self.has_media || cd,
                 true,
                 None,
             ),
-            b(ControlId::Stop, "Stop", "Stop (S)", Icon::Stop, self.has_media, cd, None),
-            b(ControlId::Next, next, next_tip, Icon::Next, chapters || cd, true, None),
-            b(ControlId::Mute, if self.muted { "Unmute" } else { "Mute" }, "Mute", self.mute_icon(), true, true, None),
-            b(ControlId::DiscMenu, "Disc menu", "Disc menu (M)", Icon::Menu, true, self.disc && !cd, None),
-            b(ControlId::TitleMenu, "Title menu", "Title menu (T)", Icon::Title, true, self.disc && !cd, None),
-            b(ControlId::Audio, "Audio track", "Audio track (A)", Icon::Audio, self.has_audio, !cd, None),
-            b(ControlId::Subtitles, "Subtitles", "Subtitles (S)", Icon::Subtitles, self.has_subs, !cd, None),
-            b(ControlId::Visualizer, "Visualizer", "Visualizer (V)", Icon::Visualizer, true, true, Some(self.visualizer_on)),
+            b(
+                ControlId::Stop,
+                "Stop",
+                "Stop (S)",
+                Icon::Stop,
+                self.has_media,
+                cd,
+                None,
+            ),
+            b(
+                ControlId::Next,
+                next,
+                next_tip,
+                Icon::Next,
+                chapters || cd,
+                true,
+                None,
+            ),
+            b(
+                ControlId::Mute,
+                if self.muted { "Unmute" } else { "Mute" },
+                "Mute",
+                self.mute_icon(),
+                true,
+                true,
+                None,
+            ),
+            b(
+                ControlId::DiscMenu,
+                "Disc menu",
+                "Disc menu (M)",
+                Icon::Menu,
+                true,
+                self.disc && !cd,
+                None,
+            ),
+            b(
+                ControlId::TitleMenu,
+                "Title menu",
+                "Title menu (T)",
+                Icon::Title,
+                true,
+                self.disc && !cd,
+                None,
+            ),
+            b(
+                ControlId::Audio,
+                "Audio track",
+                "Audio track (A)",
+                Icon::Audio,
+                self.has_audio,
+                !cd,
+                None,
+            ),
+            b(
+                ControlId::Subtitles,
+                "Subtitles",
+                "Subtitles (S)",
+                Icon::Subtitles,
+                self.has_subs,
+                !cd,
+                None,
+            ),
+            b(
+                ControlId::Visualizer,
+                "Visualizer",
+                "Visualizer (V)",
+                Icon::Visualizer,
+                true,
+                true,
+                Some(self.visualizer_on),
+            ),
             b(
                 ControlId::Fullscreen,
                 if self.fullscreen {
@@ -1291,10 +1377,28 @@ mod tests {
     fn the_cd_bar_moves_by_tracks_and_stops() {
         let mut bar = ControlBarModel::new();
         bar.set_cd_mode(true);
-        let shown: Vec<ControlId> = bar.buttons().into_iter().filter(|b| b.visible).map(|b| b.id).collect();
-        assert_eq!(shown, vec![ControlId::Previous, ControlId::PlayPause, ControlId::Stop, ControlId::Next, ControlId::Mute, ControlId::Visualizer]);
+        let shown: Vec<ControlId> = bar
+            .buttons()
+            .into_iter()
+            .filter(|b| b.visible)
+            .map(|b| b.id)
+            .collect();
+        assert_eq!(
+            shown,
+            vec![
+                ControlId::Previous,
+                ControlId::PlayPause,
+                ControlId::Stop,
+                ControlId::Next,
+                ControlId::Mute,
+                ControlId::Visualizer
+            ]
+        );
         let p = bar.button(ControlId::Previous);
-        assert_eq!((p.name.as_str(), p.tooltip.as_str(), p.enabled), ("Previous track", "Previous track (P)", true));
+        assert_eq!(
+            (p.name.as_str(), p.tooltip.as_str(), p.enabled),
+            ("Previous track", "Previous track (P)", true)
+        );
         assert_eq!(bar.button(ControlId::Next).tooltip, "Next track (N)");
         // Play starts a stopped disc; Stop needs something playing.
         assert!(bar.button(ControlId::PlayPause).enabled);

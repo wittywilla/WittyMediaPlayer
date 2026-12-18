@@ -192,11 +192,18 @@ impl Settings {
     /// The notice about flashing light was read and accepted: it is asked once for the whole player, before any
     /// visuals first start.
     pub fn flashing_notice_seen(&self) -> bool {
-        self.extra.get("visualizer").and_then(|v| v.get("notice")).and_then(Value::as_bool).unwrap_or(false)
+        self.extra
+            .get("visualizer")
+            .and_then(|v| v.get("notice"))
+            .and_then(Value::as_bool)
+            .unwrap_or(false)
     }
 
     pub fn set_flashing_notice_seen(&mut self) {
-        let v = self.extra.entry("visualizer".into()).or_insert_with(|| Value::Object(Default::default()));
+        let v = self
+            .extra
+            .entry("visualizer".into())
+            .or_insert_with(|| Value::Object(Default::default()));
         match v.as_object_mut() {
             Some(o) => {
                 o.insert("notice".into(), Value::Bool(true));
@@ -291,10 +298,13 @@ mod tests {
     fn the_flashing_notice_is_asked_once() {
         let mut s = Settings::default();
         assert!(!s.flashing_notice_seen());
-        s.extra.insert("visualizer".into(), serde_json::json!({ "effect": "bars" }));
+        s.extra
+            .insert("visualizer".into(), serde_json::json!({ "effect": "bars" }));
         s.set_flashing_notice_seen();
         assert!(s.flashing_notice_seen());
-        assert_eq!(s.extra["visualizer"]["effect"], "bars", "what else the visualizer keeps stays");
+        assert_eq!(
+            s.extra["visualizer"]["effect"], "bars",
+            "what else the visualizer keeps stays"
+        );
     }
-
 }
