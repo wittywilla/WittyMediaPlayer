@@ -58,6 +58,8 @@ Each was made without waiting, as the owner asks; each can change.
    no other crate has network crates or `std::net`.
 9. **Packages for Windows (MSI and portable ZIP), Linux (AppImage) and, new, macOS (a .app in a .dmg)** are built in CI.
 
+- **One FFmpeg: 8.1.** The release scripts and CI build FFmpeg 8.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 8.1 with a plain message, rather than the code carrying version checks.
+
 ## Windows handoff
 
 What a Windows machine has to check, because this port was written on a Mac:
