@@ -207,24 +207,53 @@ impl EngineRip {
 
     /// Copies the tracks of a source a test made, as `start` does for a disc it opens.
     #[allow(dead_code)]
-    pub fn start_source(src: Box<dyn disc_cd::CdSource>, numbers: Vec<i32>, secure: bool, offset: i32) -> EngineRip {
+    pub fn start_source(
+        src: Box<dyn disc_cd::CdSource>,
+        numbers: Vec<i32>,
+        secure: bool,
+        offset: i32,
+    ) -> EngineRip {
         let (tx, events) = mpsc::sync_channel(16);
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
-        std::thread::spawn(move || Self::read_from(src, &numbers, disc_cd::Options { secure, offset }, &stop, &tx));
+        std::thread::spawn(move || {
+            Self::read_from(
+                src,
+                &numbers,
+                disc_cd::Options { secure, offset },
+                &stop,
+                &tx,
+            )
+        });
         EngineRip { events, cancel }
     }
 
-    fn read(path: &str, numbers: &[i32], opt: disc_cd::Options, cancel: &AtomicBool, tx: &mpsc::SyncSender<RipEvent>) {
+    fn read(
+        path: &str,
+        numbers: &[i32],
+        opt: disc_cd::Options,
+        cancel: &AtomicBool,
+        tx: &mpsc::SyncSender<RipEvent>,
+    ) {
         match disc_cd::open(path) {
             Ok(src) => Self::read_from(src, numbers, opt, cancel, tx),
             Err(e) => {
-                let _ = tx.send(RipEvent::Error { number: 0, code: "failed".into(), message: sentence(&e) });
+                let _ = tx.send(RipEvent::Error {
+                    number: 0,
+                    code: "failed".into(),
+                    message: sentence(&e),
+                });
             }
         }
     }
 
-    fn read_from(mut src: Box<dyn disc_cd::CdSource>, numbers: &[i32], opt: disc_cd::Options, cancel: &AtomicBool, tx: &mpsc::SyncSender<RipEvent>) {
+    fn read_from(
+        mut src: Box<dyn disc_cd::CdSource>,
+        numbers: &[i32],
+        opt: disc_cd::Options,
+        cancel: &AtomicBool,
+        tx: &mpsc::SyncSender<RipEvent>,
+    ) {
         let fail = |number: i32, code: &str, message: String| {
             let _ = tx.send(RipEvent::Error {
                 number: number as u32,
