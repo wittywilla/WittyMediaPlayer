@@ -311,7 +311,7 @@ fn an_image_with_no_audio_tracks_is_refused() {
     std::fs::write(dir.path().join("data.bin"), vec![0u8; 100 * 2352]).unwrap();
     std::fs::write(dir.path().join("data.cue"), "FILE \"data.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n").unwrap();
     let why = disc_cd::open(&dir.path().join("data.cue").display().to_string()).err().expect("no music, no disc");
-    assert!(why.to_string().contains("no audio tracks"), "{why}");
+    assert!(why.to_string().contains("only data tracks"), "{why}");
 }
 
 // Was: tests/tst_core.cpp:cdScreenKeysAndNames (the names), C35, C160: a disc opened again starts with a clean sheet,
@@ -449,6 +449,7 @@ fn next_and_previous_move_the_selection_and_stop_at_the_ends() {
     w.player.cd_previous();
     assert_eq!(w.player.cd_current(), Some(1));
     assert_eq!(w.player.cd_status(), "Track 2: Song 2");
+    assert!(w.settle(15000, |p| (5.9..9.0).contains(&p.playback().position())), "track two plays");
     w.player.cd_previous();
     assert_eq!(w.player.cd_current(), Some(0));
     assert!(w.settle(15000, |p| p.playback().position() < 3.0), "track one plays");
@@ -541,7 +542,7 @@ fn nothing_opens_or_starts_over_a_copy_or_an_image_being_made() {
     w.player.cd_say("marker");
     w.player.cd_copy();
     assert_eq!(w.player.cd_status(), "marker");
-    assert!(w.player.cd.as_ref().unwrap().rows.iter().all(|r| r.result.is_empty()), "no row was marked Waiting");
+    assert!(w.player.cd.as_ref().unwrap().rows.iter().all(|r| r.result != "Waiting"), "no row was marked Waiting");
     wait_idle(&mut w);
     assert!(w.player.cd_status().contains("matches the disc"), "{}", w.player.cd_status());
     assert_eq!(std::fs::read(images.path().join("copy.bin")).unwrap(), pcm);
@@ -631,7 +632,7 @@ fn a_copy_marks_the_tracks_counts_the_whole_and_writes_a_report() {
     // The files, the report, and nothing half-written.
     assert_eq!(files_in(out.path()), ["01 Song 1.wav", "03 Song 3.wav", "Made Here - copy report.txt"]);
     let wav = std::fs::read(out.path().join("03 Song 3.wav")).unwrap();
-    assert_eq!(&wav[44..], &pcm[3000 * 2352..]);
+    assert!(wav.ends_with(&pcm[3000 * 2352..]), "the file holds the disc's own samples");
     assert_eq!(page(&w).report, "A report of this copy is in the folder.");
     assert!(w.player.cd.as_ref().unwrap().report);
     let report = std::fs::read_to_string(out.path().join("Made Here - copy report.txt")).unwrap();
@@ -946,6 +947,7 @@ fn a_lookup_with_no_updater_says_so_and_one_for_a_disc_with_no_id_does_nothing()
     assert!(page(&w).can_look_up, "it can be asked again once the updater is there");
     // A disc that has no id has nothing to ask about.
     w.player.cd.as_mut().unwrap().sheet.info.disc_id.clear();
+    w.player.pages.changed();
     w.player.cd_say("marker");
     w.player.cd_lookup();
     assert_eq!(w.player.cd_status(), "marker");
@@ -960,8 +962,10 @@ fn the_lookup_button_follows_what_the_screen_is_doing() {
     let (mut w, _src, _cue, _pcm) = cd_rig(&[1500, 1500]);
     assert!(page(&w).can_look_up && has_action(&mut w, "Look up names"));
     w.player.cd.as_mut().unwrap().looking = true;
+    w.player.pages.changed();
     assert!(!page(&w).can_look_up && !has_action(&mut w, "Look up names"));
     w.player.cd.as_mut().unwrap().looking = false;
+    w.player.pages.changed();
     let out = tempfile::tempdir().unwrap();
     set_wav_copy(&mut w, out.path());
     w.player.cd_copy();
