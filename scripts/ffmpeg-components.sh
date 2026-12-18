@@ -21,7 +21,8 @@ FILTERS="yadif,bwdif,buffer,buffersink,format,scale"
 if [ "${WMP_FFMPEG_TEST_CODECS:-}" = 1 ]; then
   ENC="$ENC,mpeg4,mpeg2video,subrip,ffv1"
   MUX="$MUX,matroska,mpegts"
+  DEC="$DEC ffv1"
 fi
 # What a built FFmpeg was configured with: a change rebuilds it.
-BUILT_WITH="$ENC|$MUX"
+BUILT_WITH="$ENC|$MUX|$DEC"
 list() { echo $1 | tr ' ' ','; }
