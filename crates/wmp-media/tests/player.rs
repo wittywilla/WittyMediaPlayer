@@ -65,10 +65,10 @@ fn plays_a_clip() {
     let clip = clip_in(&dir);
     let (p, c) = player();
     p.open(MediaSource::File(clip));
-    assert!(wait_until(5000, || c.opened.load(Ordering::Relaxed) == 1));
+    assert!(wait_until(|| c.opened.load(Ordering::Relaxed) == 1));
     assert!(c.failed.lock().unwrap().is_empty());
     assert!(
-        wait_until(15000, || c.ended.load(Ordering::Relaxed) == 1),
+        wait_until(|| c.ended.load(Ordering::Relaxed) == 1),
         "never ended: {:?}",
         p.status()
     );
@@ -107,16 +107,16 @@ fn plays_a_clip() {
 fn pauses_and_resumes() {
     // Steps on the engine's own events and state, not on how fast this computer plays: a slow or busy
     // machine only takes longer to get there. The deadline is only there to end a hung run.
-    const HUNG: u64 = 60_000;
     let dir = tempfile::tempdir().unwrap();
     let clip = clip_in(&dir);
     let (p, c) = player();
     p.open(MediaSource::File(clip));
     // Playing: a few frames shown and the clock past its start.
-    assert!(wait_until(HUNG, || c.frames.load(Ordering::Relaxed) >= 5
-        && p.position() > 0.0));
+    assert!(wait_until(
+        || c.frames.load(Ordering::Relaxed) >= 5 && p.position() > 0.0
+    ));
     p.set_paused(true);
-    assert!(wait_until(HUNG, || p.status() == Status::Paused));
+    assert!(wait_until(|| p.status() == Status::Paused));
     // Paused: neither the clock nor the picture moves. Waiting can only make a moving player show itself.
     let at = p.position();
     let shown = c.frames.load(Ordering::Relaxed);
@@ -130,10 +130,10 @@ fn pauses_and_resumes() {
     assert_eq!(p.status(), Status::Paused);
     // Resumed: new frames arrive and the clock moves on from where it stopped.
     p.set_paused(false);
-    assert!(wait_until(HUNG, || p.status() == Status::Playing));
-    assert!(wait_until(HUNG, || c.frames.load(Ordering::Relaxed)
-        > shown + 3
-        && p.position() > at));
+    assert!(wait_until(|| p.status() == Status::Playing));
+    assert!(wait_until(
+        || c.frames.load(Ordering::Relaxed) > shown + 3 && p.position() > at
+    ));
 }
 
 // Was: tests/tst_core.cpp:seeksInAClip
@@ -143,13 +143,13 @@ fn seeks_in_a_clip() {
     let clip = clip_in(&dir);
     let (p, _c) = player();
     p.open(MediaSource::File(clip));
-    assert!(wait_until(5000, || p.position() > 0.2));
+    assert!(wait_until(|| p.position() > 0.2));
     p.seek(3.0);
-    assert!(wait_until(3000, || p.position() >= 3.0));
+    assert!(wait_until(|| p.position() >= 3.0));
     assert!(p.position() < 4.5);
     // And back: nothing from after the seek shows first.
     p.seek(1.0);
-    assert!(wait_until(3000, || p.position() < 2.5));
+    assert!(wait_until(|| p.position() < 2.5));
     std::thread::sleep(std::time::Duration::from_millis(100));
     assert!(p.position() >= 1.0, "{}", p.position());
 }
@@ -161,16 +161,12 @@ fn skips_back_and_forward_ten_seconds() {
     make_clip(&path, 15);
     let (p, _c) = player();
     p.open(MediaSource::File(path));
-    assert!(wait_until(5000, || p.position() > 0.2));
+    assert!(wait_until(|| p.position() > 0.2));
     p.skip_forward();
-    assert!(
-        wait_until(4000, || p.position() >= 10.0),
-        "{}",
-        p.position()
-    );
+    assert!(wait_until(|| p.position() >= 10.0), "{}", p.position());
     p.skip_back();
     assert!(
-        wait_until(4000, || p.position() < 4.0 && p.position() > 0.1),
+        wait_until(|| p.position() < 4.0 && p.position() > 0.1),
         "{}",
         p.position()
     );
@@ -183,20 +179,20 @@ fn lists_and_switches_tracks() {
     let clip = clip_in(&dir);
     let (p, c) = player();
     p.open(MediaSource::File(clip));
-    assert!(wait_until(5000, || c.tracks.load(Ordering::Relaxed) >= 1));
+    assert!(wait_until(|| c.tracks.load(Ordering::Relaxed) >= 1));
     let audio = p.audio_tracks();
     assert_eq!(audio.len(), 2);
     assert_eq!(audio[0].language, "eng");
     assert_eq!(audio[1].language, "fra");
     assert_eq!(language_name(&audio[1].language), "French");
     assert_eq!(p.subtitle_tracks().len(), 1);
-    assert!(wait_until(5000, || p.position() > 0.3));
+    assert!(wait_until(|| p.position() > 0.3));
     let first = p.current_audio_track();
     p.set_audio_track(audio[1].index);
-    assert!(wait_until(3000, || p.current_audio_track() == audio[1].index));
+    assert!(wait_until(|| p.current_audio_track() == audio[1].index));
     assert_ne!(first, audio[1].index);
     let at = p.stats().audio_frames;
-    assert!(wait_until(3000, || p.stats().audio_frames > at + 4800));
+    assert!(wait_until(|| p.stats().audio_frames > at + 4800));
 }
 
 // Was: tests/tst_core.cpp:showsSubtitles
@@ -206,13 +202,13 @@ fn shows_subtitles() {
     let clip = clip_in(&dir);
     let (p, c) = player();
     p.open(MediaSource::File(clip));
-    assert!(wait_until(5000, || c.tracks.load(Ordering::Relaxed) >= 1));
+    assert!(wait_until(|| c.tracks.load(Ordering::Relaxed) >= 1));
     assert!(p.active_cues(false).is_empty());
     p.set_subtitle_track(p.subtitle_tracks()[0].index, false);
-    assert!(wait_until(5000, || !p.active_cues(false).is_empty()));
+    assert!(wait_until(|| !p.active_cues(false).is_empty()));
     assert_eq!(p.active_cues(false)[0].text, "Hello from the file");
     p.set_subtitle_track(-1, false);
-    assert!(wait_until(3000, || p.active_cues(false).is_empty()));
+    assert!(wait_until(|| p.active_cues(false).is_empty()));
 }
 
 // Was: tests/tst_core.cpp:readsSidecarSubtitles
@@ -229,7 +225,7 @@ fn reads_sidecar_subtitles() {
     .unwrap();
     let (p, c) = player();
     p.open(MediaSource::File(movie));
-    assert!(wait_until(5000, || c.tracks.load(Ordering::Relaxed) >= 1));
+    assert!(wait_until(|| c.tracks.load(Ordering::Relaxed) >= 1));
     let side = p
         .subtitle_tracks()
         .into_iter()
@@ -237,7 +233,7 @@ fn reads_sidecar_subtitles() {
         .expect("a sidecar track");
     assert_eq!(side.language, "en");
     p.set_subtitle_track(side.index, true);
-    assert!(wait_until(5000, || !p.active_cues(false).is_empty()));
+    assert!(wait_until(|| !p.active_cues(false).is_empty()));
     assert_eq!(p.active_cues(false)[0].text, "From beside the file");
 }
 
@@ -249,11 +245,11 @@ fn refuses_what_is_not_media() {
     std::fs::write(&junk, vec![b'x'; 100_000]).unwrap();
     let (p, c) = player();
     p.open(MediaSource::File(junk));
-    assert!(wait_until(5000, || c.failed.lock().unwrap().len() == 1));
+    assert!(wait_until(|| c.failed.lock().unwrap().len() == 1));
     assert!(c.failed.lock().unwrap()[0].contains("can't read"));
     assert!(matches!(p.status(), Status::Failed(_)));
     p.open(MediaSource::File(dir.path().join("missing.mkv")));
-    assert!(wait_until(5000, || c.failed.lock().unwrap().len() == 2));
+    assert!(wait_until(|| c.failed.lock().unwrap().len() == 2));
     assert!(c.failed.lock().unwrap()[1].contains("can't be found"));
 }
 
@@ -296,13 +292,15 @@ fn refuses_playlists() {
         std::fs::write(&path, body).unwrap();
         p.open(MediaSource::File(path));
         assert!(
-            wait_until(5000, || c.failed.lock().unwrap().len() == i + 1),
+            wait_until(|| c.failed.lock().unwrap().len() == i + 1),
             "{name} wasn't refused"
         );
     }
     // And a bare address isn't a file to open.
     p.open(MediaSource::File(format!("http://{addr}/never.mkv").into()));
-    assert!(wait_until(5000, || c.failed.lock().unwrap().len() == lists.len() + 1));
+    assert!(wait_until(
+        || c.failed.lock().unwrap().len() == lists.len() + 1
+    ));
     std::thread::sleep(std::time::Duration::from_millis(200));
     assert!(
         matches!(listener.accept(), Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock),
@@ -322,9 +320,9 @@ fn plays_audio_only() {
     enc.finish().unwrap();
     let (p, c) = player();
     p.open(MediaSource::File(path));
-    assert!(wait_until(5000, || p.position() > 0.3));
+    assert!(wait_until(|| p.position() > 0.3));
     assert!(p.is_audio_only());
-    assert!(wait_until(8000, || c.ended.load(Ordering::Relaxed) == 1));
+    assert!(wait_until(|| c.ended.load(Ordering::Relaxed) == 1));
     assert!(p.latest_frame().is_none());
     assert!(p.position() <= p.duration() + 0.01);
 }
@@ -337,15 +335,16 @@ fn cd_plays_and_seeks() {
     p.open(MediaSource::Cd(Box::new(move || {
         Ok(Box::new(MemoryCd(pcm)) as Box<dyn CdPcmSource>)
     })));
-    assert!(wait_until(15000, || c.opened.load(Ordering::Relaxed) > 0
-        || !c.failed.lock().unwrap().is_empty()));
+    assert!(wait_until(
+        || c.opened.load(Ordering::Relaxed) > 0 || !c.failed.lock().unwrap().is_empty()
+    ));
     assert!(c.failed.lock().unwrap().is_empty());
     assert!((p.duration() - 16.0).abs() < 0.1, "{}", p.duration());
     assert!(p.is_audio_only());
-    assert!(wait_until(10000, || p.position() > 0.5));
+    assert!(wait_until(|| p.position() > 0.5));
     p.seek(9.0);
     assert!(
-        wait_until(10000, || p.position() >= 9.0 && p.position() < 11.0),
+        wait_until(|| p.position() >= 9.0 && p.position() < 11.0),
         "{}",
         p.position()
     );
@@ -354,7 +353,7 @@ fn cd_plays_and_seeks() {
     p.open(MediaSource::Cd(Box::new(|| {
         Err("This CD couldn't be read.".to_string())
     })));
-    assert!(wait_until(15000, || !c.failed.lock().unwrap().is_empty()));
+    assert!(wait_until(|| !c.failed.lock().unwrap().is_empty()));
     p.stop();
 }
 
@@ -369,11 +368,11 @@ fn plays_bytes_from_a_custom_source() {
         name: "title.mkv".into(),
     });
     assert!(
-        wait_until(5000, || c.opened.load(Ordering::Relaxed) == 1),
+        wait_until(|| c.opened.load(Ordering::Relaxed) == 1),
         "{:?}",
         c.failed.lock().unwrap()
     );
-    assert!(wait_until(15000, || c.ended.load(Ordering::Relaxed) == 1));
+    assert!(wait_until(|| c.ended.load(Ordering::Relaxed) == 1));
 }
 
 #[test]
@@ -382,7 +381,7 @@ fn stops_quickly_and_idles() {
     let clip = clip_in(&dir);
     let (p, _c) = player();
     p.open(MediaSource::File(clip));
-    assert!(wait_until(5000, || p.position() > 0.2));
+    assert!(wait_until(|| p.position() > 0.2));
     let t = std::time::Instant::now();
     p.stop();
     assert!(t.elapsed().as_millis() < 500);
@@ -411,10 +410,7 @@ fn disc_time_follows_the_titles_segments() {
             sub_palette: Vec::new(),
         },
     );
-    assert!(
-        wait_until(8000, || c.frames.load(Ordering::Relaxed) > 3),
-        "plays"
-    );
+    assert!(wait_until(|| c.frames.load(Ordering::Relaxed) > 3), "plays");
     assert!(
         p.position() >= 102.0,
         "the start is a disc time: {}",
@@ -422,7 +418,7 @@ fn disc_time_follows_the_titles_segments() {
     );
     p.seek(100.5);
     assert!(
-        wait_until(5000, || (p.position() - 100.5).abs() < 0.6),
+        wait_until(|| (p.position() - 100.5).abs() < 0.6),
         "a seek is a disc time: {}",
         p.position()
     );
@@ -439,13 +435,14 @@ fn music_plays_beside_the_main_stream() {
     let audio = NullSink::new();
     let m = Music::play(audio.clone(), MediaSource::File(path), true);
     assert!(
-        wait_until(8000, || audio.music_queued_sec() > 0.1),
+        wait_until(|| audio.music_queued_sec() > 0.1),
         "the music is queued"
     );
     assert!(audio.queued_sec() == 0.0, "the main stream is not touched");
     // It loops: still queued well after one pass of the 1 s piece has been heard.
-    assert!(wait_until(8000, || audio.frames_written() == 0
-        && audio.music_queued_sec() > 0.1));
+    assert!(wait_until(
+        || audio.frames_written() == 0 && audio.music_queued_sec() > 0.1
+    ));
     std::thread::sleep(std::time::Duration::from_millis(1500));
     assert!(audio.music_queued_sec() > 0.05, "it started over");
     m.stop();

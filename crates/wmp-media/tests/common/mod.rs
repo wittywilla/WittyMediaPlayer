@@ -14,9 +14,13 @@ pub fn init() {
     wmp_media::init();
 }
 
-/// Waits (a test may poll) until the condition holds or the time is up.
-pub fn wait_until(timeout_ms: u64, mut cond: impl FnMut() -> bool) -> bool {
-    let end = Instant::now() + Duration::from_millis(timeout_ms);
+/// How long a wait goes on before the run counts as hung. Never a measure of speed: tests wait on what the
+/// player does, so a slow or busy computer only takes longer.
+pub const HUNG: Duration = Duration::from_secs(90);
+
+/// Waits until the condition holds; false only if it never does before the run counts as hung.
+pub fn wait_until(mut cond: impl FnMut() -> bool) -> bool {
+    let end = Instant::now() + HUNG;
     while Instant::now() < end {
         if cond() {
             return true;

@@ -328,13 +328,13 @@ fn ripper_stop_leaves_nothing() {
         }),
         move |x| n.lock().unwrap().push(x),
     );
-    assert!(wait_until(20000, || notices
+    assert!(wait_until(|| notices
         .lock()
         .unwrap()
         .iter()
         .any(|x| matches!(x, RipNotice::TrackProgress { .. }))));
     r.stop();
-    assert!(wait_until(30000, || notices
+    assert!(wait_until(|| notices
         .lock()
         .unwrap()
         .iter()

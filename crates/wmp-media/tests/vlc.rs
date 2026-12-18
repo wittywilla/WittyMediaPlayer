@@ -76,19 +76,19 @@ fn vlc_plays_a_clip() {
         _ => {}
     });
     v.open(VlcInput::File(clip.clone()), None).unwrap();
-    assert!(wait_until(8000, || frames.load(Ordering::Relaxed) > 10));
+    assert!(wait_until(|| frames.load(Ordering::Relaxed) > 10));
     let last = v.latest_frame().unwrap();
     assert_eq!(last.width, 320);
     assert_eq!(last.pixels.len(), 320 * 240 * 4);
-    assert!(wait_until(5000, || v.position() > 0.5));
+    assert!(wait_until(|| v.position() > 0.5));
     assert!((v.duration() - 5.0).abs() < 0.5, "{}", v.duration());
     assert!(
-        wait_until(3000, || v.audio_tracks().len() == 2),
+        wait_until(|| v.audio_tracks().len() == 2),
         "{:?}",
         v.audio_tracks()
     );
     v.seek(4.0);
-    assert!(wait_until(8000, || ended.load(Ordering::Relaxed) >= 1));
+    assert!(wait_until(|| ended.load(Ordering::Relaxed) >= 1));
     // Back to the built-in playback for the next thing opened: the window opens the other player; this one lets go.
     v.stop();
     assert!(!v.has_media());
@@ -190,7 +190,7 @@ fn vlc_plays_a_disc_stream_from_extents() {
     )
     .unwrap();
     assert!(
-        wait_until(10000, || frames.load(Ordering::Relaxed) > 5),
+        wait_until(|| frames.load(Ordering::Relaxed) > 5),
         "pictures arrive"
     );
     let at = v.position_on(&segments);
@@ -200,11 +200,11 @@ fn vlc_plays_a_disc_stream_from_extents() {
     );
     v.seek_fraction(0.0);
     assert!(
-        wait_until(5000, || v.position_on(&segments) < at),
+        wait_until(|| v.position_on(&segments) < at),
         "seeking by byte place moves the disc time"
     );
     assert!(
-        wait_until(15000, || bad.load(Ordering::Relaxed) > 0),
+        wait_until(|| bad.load(Ordering::Relaxed) > 0),
         "the stretch that won't read is counted"
     );
     v.stop();
