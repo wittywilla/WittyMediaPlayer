@@ -197,4 +197,7 @@ jobs:
         run: |
           export PATH="/mingw64/bin:/c/wmp-toolchain/ffmpeg-min/bin:$PATH"
           cargo clippy --workspace --all-targets --locked -- -D warnings
+          # The GPU tests first, alone and one at a time, with their output: which graphics adapter
+          # the runner gives, and which test it is if one dies.
+          cargo test -p wmp-visual --test gpu --locked -- --nocapture --test-threads=1
           cargo test --workspace --locked
