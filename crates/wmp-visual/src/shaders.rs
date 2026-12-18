@@ -48,13 +48,22 @@ layout(set = 0, binding = 5) uniform sampler wv_smp;
 ";
 
 fn section(name: &str) -> Result<String, ShaderError> {
-    let mark = format!("//@ {name}\n");
-    let at = PASSES
-        .find(&mark)
+    section_of(PASSES, name)
+}
+
+/// The lines after `//@ name` up to the next `//@ ` mark, whatever the file's line endings.
+fn section_of(text: &str, name: &str) -> Result<String, ShaderError> {
+    let mut lines = text.lines();
+    lines
+        .by_ref()
+        .find(|l| l.trim_end() == format!("//@ {name}"))
         .ok_or_else(|| ShaderError::NoSection(name.into()))?;
-    let rest = &PASSES[at + mark.len()..];
-    let end = rest.find("\n//@ ").unwrap_or(rest.len());
-    Ok(format!("{}\n", &rest[..end]))
+    let mut out = String::new();
+    for l in lines.take_while(|l| !l.starts_with("//@ ")) {
+        out.push_str(l);
+        out.push('\n');
+    }
+    Ok(out)
 }
 
 /// Turns the combined samplers into a texture and the shared sampler, and reads with a level.
@@ -233,6 +242,21 @@ mod tests {
             }
         }
         assert!(failures.is_empty(), "{}", failures.join("\n"));
+    }
+
+    // Was: a Windows checkout's CRLF line endings hid every section from the parser.
+    #[test]
+    fn sections_are_found_whatever_the_line_endings() {
+        let lf = "//@ a\none\ntwo\n//@ b\nthree\n";
+        let crlf = lf.replace('\n', "\r\n");
+        for text in [lf, crlf.as_str()] {
+            assert_eq!(section_of(text, "a").unwrap(), "one\ntwo\n");
+            assert_eq!(section_of(text, "b").unwrap(), "three\n");
+            assert!(matches!(
+                section_of(text, "c"),
+                Err(ShaderError::NoSection(_))
+            ));
+        }
     }
 
     #[test]
