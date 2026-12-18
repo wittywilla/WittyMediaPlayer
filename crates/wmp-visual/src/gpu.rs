@@ -10,7 +10,7 @@ use crate::effects::{EffectInfo, Rng};
 use crate::limiter::GuardLimits;
 use crate::shaders::{self, ShaderError, UNIFORM_FLOATS};
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const GUARD_W: u32 = 8;
@@ -22,6 +22,8 @@ pub enum GpuError {
     Shader(#[from] ShaderError),
     #[error("reading the picture back failed: {0}")]
     Readback(String),
+    #[error("the graphics card stopped answering: {0}")]
+    Card(String),
     #[error("no effect is ready under {0}")]
     NotPrepared(String),
 }
@@ -69,9 +71,15 @@ struct Output {
     readback: Option<(wgpu::Buffer, u32)>,
 }
 
+/// Frames the card may be behind by: two, so drawing and the next frame overlap without a queue growing.
+const IN_FLIGHT: usize = 2;
+
 pub struct GpuRenderer {
     device: wgpu::Device,
     queue: wgpu::Queue,
+    /// Frames sent to the card and maybe not drawn yet. At most [`IN_FLIGHT`]: a slow card makes the next
+    /// frame wait instead of letting work pile up, and the time budget then sees what the card really costs.
+    in_flight: VecDeque<wgpu::SubmissionIndex>,
     bgl: wgpu::BindGroupLayout,
     layout: wgpu::PipelineLayout,
     sampler: wgpu::Sampler,
@@ -228,6 +236,7 @@ impl GpuRenderer {
         Ok(GpuRenderer {
             device,
             queue,
+            in_flight: VecDeque::new(),
             bgl,
             layout,
             sampler,
@@ -630,8 +639,24 @@ impl GpuRenderer {
             pass.set_bind_group(0, &group, &[]);
             pass.draw(0..3, 0..1);
         }
-        self.queue.submit(Some(enc.finish()));
+        let sent = self.queue.submit(Some(enc.finish()));
+        self.in_flight.push_back(sent);
+        while self.in_flight.len() > IN_FLIGHT {
+            let oldest = self.in_flight.pop_front().expect("longer than the limit");
+            self.device
+                .poll(wgpu::PollType::Wait {
+                    submission_index: Some(oldest),
+                    timeout: None,
+                })
+                .map_err(|e| GpuError::Card(e.to_string()))?;
+        }
         Ok(())
+    }
+
+    /// How many frames are with the card right now, for tests.
+    #[doc(hidden)]
+    pub fn frames_in_flight(&self) -> usize {
+        self.in_flight.len()
     }
 
     /// Reads the picture back as opaque RGBA, `width * height * 4` bytes, top row first.

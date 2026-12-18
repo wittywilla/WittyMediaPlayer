@@ -43,6 +43,14 @@ fn bench(size: (u32, u32)) -> Option<Bench> {
 
 impl Bench {
     fn frame(&mut self, a: &str, b: Option<&str>, mix: f64, calm: bool) -> Vec<u8> {
+        self.draw(a, b, mix, calm);
+        let mut px = vec![];
+        self.r.read_pixels(&mut px).expect("reads back");
+        px
+    }
+
+    /// Draws without reading back, as the live visualizer does.
+    fn draw(&mut self, a: &str, b: Option<&str>, mix: f64, calm: bool) {
         let dt = 1.0 / 60.0;
         for i in 0..FFT_SIZE {
             let (l, r) = song(self.t - (FFT_SIZE - i) as f64 / 48000.0);
@@ -68,9 +76,6 @@ impl Bench {
         };
         self.r.draw(&input).expect("draws");
         self.t += dt;
-        let mut px = vec![];
-        self.r.read_pixels(&mut px).expect("reads back");
-        px
     }
 }
 
@@ -201,4 +206,17 @@ fn the_visualizer_draws_and_reads_back_on_the_card() {
     }
     v.set_running(false);
     assert!(v.next_frame_in().is_none());
+}
+
+// Was: frames were sent to the card with nothing waiting on them, and a slow one (a software renderer) fell
+// further behind until the driver gave up. At most two are with the card at once.
+#[test]
+fn a_slow_card_is_never_more_than_two_frames_behind() {
+    let Some(mut b) = bench((640, 360)) else {
+        return eprintln!("no graphics API here: skipped");
+    };
+    for _ in 0..120 {
+        b.draw("skyline", None, 0.0, false);
+        assert!(b.r.frames_in_flight() <= 2, "{}", b.r.frames_in_flight());
+    }
 }
