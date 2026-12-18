@@ -13,6 +13,7 @@ mod ff;
 pub mod player;
 pub mod ripper;
 pub mod subs;
+pub mod timeline;
 pub mod vlc;
 
 pub use audiooutput::{AudioOutput, NullSink, SampleTap};
@@ -20,6 +21,7 @@ pub use cdstream::{CdPcmSource, CdStream, MemoryCd};
 pub use encoder::{AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats};
 pub use player::{ByteSource, CoverArt, Event, MediaSource, OpenOptions, Player, PlayerStats, Status, VideoFrame};
 pub use ripper::{CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob};
+pub use timeline::{TimeSegment, Timeline};
 pub use subs::{SubtitleCue, SubtitleImage, TrackInfo, language_name};
 
 /// What the linked FFmpeg was configured with, and the protocols it has: for the no-network check.

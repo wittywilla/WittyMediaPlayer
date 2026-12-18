@@ -621,6 +621,7 @@ impl Player {
         };
         let (stop, lost, bad) = (reader.stop_handle(), reader.lost_handle(), reader.bad_handle());
         let Some(d) = self.disc.as_mut() else { return };
+        let d_palette = d.title.as_ref().map(|t| t.palette.clone()).unwrap_or_default();
         let label = if d.info.label.is_empty() { "Disc".to_string() } else { d.info.label.clone() };
         d.stop_reading();
         d.reader = Some(stop);
@@ -628,7 +629,9 @@ impl Player {
         d.bad = Some(bad);
         let name = if media.container == "mpegts" { "title.m2ts" } else { "title.vob" };
         // When VLC is the viewer's choice, it plays the disc's bytes as it plays a file (never its own disc modules).
-        let vlc = self.disc_wants_vlc().then(|| DiscStream {
+        let use_vlc = self.disc_wants_vlc();
+        let palette = d_palette.iter().filter_map(|c| u32::from_str_radix(c.trim_start_matches('#'), 16).ok()).collect();
+        let stream = DiscStream {
             container: media.container.clone(),
             start_offset: media.start_offset.max(0) as u64,
             segments: media
@@ -636,8 +639,9 @@ impl Player {
                 .iter()
                 .map(|g| vlc::Segment { bytes: g.bytes, start_sec: g.start_sec, duration_sec: g.duration, base_pts: g.base_pts })
                 .collect(),
-        });
-        self.pb.open_stream(Box::new(reader), name, &label, media.start_sec.max(0.0), vlc);
+            palette,
+        };
+        self.pb.open_stream(Box::new(reader), name, &label, media.start_sec.max(0.0), stream, use_vlc);
         self.start_tick();
     }
 

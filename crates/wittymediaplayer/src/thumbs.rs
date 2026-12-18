@@ -123,7 +123,7 @@ fn make(engines: &Engines, path: &str, kind: Kind, drive: bool, prefs: Prefs, (t
     let reader = reader_for(&media)?;
     let player = Player::new(NullSink::new());
     let name = if media.container == "mpegts" { "chapter.m2ts" } else { "chapter.vob" };
-    player.open_with(MediaSource::Stream { io: Box::new(reader), name: name.into() }, OpenOptions { hardware: false, start_sec: media.start_sec });
+    player.open_with(MediaSource::Stream { io: Box::new(reader), name: name.into() }, OpenOptions { hardware: false, start_sec: media.start_sec, timeline: wmp_media::Timeline::new(media.segments.iter().map(|g| wmp_media::TimeSegment { start_sec: g.start_sec, duration_sec: g.duration, base_pts: g.base_pts }).collect()), ..OpenOptions::default() });
     player.set_paused(true);
     let end = Instant::now() + LIMIT;
     let mut shown = None;

@@ -8,6 +8,7 @@
 use crate::audiooutput::AudioOutput;
 use crate::cdstream::{CdPcmSource, CdStream};
 use crate::ff;
+use crate::timeline::Timeline;
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
 use ffmpeg_next as ffm;
 use ffm::format::context::{Input, StreamIo};
@@ -61,11 +62,15 @@ pub struct OpenOptions {
     pub hardware: bool,
     /// Where to start, in seconds.
     pub start_sec: f64,
+    /// A disc title's stretches: the position, seeks and `start_sec` are on the disc's time then.
+    pub timeline: Timeline,
+    /// A DVD's colour table for its picture subtitles (16 colours as 0xRRGGBB), empty to use the stream's own.
+    pub sub_palette: Vec<u32>,
 }
 
 impl Default for OpenOptions {
     fn default() -> Self {
-        OpenOptions { hardware: std::env::var_os("WMP_NO_HWDEC").is_none(), start_sec: 0.0 }
+        OpenOptions { hardware: std::env::var_os("WMP_NO_HWDEC").is_none(), start_sec: 0.0, timeline: Timeline::default(), sub_palette: Vec::new() }
     }
 }
 
@@ -303,6 +308,8 @@ struct Shared {
     drop_video_until: AtomicF64,
     drop_audio_until: AtomicF64,
     position: AtomicF64,
+    /// The stream's first timestamp in seconds.
+    first_sec: AtomicF64,
     duration: AtomicF64,
     audio_started: AtomicBool,
     audio_gen: AtomicU64,
@@ -320,6 +327,16 @@ struct Shared {
 }
 
 impl Shared {
+    /// The disc's time for a time in the stream.
+    fn disc_time(&self, stream_sec: f64) -> f64 {
+        self.opts.timeline.disc_time(stream_sec, self.first_sec.load())
+    }
+
+    /// The stream's time for a time on the disc.
+    fn stream_time(&self, disc_sec: f64) -> f64 {
+        self.opts.timeline.stream_time(disc_sec, self.first_sec.load())
+    }
+
     fn fail(&self, message: &str) {
         if self.stop.load(Ordering::Acquire) {
             return;
@@ -523,8 +540,9 @@ fn open_audio(st: &format::stream::Stream<'_>) -> Option<AudioDec> {
     Some(AudioDec { dec: dec.audio().ok()?, tb: st.time_base() })
 }
 
-fn open_subtitle(st: &format::stream::Stream<'_>) -> Option<(ffm::decoder::Subtitle, Rational)> {
-    let (ctx, _) = open_decoder(st, None, false)?;
+fn open_subtitle(st: &format::stream::Stream<'_>, palette: &[u32]) -> Option<(ffm::decoder::Subtitle, Rational)> {
+    let (mut ctx, _) = open_decoder(st, None, false)?;
+    ff::set_dvd_palette(&mut ctx, palette);
     let mut dec = ctx.decoder();
     dec.set_packet_time_base(st.time_base());
     Some((dec.subtitle().ok()?, st.time_base()))
@@ -654,6 +672,7 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
     let duration = if input.duration() > 0 { input.duration() as f64 / f64::from(ffm::ffi::AV_TIME_BASE) } else { 0.0 };
     sh.duration.store(duration);
     let start_us = ff::start_time_us(&input);
+    sh.first_sec.store(start_us as f64 / 1e6);
 
     // Forced subtitle tracks show by themselves, as the file asks.
     let mut current_sub = -1;
@@ -662,7 +681,7 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
     if let Some(t) = sub_tracks.iter().find(|t| t.forced && !t.external) {
         current_sub = t.index;
         ff::set_discard(&mut input, t.index as usize, false);
-        sdec = input.stream(t.index as usize).and_then(|s| open_subtitle(&s));
+        sdec = input.stream(t.index as usize).and_then(|s| open_subtitle(&s, &sh.opts.sub_palette));
         if sdec.is_some() {
             s_index = t.index;
         }
@@ -778,7 +797,7 @@ impl Demux {
         }
         if !external && index >= 0 {
             ff::set_discard(&mut self.input, index as usize, false);
-            if let Some(d) = self.input.stream(index as usize).filter(|s| s.parameters().medium() == media::Type::Subtitle).and_then(|s| open_subtitle(&s)) {
+            if let Some(d) = self.input.stream(index as usize).filter(|s| s.parameters().medium() == media::Type::Subtitle).and_then(|s| open_subtitle(&s, &self.sh.opts.sub_palette)) {
                 self.sdec = Some(d);
                 self.s_index = index;
                 // Back a little: this stream's lines were being skipped until now.
@@ -842,8 +861,8 @@ impl Demux {
         sh.out.emit(Event::Opened);
         sh.out.emit(Event::TracksChanged);
 
-        let start = sh.opts.start_sec;
-        if start > 0.0 {
+        let start = sh.stream_time(sh.opts.start_sec);
+        if sh.opts.start_sec > 0.0 {
             lock(&sh.req).seek = Some(start);
         } else {
             sh.set_wall(-1.0);
@@ -1321,6 +1340,7 @@ impl Player {
             drop_video_until: AtomicF64::new(-1.0),
             drop_audio_until: AtomicF64::new(-1.0),
             position: AtomicF64::new(0.0),
+            first_sec: AtomicF64::new(0.0),
             duration: AtomicF64::new(0.0),
             audio_started: AtomicBool::new(false),
             audio_gen: AtomicU64::new(generation),
@@ -1380,6 +1400,7 @@ impl Player {
     pub fn seek(&self, sec: f64) {
         let Some(s) = self.session() else { return };
         let d = s.duration.load();
+        let sec = s.stream_time(sec);
         let sec = if d > 0.0 { sec.clamp(0.0, d) } else { sec.max(0.0) };
         lock(&s.req).seek = Some(sec);
         s.demux.notify();
@@ -1448,7 +1469,14 @@ impl Player {
     }
 
     /// Where playback is, in seconds.
+    /// Where playback is: the disc's time for a disc title, else seconds into the media.
     pub fn position(&self) -> f64 {
+        let Some(s) = self.session() else { return 0.0 };
+        s.disc_time(self.stream_position())
+    }
+
+    /// Seconds since the stream's first timestamp.
+    fn stream_position(&self) -> f64 {
         let Some(s) = self.session() else { return 0.0 };
         // With no picture, the sound says where we are.
         if s.opened.load(Ordering::Acquire) && s.audio_only_now() {
@@ -1510,7 +1538,7 @@ impl Player {
     /// Cues to show at this moment (only a disc's forced ones when `forced_only`).
     pub fn active_cues(&self, forced_only: bool) -> Vec<SubtitleCue> {
         let Some(s) = self.session() else { return Vec::new() };
-        let now = self.position();
+        let now = self.stream_position();
         lock(&s.cues).iter().filter(|c| c.start <= now && c.end > now && (!forced_only || c.forced)).cloned().collect()
     }
 }

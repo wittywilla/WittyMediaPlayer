@@ -11,7 +11,7 @@ use witty_paint::Video;
 use witty_shell::Waker;
 use wmp_core::menus::{ControlBarModel, Track, TrackState};
 use wmp_media::vlc::{self, Segment, VlcInput, VlcOptions, VlcPlayback};
-use wmp_media::{AudioOutput, Event, MediaSource, OpenOptions, Player, SubtitleCue, TrackInfo, VideoFrame};
+use wmp_media::{TimeSegment, Timeline, AudioOutput, Event, MediaSource, OpenOptions, Player, SubtitleCue, TrackInfo, VideoFrame};
 
 /// What the player's threads leave for the window.
 #[derive(Default)]
@@ -37,6 +37,8 @@ pub struct DiscStream {
     pub start_offset: u64,
     /// The title's stretches, for turning a byte place into a time.
     pub segments: Vec<Segment>,
+    /// The DVD's colour table for its picture subtitles, 0xRRGGBB.
+    pub palette: Vec<u32>,
 }
 
 pub struct Playback {
@@ -175,7 +177,7 @@ impl Playback {
 
     /// Plays bytes the engine laid out (a disc's extents), starting `start_sec` in. Through VLC when `vlc` says how
     /// and VLC is loaded (the viewer's choice, as for a file), else the built-in player.
-    pub fn open_stream(&mut self, mut io: Box<dyn wmp_media::ByteSource>, name: &str, label: &str, start_sec: f64, vlc: Option<DiscStream>) {
+    pub fn open_stream(&mut self, mut io: Box<dyn wmp_media::ByteSource>, name: &str, label: &str, start_sec: f64, disc: DiscStream, use_vlc: bool) {
         self.ff.stop();
         if let Some(vlc) = &self.vlc {
             vlc.stop();
@@ -191,8 +193,8 @@ impl Playback {
         self.segments.clear();
         let size = io.seek(std::io::SeekFrom::End(0)).unwrap_or(0);
         let _ = io.seek(std::io::SeekFrom::Start(0));
-        let through = match (&self.vlc, vlc) {
-            (Some(player), Some(disc)) if size > 0 => {
+        let through = match (&self.vlc, use_vlc) {
+            (Some(player), true) if size > 0 => {
                 let start = (disc.start_offset as f64 / size as f64).clamp(0.0, 1.0) as f32;
                 match player.open_at(VlcInput::Stream { io, size, container: Some(disc.container.clone()) }, None, start) {
                     Ok(()) => {
@@ -206,7 +208,9 @@ impl Playback {
                 }
             }
             (_, _) => {
-                self.ff.open_with(MediaSource::Stream { io, name: name.to_string() }, OpenOptions { start_sec, ..OpenOptions::default() });
+                let timeline = Timeline::new(disc.segments.iter().map(|g| TimeSegment { start_sec: g.start_sec, duration_sec: g.duration_sec, base_pts: g.base_pts }).collect());
+                let opts = OpenOptions { start_sec, timeline, sub_palette: disc.palette, ..OpenOptions::default() };
+                self.ff.open_with(MediaSource::Stream { io, name: name.to_string() }, opts);
                 false
             }
         };
@@ -520,7 +524,7 @@ mod tests {
         let reader = bars();
         let (size, bad) = (wmp_core::extent_reader::ByteSource::size(&reader), reader.bad_handle());
         let segments = vec![Segment { bytes: size as i64, start_sec: 100.0, duration_sec: 3.0, base_pts: -1 }];
-        pb.open_stream(Box::new(reader), "title.m2ts", "Disc", 100.0, Some(DiscStream { container: "mpegts".into(), start_offset: 0, segments }));
+        pb.open_stream(Box::new(reader), "title.m2ts", "Disc", 100.0, DiscStream { container: "mpegts".into(), start_offset: 0, segments, palette: Vec::new() }, true);
         assert!(pb.through_vlc, "VLC plays it");
         let end = Instant::now() + Duration::from_secs(15);
         while Instant::now() < end && !(pb.position() >= 100.0 && bad.load(Ordering::Relaxed) > 0) {
@@ -536,7 +540,7 @@ mod tests {
     #[test]
     fn disc_stream_without_vlc_plays_built_in() {
         let mut pb = Playback::new(NullSink::new(), Waker::new(|| {}), 0, true);
-        pb.open_stream(Box::new(bars()), "title.m2ts", "Disc", 0.0, Some(DiscStream { container: "mpegts".into(), ..DiscStream::default() }));
+        pb.open_stream(Box::new(bars()), "title.m2ts", "Disc", 0.0, DiscStream { container: "mpegts".into(), ..DiscStream::default() }, false);
         assert!(!pb.through_vlc);
         pb.stop();
     }

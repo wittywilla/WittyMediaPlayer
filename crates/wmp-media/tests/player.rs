@@ -297,3 +297,20 @@ fn stops_quickly_and_idles() {
     assert!(t.elapsed().as_millis() < 500);
     assert_eq!(p.status(), Status::Idle);
 }
+
+// A disc title's clock: the position, a seek and the start are on the disc's time, not the stream's.
+#[test]
+fn disc_time_follows_the_titles_segments() {
+    use wmp_media::{OpenOptions, TimeSegment, Timeline};
+    let dir = tempfile::tempdir().unwrap();
+    let path = clip_in(&dir);
+    let (p, c) = player();
+    p.set_volume(0.0);
+    let timeline = Timeline::new(vec![TimeSegment { start_sec: 100.0, duration_sec: 5.0, base_pts: -1 }]);
+    p.open_with(MediaSource::File(path), OpenOptions { hardware: false, start_sec: 102.0, timeline, sub_palette: Vec::new() });
+    assert!(wait_until(8000, || c.frames.load(Ordering::Relaxed) > 3), "plays");
+    assert!(p.position() >= 102.0, "the start is a disc time: {}", p.position());
+    p.seek(100.5);
+    assert!(wait_until(5000, || (p.position() - 100.5).abs() < 0.6), "a seek is a disc time: {}", p.position());
+    p.stop();
+}

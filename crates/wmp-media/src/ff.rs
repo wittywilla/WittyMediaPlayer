@@ -251,3 +251,54 @@ pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
 pub fn seconds(ts: i64, tb: Rational) -> f64 {
     ts as f64 * f64::from(tb.numerator()) / f64::from(tb.denominator().max(1))
 }
+
+/// Gives a not yet opened subtitle decoder the DVD colour table (16 colours as 0xRRGGBB), which the stream itself
+/// doesn't carry, in the text form the decoder reads from its extra data.
+pub fn set_dvd_palette(ctx: &mut codec::Context, palette: &[u32]) {
+    if ctx.id() != codec::Id::DVD_SUBTITLE || palette.is_empty() {
+        return;
+    }
+    let colours: Vec<String> = palette.iter().take(16).map(|c| format!("{:06x}", c & 0x00ff_ffff)).collect();
+    let text = format!("palette: {}\n", colours.join(", "));
+    let bytes = text.as_bytes();
+    // SAFETY: the context is not open yet. The extra data is allocated by FFmpeg's allocator with the padding it
+    // asks for, zeroed, so the codec context owns and frees it.
+    unsafe {
+        let c = ctx.as_mut_ptr();
+        let pad = ffmpeg_next::ffi::AV_INPUT_BUFFER_PADDING_SIZE as usize;
+        let mem = ffmpeg_next::ffi::av_mallocz(bytes.len() + pad).cast::<u8>();
+        if mem.is_null() {
+            return;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), mem, bytes.len());
+        if !(*c).extradata.is_null() {
+            ffmpeg_next::ffi::av_free((*c).extradata.cast());
+        }
+        (*c).extradata = mem;
+        (*c).extradata_size = bytes.len() as i32;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Was: nothing before: a DVD's picture subtitles get their colours from the session's table.
+    #[test]
+    fn dvd_palette_reaches_the_decoder() {
+        crate::init();
+        let codec = ffmpeg_next::decoder::find(codec::Id::DVD_SUBTITLE).expect("dvd subtitle decoder");
+        let mut ctx = codec::Context::new_with_codec(codec);
+        let table: Vec<u32> = (0..16).map(|i| i * 0x0f0f0f).collect();
+        set_dvd_palette(&mut ctx, &table);
+        // SAFETY: reads the extra data just set, within its size.
+        let text = unsafe {
+            let c = ctx.as_ptr();
+            String::from_utf8_lossy(std::slice::from_raw_parts((*c).extradata, (*c).extradata_size as usize)).into_owned()
+        };
+        assert!(text.starts_with("palette: 000000, 0f0f0f, 1e1e1e,"), "{text}");
+        assert_eq!(text.matches(',').count(), 15);
+        // The decoder takes it (it reads the table when it opens).
+        assert!(ctx.decoder().subtitle().is_ok(), "the decoder opens with the table");
+    }
+}
