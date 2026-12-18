@@ -78,3 +78,7 @@ What a Windows machine has to check, because this port was written on a Mac:
 | `wmp-engine --features testing` at `01d7659` | 108 passed, 3 ignored (need a real disc), 1 failed: `modhost::tests::sums_are_read_strictly`, in the module-download code that decision 3 removes |
 
 Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-updater`, `wmp-visual`, the window, the MSI and the portable ZIP.
+
+## C++ and CMake removed
+
+`src/`, `tests/`, `CMakeLists.txt` and the unused `resources/themes` and `resources/tokens.json` (copies of what is now in `crates/wmp-core/themes`) are deleted; README, DESIGN and CLAUDE describe the Rust workspace, and `docs/LICENSES.md` lists the crates' licences. Of `tests/tst_core.cpp`'s slots, `cdScreenMakesImage` and the three `engineClient*` slots have no Rust test: the engine client and its helper process no longer exist (decision 2). `cdScreenMakesImage` is not ported and is listed here so it isn't lost.

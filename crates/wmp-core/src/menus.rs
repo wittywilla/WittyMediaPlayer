@@ -948,7 +948,7 @@ pub fn about_text(version: &str) -> Vec<String> {
     vec![
         format!("WittyMediaPlayer {version}"),
         "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry.".into(),
-        "Built on FFmpeg, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data.".into(),
+        "Written in Rust, on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data.".into(),
         "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer.".into(),
         "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later.".into(),
     ]
