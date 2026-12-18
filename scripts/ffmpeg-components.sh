@@ -16,4 +16,12 @@ BSF="aac_adtstoasc h264_mp4toannexb hevc_mp4toannexb extract_extradata vp9_super
 ENC="flac,alac,aac,pcm_s16le,libmp3lame,libopus,libvorbis"
 MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
 FILTERS="yadif,bwdif,buffer,buffersink,format,scale"
+# Tests make their own media: CI's FFmpeg adds these encoders and muxers when
+# WMP_FFMPEG_TEST_CODECS=1. A release never sets it, so what ships stays as above.
+if [ "${WMP_FFMPEG_TEST_CODECS:-}" = 1 ]; then
+  ENC="$ENC,mpeg4,mpeg2video,subrip,ffv1"
+  MUX="$MUX,matroska,mpegts"
+fi
+# What a built FFmpeg was configured with: a change rebuilds it.
+BUILT_WITH="$ENC|$MUX"
 list() { echo $1 | tr ' ' ','; }

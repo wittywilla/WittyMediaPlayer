@@ -89,10 +89,10 @@ fi
 # --enable-gpl, no --enable-nonfree); shared libraries, so anyone can replace them. Hardware
 # decoding through VA-API needs libva on the build machine and is left out: decoding is in
 # software, which the graphics card still draws.
-if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] || [ ! -f "$P/.with-encoders" ]; then
+. "$HERE/scripts/ffmpeg-components.sh"
+if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   untar "ffmpeg-$FFMPEG_VERSION" "ffmpeg-$FFMPEG_VERSION.tar.xz"
-  . "$HERE/scripts/ffmpeg-components.sh"
   ASM=()
   RPATH="-Wl,-rpath,\$\$ORIGIN"; [ "$OS" = Darwin ] && RPATH=""
   [ "$ARCH" = x86_64 ] && ASM=(--x86asmexe=nasm)
@@ -109,7 +109,7 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
     make -s -j"$JOBS" >"$T/ffmpeg-build.log" 2>&1 || { tail -30 "$T/ffmpeg-build.log"; exit 1; }
     make -s install >>"$T/ffmpeg-build.log" 2>&1
-    touch "$P/.with-encoders"
+    printf '%s' "$BUILT_WITH" >"$P/.built-with"
   )
   grep -i "^License" "$T/ffmpeg-configure.log" || true
 fi

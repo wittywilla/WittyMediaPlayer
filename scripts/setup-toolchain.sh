@@ -134,11 +134,11 @@ chmod +x "$T/pkgconfig-shim/pkg-config"
 #
 # LGPL: no --enable-gpl and no --enable-nonfree. Shared libraries, so anyone can
 # replace them.
-if [ ! -f "$P/bin/avcodec-62.dll" ] || [ ! -f "$P/.with-encoders" ]; then
+. "$(dirname "${BASH_SOURCE[0]}")/ffmpeg-components.sh"
+if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
   tar -xJf "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"
-  . "$(dirname "${BASH_SOURCE[0]}")/ffmpeg-components.sh"
   (
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
     ./configure --prefix="$P" --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --x86asmexe=nasm \
@@ -160,7 +160,7 @@ if [ ! -f "$P/bin/avcodec-62.dll" ] || [ ! -f "$P/.with-encoders" ]; then
     sed -i -e 's|^shift$|shift\ncase "$1" in @*) list=${1#@}; set -- $(cat "$list");; esac|' compat/windows/makedef
     mk SHELL=sh RESPONSE_FILES=yes -s -j"$(nproc)" >"$T/ffmpeg-build.log" 2>&1 || { tail -30 "$T/ffmpeg-build.log"; exit 1; }
     mk SHELL=sh RESPONSE_FILES=yes -s install >>"$T/ffmpeg-build.log" 2>&1
-    touch "$P/.with-encoders"
+    printf '%s' "$BUILT_WITH" >"$P/.built-with"
   )
   grep -i "^License" "$T/ffmpeg-configure.log" || true
 fi

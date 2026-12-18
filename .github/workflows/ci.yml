@@ -81,6 +81,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
+      WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
       WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -100,7 +101,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.WMP_TOOLCHAIN }}
-          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}
+          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}-tests
       - run: bash scripts/setup-toolchain-unix.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -122,6 +123,7 @@ jobs:
     runs-on: macos-latest
     timeout-minutes: 60
     env:
+      WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
       WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -134,7 +136,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.WMP_TOOLCHAIN }}
-          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}
+          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}-tests
       - run: bash scripts/setup-toolchain-unix.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -162,6 +164,7 @@ jobs:
       run:
         shell: 'C:\msys64\usr\bin\bash.exe -leo pipefail {0}'
     env:
+      WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
       MSYSTEM: MINGW64
       CHERE_INVOKING: "1"
       MSYS2_PATH_TYPE: inherit
@@ -180,7 +183,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: C:/wmp-toolchain
-          key: wmp-toolchain-${{ runner.os }}-${{ hashFiles('scripts/setup-toolchain.sh', 'scripts/ffmpeg-components.sh') }}
+          key: wmp-toolchain-${{ runner.os }}-${{ hashFiles('scripts/setup-toolchain.sh', 'scripts/ffmpeg-components.sh') }}-tests
       - run: bash scripts/setup-toolchain.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
