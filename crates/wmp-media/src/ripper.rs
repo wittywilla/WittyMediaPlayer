@@ -149,73 +149,46 @@ fn iso_now() -> String {
     )
 }
 
-fn safe_part(s: &str) -> String {
-    let s: String = s
-        .chars()
-        .map(|c| {
-            if "<>:\"/\\|?*".contains(c) || c.is_control() {
-                '_'
-            } else {
-                c
-            }
-        })
-        .collect();
-    s.trim().trim_end_matches('.').chars().take(120).collect()
-}
-
 fn write_report(job: &RipJob, results: &[RipResult]) -> Option<PathBuf> {
     use std::io::Write;
     let folder = results.iter().find(|r| r.ok)?.path.parent()?.to_path_buf();
-    let name = if job.album.is_empty() {
-        "CD".to_string()
-    } else {
-        safe_part(&job.album)
-    };
-    let path = unique_path(&folder.join(format!("{name} - copy report.txt")))?;
-    let mut lines = vec![
-        format!(
-            "WittyMediaPlayer {}, copied {}",
-            env!("CARGO_PKG_VERSION"),
-            iso_now()
-        ),
-        format!(
-            "Format: {}",
-            rip_format(&job.format)
-                .map(|f| f.name)
-                .unwrap_or(&job.format)
-        ),
-        format!(
-            "Reading: {}, drive offset {} samples",
-            if job.secure { "checked twice" } else { "once" },
-            job.offset
-        ),
-        String::new(),
-    ];
-    for r in results {
-        if r.ok {
-            lines.push(format!(
-                "Track {:02}: {}. CRC {}, {} retries, {} unreadable sectors. {}",
-                r.number,
-                r.quality,
-                r.crc,
-                r.retries,
-                r.unreadable,
-                r.path
-                    .file_name()
-                    .map(|n| n.to_string_lossy().into_owned())
-                    .unwrap_or_default()
-            ));
-        } else {
-            lines.push(format!("Track {:02}: not copied. {}", r.number, r.error));
-        }
-    }
-    let mut f = std::fs::OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .open(&path)
-        .ok()?;
-    f.write_all((lines.join("\n") + "\n").as_bytes()).ok()?;
+    let path = unique_path(&folder.join(wmp_core::cd::report_file_name(&job.album)))?;
+    let text = wmp_core::cd::report_text(&core_job(job), &core_results(results), env!("CARGO_PKG_VERSION"), &iso_now());
+    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok()?;
+    f.write_all(text.as_bytes()).ok()?;
     Some(path)
+}
+
+/// The parts of the job the report text reads, in wmp-core's shape.
+fn core_job(job: &RipJob) -> wmp_core::cd::RipJob {
+    wmp_core::cd::RipJob {
+        source: String::new(),
+        tracks: Vec::new(),
+        format: job.format.clone(),
+        quality: job.quality.clone(),
+        folder: String::new(),
+        name_template: String::new(),
+        secure: job.secure,
+        offset: job.offset,
+        album: job.album.clone(),
+    }
+}
+
+fn core_results(results: &[RipResult]) -> Vec<wmp_core::cd::RipResult> {
+    results
+        .iter()
+        .map(|r| wmp_core::cd::RipResult {
+            number: r.number as i32,
+            ok: r.ok,
+            path: r.path.to_string_lossy().into_owned(),
+            crc: r.crc.clone(),
+            quality: r.quality.clone(),
+            error: r.error.clone(),
+            verified: r.verified,
+            retries: r.retries as i32,
+            unreadable: r.unreadable as i32,
+        })
+        .collect()
 }
 
 /// Runs a [`RipJob`] on a thread of its own.
