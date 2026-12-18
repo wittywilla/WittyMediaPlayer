@@ -149,13 +149,28 @@ impl EngineRip {
         EngineRip { events, cancel }
     }
 
+    /// Copies the tracks of a source a test made, as `start` does for a disc it opens.
+    #[allow(dead_code)]
+    pub fn start_source(src: Box<dyn disc_cd::CdSource>, numbers: Vec<i32>, secure: bool, offset: i32) -> EngineRip {
+        let (tx, events) = mpsc::sync_channel(16);
+        let cancel = Arc::new(AtomicBool::new(false));
+        let stop = cancel.clone();
+        std::thread::spawn(move || Self::read_from(src, &numbers, disc_cd::Options { secure, offset }, &stop, &tx));
+        EngineRip { events, cancel }
+    }
+
     fn read(path: &str, numbers: &[i32], opt: disc_cd::Options, cancel: &AtomicBool, tx: &mpsc::SyncSender<RipEvent>) {
+        match disc_cd::open(path) {
+            Ok(src) => Self::read_from(src, numbers, opt, cancel, tx),
+            Err(e) => {
+                let _ = tx.send(RipEvent::Error { number: 0, code: "failed".into(), message: sentence(&e) });
+            }
+        }
+    }
+
+    fn read_from(mut src: Box<dyn disc_cd::CdSource>, numbers: &[i32], opt: disc_cd::Options, cancel: &AtomicBool, tx: &mpsc::SyncSender<RipEvent>) {
         let fail = |number: i32, code: &str, message: String| {
             let _ = tx.send(RipEvent::Error { number: number as u32, code: code.into(), message });
-        };
-        let mut src = match disc_cd::open(path) {
-            Ok(s) => s,
-            Err(e) => return fail(0, "failed", sentence(&e)),
         };
         let info = src.info().clone();
         for &n in numbers {
@@ -920,6 +935,38 @@ impl Player {
     #[allow(dead_code)]
     pub fn cd_cover_len(&self) -> usize {
         self.cd.as_ref().map_or(0, |c| c.cover.len())
+    }
+
+    /// The seek the display waits for, and how many ticks it has waited (a test's way to read it).
+    #[allow(dead_code)]
+    pub fn cd_seek_held(&self) -> Option<(f64, u32)> {
+        self.cd.as_ref().and_then(|c| c.seek_target)
+    }
+
+    /// Makes the display wait for a seek to `at` seconds (a test's way in).
+    #[allow(dead_code)]
+    pub fn cd_hold_seek(&mut self, at: f64) {
+        if let Some(cd) = &mut self.cd {
+            cd.seek_target = Some((at, 0));
+        }
+    }
+
+    /// How each copied track went, in order (a test's way to read it).
+    #[allow(dead_code)]
+    pub fn cd_results(&self) -> &[wmp_media::RipResult] {
+        self.cd.as_ref().map_or(&[][..], |c| c.results.as_slice())
+    }
+
+    /// Sets the screen up as if a copy of `total` tracks had just started, so the ripper's news can be fed to it by hand.
+    #[allow(dead_code)]
+    pub fn cd_expect_copy(&mut self, total: usize) {
+        if let Some(cd) = &mut self.cd {
+            cd.results.clear();
+            cd.rip_total = total;
+            cd.rip_done = 0;
+            cd.overall = 0;
+            cd.show_overall = true;
+        }
     }
 }
 
