@@ -120,10 +120,9 @@ fn dialog_note(w: &Rig) -> String {
     }
 }
 
+/// A real picture: the app's own icon, a PNG the screen can decode.
 fn png() -> Vec<u8> {
-    let mut bytes = b"\x89PNG\r\n\x1a\n".to_vec();
-    bytes.extend_from_slice(&[0; 16]);
-    bytes
+    crate::app::ICON_PNG.to_vec()
 }
 
 /// A made-up disc: these tracks (start, end), numbered from 1, all audio.
