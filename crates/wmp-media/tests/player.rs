@@ -105,13 +105,19 @@ fn plays_a_clip() {
 // Was: tests/tst_core.cpp:pausesAndResumes
 #[test]
 fn pauses_and_resumes() {
+    // Steps on the engine's own events and state, not on how fast this computer plays: a slow or busy
+    // machine only takes longer to get there. The deadline is only there to end a hung run.
+    const HUNG: u64 = 60_000;
     let dir = tempfile::tempdir().unwrap();
     let clip = clip_in(&dir);
     let (p, c) = player();
     p.open(MediaSource::File(clip));
-    assert!(wait_until(5000, || p.position() > 0.5));
+    // Playing: a few frames shown and the clock past its start.
+    assert!(wait_until(HUNG, || c.frames.load(Ordering::Relaxed) >= 5
+        && p.position() > 0.0));
     p.set_paused(true);
-    std::thread::sleep(std::time::Duration::from_millis(100));
+    assert!(wait_until(HUNG, || p.status() == Status::Paused));
+    // Paused: neither the clock nor the picture moves. Waiting can only make a moving player show itself.
     let at = p.position();
     let shown = c.frames.load(Ordering::Relaxed);
     std::thread::sleep(std::time::Duration::from_millis(400));
@@ -122,8 +128,12 @@ fn pauses_and_resumes() {
     );
     assert!(c.frames.load(Ordering::Relaxed) - shown <= 1);
     assert_eq!(p.status(), Status::Paused);
+    // Resumed: new frames arrive and the clock moves on from where it stopped.
     p.set_paused(false);
-    assert!(wait_until(3000, || p.position() > at + 0.3));
+    assert!(wait_until(HUNG, || p.status() == Status::Playing));
+    assert!(wait_until(HUNG, || c.frames.load(Ordering::Relaxed)
+        > shown + 3
+        && p.position() > at));
 }
 
 // Was: tests/tst_core.cpp:seeksInAClip
