@@ -148,14 +148,14 @@ pub fn hdr_from_tags(
     primaries: ffm::color::Primaries,
     peak_nits: Option<f32>,
 ) -> Option<Hdr> {
-    use ffm::color::{Primaries, TransferCharacteristic as T};
+    use ffm::color::{Primaries as P, TransferCharacteristic as T};
     let transfer = match trc {
         T::SMPTE2084 => Transfer::Pq,
         T::ARIB_STD_B67 => Transfer::Hlg,
         _ => return None,
     };
     // HDR is BT.2020: an HDR transfer on anything else is a mislabelled stream, drawn as SDR.
-    (primaries == Primaries::BT2020).then_some(Hdr {
+    (primaries == P::BT2020).then_some(Hdr {
         transfer,
         primaries: Primaries::Bt2020,
         peak_nits: peak_nits.filter(|p| *p > 0.0),
