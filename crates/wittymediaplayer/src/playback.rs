@@ -23,8 +23,6 @@ struct Inbox {
     events: Mutex<Vec<Event>>,
 }
 
-/// What came since the window last looked.
-#[derive(Debug, Default)]
 /// VLC, loaded.
 #[derive(Clone, Debug, PartialEq)]
 pub struct VlcFound {
@@ -33,6 +31,8 @@ pub struct VlcFound {
     pub fell_back: Option<String>,
 }
 
+/// What came since the window last looked.
+#[derive(Debug, Default)]
 pub struct Heard {
     /// A new picture is waiting.
     pub frame: bool,
