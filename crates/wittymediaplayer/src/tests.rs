@@ -1296,14 +1296,14 @@ fn cd_screen_keys_and_names() {
     assert!(w.key(Key::Char('k')));
     assert!(!w.player.cd_is_playing());
     assert!(w.key(Key::Char('s')));
-    assert!(!w.player.playback().has_media());
+    assert!(!w.player.playback().has_media);
     // Names from a lookup land where they should, and a bad position is ignored.
     let found = serde_json::json!({"title":"An Album","artist":"A Band","date":"1999-02-03","releaseId":"x",
         "tracks":[{"number":1,"title":"First"},{"number":2,"title":"Second","artist":"A Guest"},{"number":99,"title":"Nope"},{"number":-1,"title":"Nope"}]});
     w.player.cd_apply_match(&found);
     let sheet = w.player.cd_sheet().unwrap();
     assert_eq!(sheet.album, "An Album");
-    assert_eq!(sheet.rows[1].performer, "A Guest");
+    assert_eq!(sheet.info.tracks[1].performer, "A Guest");
     assert_eq!(sheet.rows[0].title, "First");
     assert_eq!(sheet.rows.len(), 3);
     // A picture that isn't one changes nothing.
