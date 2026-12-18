@@ -20,10 +20,10 @@ sha2 = "0.10"
 base64 = "0.22"
 
 # disc, pages, helper
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "0b64ef5ae09addfb3d3f098e90d224c01cd228ef" }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "66859418538265c0605d2813cd85f5ef1658cd63" }
-witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "ba78de7c9a8f897e69e44dc535fb87e879d0112e" }
-witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "ba78de7c9a8f897e69e44dc535fb87e879d0112e" }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "a970ee61457a845af1a7c121866c509781905e55" }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "754c5a13c41763bb554b46da145a3c7383abece3" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "a34508a9c1cbb99b2903bb84285a16f815348ae3" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "a34508a9c1cbb99b2903bb84285a16f815348ae3" }
 
 # drives, imaging, cd
 witty-cd = { git = "https://github.com/wittywilla/WittyCD", rev = "12e6d79a58084df394e6554e607a5c279819cfea" }
@@ -37,7 +37,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 testing = []
 
 [dev-dependencies]
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "66859418538265c0605d2813cd85f5ef1658cd63", features = ["testkit"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "754c5a13c41763bb554b46da145a3c7383abece3", features = ["testkit"] }
 tempfile.workspace = true
 
 [lints]

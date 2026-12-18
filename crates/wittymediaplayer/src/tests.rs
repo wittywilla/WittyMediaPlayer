@@ -786,13 +786,15 @@ fn the_window_is_saved_where_it_was_and_opens_there() {
     let on_disk = Settings::load(&w.dir.path().join("settings.json"));
     assert_eq!(on_disk.window, Some(saved));
     let options = crate::app::window_options(&on_disk);
-    assert_eq!(options, witty_shell::Options { own_keys: true, size: Some((1120.0, 720.0)), position: Some((40, 60)) });
+    assert_eq!(options, witty_shell::Options { own_keys: true, size: Some((1120.0, 720.0)), position: Some((40, 60)), fullscreen: false });
     // Closed in full screen: the size and place stay, and that it was full screen is kept.
     w.player.closing(&Geometry { size: (1120.0, 720.0), position: None, fullscreen: true });
     let saved = w.player.settings.window.unwrap();
     assert_eq!((saved.x, saved.y, saved.fullscreen), (40, 60, true));
+    // And it opens full screen next time.
+    assert!(crate::app::window_options(&w.player.settings).fullscreen);
     // Nothing saved: the shell chooses.
-    assert_eq!(crate::app::window_options(&Settings::default()), witty_shell::Options { own_keys: true, size: None, position: None });
+    assert_eq!(crate::app::window_options(&Settings::default()), witty_shell::Options { own_keys: true, size: None, position: None, fullscreen: false });
 }
 
 #[test]

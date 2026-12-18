@@ -80,6 +80,7 @@ pub fn window_options(settings: &Settings) -> Options {
         own_keys: true,
         size: settings.window.map(|w| (w.width as f32, w.height as f32)),
         position: settings.window.map(|w| (w.x, w.y)),
+        fullscreen: settings.window.is_some_and(|w| w.fullscreen),
     }
 }
 
@@ -166,6 +167,7 @@ impl Player {
         let Parts { waker, audio, engine, settings, settings_path, themes } = parts;
         let look = Look::load(themes, &settings.theme, settings.flat_look);
         let pb = Playback::new(audio, waker.clone(), settings.volume, settings.muted);
+        let opened_full = settings.window.is_some_and(|w| w.fullscreen);
         let mut player = Player {
             settings,
             settings_path,
@@ -190,7 +192,7 @@ impl Player {
             status: String::new(),
             notice: None,
             say: Vec::new(),
-            fullscreen: false,
+            fullscreen: opened_full,
             fullscreen_asked: None,
             controls_until: None,
             tick_at: None,

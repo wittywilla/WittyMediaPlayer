@@ -22,14 +22,14 @@ thiserror = "2"
 log = "0.4"
 tempfile = "3"
 
-witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "bc41817", default-features = false }
+witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "f187cea", default-features = false }
 
 # WittyMediaClient's drawing stack, so the player looks like the client on every platform. Pinned by commit.
-witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2d40bd3d61df6aa8553335be9a569dd3aa9e0d42" }
-witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2d40bd3d61df6aa8553335be9a569dd3aa9e0d42" }
-witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2d40bd3d61df6aa8553335be9a569dd3aa9e0d42" }
-witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2d40bd3d61df6aa8553335be9a569dd3aa9e0d42" }
-witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2d40bd3d61df6aa8553335be9a569dd3aa9e0d42" }
+witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
+witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
+witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
+witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
+witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
