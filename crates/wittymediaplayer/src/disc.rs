@@ -424,7 +424,9 @@ impl Player {
             .settings_path
             .as_ref()
             .and_then(|p| p.parent().map(std::path::Path::to_path_buf))
-            .unwrap_or_else(std::env::temp_dir);
+            // With no settings folder there is nowhere the uninstaller knows to write Java's files: none is
+            // given, and the engine then runs no Java.
+            .unwrap_or_default();
         self.engine.set_java(Some(&wmp_engine::disc::JavaPlace {
             folder: folder.clone(),
             data_dir,
