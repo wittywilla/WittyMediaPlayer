@@ -198,6 +198,16 @@ impl Channel {
         }
     }
 
+    /// Its name, as the updater takes it on its command line.
+    pub fn name(self) -> &'static str {
+        match self {
+            Channel::Nightly => "nightly",
+            Channel::Alpha => "alpha",
+            Channel::Beta => "beta",
+            Channel::Stable => "stable",
+        }
+    }
+
     pub fn parse(name: &str) -> Option<Channel> {
         match name.to_ascii_lowercase().as_str() {
             "nightly" => Some(Channel::Nightly),

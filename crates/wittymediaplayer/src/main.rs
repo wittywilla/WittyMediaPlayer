@@ -3,6 +3,10 @@
 
 mod app;
 mod cd;
+mod remote;
+mod sheets;
+mod updates;
+mod work;
 mod bdj;
 mod chrome;
 mod cli;

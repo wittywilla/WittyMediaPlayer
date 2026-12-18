@@ -635,6 +635,139 @@ pub fn message(ui: &mut Ui<'_>, scene: &mut Scene, title: &str, body: &str) {
     scene.default_focus = Some(id);
 }
 
+/// A panel over everything with the rest dimmed: presses outside it do nothing. Its words for a screen reader are
+/// `name`. What goes in it is the caller's.
+pub fn panel(ui: &Ui<'_>, scene: &mut Scene, rect: Rect, name: &str) {
+    let (width, height) = scene.size;
+    nobody(scene, Rect::new(0.0, 0.0, width, height), None, box_paint(solid(Rgba([0, 0, 0, 150])), 0.0, None));
+    scene.push("panel-cover", Rect::new(0.0, 0.0, width, height), None, Paint::None).action = Some(Action::App("sheet.cover"));
+    nobody(scene, rect, None, box_paint(solid(ui.theme.card), 10.0, Some((1.0, ui.theme.border))));
+    scene.push("panel", rect, None, Paint::None).access = Some(access(Role::Group, name));
+}
+
+/// The key of a sheet's text field, which text typed by the shell arrives at.
+pub const SHEET_FIELD: &str = "sheet-field";
+/// What a sheet's buttons are called, as `Action::App` names.
+pub const SHEET_OK: &str = "sheet.ok";
+pub const SHEET_CANCEL: &str = "sheet.cancel";
+pub const SHEET_CHOOSE: &str = "sheet.choose";
+/// The op of a press on one of a sheet's choices; the item is its place in the list.
+pub const SHEET_PICK: &str = "sheet-pick";
+
+/// A button on a sheet.
+pub struct SheetButton<'a> {
+    pub label: &'a str,
+    pub name: &'static str,
+    pub primary: bool,
+    pub enabled: bool,
+}
+
+/// A dialog over everything, made of what it holds: words, a text field, a list of choices (one is chosen), a
+/// progress bar and buttons. The same one draws the name dialogs and the disc image dialog.
+#[derive(Default)]
+pub struct Sheet<'a> {
+    pub title: &'a str,
+    pub body: &'a str,
+    /// The field's label and what it holds.
+    pub field: Option<(&'a str, &'a str)>,
+    /// What can be chosen, and which is.
+    pub choices: &'a [(String, bool)],
+    /// How far along something is, 0 to 1.
+    pub progress: Option<f32>,
+    pub status: &'a str,
+    pub buttons: &'a [SheetButton<'a>],
+}
+
+/// Draws a sheet. Whatever was under it is already without focus.
+pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
+    let (width, height) = scene.size;
+    nobody(scene, Rect::new(0.0, 0.0, width, height), None, box_paint(solid(Rgba([0, 0, 0, 150])), 0.0, None));
+    scene.push("sheet-cover", Rect::new(0.0, 0.0, width, height), None, Paint::None).action = Some(Action::App("sheet.cover"));
+    let panel_w = (width - 40.0).clamp(260.0, 560.0);
+    let inner = panel_w - 40.0;
+    let row_h = 36.0;
+    let body_style = style(TEXT + 1.0, ui.theme.text).lines(8);
+    let status_style = style(TEXT, ui.theme.text_secondary).lines(6);
+    let body_h = if sheet.body.is_empty() { 0.0 } else { ui.text.measure(sheet.body, &body_style, inner).height + 12.0 };
+    let status_h = if sheet.status.is_empty() { 0.0 } else { ui.text.measure(sheet.status, &status_style, inner).height + 10.0 };
+    let title_h = line_height(ui.text, TEXT + 4.0) + 10.0;
+    let field_h = if sheet.field.is_some() { line_height(ui.text, TEXT) + 6.0 + row_h + 12.0 } else { 0.0 };
+    let choices_h = sheet.choices.len() as f32 * (row_h + 6.0);
+    let progress_h = if sheet.progress.is_some() { 18.0 } else { 0.0 };
+    let wanted = 20.0 + title_h + body_h + field_h + choices_h + progress_h + status_h + 12.0 + row_h + 20.0;
+    let panel_h = wanted.min(height - 20.0);
+    let panel = Rect::new((width - panel_w) / 2.0, ((height - panel_h) / 2.0).max(10.0), panel_w, panel_h);
+    nobody(scene, panel, None, box_paint(solid(ui.theme.card), 10.0, Some((1.0, ui.theme.border))));
+    let dialog = scene.push("sheet", panel, None, Paint::None);
+    dialog.access = Some(access(Role::Alert, sheet.title));
+    let mut y = panel.y + 20.0;
+    let x = panel.x + 20.0;
+    nobody(scene, Rect::new(x, y, inner, title_h), None, Paint::Text { text: sheet.title.to_string(), style: style(TEXT + 4.0, ui.theme.text).bold() });
+    y += title_h;
+    if !sheet.body.is_empty() {
+        nobody(scene, Rect::new(x, y, inner, body_h - 12.0), None, Paint::Text { text: sheet.body.to_string(), style: body_style });
+        y += body_h;
+    }
+    let mut first = None;
+    let mut order = 1;
+    if let Some((label, value)) = sheet.field {
+        let lh = line_height(ui.text, TEXT);
+        nobody(scene, Rect::new(x, y, inner, lh), None, Paint::Text { text: label.to_string(), style: style(TEXT, ui.theme.text_secondary) });
+        y += lh + 6.0;
+        let rect = Rect::new(x, y, inner, row_h);
+        nobody(scene, rect, None, box_paint(solid(ui.theme.background), 8.0, Some((1.0, ui.theme.border))));
+        line(ui, scene, None, Rect::new(rect.x + 10.0, rect.y, rect.w - 20.0, rect.h), value, style(TEXT + 1.0, ui.theme.text));
+        let id = control(ui, scene, SHEET_FIELD, rect, None, Access::new(Role::TextField, label).value(value), Some(Action::App("sheet.field")), order, "sheet", 8.0);
+        order += 1;
+        first = Some(id);
+        y += row_h + 12.0;
+    }
+    for (i, (label, chosen)) in sheet.choices.iter().enumerate() {
+        let rect = Rect::new(x, y, inner, row_h);
+        let fill = if *chosen { ui.theme.accent.with_opacity(0.35) } else { ui.theme.background };
+        nobody(scene, rect, None, box_paint(solid(fill), 8.0, Some((if *chosen { 2.0 } else { 1.0 }, if *chosen { ui.theme.accent } else { ui.theme.border }))));
+        line(ui, scene, None, Rect::new(rect.x + 10.0, rect.y, rect.w - 20.0, rect.h), label, style(TEXT + 1.0, ui.theme.text));
+        let mut a = Access::new(Role::Button, label.as_str());
+        a.selected = *chosen;
+        let id = control(ui, scene, &format!("sheet-choice-{i}"), rect, None, a, Some(Action::Command { op: SHEET_PICK.into(), item: i.to_string() }), order, "sheet", 8.0);
+        order += 1;
+        if first.is_none() || *chosen {
+            first = Some(id);
+        }
+        y += row_h + 6.0;
+    }
+    if let Some(p) = sheet.progress {
+        let bar = Rect::new(x, y + 4.0, inner, 8.0);
+        nobody(scene, bar, None, box_paint(solid(ui.theme.border), 4.0, None));
+        nobody(scene, Rect::new(bar.x, bar.y, (bar.w * p.clamp(0.0, 1.0)).max(0.0), bar.h), None, box_paint(solid(ui.theme.accent), 4.0, None));
+        let n = scene.push("sheet-progress", Rect::new(x, y, inner, 16.0), None, Paint::None);
+        n.access = Some(Access::new(Role::Text, format!("Progress {} percent", (p * 100.0).round() as i32)));
+        y += progress_h;
+    }
+    if !sheet.status.is_empty() {
+        nobody(scene, Rect::new(x, y, inner, status_h - 10.0), None, Paint::Text { text: sheet.status.to_string(), style: status_style });
+        let n = scene.push("sheet-status", Rect::new(x, y, inner, status_h - 10.0), None, Paint::None);
+        n.access = Some(Access::new(Role::Text, sheet.status));
+    }
+    // The buttons, from the right.
+    let mut right = panel.right() - 20.0;
+    let top = panel.bottom() - 20.0 - row_h;
+    for (i, b) in sheet.buttons.iter().enumerate().rev() {
+        let w = (width_of(ui.text, b.label, TEXT + 1.0) + 36.0).max(96.0);
+        let rect = Rect::new(right - w, top, w, row_h);
+        right -= w + 10.0;
+        let (fill, ink) = if b.primary { (ui.theme.accent, ui.theme.on_accent) } else { (ui.theme.background, ui.theme.text) };
+        let fill = if b.enabled { fill } else { fill.with_opacity(0.4) };
+        nobody(scene, rect, None, box_paint(solid(fill), 8.0, Some((1.0, ui.theme.border))));
+        line(ui, scene, None, rect, b.label, style(TEXT + 1.0, if b.enabled { ink } else { ink.with_opacity(0.6) }).centered().bold());
+        let id = control(ui, scene, &format!("sheet-button-{i}"), rect, None, Access::new(Role::Button, b.label), b.enabled.then_some(Action::App(b.name)), order + i as u32, "sheet", 8.0);
+        if b.primary && b.enabled && first.is_none() {
+            first = Some(id);
+        }
+    }
+    scene.default_focus = first.or(Some(NodeId::of("sheet-button-0")));
+}
+
 /// Takes focus, actions and words away from what is under a message or a menu, so only what is over it can be reached.
 pub fn inert(scene: &mut Scene) {
     for node in &mut scene.nodes {

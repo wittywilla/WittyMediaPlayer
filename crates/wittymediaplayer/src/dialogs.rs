@@ -35,6 +35,21 @@ pub fn java_folder(current: &str) -> Option<PathBuf> {
     start(FileDialog::new().set_title("Choose Java's folder"), current).pick_folder()
 }
 
+/// Where a CD's copies go.
+pub fn rip_folder(current: &str) -> Option<PathBuf> {
+    start(FileDialog::new().set_title("Copy to which folder?"), current).pick_folder()
+}
+
+/// Where a CD's image is saved.
+pub fn save_cue(dir: &str, name: &str) -> Option<PathBuf> {
+    start(FileDialog::new().set_title("Save the CD image as").add_filter("CD image", &["cue"]).set_file_name(name), dir).save_file()
+}
+
+/// Where a disc's image is saved.
+pub fn save_image(dir: &str, name: &str) -> Option<PathBuf> {
+    start(FileDialog::new().set_title("Save the disc image").add_filter("ISO image", &["iso"]).add_filter("IMG image", &["img"]).set_file_name(name), dir).save_file()
+}
+
 /// A theme ZIP to import.
 pub fn theme_zip(last_dir: &str) -> Option<PathBuf> {
     start(FileDialog::new().set_title("Import a theme").add_filter("Theme ZIP", &["zip"]), last_dir).pick_file()

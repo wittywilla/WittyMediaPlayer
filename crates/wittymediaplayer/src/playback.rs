@@ -178,6 +178,22 @@ impl Playback {
         Ok(())
     }
 
+    /// Plays an audio CD's stream, starting `start_sec` in. The built-in player plays it; VLC is never used for a CD.
+    pub fn open_cd(&mut self, opener: wmp_media::player::CdOpener, name: &str, start_sec: f64) {
+        self.stop();
+        self.ended = false;
+        self.paused = false;
+        self.has_media = true;
+        self.path = None;
+        self.name = name.to_string();
+        self.through_vlc = false;
+        self.ff.open_with(MediaSource::Cd(opener), OpenOptions { start_sec, ..OpenOptions::default() });
+        self.apply_volume();
+        self.bar.set_has_media(true);
+        self.bar.set_disc_mode(false);
+        self.bar.set_playing(true);
+    }
+
     /// Plays bytes the engine laid out (a disc's extents), starting `start_sec` in. Through VLC when `vlc` says how
     /// and VLC is loaded (the viewer's choice, as for a file), else the built-in player.
     pub fn open_stream(&mut self, mut io: Box<dyn wmp_media::ByteSource>, name: &str, label: &str, start_sec: f64, disc: DiscStream, use_vlc: bool) {

@@ -8,7 +8,7 @@ publish = false
 
 [dependencies]
 # The page model, catalogue and validator; no drawing code (no `scene` feature).
-witty-screens.workspace = true
+witty-screens = { workspace = true, features = ["scene"] }
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true

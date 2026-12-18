@@ -32,8 +32,6 @@ pub enum Command {
     JavaFolder,
     ModulesCheck,
     ModulesAtStart(bool),
-    ModulesInstall(String),
-    ModulesBack(String),
     ThemeSet(String),
     ThemeImport,
     ThemeRemove(String),
@@ -68,8 +66,6 @@ impl Command {
             "app.vlc.folder" => Command::VlcFolder,
             "app.java.folder" => Command::JavaFolder,
             "app.modules.check" => Command::ModulesCheck,
-            "app.modules.install" => Command::ModulesInstall(item_s),
-            "app.modules.back" => Command::ModulesBack(item_s),
             "app.modules.atStart" => Command::ModulesAtStart(on()),
             "app.theme.set" => Command::ThemeSet(item_s),
             "app.theme.import" => Command::ThemeImport,
@@ -101,7 +97,12 @@ pub struct Pages {
     pub vlc_status: String,
     pub theme_note: String,
     pub module_note: String,
-    pub offers: BTreeMap<String, String>,
+    /// A newer player a look for updates found.
+    pub player_update: Option<pages::PlayerUpdate>,
+    /// The open CD, for the CD page.
+    pub cd: Option<pages::CD>,
+    /// What WittyRemote is for, and which of its pages shows.
+    pub remote: pages::RemoteState,
     pub first_run: bool,
     pub visualizer: bool,
     /// The open disc, for the disc pages.
@@ -122,7 +123,9 @@ impl Default for Pages {
             vlc_status: String::new(),
             theme_note: String::new(),
             module_note: String::new(),
-            offers: BTreeMap::new(),
+            player_update: None,
+            cd: None,
+            remote: pages::RemoteState::default(),
             first_run: false,
             visualizer: false,
             disc: None,
@@ -234,7 +237,9 @@ impl Pages {
             vlc_folder,
             vlc_status: self.vlc_status.clone(),
             check_modules: settings.check_modules,
-            offers: self.offers.clone(),
+            player_update: self.player_update.clone(),
+            cd: self.cd.clone(),
+            remote: self.remote.clone(),
             module_note: self.module_note.clone(),
             theme: look.theme.id.clone(),
             themes,
@@ -378,11 +383,6 @@ fn collect_params(node: &Value, out: &mut BTreeMap<u64, (String, String, Value)>
     for child in node["children"].as_array().into_iter().flatten() {
         collect_params(child, out);
     }
-}
-
-/// Words for a command that a later phase of the window carries out.
-pub fn not_yet(what: &str) -> String {
-    format!("{what} isn't built into this window yet.")
 }
 
 #[cfg(test)]

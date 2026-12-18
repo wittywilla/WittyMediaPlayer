@@ -116,22 +116,20 @@ fn helper_answers_plainly() {
 #[test]
 fn helper_makes_pages() {
     let h = engine();
-    let params = json!({ "page": "modules", "width": 900, "height": 700, "state": { "version": "0.2.0", "offers": { "wittydvdplayer": "9.9.9" } } });
+    let params = json!({ "page": "modules", "width": 900, "height": 700, "state": { "version": "0.2.0", "playerUpdate": { "version": "9.9.9", "url": "https://example.test/9.9.9" } } });
     let doc: pages::sdui::Document = serde_json::from_value(h.pages(&params).unwrap()).unwrap();
     fn walk(n: &pages::sdui::Node, f: &mut impl FnMut(&pages::sdui::Node)) {
         f(n);
         n.children.iter().for_each(|c| walk(c, f));
     }
-    let (mut names, mut installs) = (0, 0);
+    let (mut names, mut offered) = (0, false);
     walk(&doc.root, &mut |n| {
-        if n.component == "ListItem" && (n.id == "mod-wittydvdplayer" || n.id == "mod-wittyblurayplayer") {
+        if n.component == "ListItem" && n.id.starts_with("mod-") {
             names += 1;
         }
-        if n.action.as_ref().is_some_and(|a| a.op == "app.modules.install" && a.params.get("version") == Some(&json!("9.9.9"))) {
-            installs += 1;
-        }
+        offered |= n.id == "player" && serde_json::to_string(n).unwrap().contains("9.9.9");
     });
-    assert_eq!((names, installs), (2, 1), "modules listed {names}, install offers {installs}");
+    assert_eq!((names, offered), (3, true), "modules listed {names}, update offered {offered}");
     let e = h.pages(&json!({ "page": "nope" })).expect_err("a page that doesn't exist must be refused");
     assert_eq!(e.code, "bad-page");
 }
@@ -151,24 +149,14 @@ fn modules_fit_this_player() {
     let h = engine();
     let list = h.modules();
     let list = list.as_array().unwrap();
-    assert_eq!(list.len(), 2, "{list:?}");
-    for (m, id) in list.iter().zip([disc::MODULE_DVD, disc::MODULE_BLURAY]) {
+    assert_eq!(list.len(), 3, "{list:?}");
+    for (m, id) in list.iter().zip([disc::MODULE_DVD, disc::MODULE_BLURAY, crate::cd::MODULE]) {
         assert_eq!(m["id"], id);
         assert_eq!(m["isBuiltin"], true);
         // A version a person can read: numbers and dots, then anything after a dash.
         let v = m["inUse"].as_str().unwrap();
         assert!(v.split('-').next().unwrap().split('.').all(|p| p.parse::<u32>().is_ok()), "{id}: version {v:?}");
     }
-}
-
-#[test]
-fn module_rollback_says_plainly_what_it_cannot_do() {
-    let mut h = engine();
-    let e = err_code(h.handle("module-rollback", &json!({ "id": "wittydvdplayer" })));
-    assert_eq!(e.code, "nothing-to-do");
-    assert!(e.message.starts_with("There is no earlier version") && e.message.ends_with('.'), "{e}");
-    let e = err_code(h.handle("module-rollback", &json!({ "id": "other" })));
-    assert!(e.code.is_empty() && e.message.contains("isn't one of this player's modules"), "{e}");
 }
 
 // Nothing leaves the computer: the engine has no network code at all, and nothing here can load a decryption
@@ -255,6 +243,27 @@ fn an_audio_cd_is_the_cd_codes_to_describe() {
     let mut h = Engine::new(cfg);
     let r = h.handle("open", &json!({ "path": "album.cue" })).unwrap().json;
     assert_eq!((r["kind"].as_str(), r["cd"]["tracks"].as_i64()), (Some("audiocd"), Some(2)));
+}
+
+// Was: tests/tst_core.cpp:cdScreenCopies (the opening: an image of an audio CD is described, a folder that isn't one is left alone)
+#[test]
+fn the_computers_audio_cds_are_images_the_cd_code_reads() {
+    let dir = tempfile::tempdir().unwrap();
+    let (cue, _) = crate::cd::testing::cd_image(dir.path(), &[150, 225]);
+    let mut h = Engine::new(Config::new("0.1.0", Engines::new()));
+    let r = h.handle("open", &json!({ "path": path_str(&cue) })).unwrap().json;
+    assert_eq!(r["kind"], "audiocd");
+    assert_eq!(r["cd"]["title"], "Made Here");
+    assert_eq!(r["cd"]["tracks"].as_array().unwrap().len(), 2);
+    assert_eq!(r["cd"]["tracks"][1]["end"], 375);
+    assert_eq!(r["cd"]["drive"], false);
+    assert!(r["cd"]["discId"].as_str().is_some_and(|id| !id.is_empty()), "the disc can be looked up");
+    // A .bin that isn't a CD is an ordinary file, and a missing .cue is refused.
+    fs::write(dir.path().join("x.bin"), b"not a disc").unwrap();
+    let r = open(&mut h, &dir.path().join("x.bin")).unwrap();
+    assert_eq!(r["kind"], "file", "a .bin that isn't a CD is an ordinary file, not an audio CD");
+    let e = err_code(h.handle("open", &json!({ "path": path_str(&dir.path().join("gone.cue")) })));
+    assert!(!e.message.is_empty(), "a CD image that isn't there is a plain message");
 }
 
 /// What the window reads out of an engine's guide.

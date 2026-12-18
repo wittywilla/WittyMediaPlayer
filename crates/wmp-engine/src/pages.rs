@@ -118,9 +118,10 @@ pub struct State {
     /// Look for module updates when the player starts.
     #[serde(rename = "checkModules")]
     pub check_modules: bool,
-    /// Updates on offer, by module id.
-    pub offers: BTreeMap<String, String>,
-    /// A line about the modules.
+    /// A newer player on offer, from the last look for updates.
+    #[serde(rename = "playerUpdate")]
+    pub player_update: Option<PlayerUpdate>,
+    /// A line about the updates.
     #[serde(rename = "moduleNote")]
     pub module_note: String,
     /// The theme in use.
@@ -201,6 +202,16 @@ pub struct Theme {
     pub tokens: BTreeMap<String, String>,
 }
 
+/// A newer player a look for updates found.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct PlayerUpdate {
+    /// Its version.
+    pub version: String,
+    /// Where it is, for the viewer to open.
+    pub url: String,
+}
+
 /// One disc module's status.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -215,9 +226,6 @@ pub struct Module {
     /// The built-in copy is in use.
     #[serde(rename = "isBuiltin")]
     pub builtin: bool,
-    /// An earlier version can be gone back to.
-    #[serde(rename = "canGoBack")]
-    pub can_go_back: bool,
     /// A line about it.
     pub note: String,
 }
@@ -282,8 +290,6 @@ pub const ACTIONS: &[&str] = &[
     "app.vlc.folder",
     "app.java.folder",
     "app.modules.check",
-    "app.modules.install",
-    "app.modules.back",
     "app.modules.atStart",
     "app.theme.set",
     "app.theme.import",

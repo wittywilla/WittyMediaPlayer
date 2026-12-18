@@ -69,6 +69,7 @@ fn rig_engines(settings: Settings, engines: Engines) -> Rig {
         settings,
         settings_path: Some(dir.path().join("settings.json")),
         themes: Themes::new(dir.path().join("themes")),
+        updater: None,
     });
     Rig { player, dir, text: Text::default(), asked: String::new() }
 }
@@ -851,4 +852,221 @@ fn the_dock_sheet_opens_with_its_button_and_back_closes_it_first() {
     w.player.act(button, &mut Ask::default());
     w.player.scene_at((360.0, 700.0), &mut w.text);
     assert!(!w.player.pages.options_open());
+}
+
+// ---------------------------------------------------------------- the CD screen, the dialogs, the remote, the updates
+
+/// A synthetic CD image (a cue and a bin), opened in the window.
+fn cd_rig(sectors: &[usize]) -> (Rig, tempfile::TempDir, String, Vec<u8>) {
+    let src = tempfile::tempdir().unwrap();
+    let (cue, pcm) = wmp_engine::cd::testing::cd_image(src.path(), sectors);
+    let mut w = rig();
+    let cue = cue.display().to_string();
+    w.player.open_path(&cue);
+    assert!(w.settle(15000, |p| p.screen() == Screen::Cd), "the CD opens: {}", message_of(&w));
+    (w, src, cue, pcm)
+}
+
+// Was: tests/tst_core.cpp:cdScreenCopies
+#[test]
+fn cd_screen_copies() {
+    let (mut w, _src, cue, pcm) = cd_rig(&[150, 150]);
+    let out = tempfile::tempdir().unwrap();
+    assert_eq!(w.player.cd_info().unwrap().tracks.len(), 2);
+    assert_eq!(w.player.cd_info().unwrap().title, "Made Here");
+    assert_eq!(w.player.cd_checked(), vec![1, 2]);
+    // Nothing ticked, or nowhere to put it, is a plain word.
+    w.player.cd_set_checked(&[]);
+    w.player.cd_copy();
+    assert!(!w.player.cd_busy());
+    assert!(w.player.cd_status().contains("Tick"), "{}", w.player.cd_status());
+    w.player.cd_set_checked(&[2]);
+    w.player.cd_set_options("wav", "", &out.path().join("not-here").display().to_string(), "{track} {title}", true, 0);
+    w.player.cd_copy();
+    assert!(!w.player.cd_busy());
+    w.player.cd_set_options("wav", "", &out.path().display().to_string(), "{track} {title}", true, 0);
+    w.player.cd_copy();
+    assert!(w.player.cd_busy());
+    // Nothing else opens over a copy that's under way.
+    w.player.open_path(&cue);
+    assert!(message_of(&w).contains("being copied"), "{}", message_of(&w));
+    assert!(w.settle(60000, |p| !p.cd_busy()), "the copy finishes");
+    assert!(w.player.cd_status().contains("Copied 1 of 1"), "{}", w.player.cd_status());
+    // A WAV is the disc's own samples after a header.
+    let wav = std::fs::read(out.path().join("02 Song 2.wav")).unwrap();
+    assert_eq!(&wav[44..], &pcm[150 * 2352..]);
+}
+
+// Was: tests/tst_core.cpp:cdScreenKeysAndNames
+#[test]
+fn cd_screen_keys_and_names() {
+    let (mut w, _src, _cue, _pcm) = cd_rig(&[75 * 6, 75 * 6, 75 * 6]);
+    assert!(!w.player.cd_is_playing(), "an opened CD waits to be asked");
+    assert!(w.key(Key::Char('k')));
+    assert!(w.settle(15000, |p| p.playback().position() > 0.3), "track one plays");
+    assert!(w.player.cd_is_playing());
+    assert!(w.key(Key::Char('n')));
+    assert_eq!(w.player.cd_current(), Some(1));
+    assert!(w.settle(15000, |p| p.playback().position() >= 0.3), "track two plays");
+    assert!(w.key(Key::Char('k')));
+    assert!(!w.player.cd_is_playing());
+    assert!(w.key(Key::Char('s')));
+    assert!(!w.player.playback().has_media());
+    // Names from a lookup land where they should, and a bad position is ignored.
+    let found = serde_json::json!({"title":"An Album","artist":"A Band","date":"1999-02-03","releaseId":"x",
+        "tracks":[{"number":1,"title":"First"},{"number":2,"title":"Second","artist":"A Guest"},{"number":99,"title":"Nope"},{"number":-1,"title":"Nope"}]});
+    w.player.cd_apply_match(&found);
+    let sheet = w.player.cd_sheet().unwrap();
+    assert_eq!(sheet.album, "An Album");
+    assert_eq!(sheet.rows[1].performer, "A Guest");
+    assert_eq!(sheet.rows[0].title, "First");
+    assert_eq!(sheet.rows.len(), 3);
+    // A picture that isn't one changes nothing.
+    w.player.cd_cover(w.player.cd.as_ref().unwrap().generation, Ok(b"not a picture".to_vec()));
+    assert_eq!(w.player.cd_cover_len(), 0);
+    // The page draws, with a button for each of its operations.
+    let scene = w.scene();
+    assert!(names(&scene).iter().any(|n| n.contains("Look up")), "{:?}", names(&scene));
+}
+
+// Was: tests/tst_core.cpp:cdScreenMakesImage
+#[test]
+fn cd_screen_makes_image() {
+    let (mut w, _src, _cue, pcm) = cd_rig(&[150, 150]);
+    let out = tempfile::tempdir().unwrap();
+    let dst = out.path().join("copy.cue").display().to_string();
+    w.player.cd_make_image(&dst);
+    assert!(w.player.cd_busy());
+    assert!(w.settle(30000, |p| !p.cd_busy()), "the image is made");
+    assert!(w.player.cd_status().contains("matches the disc"), "{}", w.player.cd_status());
+    assert_eq!(std::fs::read(out.path().join("copy.bin")).unwrap(), pcm);
+    // The image it made opens as the same disc.
+    w.player.go_home();
+    w.player.open_path(&dst);
+    assert!(w.settle(15000, |p| p.screen() == Screen::Cd && p.cd_info().is_some_and(|i| i.path.ends_with("copy.cue"))));
+    assert_eq!(w.player.cd_info().unwrap().tracks.len(), 2);
+}
+
+// Was: new, the lookup and the cover are the updater program's, and a missing one is said plainly
+#[test]
+fn cd_lookup_without_an_updater_says_so() {
+    let (mut w, _src, _cue, _pcm) = cd_rig(&[150]);
+    w.player.cd_lookup();
+    assert!(w.player.cd_status().contains("updater"), "{}", w.player.cd_status());
+}
+
+// Was: imagedialog.cpp, the Make disc image dialog
+#[test]
+fn the_image_dialog_copies_a_disc_and_says_how_it_went() {
+    let mut w = rig();
+    let (_d, path) = fake_dvd(&[]);
+    w.player.open_image_dialog(Some(&path));
+    let dialog = w.player.image_dialog().expect("the dialog opens");
+    assert_eq!(dialog.sources.len(), 1, "what was open is the one to copy");
+    let scene = w.scene();
+    assert!(find(&scene, "Choose where to save…").is_some_and(|n| n.action.is_some()), "{:?}", names(&scene));
+    assert!(find(&scene, "Close").is_some());
+    // It never overwrites.
+    let out = w.dir.path().join("exists.iso");
+    std::fs::write(&out, b"x").unwrap();
+    w.player.image_start(&out.display().to_string());
+    assert!(w.player.image_dialog().unwrap().status.contains("already there"));
+    assert!(w.player.image_dialog().unwrap().running.is_none());
+    // A folder that isn't a disc ends with a plain message, and the dialog is ready again.
+    let out = w.dir.path().join("new.iso");
+    w.player.image_start(&out.display().to_string());
+    assert!(w.player.image_dialog().unwrap().running.is_some());
+    assert!(w.settle(30000, |p| p.image_dialog().is_some_and(|d| d.running.is_none())), "the copy ends");
+    assert!(!w.player.image_dialog().unwrap().status.is_empty());
+    assert!(w.key(Key::Escape));
+    assert!(w.player.image_dialog().is_none());
+    // With no disc anywhere, it says so.
+    w.player.open_image_dialog(None);
+    assert!(w.player.image_dialog().unwrap().status.contains("no disc"));
+}
+
+// Was: new, the dialogs of the window take text and answer Enter and Escape
+#[test]
+fn a_text_dialog_edits_a_name_and_keeps_the_old_one_on_escape() {
+    let (mut w, _src, _cue, _pcm) = cd_rig(&[150]);
+    w.player.cd_command("app.cd.album", "", &serde_json::Value::Null);
+    assert!(w.player.dialog_is_open());
+    for c in "New".chars() {
+        w.key(Key::Char(c));
+    }
+    assert!(w.player.dialog_text().unwrap().ends_with("New"));
+    assert!(w.key(Key::Enter));
+    assert!(!w.player.dialog_is_open());
+    assert!(w.player.cd_sheet().unwrap().album.ends_with("New"));
+    let before = w.player.cd_sheet().unwrap().album.clone();
+    w.player.cd_command("app.cd.album", "", &serde_json::Value::Null);
+    w.key(Key::Char('x'));
+    assert!(w.key(Key::Escape));
+    assert_eq!(w.player.cd_sheet().unwrap().album, before);
+}
+
+// Was: new, WittyRemote opens over the player and its keys do what the same keys do
+#[test]
+fn the_remote_opens_over_playback_and_its_keys_work() {
+    let mut w = rig();
+    w.play(30.0);
+    w.player.show_remote();
+    assert!(w.player.remote_is_open());
+    let scene = w.scene();
+    let keys: Vec<String> = scene
+        .nodes
+        .iter()
+        .filter_map(|n| match &n.action {
+            Some(Action::Command { op, item }) if op == "app.remote.key" => Some(item.clone()),
+            _ => None,
+        })
+        .collect();
+    assert!(keys.iter().any(|k| k == "play") || keys.iter().any(|k| k == "pause"), "{keys:?}");
+    // Pause through the remote.
+    assert!(w.player.playback().playing());
+    w.player.act(Action::Command { op: "app.remote.key".into(), item: "pause".into() }, &mut Ask::default());
+    assert!(!w.player.playback().playing());
+    // A key a video has no use for is said, not swallowed.
+    w.player.act(Action::Command { op: "app.remote.key".into(), item: "nonsense".into() }, &mut Ask::default());
+    assert!(w.player.status_text().contains("can't send"), "{}", w.player.status_text());
+    // Escape hides it and playback stays.
+    assert!(w.key(Key::Escape));
+    assert!(!w.player.remote_is_open());
+    assert_eq!(w.player.screen(), Screen::Playing);
+}
+
+#[cfg(unix)]
+fn fake_updater(dir: &Path, answer: &str) -> PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let path = dir.join("updater.sh");
+    std::fs::write(&path, format!("#!/bin/sh\necho '{answer}'\n")).unwrap();
+    std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    path
+}
+
+// Was: new, updates come from the updater program and nothing here reaches the network
+#[cfg(unix)]
+#[test]
+fn updates_are_asked_of_the_updater_and_offered_on_the_modules_page() {
+    let mut w = rig();
+    // No updater: a plain word.
+    w.player.check_for_updates(true);
+    assert!(w.player.pages.module_note.contains("updater"), "{}", w.player.pages.module_note);
+    // One that finds a newer player.
+    let script = fake_updater(w.dir.path(), r#"{"current":"0.10.0","latest":"9.9.9","newer":true,"url":"https://example.test/p","note":""}"#);
+    w.player.updater = Some(script);
+    w.player.check_for_updates(true);
+    assert!(w.settle(15000, |p| p.pages.player_update.is_some()), "the offer arrives");
+    assert!(w.player.pages.module_note.contains("9.9.9"));
+    // The page lists it, and has no Install or Go back.
+    w.player.pages.show(wmp_engine::pages::PAGE_MODULES);
+    let scene = w.scene();
+    let labels = names(&scene).join("|");
+    assert!(labels.contains("9.9.9"), "{labels}");
+    assert!(!labels.contains("Install") && !labels.contains("Go back"), "{labels}");
+    // One that is up to date says so, and offers nothing.
+    let script = fake_updater(w.dir.path(), r#"{"current":"0.10.0","latest":"0.10.0","newer":false,"url":"","note":""}"#);
+    w.player.updater = Some(script);
+    w.player.check_for_updates(true);
+    assert!(w.settle(15000, |p| p.pages.player_update.is_none() && p.pages.module_note.contains("newest")), "{}", w.player.pages.module_note);
 }

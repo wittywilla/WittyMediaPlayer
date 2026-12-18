@@ -28,6 +28,40 @@ pub use toc::{SESSION_GAP, parse_toc};
 
 use discid::Crc32;
 
+/// The id the Disc modules page gives WittyCD, which the player is built with like the video disc engines.
+pub const MODULE: &str = "wittycdplayer";
+/// The version of WittyCD the player is built with. It comes with a player update.
+pub const VERSION: &str = "0.5.0";
+
+/// What the Disc modules page says of WittyCD.
+pub fn module() -> crate::disc::ModuleInfo {
+    crate::disc::ModuleInfo { id: MODULE.into(), name: "WittyCD".into(), version: VERSION.into() }
+}
+
+/// A made-up audio CD image for tests: a `.cue` and a `.bin` of sectors with a pattern in them. Not for a program.
+#[cfg(any(test, feature = "testing"))]
+pub mod testing {
+    use super::SECTOR_BYTES;
+    use std::path::{Path, PathBuf};
+
+    /// Writes `album.cue` and `album.bin` in `dir`, one track for each length in sectors (a pregap of two
+    /// seconds is not made: tracks follow each other). Returns the cue's path and the audio the bin holds.
+    pub fn cd_image(dir: &Path, sectors: &[usize]) -> (PathBuf, Vec<u8>) {
+        let total: usize = sectors.iter().sum();
+        let pcm: Vec<u8> = (0..total * SECTOR_BYTES).map(|i| ((i * 7) ^ (i >> 9)) as u8).collect();
+        std::fs::write(dir.join("album.bin"), &pcm).expect("the test folder is writable");
+        let mut cue = String::from("TITLE \"Made Here\"\nPERFORMER \"The Testers\"\nFILE \"album.bin\" BINARY\n");
+        let mut at = 0;
+        for (i, n) in sectors.iter().enumerate() {
+            cue.push_str(&format!("  TRACK {:02} AUDIO\n    TITLE \"Song {}\"\n    INDEX 01 {:02}:{:02}:{:02}\n", i + 1, i + 1, at / 75 / 60, at / 75 % 60, at % 75));
+            at += n;
+        }
+        let path = dir.join("album.cue");
+        std::fs::write(&path, cue).expect("the test folder is writable");
+        (path, pcm)
+    }
+}
+
 /// One sector of CD audio, 1/75 of a second.
 pub const SECTOR_BYTES: usize = 2352;
 /// The stereo samples in one.

@@ -268,35 +268,23 @@ impl Builder {
         self.page("Disc modules", "plug");
         self.nav(PAGE_MODULES);
         self.page_notice();
-        self.add(para("modules-note", "WittyDVD and WittyBluray can each be updated without a new player. Only versions signed by this project run, and the built-in copy is always there if one doesn't work. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."));
+        self.add(para("modules-note", "WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."));
         let mut rows = Vec::new();
         for m in &self.req.modules {
-            let which = if m.builtin { "built in" } else { "updated" };
-            let mut sub = which.to_string();
+            let mut sub = "built in".to_string();
             if !m.note.is_empty() {
                 sub.push_str(". ");
                 sub.push_str(&m.note);
             }
-            let mut line = vec![item(&format!("mod-{}", m.id), &m.name, &sub, &m.in_use, "plug", None)];
-            if let Some(v) = self.req.state.offers.get(&m.id).filter(|v| !v.is_empty()) {
-                let mut install = button(
-                    &format!("mod-{}-install", m.id),
-                    &format!("Install {v}"),
-                    "primary",
-                    Some(command("app.modules.install", &m.id, Some(props(json!({ "version": v }))))),
-                );
-                set(&mut install, "a11y", json!(format!("Install {} version {v}", m.name)));
-                line.push(install);
-            }
-            if m.can_go_back {
-                let mut back =
-                    button(&format!("mod-{}-back", m.id), "Go back", "ghost", Some(command("app.modules.back", &m.id, None)));
-                set(&mut back, "a11y", json!(format!("Go back to the earlier version of {}", m.name)));
-                line.push(back);
-            }
-            rows.push(row(&format!("mod-{}-row", m.id), line));
+            rows.push(item(&format!("mod-{}", m.id), &m.name, &sub, &m.in_use, "plug", None));
         }
-        self.add(list("modules", "Modules", rows));
+        self.add(list("modules", "Built in", rows));
+        let version = self.st().version.clone();
+        let player = match self.st().player_update.clone().filter(|u| !u.version.is_empty()) {
+            Some(u) => item("player", "WittyMediaPlayer", &format!("Version {} is ready. Get it from {}", u.version, u.url), &version, "refresh", None),
+            None => item("player", "WittyMediaPlayer", "", &version, "refresh", None),
+        };
+        self.add(list("player-list", "Player", vec![player]));
         if !self.st().module_note.is_empty() {
             let n = notice("modules-status", "info", "", &self.st().module_note.clone());
             self.add(n);
@@ -412,7 +400,7 @@ impl Builder {
         let v = self.st().version.clone();
         self.add(text("about-title", &format!("WittyMediaPlayer {v}"), "title"));
         self.add(para("about-what", "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."));
-        self.add(para("about-built", "Built on Qt and FFmpeg, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."));
+        self.add(para("about-built", "Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."));
         self.add(para("about-vlc", VLC_CREDIT));
         self.add(para("about-cd", "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer."));
         self.add(caption("about-licence", "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."));

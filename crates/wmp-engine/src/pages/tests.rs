@@ -40,7 +40,7 @@ fn state() -> State {
     State {
         version: "0.2.0".into(),
         recent: vec![Recent { path: "C:\\Movies\\film.mkv".into(), gone: false }, Recent { path: "/tmp/gone.iso".into(), gone: true }],
-        offers: BTreeMap::from([("wittydvdplayer".to_string(), "0.2.1".to_string())]),
+        player_update: Some(PlayerUpdate { version: "0.2.1".into(), url: "https://github.com/example/releases/v0.2.1".into() }),
         themes: vec![
             Theme {
                 id: "default".into(),
@@ -87,7 +87,6 @@ fn request(page: &str) -> Request {
             name: "WittyDVD".into(),
             in_use: "0.2.0".into(),
             builtin: true,
-            can_go_back: true,
             note: "ok".into(),
         }],
         drives: vec![
@@ -432,23 +431,27 @@ fn why_page_for_a_guide_with_no_feature() {
 }
 
 // Was: engine/pages_helper_test.go:TestHelperMakesPages (the page half; the helper half is in helper.rs)
+// The page no longer installs or goes back (RUST-PORT.md, decision 3): it lists the built-in modules and a player
+// update on offer.
 #[test]
-fn modules_page_lists_each_module_and_its_install_offer() {
+fn modules_page_lists_each_module_and_the_player_update() {
     let mut req = Request { page: PAGE_MODULES.into(), width: 900, height: 700, ..Request::default() };
     req.state.version = "0.2.0".into();
-    req.state.offers.insert("wittydvdplayer".into(), "9.9.9".into());
-    req.modules = ["wittydvdplayer", "wittyblurayplayer"].iter().map(|id| Module { id: (*id).into(), name: (*id).into(), ..Module::default() }).collect();
+    req.state.player_update = Some(PlayerUpdate { version: "9.9.9".into(), url: "https://github.com/example/releases/v9.9.9".into() });
+    req.modules = ["wittydvdplayer", "wittyblurayplayer", "wittycdplayer"].iter().map(|id| Module { id: (*id).into(), name: (*id).into(), ..Module::default() }).collect();
     let doc = decode_req(&req);
-    let (mut names, mut installs) = (0, 0);
+    let (mut names, mut offered, mut changes) = (0, false, 0);
     walk(&doc.root, &mut |n| {
-        if n.component == "ListItem" && (n.id == "mod-wittydvdplayer" || n.id == "mod-wittyblurayplayer") {
+        if n.component == "ListItem" && n.id.starts_with("mod-") {
             names += 1;
         }
-        if n.action.as_ref().is_some_and(|a| a.op == "app.modules.install" && a.params.get("version") == Some(&Value::from("9.9.9"))) {
-            installs += 1;
+        offered |= n.id == "player" && serde_json::to_string(n).unwrap().contains("9.9.9");
+        if n.action.as_ref().is_some_and(|a| a.op == "app.modules.install" || a.op == "app.modules.back") {
+            changes += 1;
         }
     });
-    assert_eq!((names, installs), (2, 1), "modules listed {names}, install offers {installs}");
+    assert_eq!((names, offered, changes), (3, true, 0), "modules listed {names}, offer shown {offered}, install or back buttons {changes}");
+    assert!(!ACTIONS.contains(&"app.modules.install") && !ACTIONS.contains(&"app.modules.back"));
 }
 
 #[test]

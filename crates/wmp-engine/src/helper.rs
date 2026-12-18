@@ -1,6 +1,6 @@
 //! What the Go helper process did for the window, now an [`Engine`] in the player's own process.
 //!
-//! The window calls it the way it called the helper: `open`, `drives`, `pages`, `modules`, `module-rollback`,
+//! The window calls it the way it called the helper: `open`, `drives`, `pages`, `modules`,
 //! `close`, and, about the open disc, `action`, `title`, `locate`, `art`, `sound`, `subs`, `subpic`, `guide` and
 //! `choose`. Each answers the same JSON the helper wrote. Every call into a disc engine runs under
 //! [`crate::guard`]: a panic or a call that takes too long is "This disc may be damaged", the disc is closed, and
@@ -89,24 +89,13 @@ impl From<Guarded> for CallError {
     }
 }
 
-/// Why a module can't go back.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum RollbackError {
-    /// It isn't one of the player's modules.
-    Unknown,
-    /// It can't go back, for this reason (in lower case, without a full stop).
-    NothingToDo(String),
-}
-
 /// The disc modules and their versions: the part of module management the helper's answers need.
 pub trait Modules: Send {
     /// Each module's status, for `modules` and the Disc modules page.
     fn statuses(&self) -> Vec<pages::Module>;
-    /// Goes back to the earlier version of a module, and says which version is in use now.
-    fn rollback(&mut self, id: &str) -> Result<String, RollbackError>;
 }
 
-/// Modules that are only their built-in copies, with nothing to go back to.
+/// Modules that are only their built-in copies: a newer one comes with a newer player.
 pub struct BuiltinModules(pub Vec<disc::ModuleInfo>);
 
 impl Modules for BuiltinModules {
@@ -115,10 +104,6 @@ impl Modules for BuiltinModules {
             .iter()
             .map(|m| pages::Module { id: m.id.clone(), name: m.name.clone(), in_use: m.version.clone(), builtin: true, ..pages::Module::default() })
             .collect()
-    }
-
-    fn rollback(&mut self, id: &str) -> Result<String, RollbackError> {
-        if self.0.iter().any(|m| m.id == id) { Err(RollbackError::NothingToDo("there is no earlier version to go back to".into())) } else { Err(RollbackError::Unknown) }
     }
 }
 
@@ -180,6 +165,26 @@ pub trait AudioCd: Send {
     fn probe(&self, path: &str) -> Result<Option<Value>, CallError>;
 }
 
+/// The computer's own audio CDs: a drive holding one, or an image of one (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, and
+/// a `.iso`, `.img` or `.bin` that turns out to be CD audio).
+pub struct SystemAudioCd;
+
+impl AudioCd for SystemAudioCd {
+    fn probe(&self, path: &str) -> Result<Option<Value>, CallError> {
+        let drive = crate::drives::is_drive_root(path) && crate::drives::is_audio_cd(path);
+        let image = crate::cd::is_image(path);
+        if !(drive || image || crate::cd::may_be_image(path)) {
+            return Ok(None);
+        }
+        match crate::cd::open(path) {
+            Ok(source) => serde_json::to_value(source.info()).map(Some).map_err(|e| CallError::plain(e.to_string())),
+            // A name that only might be a CD isn't one when it won't open as one; the rest of `open` looks at it.
+            Err(_) if !drive && !image => Ok(None),
+            Err(e) => Err(CallError::plain(format!("{}.", crate::imaging::capitalize(&e.to_string())))),
+        }
+    }
+}
+
 /// No audio CD support, for an Engine that has none to ask.
 pub struct NoAudioCd;
 
@@ -208,15 +213,15 @@ pub struct Config {
 }
 
 impl Config {
-    /// The usual: built-in modules, the computer's drives, no audio CDs, two minutes to open a disc (a drive spins
+    /// The usual: built-in modules, the computer's drives and audio CDs, two minutes to open a disc (a drive spins
     /// up and reads its tables) and half a minute for any call after.
     pub fn new(version: &str, engines: Engines) -> Config {
         Config {
             version: version.into(),
-            modules: Box::new(BuiltinModules(engines.modules())),
+            modules: Box::new(BuiltinModules(engines.modules().into_iter().chain([crate::cd::module()]).collect())),
             engines,
             drives: Box::new(SystemDrives),
-            audio_cd: Box::new(NoAudioCd),
+            audio_cd: Box::new(SystemAudioCd),
             open_limit: Duration::from_secs(120),
             call_limit: Duration::from_secs(30),
         }
@@ -227,11 +232,6 @@ impl Config {
 pub struct Engine {
     cfg: Config,
     session: Option<Arc<Mutex<Box<dyn DiscSession>>>>,
-}
-
-fn capitalize(s: &str) -> String {
-    let mut c = s.chars();
-    c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()).unwrap_or_default()
 }
 
 impl Engine {
@@ -256,10 +256,6 @@ impl Engine {
             "drives" => self.drives().map(Reply::json),
             "pages" => self.pages(params).map(Reply::json),
             "modules" => Ok(Reply::json(self.modules())),
-            "module-rollback" => {
-                let id = params.get("id").and_then(Value::as_str).ok_or_else(|| CallError::plain("module-rollback needs an id"))?;
-                self.module_rollback(id).map(Reply::json)
-            }
             "close" => {
                 self.close();
                 Ok(Reply::empty())
@@ -306,15 +302,6 @@ impl Engine {
     /// Each disc module's status.
     pub fn modules(&self) -> Value {
         serde_json::to_value(self.cfg.modules.statuses()).unwrap_or(Value::Null)
-    }
-
-    /// Goes back to a module's earlier version.
-    pub fn module_rollback(&mut self, id: &str) -> Result<Value, CallError> {
-        match self.cfg.modules.rollback(id) {
-            Ok(v) => Ok(json!({ "inUse": v })),
-            Err(RollbackError::Unknown) => Err(CallError::plain(format!("{id:?} isn't one of this player's modules"))),
-            Err(RollbackError::NothingToDo(why)) => Err(CallError::coded("nothing-to-do", format!("{}.", capitalize(&why)))),
-        }
     }
 
     /// Ends the session in progress, if any.
