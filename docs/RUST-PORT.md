@@ -57,6 +57,8 @@ Each was made without waiting, as the owner asks; each can change.
    MusicBrainz and the Cover Art Archive for CD names. The window starts it when a button says so. Tests check that
    no other crate has network crates or `std::net`.
 9. **Packages for Windows (MSI and portable ZIP), Linux (AppImage) and, new, macOS (a .app in a .dmg)** are built in CI.
+10. **`ffmpeg-sys-next` is vendored** (`vendor/ffmpeg-sys-next`, `[patch.crates-io]`) with bindgen restricted to FFmpeg's own API.
+    *Why:* unrestricted, it generates clang's AMX types on windows-gnu, which Rust rejects, and upstream has no hook. Drop it when upstream restricts bindgen; `PATCH.md` has the diff.
 
 - **One FFmpeg: 8.1.** The release scripts and CI build FFmpeg 8.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 8.1 with a plain message, rather than the code carrying version checks.
 

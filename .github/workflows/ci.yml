@@ -34,7 +34,8 @@ jobs:
           python3 -c 'import sys, yaml; [yaml.safe_load(open(f)) for f in sys.argv[1:]]' .github/workflows/*.yml
           for f in scripts/*.sh scripts/test/*.sh packaging/linux/AppRun; do bash -n "$f" || exit 1; done
 
-  # The player is Rust, all of it: no Go, no C++, no CMake.
+  # The player is Rust, all of it: no Go, no C++, no CMake. vendor/ is skipped: third-party crates there
+  # ship C headers (ffmpeg-sys-next's hwcontext stubs) their build needs.
   rust-only:
     runs-on: ubuntu-latest
     steps:
@@ -43,7 +44,7 @@ jobs:
           persist-credentials: false
       - name: No Go, C++ or CMake files
         run: |
-          bad=$(git ls-files | grep -E '(\.go|\.cpp|\.cc|\.cxx|\.h|\.hpp)$|(^|/)CMakeLists\.txt$|(^|/)go\.(mod|sum)$' || true)
+          bad=$(git ls-files | grep -v '^vendor/' | grep -E '(\.go|\.cpp|\.cc|\.cxx|\.h|\.hpp)$|(^|/)CMakeLists\.txt$|(^|/)go\.(mod|sum)$' || true)
           [ -z "$bad" ] || { echo "These files don't belong in a Rust repository:"; echo "$bad"; exit 1; }
 
   # Format and lints once; the platform jobs below build and test everything.
@@ -149,9 +150,6 @@ jobs:
       CARGO_BUILD_TARGET: x86_64-pc-windows-gnu
       FFMPEG_DIR: C:/wmp-toolchain/ffmpeg-min
       LIBCLANG_PATH: C:/msys64/mingw64/bin
-      # clang's AMX intrinsics headers make bindgen emit a struct Rust rejects (packed and 64-aligned);
-      # FFmpeg needs none of them, so their include guards are set and they are skipped.
-      BINDGEN_EXTRA_CLANG_ARGS: "-D__AMXINTRIN_H -D__AMXFP8INTRIN_H -D__AMXMOVRSINTRIN_H -D__AMX_AVX512INTRIN_H -D__AMX_BF16TRANSPOSEINTRIN_H -D__AMX_COMPLEXINTRIN_H -D__AMX_COMPLEXTRANSPOSEINTRIN_H -D__AMX_FP16INTRIN_H -D__AMX_FP16TRANSPOSEINTRIN_H -D__AMX_MOVRS_TRANSPOSEINTRIN_H -D__AMX_TF32INTRIN_H -D__AMX_TF32TRANSPOSEINTRIN_H -D__AMX_TRANSPOSEINTRIN_H"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:

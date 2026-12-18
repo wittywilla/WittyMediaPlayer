@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*"]
+# vendor/ holds third-party source (see vendor/*/PATCH.md): not a member, and not formatted or linted here.
+exclude = ["vendor"]
 
 [workspace.package]
 version = "0.10.0-alpha"
@@ -30,6 +32,10 @@ witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f
 witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
 witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
 witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "f8e67ebc6a729952cd483e8f8753bc992b202770" }
+
+# ffmpeg-sys-next 9.1.1 with its bindgen restricted to FFmpeg's own API: vendor/ffmpeg-sys-next/PATCH.md.
+[patch.crates-io]
+ffmpeg-sys-next = { path = "vendor/ffmpeg-sys-next" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
