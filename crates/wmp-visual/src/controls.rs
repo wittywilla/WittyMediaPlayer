@@ -3,7 +3,7 @@
 //! random order (R), favourite (S), strength + and -, and calm mode. No drawing in here.
 //! The controls are shown only for audio; see [`Controls::visible_for`].
 
-use crate::effects::{eligible, EffectInfo, Cycle, Settings};
+use crate::effects::{Cycle, EffectInfo, Settings, eligible};
 
 /// The keys the visualizer answers to when it is showing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -48,7 +48,13 @@ pub struct Controls {
 
 impl Controls {
     pub fn new(infos: Vec<EffectInfo>, settings: Settings, seed: u64) -> Self {
-        let mut c = Controls { settings: settings.normalize(), infos, cycle: Cycle::new(seed), system_less_motion: false, weak: false };
+        let mut c = Controls {
+            settings: settings.normalize(),
+            infos,
+            cycle: Cycle::new(seed),
+            system_less_motion: false,
+            weak: false,
+        };
         c.start();
         c
     }
@@ -166,12 +172,14 @@ impl Controls {
     }
 
     pub fn strength_up(&mut self) -> f64 {
-        self.settings.intensity = ((self.settings.intensity + 0.1).min(1.5) * 100.0).round() / 100.0;
+        self.settings.intensity =
+            ((self.settings.intensity + 0.1).min(1.5) * 100.0).round() / 100.0;
         self.settings.intensity
     }
 
     pub fn strength_down(&mut self) -> f64 {
-        self.settings.intensity = ((self.settings.intensity - 0.1).max(0.3) * 100.0).round() / 100.0;
+        self.settings.intensity =
+            ((self.settings.intensity - 0.1).max(0.3) * 100.0).round() / 100.0;
         self.settings.intensity
     }
 
@@ -278,13 +286,23 @@ mod tests {
     #[test]
     fn it_starts_on_the_effect_last_chosen() {
         let id = builtin_infos()[3].id.clone();
-        let c = Controls::new(builtin_infos(), Settings { effect: id.clone(), ..Default::default() }, 1);
+        let c = Controls::new(
+            builtin_infos(),
+            Settings {
+                effect: id.clone(),
+                ..Default::default()
+            },
+            1,
+        );
         assert_eq!(c.current(), id);
     }
 
     #[test]
     fn keys_by_name() {
-        assert_eq!(ControlKey::from_name("ArrowLeft"), Some(ControlKey::Previous));
+        assert_eq!(
+            ControlKey::from_name("ArrowLeft"),
+            Some(ControlKey::Previous)
+        );
         assert_eq!(ControlKey::from_name("N"), Some(ControlKey::Next));
         assert_eq!(ControlKey::from_name("="), Some(ControlKey::StrengthUp));
         assert_eq!(ControlKey::from_name("x"), None);

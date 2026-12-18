@@ -57,7 +57,9 @@ pub fn parse_args<S: AsRef<str>>(argv: &[S]) -> Result<Args, String> {
         let name = raw.trim_start_matches(['-', '/']).to_lowercase();
         let mut next = || -> Result<String, String> {
             i += 1;
-            argv.get(i).map(|v| v.as_ref().to_string()).ok_or_else(|| format!("{raw} needs a value"))
+            argv.get(i)
+                .map(|v| v.as_ref().to_string())
+                .ok_or_else(|| format!("{raw} needs a value"))
         };
         match name.as_str() {
             "uninstall" => {}
@@ -90,7 +92,14 @@ impl Args {
     /// The worker's command line for these answers.
     pub fn flags(&self) -> Vec<String> {
         let mut f: Vec<String> = vec!["--worker".into(), "--yes".into()];
-        f.push(if self.options.remove_data { "--remove-data" } else { "--keep-data" }.into());
+        f.push(
+            if self.options.remove_data {
+                "--remove-data"
+            } else {
+                "--keep-data"
+            }
+            .into(),
+        );
         if !self.program_folder.is_empty() {
             f.extend(["--program-folder".into(), self.program_folder.clone()]);
         }

@@ -17,13 +17,19 @@ fn is_reserved(s: &str) -> bool {
     let lower = s.to_lowercase();
     let stem = lower.split('.').next().unwrap_or("");
     let b = stem.as_bytes();
-    matches!(stem, "con" | "prn" | "aux" | "nul") || (b.len() == 4 && (stem.starts_with("com") || stem.starts_with("lpt")) && b[3].is_ascii_digit())
+    matches!(stem, "con" | "prn" | "aux" | "nul")
+        || (b.len() == 4
+            && (stem.starts_with("com") || stem.starts_with("lpt"))
+            && b[3].is_ascii_digit())
 }
 
 /// One folder or file name made safe: no characters Windows refuses, no leading dots, no reserved
 /// device names, not too long. A part can't climb out of the folder.
 pub fn safe_part(s: &str) -> String {
-    let replaced: String = s.chars().map(|c| if is_bad_char(c) { '_' } else { c }).collect();
+    let replaced: String = s
+        .chars()
+        .map(|c| if is_bad_char(c) { '_' } else { c })
+        .collect();
     let mut s = replaced.split_whitespace().collect::<Vec<_>>().join(" ");
     while s.ends_with('.') || s.ends_with(' ') {
         s.pop();
@@ -31,14 +37,23 @@ pub fn safe_part(s: &str) -> String {
     let s = s.trim_start_matches('.').to_string();
     let mut s = if is_reserved(&s) { format!("_{s}") } else { s };
     if s.chars().count() > MAX_PART {
-        s = s.chars().take(MAX_PART).collect::<String>().trim().to_string();
+        s = s
+            .chars()
+            .take(MAX_PART)
+            .collect::<String>()
+            .trim()
+            .to_string();
     }
     s
 }
 
 /// A name for a disc image or a file: `label.extension`, with the label made safe for any system.
 pub fn suggested_image_name(label: &str, extension: &str) -> String {
-    let mut name: String = label.trim().chars().map(|c| if is_bad_char(c) { '_' } else { c }).collect();
+    let mut name: String = label
+        .trim()
+        .chars()
+        .map(|c| if is_bad_char(c) { '_' } else { c })
+        .collect();
     while name.ends_with('.') || name.ends_with(' ') {
         name.pop();
     }
@@ -71,7 +86,13 @@ pub fn default_rip_template() -> &'static str {
 /// {title}`. Names come from outside, so each part is made safe: it can't climb out of the folder, or
 /// be a name Windows won't take.
 pub fn rip_relative_path(template: &str, n: &RipNames, extension: &str) -> String {
-    let or_else = |a: &str, b: &str| if a.trim().is_empty() { b.to_string() } else { a.to_string() };
+    let or_else = |a: &str, b: &str| {
+        if a.trim().is_empty() {
+            b.to_string()
+        } else {
+            a.to_string()
+        }
+    };
     let track_no = format!("{:02}", n.track);
     let album_artist = or_else(&n.album_artist, &or_else(&n.artist, "Unknown artist"));
     let tokens: Vec<(&str, String)> = vec![
@@ -81,12 +102,23 @@ pub fn rip_relative_path(template: &str, n: &RipNames, extension: &str) -> Strin
         ("{title}", or_else(&n.title, &format!("Track {track_no}"))),
         ("{track}", track_no.clone()),
         ("{tracks}", n.tracks.to_string()),
-        ("{disc}", if n.disc > 0 { n.disc.to_string() } else { String::new() }),
+        (
+            "{disc}",
+            if n.disc > 0 {
+                n.disc.to_string()
+            } else {
+                String::new()
+            },
+        ),
         ("{year}", n.year.chars().take(4).collect()),
     ];
     // The template's own slashes make folders. A slash in a song's name doesn't.
     let mut parts = Vec::new();
-    for raw in template.replace('\\', "/").split('/').filter(|p| !p.is_empty()) {
+    for raw in template
+        .replace('\\', "/")
+        .split('/')
+        .filter(|p| !p.is_empty())
+    {
         let mut part = raw.to_string();
         for (k, v) in &tokens {
             part = part.replace(k, &safe_part(v));
@@ -154,8 +186,20 @@ pub struct RipFormat {
     pub default_quality: usize,
 }
 
-fn q(id: &'static str, label: &'static str, bitrate: u32, vbr: Option<i32>, compression: Option<i32>) -> RipQuality {
-    RipQuality { id, label, bitrate, vbr, compression }
+fn q(
+    id: &'static str,
+    label: &'static str,
+    bitrate: u32,
+    vbr: Option<i32>,
+    compression: Option<i32>,
+) -> RipQuality {
+    RipQuality {
+        id,
+        label,
+        bitrate,
+        vbr,
+        compression,
+    }
 }
 
 /// Every format the player writes, in the order the CD screen offers them.
@@ -163,7 +207,12 @@ pub fn rip_formats() -> Vec<RipFormat> {
     let kbit = |id, label, rate| q(id, label, rate, None, None);
     vec![
         RipFormat {
-            id: "flac", name: "FLAC (lossless)", extension: "flac", muxer: "flac", codec: "flac", lossless: true,
+            id: "flac",
+            name: "FLAC (lossless)",
+            extension: "flac",
+            muxer: "flac",
+            codec: "flac",
+            lossless: true,
             qualities: vec![
                 q("5", "Balanced", 0, None, Some(5)),
                 q("8", "Smallest files, slower", 0, None, Some(8)),
@@ -172,17 +221,32 @@ pub fn rip_formats() -> Vec<RipFormat> {
             default_quality: 0,
         },
         RipFormat {
-            id: "alac", name: "ALAC (lossless, in .m4a)", extension: "m4a", muxer: "ipod", codec: "alac", lossless: true,
+            id: "alac",
+            name: "ALAC (lossless, in .m4a)",
+            extension: "m4a",
+            muxer: "ipod",
+            codec: "alac",
+            lossless: true,
             qualities: vec![q("", "Lossless", 0, None, None)],
             default_quality: 0,
         },
         RipFormat {
-            id: "wav", name: "WAV (uncompressed)", extension: "wav", muxer: "wav", codec: "pcm_s16le", lossless: true,
+            id: "wav",
+            name: "WAV (uncompressed)",
+            extension: "wav",
+            muxer: "wav",
+            codec: "pcm_s16le",
+            lossless: true,
             qualities: vec![q("", "Exactly as on the disc", 0, None, None)],
             default_quality: 0,
         },
         RipFormat {
-            id: "mp3", name: "MP3", extension: "mp3", muxer: "mp3", codec: "libmp3lame", lossless: false,
+            id: "mp3",
+            name: "MP3",
+            extension: "mp3",
+            muxer: "mp3",
+            codec: "libmp3lame",
+            lossless: false,
             qualities: vec![
                 kbit("320", "320 kbit/s", 320_000),
                 kbit("256", "256 kbit/s", 256_000),
@@ -194,17 +258,40 @@ pub fn rip_formats() -> Vec<RipFormat> {
             default_quality: 0,
         },
         RipFormat {
-            id: "aac", name: "AAC (in .m4a)", extension: "m4a", muxer: "ipod", codec: "aac", lossless: false,
-            qualities: vec![kbit("256", "256 kbit/s", 256_000), kbit("192", "192 kbit/s", 192_000), kbit("128", "128 kbit/s", 128_000)],
+            id: "aac",
+            name: "AAC (in .m4a)",
+            extension: "m4a",
+            muxer: "ipod",
+            codec: "aac",
+            lossless: false,
+            qualities: vec![
+                kbit("256", "256 kbit/s", 256_000),
+                kbit("192", "192 kbit/s", 192_000),
+                kbit("128", "128 kbit/s", 128_000),
+            ],
             default_quality: 0,
         },
         RipFormat {
-            id: "opus", name: "Opus", extension: "opus", muxer: "ogg", codec: "libopus", lossless: false,
-            qualities: vec![kbit("192", "192 kbit/s", 192_000), kbit("128", "128 kbit/s", 128_000), kbit("96", "96 kbit/s", 96_000)],
+            id: "opus",
+            name: "Opus",
+            extension: "opus",
+            muxer: "ogg",
+            codec: "libopus",
+            lossless: false,
+            qualities: vec![
+                kbit("192", "192 kbit/s", 192_000),
+                kbit("128", "128 kbit/s", 128_000),
+                kbit("96", "96 kbit/s", 96_000),
+            ],
             default_quality: 1,
         },
         RipFormat {
-            id: "vorbis", name: "Ogg Vorbis", extension: "ogg", muxer: "ogg", codec: "libvorbis", lossless: false,
+            id: "vorbis",
+            name: "Ogg Vorbis",
+            extension: "ogg",
+            muxer: "ogg",
+            codec: "libvorbis",
+            lossless: false,
             qualities: vec![
                 q("q8", "Quality 8, about 256 kbit/s", 0, Some(8), None),
                 q("q6", "Quality 6, about 192 kbit/s", 0, Some(6), None),
@@ -221,7 +308,9 @@ pub fn rip_format(id: &str) -> Option<RipFormat> {
 
 /// The quality ids of a format, in order.
 pub fn qualities_of(format: &str) -> Vec<&'static str> {
-    rip_format(format).map(|f| f.qualities.iter().map(|q| q.id).collect()).unwrap_or_default()
+    rip_format(format)
+        .map(|f| f.qualities.iter().map(|q| q.id).collect())
+        .unwrap_or_default()
 }
 
 /// What the CD screen has chosen for a copy, and what it remembers between runs: the format and the
@@ -240,12 +329,23 @@ pub struct RipOptions {
 impl RipOptions {
     /// What was used last time. `default_folder` is the music folder when nothing was chosen yet.
     pub fn from_settings(s: &CdSettings, default_folder: &str) -> RipOptions {
-        let format = if rip_format(&s.format).is_some() { s.format.clone() } else { rip_formats()[0].id.to_string() };
+        let format = if rip_format(&s.format).is_some() {
+            s.format.clone()
+        } else {
+            rip_formats()[0].id.to_string()
+        };
         let mut o = RipOptions {
             format,
             quality: String::new(),
-            folder: s.folder.clone().unwrap_or_else(|| default_folder.to_string()),
-            template: s.template.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| DEFAULT_RIP_TEMPLATE.to_string()),
+            folder: s
+                .folder
+                .clone()
+                .unwrap_or_else(|| default_folder.to_string()),
+            template: s
+                .template
+                .clone()
+                .filter(|t| !t.trim().is_empty())
+                .unwrap_or_else(|| DEFAULT_RIP_TEMPLATE.to_string()),
             secure: s.secure,
             offset: s.offset,
             last_quality: s.quality.clone(),
@@ -267,8 +367,14 @@ impl RipOptions {
 
     /// The format's quality: the one last used with it, else its default.
     fn refill_qualities(&mut self) {
-        let Some(f) = rip_format(&self.format) else { return };
-        self.quality = f.qualities.get(f.default_quality).map(|q| q.id.to_string()).unwrap_or_default();
+        let Some(f) = rip_format(&self.format) else {
+            return;
+        };
+        self.quality = f
+            .qualities
+            .get(f.default_quality)
+            .map(|q| q.id.to_string())
+            .unwrap_or_default();
         if let Some(last) = self.last_quality.get(&self.format)
             && !last.is_empty()
             && f.qualities.iter().any(|q| q.id == last)
@@ -280,7 +386,8 @@ impl RipOptions {
     /// Changes the format (an unknown one is ignored) and takes its remembered or default quality.
     pub fn select_format(&mut self, id: &str) {
         if rip_format(id).is_some() {
-            self.last_quality.insert(self.format.clone(), self.quality.clone());
+            self.last_quality
+                .insert(self.format.clone(), self.quality.clone());
             self.format = id.to_string();
             self.refill_qualities();
         }
@@ -321,7 +428,15 @@ impl RipOptions {
 
     /// All of it at once, as `CdPage::setRipOptions` takes it: an unknown format or quality, or an empty
     /// quality or template, changes nothing.
-    pub fn set(&mut self, format: &str, quality: &str, folder: &str, template: &str, secure: bool, offset: i32) {
+    pub fn set(
+        &mut self,
+        format: &str,
+        quality: &str,
+        folder: &str,
+        template: &str,
+        secure: bool,
+        offset: i32,
+    ) {
         if rip_format(format).is_some() {
             self.select_format(format);
         }
@@ -353,15 +468,35 @@ mod tests {
             year: "2001-05-01".into(),
             ..Default::default()
         };
-        assert_eq!(rip_relative_path(default_rip_template(), &n, "flac"), "AC_DC/_.._Windows/03 What_ _Now__ _Yes_ _ no_.flac");
-        assert_eq!(rip_relative_path("{year} {album}/{track}", &n, "mp3"), "2001 _.._Windows/03.mp3");
+        assert_eq!(
+            rip_relative_path(default_rip_template(), &n, "flac"),
+            "AC_DC/_.._Windows/03 What_ _Now__ _Yes_ _ no_.flac"
+        );
+        assert_eq!(
+            rip_relative_path("{year} {album}/{track}", &n, "mp3"),
+            "2001 _.._Windows/03.mp3"
+        );
         // A template can't climb out of the folder either.
-        for t in ["../../x/{title}", "..\\..\\{track}", "C:/x/{track}", "/{track}"] {
+        for t in [
+            "../../x/{title}",
+            "..\\..\\{track}",
+            "C:/x/{track}",
+            "/{track}",
+        ] {
             let path = rip_relative_path(t, &n, "flac");
-            assert!(!path.starts_with('/') && !path.contains("../") && !path.contains(':'), "{path}");
+            assert!(
+                !path.starts_with('/') && !path.contains("../") && !path.contains(':'),
+                "{path}"
+            );
         }
-        let blank = RipNames { track: 1, ..Default::default() };
-        assert_eq!(rip_relative_path(default_rip_template(), &blank, "wav"), "Unknown artist/Unknown album/01 Track 01.wav");
+        let blank = RipNames {
+            track: 1,
+            ..Default::default()
+        };
+        assert_eq!(
+            rip_relative_path(default_rip_template(), &blank, "wav"),
+            "Unknown artist/Unknown album/01 Track 01.wav"
+        );
         assert_eq!(rip_relative_path("", &blank, "wav"), "Track 01.wav");
         n.title = "CON".into();
         assert_eq!(rip_relative_path("{title}", &n, "wav"), "_CON.wav");
@@ -397,14 +532,23 @@ mod tests {
         let ids: Vec<_> = all.iter().map(|f| f.id).collect();
         assert_eq!(ids, ["flac", "alac", "wav", "mp3", "aac", "opus", "vorbis"]);
         assert_eq!(qualities_of("flac"), ["5", "8", "0"]);
-        assert_eq!(qualities_of("mp3"), ["320", "256", "192", "128", "v0", "v2"]);
+        assert_eq!(
+            qualities_of("mp3"),
+            ["320", "256", "192", "128", "v0", "v2"]
+        );
         assert_eq!(qualities_of("aac"), ["256", "192", "128"]);
         assert_eq!(qualities_of("opus"), ["192", "128", "96"]);
         assert_eq!(qualities_of("vorbis"), ["q8", "q6", "q4"]);
-        assert_eq!(rip_format("wav").unwrap().qualities[0].label, "Exactly as on the disc");
+        assert_eq!(
+            rip_format("wav").unwrap().qualities[0].label,
+            "Exactly as on the disc"
+        );
         assert_eq!(rip_format("alac").unwrap().qualities[0].label, "Lossless");
         assert_eq!(rip_format("flac").unwrap().qualities[0].label, "Balanced");
-        assert!(rip_format("opus").unwrap().qualities[rip_format("opus").unwrap().default_quality].id == "128");
+        assert!(
+            rip_format("opus").unwrap().qualities[rip_format("opus").unwrap().default_quality].id
+                == "128"
+        );
         assert!(all.iter().filter(|f| f.lossless).count() == 3);
     }
 
@@ -412,7 +556,10 @@ mod tests {
     fn options_default_cycle_and_remember() {
         let mut s = CdSettings::default();
         let mut o = RipOptions::from_settings(&s, "/music");
-        assert_eq!((o.format.as_str(), o.quality.as_str(), o.folder.as_str()), ("flac", "5", "/music"));
+        assert_eq!(
+            (o.format.as_str(), o.quality.as_str(), o.folder.as_str()),
+            ("flac", "5", "/music")
+        );
         assert_eq!(o.template, DEFAULT_RIP_TEMPLATE);
         assert!(o.secure && o.offset == 0);
         o.select_format("opus");
@@ -436,8 +583,21 @@ mod tests {
         assert_eq!((o.format.as_str(), o.quality.as_str()), ("mp3", "v0"));
         o.save_to(&mut s);
         let again = RipOptions::from_settings(&s, "/music");
-        assert_eq!((again.format.as_str(), again.quality.as_str()), ("mp3", "v0"));
+        assert_eq!(
+            (again.format.as_str(), again.quality.as_str()),
+            ("mp3", "v0")
+        );
         assert_eq!(again.folder, "/x");
-        assert_eq!(RipOptions::from_settings(&CdSettings { format: "zzz".into(), ..CdSettings::default() }, "").format, "flac");
+        assert_eq!(
+            RipOptions::from_settings(
+                &CdSettings {
+                    format: "zzz".into(),
+                    ..CdSettings::default()
+                },
+                ""
+            )
+            .format,
+            "flac"
+        );
     }
 }

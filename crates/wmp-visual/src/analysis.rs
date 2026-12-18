@@ -67,7 +67,10 @@ struct Band {
 
 impl Band {
     fn new() -> Self {
-        Band { value: 0.0, peak: 1e-4 }
+        Band {
+            value: 0.0,
+            peak: 1e-4,
+        }
     }
     fn update(&mut self, power: f64, dt: f64, sensitivity: f64) {
         let amp = power.sqrt();
@@ -126,9 +129,15 @@ impl Analyzer {
         let bits = n.trailing_zeros() as usize;
         Analyzer {
             frame: AudioFrame::default(),
-            cos: (0..n / 2).map(|i| (2.0 * PI * i as f64 / n as f64).cos()).collect(),
-            sin: (0..n / 2).map(|i| (2.0 * PI * i as f64 / n as f64).sin()).collect(),
-            window: (0..n).map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / (n - 1) as f64).cos()).collect(),
+            cos: (0..n / 2)
+                .map(|i| (2.0 * PI * i as f64 / n as f64).cos())
+                .collect(),
+            sin: (0..n / 2)
+                .map(|i| (2.0 * PI * i as f64 / n as f64).sin())
+                .collect(),
+            window: (0..n)
+                .map(|i| 0.5 - 0.5 * (2.0 * PI * i as f64 / (n - 1) as f64).cos())
+                .collect(),
             re: vec![0.0; n],
             im: vec![0.0; n],
             mono: vec![0.0; n],
@@ -137,7 +146,9 @@ impl Analyzer {
             peaks: vec![0.0; SPECTRUM_BINS],
             bin_lo: vec![0.0; SPECTRUM_BINS],
             bin_hi: vec![0.0; SPECTRUM_BINS],
-            rev: (0..n).map(|i| i.reverse_bits() >> (usize::BITS as usize - bits)).collect(),
+            rev: (0..n)
+                .map(|i| i.reverse_bits() >> (usize::BITS as usize - bits))
+                .collect(),
             bass: Band::new(),
             mid: Band::new(),
             treble: Band::new(),
@@ -167,8 +178,10 @@ impl Analyzer {
         let hz_per_bin = rate as f64 / FFT_SIZE as f64;
         let top = HIGH_HZ.min(rate as f64 * 0.48);
         for i in 0..SPECTRUM_BINS {
-            self.bin_lo[i] = (LOW_HZ * (top / LOW_HZ).powf(i as f64 / SPECTRUM_BINS as f64)) / hz_per_bin;
-            self.bin_hi[i] = (LOW_HZ * (top / LOW_HZ).powf((i + 1) as f64 / SPECTRUM_BINS as f64)) / hz_per_bin;
+            self.bin_lo[i] =
+                (LOW_HZ * (top / LOW_HZ).powf(i as f64 / SPECTRUM_BINS as f64)) / hz_per_bin;
+            self.bin_hi[i] =
+                (LOW_HZ * (top / LOW_HZ).powf((i + 1) as f64 / SPECTRUM_BINS as f64)) / hz_per_bin;
         }
     }
 
@@ -289,10 +302,18 @@ impl Analyzer {
         self.history_due -= self.history_due.floor();
         self.frame.history_moved = moved;
         for i in 0..w {
-            let db = if silent { -120.0 } else { 20.0 * (self.re[i].max(1e-9) / self.spec_peak).log10() };
+            let db = if silent {
+                -120.0
+            } else {
+                20.0 * (self.re[i].max(1e-9) / self.spec_peak).log10()
+            };
             let target = clamp01(1.0 + db / range_db) * self.sensitivity.min(1.15);
             let mut s = self.smooth[i];
-            s = if target > s { target } else { s + (target - s) * fall };
+            s = if target > s {
+                target
+            } else {
+                s + (target - s) * fall
+            };
             self.smooth[i] = s;
             self.peaks[i] = s.max(self.peaks[i] - 0.35 * dt);
             self.frame.texture[i] = byte_of(s);
@@ -338,12 +359,20 @@ impl Analyzer {
             sq += self.lows[i] * self.lows[i];
         }
         let mean = if n > 0 { sum / n as f64 } else { 0.0 };
-        let spread = if n > 0 { (sq / n as f64 - mean * mean).max(0.0).sqrt() } else { 0.0 };
+        let spread = if n > 0 {
+            (sq / n as f64 - mean * mean).max(0.0).sqrt()
+        } else {
+            0.0
+        };
         self.lows[self.lows_head] = jump;
         self.lows_at[self.lows_head] = self.clock;
         self.lows_head = (self.lows_head + 1) % self.lows.len();
         let threshold = mean + (1.8 / self.sensitivity) * spread + 1.5 / self.sensitivity;
-        if jump > threshold && low > -48.0 && n > 6 && self.clock - self.last_beat >= self.min_beat_gap {
+        if jump > threshold
+            && low > -48.0
+            && n > 6
+            && self.clock - self.last_beat >= self.min_beat_gap
+        {
             self.last_beat = self.clock;
             self.frame.beat = 1.0;
             self.frame.beat_count += 1;
@@ -362,19 +391,29 @@ pub(crate) mod synth {
         let period = 60.0 / bpm;
         let beat = t / period;
         let since = t.max(0.0) % period;
-        let kick = (two * (48.0 * since + (110.0 / 28.0) * (1.0 - (-since * 28.0).exp()))).sin() * (-since * 11.0).exp() * 0.9;
+        let kick = (two * (48.0 * since + (110.0 / 28.0) * (1.0 - (-since * 28.0).exp()))).sin()
+            * (-since * 11.0).exp()
+            * 0.9;
         let bar = ((beat / 4.0).floor() as i64).rem_euclid(4) as usize;
         let root = [55.0, 65.4, 49.0, 73.4][bar];
         let half = (beat * 2.0) % 1.0;
         let bass = (two * root * t).sin() * 0.2 * (0.6 + 0.4 * (-half * 3.0).exp());
-        let chord = ((two * root * 4.0 * t).sin() + (two * root * 5.0 * t + 1.0).sin() + (two * root * 6.0 * t + 2.0).sin()) * 0.07;
-        let lead = (two * root * 12.0 * t + 3.0 * (two * 3.0 * t).sin()).sin() * 0.05 * (0.5 + 0.5 * (two * beat / 8.0).sin());
-        let hat = ((t * 91345.7).sin() * (t * 73123.3).sin() + (t * 40123.9).sin() * 0.5) * (-half * 18.0).exp() * 0.13;
+        let chord = ((two * root * 4.0 * t).sin()
+            + (two * root * 5.0 * t + 1.0).sin()
+            + (two * root * 6.0 * t + 2.0).sin())
+            * 0.07;
+        let lead = (two * root * 12.0 * t + 3.0 * (two * 3.0 * t).sin()).sin()
+            * 0.05
+            * (0.5 + 0.5 * (two * beat / 8.0).sin());
+        let hat = ((t * 91345.7).sin() * (t * 73123.3).sin() + (t * 40123.9).sin() * 0.5)
+            * (-half * 18.0).exp()
+            * 0.13;
         let (mut wash, mut wash_r) = (0.0, 0.0);
         for i in 0..18 {
             let hz = 90.0 * 1.3f64.powi(i);
             let swell = 0.5 + 0.5 * (t * (0.9 + i as f64 * 0.37) + i as f64 * 2.1).sin();
-            let v = (two * hz * t + i as f64).sin() * swell * swell * 0.11 / (1.0 + i as f64 * 0.22);
+            let v =
+                (two * hz * t + i as f64).sin() * swell * swell * 0.11 / (1.0 + i as f64 * 0.22);
             wash += v;
             wash_r += if i % 2 == 1 { v } else { -v * 0.6 };
         }
@@ -395,7 +434,13 @@ pub(crate) mod synth {
         }
     }
 
-    pub fn fill(source: &dyn Fn(f64) -> (f64, f64), t: f64, rate: u32, left: &mut [f32], right: &mut [f32]) {
+    pub fn fill(
+        source: &dyn Fn(f64) -> (f64, f64),
+        t: f64,
+        rate: u32,
+        left: &mut [f32],
+        right: &mut [f32],
+    ) {
         let n = left.len();
         for i in 0..n {
             let (l, r) = source(t - (n - i) as f64 / rate as f64);
@@ -418,7 +463,13 @@ mod tests {
         bands: Vec<[f64; 4]>,
     }
 
-    fn run(source: &dyn Fn(f64) -> (f64, f64), seconds: f64, fps: f64, rate: u32, setup: impl Fn(&mut Analyzer)) -> Run {
+    fn run(
+        source: &dyn Fn(f64) -> (f64, f64),
+        seconds: f64,
+        fps: f64,
+        rate: u32,
+        setup: impl Fn(&mut Analyzer),
+    ) -> Run {
         let mut a = Analyzer::new();
         setup(&mut a);
         let (mut l, mut r) = (vec![0.0f32; FFT_SIZE], vec![0.0f32; FFT_SIZE]);
@@ -448,13 +499,16 @@ mod tests {
     }
 
     fn strongest(row: &[u8]) -> (usize, u8) {
-        row.iter().enumerate().fold((0, 0), |m, (i, &v)| if v > m.1 { (i, v) } else { m })
+        row.iter()
+            .enumerate()
+            .fold((0, 0), |m, (i, &v)| if v > m.1 { (i, v) } else { m })
     }
 
     // Was: WittyVisualizer qt/tests/tst_visualizer.cpp:analysisMatchesTheWebVersion
     #[test]
     fn analysis_matches_the_web_version() {
-        let golden: Vec<serde_json::Value> = serde_json::from_str(include_str!("../tests/fixtures/analysis-golden.json")).unwrap();
+        let golden: Vec<serde_json::Value> =
+            serde_json::from_str(include_str!("../tests/fixtures/analysis-golden.json")).unwrap();
         assert!(golden.len() > 4);
         let mut a = Analyzer::new();
         let (mut l, mut r) = (vec![0.0f32; FFT_SIZE], vec![0.0f32; FFT_SIZE]);
@@ -469,19 +523,35 @@ mod tests {
             let g = &golden[at];
             at += 1;
             let af = a.frame();
-            let near = |x: f64, key: &str| assert!((x - g[key].as_f64().unwrap()).abs() <= 0.01, "{key} at frame {frame}: {x}");
+            let near = |x: f64, key: &str| {
+                assert!(
+                    (x - g[key].as_f64().unwrap()).abs() <= 0.01,
+                    "{key} at frame {frame}: {x}"
+                )
+            };
             near(af.bass, "bass");
             near(af.mid, "mid");
             near(af.treble, "treble");
             near(af.level, "level");
             near(af.beat, "beat");
-            assert_eq!(af.beat_count as i64, g["beatCount"].as_i64().unwrap(), "frame {frame}");
-            assert_eq!(af.history_row as i64, g["historyRow"].as_i64().unwrap(), "frame {frame}");
+            assert_eq!(
+                af.beat_count as i64,
+                g["beatCount"].as_i64().unwrap(),
+                "frame {frame}"
+            );
+            assert_eq!(
+                af.history_row as i64,
+                g["historyRow"].as_i64().unwrap(),
+                "frame {frame}"
+            );
             let check = |key: &str, row: usize, xs: &[usize]| {
                 let want = g[key].as_array().unwrap();
                 for (i, x) in xs.iter().enumerate() {
                     let got = af.texture[row * SPECTRUM_BINS + x] as i64;
-                    assert!((got - want[i].as_i64().unwrap()).abs() <= 2, "{key} at frame {frame}: {got}");
+                    assert!(
+                        (got - want[i].as_i64().unwrap()).abs() <= 2,
+                        "{key} at frame {frame}: {got}"
+                    );
                 }
             };
             check("spectrum", 0, &[8, 64, 128, 256, 384, 500]);
@@ -495,7 +565,11 @@ mod tests {
     // Was: WittyVisualizer tests/analysis.test.mjs: bass, mids and treble each answer to their own part of the sound
     #[test]
     fn bass_mids_and_treble_each_answer_to_their_own_part_of_the_sound() {
-        let (low, middle, high) = (quick(&tone(80.0), 1.5).bands, quick(&tone(800.0), 1.5).bands, quick(&tone(6000.0), 1.5).bands);
+        let (low, middle, high) = (
+            quick(&tone(80.0), 1.5).bands,
+            quick(&tone(800.0), 1.5).bands,
+            quick(&tone(6000.0), 1.5).bands,
+        );
         assert!(mean(&low, 0, 45) > 0.8);
         assert!(mean(&low, 2, 45) < mean(&low, 0, 45));
         assert!(mean(&middle, 1, 45) > 0.8);
@@ -510,7 +584,10 @@ mod tests {
             let row = &run.a.frame.texture[..SPECTRUM_BINS];
             let place = (hz / 40.0f64).ln() / (16000.0f64 / 40.0).ln() * SPECTRUM_BINS as f64;
             let (at, best) = strongest(row);
-            assert!((at as f64 - place).abs() < 18.0, "{hz} Hz should be near bin {place}, is at {at}");
+            assert!(
+                (at as f64 - place).abs() < 18.0,
+                "{hz} Hz should be near bin {place}, is at {at}"
+            );
             assert!(best > 200);
             let far = row[(at + SPECTRUM_BINS / 2) % SPECTRUM_BINS];
             assert!((far as f64) < best as f64 * 0.4);
@@ -526,12 +603,24 @@ mod tests {
             let steady: Vec<f64> = run.beats.iter().cloned().filter(|t| *t > 2.0).collect();
             let expected = (16.0 - 2.0) / period;
             let fraction = steady.len() as f64 / expected;
-            assert!(fraction > 0.8 && fraction < 1.2, "{bpm} BPM: {} beats, expected about {}", steady.len(), expected as i32);
-            let near = steady.iter().filter(|t| {
-                let off = ((**t % period) + period) % period;
-                off < 0.09 || off > period - 0.02
-            }).count();
-            assert!(near as f64 / steady.len() as f64 > 0.85, "{bpm} BPM: only {near} of {} on the kick", steady.len());
+            assert!(
+                fraction > 0.8 && fraction < 1.2,
+                "{bpm} BPM: {} beats, expected about {}",
+                steady.len(),
+                expected as i32
+            );
+            let near = steady
+                .iter()
+                .filter(|t| {
+                    let off = ((**t % period) + period) % period;
+                    off < 0.09 || off > period - 0.02
+                })
+                .count();
+            assert!(
+                near as f64 / steady.len() as f64 > 0.85,
+                "{bpm} BPM: only {near} of {} on the kick",
+                steady.len()
+            );
         }
     }
 
@@ -540,7 +629,10 @@ mod tests {
     fn beats_hold_up_at_a_low_frame_rate() {
         let run = run(&|t| song(t, 120.0), 16.0, 24.0, RATE, |_| {});
         let steady = run.beats.iter().filter(|t| **t > 2.0).count();
-        assert!(steady > 22 && steady < 34, "{steady} beats in 14 seconds at 120 BPM");
+        assert!(
+            steady > 22 && steady < 34,
+            "{steady} beats in 14 seconds at 120 BPM"
+        );
     }
 
     // Was: tests/analysis.test.mjs: silence and steady tones have no beats, and silence is still
@@ -550,8 +642,19 @@ mod tests {
         assert!(quiet.beats.is_empty());
         assert!(quiet.a.frame.is_silent);
         assert!(quiet.bands.last().unwrap()[3] < 0.01);
-        assert!(quiet.a.frame.texture[..SPECTRUM_BINS].iter().all(|v| *v == 0));
-        assert_eq!(quick(&tone(200.0), 4.0).beats.iter().filter(|t| **t > 1.0).count(), 0);
+        assert!(
+            quiet.a.frame.texture[..SPECTRUM_BINS]
+                .iter()
+                .all(|v| *v == 0)
+        );
+        assert_eq!(
+            quick(&tone(200.0), 4.0)
+                .beats
+                .iter()
+                .filter(|t| **t > 1.0)
+                .count(),
+            0
+        );
     }
 
     // Was: tests/analysis.test.mjs: a beat can never come faster than the limit, however hard the music tries
@@ -575,14 +678,26 @@ mod tests {
     #[test]
     fn a_quiet_recording_moves_things_as_much_as_a_loud_one() {
         let loud = quick(&|t| song(t, 120.0), 8.0).bands;
-        let soft = quick(&|t| { let (l, r) = song(t, 120.0); (l * 0.03, r * 0.03) }, 8.0).bands;
+        let soft = quick(
+            &|t| {
+                let (l, r) = song(t, 120.0);
+                (l * 0.03, r * 0.03)
+            },
+            8.0,
+        )
+        .bands;
         assert!((mean(&loud, 3, 240) - mean(&soft, 3, 240)).abs() < 0.1);
     }
 
     // Was: tests/analysis.test.mjs: the waves hold the stereo signal, lined up on a rising edge
     #[test]
     fn the_waves_hold_the_stereo_signal_lined_up_on_a_rising_edge() {
-        let stereo = |t: f64| ((2.0 * PI * 220.0 * t).sin() * 0.8, (2.0 * PI * 220.0 * t).sin() * 0.4);
+        let stereo = |t: f64| {
+            (
+                (2.0 * PI * 220.0 * t).sin() * 0.8,
+                (2.0 * PI * 220.0 * t).sin() * 0.4,
+            )
+        };
         let run = quick(&stereo, 0.3);
         let tex = &run.a.frame.texture;
         let at = |row: usize, i: usize| tex[row * SPECTRUM_BINS + i] as f64 / 255.0 * 2.0 - 1.0;
@@ -601,7 +716,10 @@ mod tests {
             let (at, _) = strongest(&run.a.frame.texture[..SPECTRUM_BINS]);
             let top = 16000f64.min(rate as f64 * 0.48);
             let want = (1000.0f64 / 40.0).ln() / (top / 40.0).ln() * SPECTRUM_BINS as f64;
-            assert!((at as f64 - want).abs() < 18.0, "{rate} Hz: at {at}, want {want}");
+            assert!(
+                (at as f64 - want).abs() < 18.0,
+                "{rate} Hz: at {at}, want {want}"
+            );
         }
     }
 
@@ -617,7 +735,10 @@ mod tests {
                 rows += a.frame.history_moved;
                 assert!(a.frame.history_row < HISTORY_ROWS);
             }
-            assert!((rows as i64 - HISTORY_ROWS as i64 * 2).abs() <= 1, "{fps} fps: {rows} rows in two seconds");
+            assert!(
+                (rows as i64 - HISTORY_ROWS as i64 * 2).abs() <= 1,
+                "{fps} fps: {rows} rows in two seconds"
+            );
         }
     }
 
@@ -668,7 +789,11 @@ mod tests {
             loudest = loudest.max(analyzer.frame().bass);
         }
         assert!(loudest > 0.5, "the bass comes through: {loudest}");
-        assert!(analyzer.frame().beat_count >= 3, "{} beats in 3 seconds", analyzer.frame().beat_count);
+        assert!(
+            analyzer.frame().beat_count >= 3,
+            "{} beats in 3 seconds",
+            analyzer.frame().beat_count
+        );
         // Turned off, the audio thread stops copying.
         tap.set_enabled(false);
         let before = tap.written();

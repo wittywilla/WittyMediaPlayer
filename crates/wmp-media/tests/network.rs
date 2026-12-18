@@ -19,21 +19,37 @@ fn ffmpeg_has_no_network() {
     let require = std::env::var("WMP_REQUIRE_NETWORK_FREE").as_deref() == Ok("1");
     let network_free = config.contains("--disable-network");
     if network_free || require {
-        assert!(config.contains("--disable-network"), "release FFmpeg must be built with --disable-network: {config}");
+        assert!(
+            config.contains("--disable-network"),
+            "release FFmpeg must be built with --disable-network: {config}"
+        );
         assert!(!config.contains("--enable-network"));
         assert!(!config.contains("libbluray") && !config.contains("dvdread"));
-        for p in ["http", "https", "tcp", "udp", "rtp", "rtmp", "tls", "ftp", "bluray", "crypto"] {
-            assert!(!protocols.iter().any(|x| x == p), "protocol {p} is built in");
+        for p in [
+            "http", "https", "tcp", "udp", "rtp", "rtmp", "tls", "ftp", "bluray", "crypto",
+        ] {
+            assert!(
+                !protocols.iter().any(|x| x == p),
+                "protocol {p} is built in"
+            );
         }
         assert!(!build_info::knows_protocol("http://example.invalid/x"));
         assert!(!build_info::knows_protocol("bluray:D:"));
     } else {
-        println!("note: this FFmpeg was built with network code (no --disable-network); the release's own FFmpeg is checked in CI with WMP_REQUIRE_NETWORK_FREE=1");
+        println!(
+            "note: this FFmpeg was built with network code (no --disable-network); the release's own FFmpeg is checked in CI with WMP_REQUIRE_NETWORK_FREE=1"
+        );
     }
     // Our open path, whatever FFmpeg is linked:
     assert_eq!(ALLOWED_PROTOCOLS, "file");
     assert!(protocols.iter().any(|p| p == "file"));
-    for banned in ["http", "https", "tcp", "udp", "rtsp", "rtmp", "ftp", "concat", "ffconcat", "hls", "sdp", "pls", "bluray", "dvd"] {
-        assert!(!MEDIA_FORMATS.split(',').any(|f| f == banned), "{banned} is an allowed demuxer");
+    for banned in [
+        "http", "https", "tcp", "udp", "rtsp", "rtmp", "ftp", "concat", "ffconcat", "hls", "sdp",
+        "pls", "bluray", "dvd",
+    ] {
+        assert!(
+            !MEDIA_FORMATS.split(',').any(|f| f == banned),
+            "{banned} is an allowed demuxer"
+        );
     }
 }

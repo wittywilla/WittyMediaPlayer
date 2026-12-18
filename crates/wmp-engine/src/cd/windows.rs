@@ -25,14 +25,18 @@ struct DriveSource {
 
 pub(super) fn open_drive(root: &str) -> Result<Box<dyn CdSource>, CdError> {
     quietly();
-    let f = open_device(root).map_err(|e| CdError::Other(format!("Windows didn't allow reading this drive: {e}")))?;
+    let f = open_device(root)
+        .map_err(|e| CdError::Other(format!("Windows didn't allow reading this drive: {e}")))?;
     let mut info = read_toc(&f)?;
     info.path = format!("{}:\\", root[..1].to_ascii_uppercase());
     Ok(Box::new(DriveSource { f, info }))
 }
 
 fn gone(e: &std::io::Error) -> bool {
-    matches!(e.raw_os_error(), Some(ERROR_NOT_READY | ERROR_NO_MEDIA_IN_DRIVE))
+    matches!(
+        e.raw_os_error(),
+        Some(ERROR_NOT_READY | ERROR_NO_MEDIA_IN_DRIVE)
+    )
 }
 
 /// Asks the drive for the table of contents: 4 bytes of header, then 8 per track.
@@ -53,7 +57,11 @@ fn read_toc(f: &File) -> Result<Info, CdError> {
         )
     };
     if ok == 0 {
-        return Err(if gone(&std::io::Error::last_os_error()) { CdError::DiscGone } else { CdError::NoRead });
+        return Err(if gone(&std::io::Error::last_os_error()) {
+            CdError::DiscGone
+        } else {
+            CdError::NoRead
+        });
     }
     parse_toc(&buf[..got as usize])
 }
@@ -80,7 +88,9 @@ impl CdSource for DriveSource {
                 lba += 1;
                 continue;
             }
-            let count = ((p.len() - done) / SECTOR_BYTES).min(MAX_RAW_SECTORS).min((end - lba) as usize);
+            let count = ((p.len() - done) / SECTOR_BYTES)
+                .min(MAX_RAW_SECTORS)
+                .min((end - lba) as usize);
             if count == 0 {
                 break;
             }
@@ -109,10 +119,16 @@ impl CdSource for DriveSource {
                 if gone(&e) {
                     return ReadResult::failed(done, CdError::DiscGone);
                 }
-                return ReadResult::failed(done, CdError::Other(format!("the drive couldn't read sector {lba}: {e}")));
+                return ReadResult::failed(
+                    done,
+                    CdError::Other(format!("the drive couldn't read sector {lba}: {e}")),
+                );
             }
             if got == 0 {
-                return ReadResult::failed(done, CdError::Other(format!("the drive gave nothing at sector {lba}")));
+                return ReadResult::failed(
+                    done,
+                    CdError::Other(format!("the drive gave nothing at sector {lba}")),
+                );
             }
             done += got as usize;
             lba += i64::from(got) / SECTOR_BYTES as i64;

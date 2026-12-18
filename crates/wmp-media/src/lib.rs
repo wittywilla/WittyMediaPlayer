@@ -1,5 +1,10 @@
 //! wmp-media: decoding and playback (FFmpeg), sound output, the optional libVLC backend and the CD rip encoders.
-#![allow(clippy::type_complexity, clippy::needless_update, clippy::chunks_exact_to_as_chunks, clippy::collapsible_if)]
+#![allow(
+    clippy::type_complexity,
+    clippy::needless_update,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::collapsible_if
+)]
 //!
 //! Build note: with no pkg-config on a machine, point `FFMPEG_DIR` at an FFmpeg install before running cargo
 //! (macOS with Homebrew: `FFMPEG_DIR=/opt/homebrew/opt/ffmpeg`).
@@ -19,12 +24,18 @@ pub mod vlc;
 
 pub use audiooutput::{AudioOutput, NullSink, SampleTap};
 pub use cdstream::{CdPcmSource, CdStream, MemoryCd};
-pub use encoder::{AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats};
+pub use encoder::{
+    AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
+};
 pub use music::Music;
-pub use player::{ByteSource, CoverArt, Event, MediaSource, OpenOptions, Player, PlayerStats, Status, VideoFrame};
-pub use ripper::{CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob};
-pub use timeline::{TimeSegment, Timeline};
+pub use player::{
+    ByteSource, CoverArt, Event, MediaSource, OpenOptions, Player, PlayerStats, Status, VideoFrame,
+};
+pub use ripper::{
+    CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob,
+};
 pub use subs::{SubtitleCue, SubtitleImage, TrackInfo, language_name};
+pub use timeline::{TimeSegment, Timeline};
 
 /// What the linked FFmpeg was configured with, and the protocols it has: for the no-network check.
 pub mod build_info {

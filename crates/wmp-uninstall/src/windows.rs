@@ -58,7 +58,10 @@ fn plan_program_folder(pl: &mut Plan, dir: &str, admin: bool) {
         return;
     }
     let Ok(files) = read_package_list(dir) else {
-        pl.keep(dir, "it doesn't have WittyMediaPlayer's list of its files in it, so it was left alone");
+        pl.keep(
+            dir,
+            "it doesn't have WittyMediaPlayer's list of its files in it, so it was left alone",
+        );
         return;
     };
     let ours: std::collections::HashSet<String> = files.iter().map(|f| f.to_lowercase()).collect();
@@ -72,7 +75,10 @@ fn plan_program_folder(pl: &mut Plan, dir: &str, admin: bool) {
     }
     let mut strangers = Vec::new();
     paths::walk_files(dir, &mut |p| {
-        let rel = p.strip_prefix(dir).unwrap_or(p).trim_start_matches(std::path::MAIN_SEPARATOR);
+        let rel = p
+            .strip_prefix(dir)
+            .unwrap_or(p)
+            .trim_start_matches(std::path::MAIN_SEPARATOR);
         if !ours.contains(&paths::to_slash(rel).to_lowercase()) {
             strangers.push(p.to_string());
         }
@@ -124,7 +130,10 @@ fn remove_listed(dir: &str, files: &[String]) -> Result<(), String> {
         return Err(e.to_string());
     }
     if let Some(first) = failed.first() {
-        return Err(format!("{} files were in use or locked, the first being {first}", failed.len()));
+        return Err(format!(
+            "{} files were in use or locked, the first being {first}",
+            failed.len()
+        ));
     }
     Ok(())
 }
@@ -179,8 +188,28 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
     let desktop = join(&[&e.getenv("USERPROFILE"), "Desktop"]);
     let lnk = format!("{APP_NAME}.lnk");
     let mut shortcuts: Vec<(String, bool)> = vec![
-        (join(&[&roaming, "Microsoft", "Windows", "Start Menu", "Programs", &lnk]), false),
-        (join(&[&e.getenv("ProgramData"), "Microsoft", "Windows", "Start Menu", "Programs", &lnk]), true),
+        (
+            join(&[
+                &roaming,
+                "Microsoft",
+                "Windows",
+                "Start Menu",
+                "Programs",
+                &lnk,
+            ]),
+            false,
+        ),
+        (
+            join(&[
+                &e.getenv("ProgramData"),
+                "Microsoft",
+                "Windows",
+                "Start Menu",
+                "Programs",
+                &lnk,
+            ]),
+            true,
+        ),
         (join(&[&desktop, &lnk]), false),
         (join(&[&e.getenv("PUBLIC"), "Desktop", &lnk]), true),
     ];
@@ -221,7 +250,12 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
     if !temp.is_empty() {
         let d = join(&[&temp, SCRIPT_SETTINGS_FOLDER]);
         if paths::is_dir(&d) {
-            pl.add(file_item("settings from an automated check", &d, Group::Data, false));
+            pl.add(file_item(
+                "settings from an automated check",
+                &d,
+                Group::Data,
+                false,
+            ));
         }
     }
 
@@ -231,15 +265,31 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
         return;
     }
     let users = paths::dir_of(&profile);
-    let Ok(entries) = paths::read_dir_sorted(&users) else { return };
+    let Ok(entries) = paths::read_dir_sorted(&users) else {
+        return;
+    };
     for (name, kind) in entries {
         let base = join(&[&users, &name]);
         if !kind.is_dir() || paths::same_path(&base, &profile) {
             continue;
         }
-        plan_user_folders(pl, &join(&[&base, "AppData", "Local"]), &join(&[&base, "AppData", "Roaming"]), true);
+        plan_user_folders(
+            pl,
+            &join(&[&base, "AppData", "Local"]),
+            &join(&[&base, "AppData", "Roaming"]),
+            true,
+        );
         for s in [
-            join(&[&base, "AppData", "Roaming", "Microsoft", "Windows", "Start Menu", "Programs", &lnk]),
+            join(&[
+                &base,
+                "AppData",
+                "Roaming",
+                "Microsoft",
+                "Windows",
+                "Start Menu",
+                "Programs",
+                &lnk,
+            ]),
             join(&[&base, "Desktop", &lnk]),
         ] {
             if paths::exists(&s) {
@@ -261,7 +311,9 @@ thread_local! {
 /// The number after `exit status` in an error, if it's there.
 fn exit_status(err: &str) -> Option<&str> {
     let tail = &err[err.find("exit status ")? + "exit status ".len()..];
-    let end = tail.find(|c: char| !c.is_ascii_digit()).unwrap_or(tail.len());
+    let end = tail
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(tail.len());
     (end > 0).then(|| &tail[..end])
 }
 
@@ -273,7 +325,9 @@ fn run_msi(sys: &dyn crate::plan::System, msiexec: &str, code: &str) -> Result<(
             Ok(_) => return Ok(()),
             Err(e) => e,
         };
-        let Some(status) = exit_status(&err) else { return Err(err) };
+        let Some(status) = exit_status(&err) else {
+            return Err(err);
+        };
         match status {
             // It wasn't installed after all, or it's gone and a restart will finish it.
             "1605" | "1614" | "3010" | "1641" => return Ok(()),

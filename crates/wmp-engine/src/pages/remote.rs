@@ -62,14 +62,17 @@ pub struct RemoteTable {
 
 /// Reads the catalogue's remote table.
 pub fn load_remote() -> Result<RemoteTable, PageError> {
-    serde_json::from_value(witty_screens::catalogue::catalogue().remote.clone()).map_err(|e| PageError::RemoteTable(e.to_string()))
+    serde_json::from_value(witty_screens::catalogue::catalogue().remote.clone())
+        .map_err(|e| PageError::RemoteTable(e.to_string()))
 }
 
 impl RemoteTable {
     /// The keys a kind of disc doesn't use.
     pub fn dimmed(&self, kind: &str, angles: i64) -> BTreeSet<String> {
         let mut out = BTreeSet::new();
-        let Some(k) = self.kinds.get(kind) else { return out };
+        let Some(k) = self.kinds.get(kind) else {
+            return out;
+        };
         out.extend(k.dimmed.iter().cloned());
         if angles <= 1 {
             out.extend(k.dimmed_when.get("oneAngle").into_iter().flatten().cloned());
@@ -85,7 +88,11 @@ impl Builder {
         let t = load_remote()?;
         self.page("Remote", "devices");
         let st = self.st().remote.clone();
-        let kind = if st.kind.is_empty() { "video".to_string() } else { st.kind.clone() };
+        let kind = if st.kind.is_empty() {
+            "video".to_string()
+        } else {
+            st.kind.clone()
+        };
         let dim = t.dimmed(&kind, st.angles);
         let mut label = match t.kinds.get(&kind) {
             Some(k) if !k.label.is_empty() => k.label.clone(),
@@ -94,8 +101,15 @@ impl Builder {
         if let Some(rest) = label.strip_prefix("A ") {
             label = format!("a {rest}"); // "A video file" in the middle of a sentence
         }
-        self.add(caption("remote-for", &format!("For {label}. Keys it doesn't use stay where they are, dimmed.")));
-        let pages = if t.pages.is_empty() { vec![t.groups.clone()] } else { t.pages.clone() };
+        self.add(caption(
+            "remote-for",
+            &format!("For {label}. Keys it doesn't use stay where they are, dimmed."),
+        ));
+        let pages = if t.pages.is_empty() {
+            vec![t.groups.clone()]
+        } else {
+            t.pages.clone()
+        };
         let want = st.page;
         // A window wide enough shows both pages at once; a narrow one, the page asked for.
         let both = self.layout.breakpoint != "compact" && self.layout.breakpoint != "medium";
@@ -109,7 +123,9 @@ impl Builder {
                     let mut n = node(
                         "Button",
                         &format!("key-{}", k.id),
-                        props(json!({ "label": k.label, "key": k.id, "group": g, "variant": "secondary" })),
+                        props(
+                            json!({ "label": k.label, "key": k.id, "group": g, "variant": "secondary" }),
+                        ),
                         vec![],
                     );
                     match k.id.as_str() {
@@ -125,7 +141,9 @@ impl Builder {
                     keys.push(n);
                 }
                 if !keys.is_empty() {
-                    let p: Props = props(json!({ "direction": "row", "gap": "xs", "role": "remote", "group": g }));
+                    let p: Props = props(
+                        json!({ "direction": "row", "gap": "xs", "role": "remote", "group": g }),
+                    );
                     self.add(node("Stack", &format!("keys-{g}"), p, keys));
                 }
             }
@@ -137,7 +155,16 @@ impl Builder {
                 1 => "Digits and colours",
                 _ => "",
             };
-            self.add(button("more-keys", label, "ghost", Some(command("app.remote.page", "", Some(props(json!({ "page": other })))))));
+            self.add(button(
+                "more-keys",
+                label,
+                "ghost",
+                Some(command(
+                    "app.remote.page",
+                    "",
+                    Some(props(json!({ "page": other }))),
+                )),
+            ));
         }
         self.add(dock("dock", &["select", "back"], vec![]));
         Ok(())

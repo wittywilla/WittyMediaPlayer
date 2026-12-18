@@ -12,7 +12,11 @@ impl Crc32 {
         for &b in data {
             let mut c = (self.0 ^ u32::from(b)) & 0xff;
             for _ in 0..8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
             }
             self.0 = c ^ (self.0 >> 8);
         }

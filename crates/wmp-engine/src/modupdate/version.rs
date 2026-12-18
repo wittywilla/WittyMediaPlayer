@@ -12,7 +12,10 @@ fn parse(s: &str) -> Option<Version> {
     let s = s.trim();
     let s = s.strip_prefix('v').unwrap_or(s);
     // Versions become folder names, so nothing else can be allowed in one.
-    if !s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+')) {
+    if !s
+        .chars()
+        .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+    {
         return None;
     }
     let s = s.split('+').next().unwrap_or("");
@@ -24,7 +27,10 @@ fn parse(s: &str) -> Option<Version> {
     if parts.len() != 3 {
         return None;
     }
-    let mut v = Version { core: [0; 3], pre: Vec::new() };
+    let mut v = Version {
+        core: [0; 3],
+        pre: Vec::new(),
+    };
     for (i, p) in parts.iter().enumerate() {
         if p.is_empty() || !p.bytes().all(|b| b.is_ascii_digit()) {
             return None;

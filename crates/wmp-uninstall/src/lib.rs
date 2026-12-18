@@ -28,7 +28,8 @@ mod worker_windows;
 
 pub use cli::{Args, USAGE, dry_run, parse_args, report_path, shorten, write_report};
 pub use plan::{
-    Env, Failure, Group, Item, Note, Options, Plan, System, UninstallResult, execute, make_plan, size,
+    Env, Failure, Group, Item, Note, Options, Plan, System, UninstallResult, execute, make_plan,
+    size,
 };
 pub use system::{current_user_sid, here, remove_self_later, start_worker, wait_for_process};
 pub use windows::{PACKAGE_LIST, read_package_list};

@@ -6,7 +6,9 @@ use std::os::windows::ffi::OsStrExt;
 use std::os::windows::fs::{FileExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 
-use windows_sys::Win32::Storage::FileSystem::{GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW};
+use windows_sys::Win32::Storage::FileSystem::{
+    GetDriveTypeW, GetLogicalDrives, GetVolumeInformationW,
+};
 use windows_sys::Win32::System::Diagnostics::Debug::SetErrorMode;
 use windows_sys::Win32::System::IO::DeviceIoControl;
 
@@ -30,7 +32,10 @@ pub(crate) fn quietly() {
 }
 
 pub(crate) fn wide(s: &str) -> Vec<u16> {
-    OsStr::new(s).encode_wide().chain(std::iter::once(0)).collect()
+    OsStr::new(s)
+        .encode_wide()
+        .chain(std::iter::once(0))
+        .collect()
 }
 
 fn is_optical(root: &str) -> bool {
@@ -78,7 +83,11 @@ pub fn list() -> Result<Vec<Drive>, DriveError> {
         if !is_optical(&root) {
             continue;
         }
-        let mut d = Drive { path: root.clone(), name: root[..2].to_string(), ..Drive::default() };
+        let mut d = Drive {
+            path: root.clone(),
+            name: root[..2].to_string(),
+            ..Drive::default()
+        };
         if let Some(label) = volume_info(&root) {
             d.label = label;
             d.media = true;
@@ -92,7 +101,8 @@ pub fn list() -> Result<Vec<Drive>, DriveError> {
 fn drive_letter_root(p: &str) -> Option<String> {
     let abs = std::path::absolute(p).ok()?.to_string_lossy().into_owned();
     let b = abs.as_bytes();
-    (b.len() >= 3 && b[1] == b':' && b[0].is_ascii_alphabetic()).then(|| format!("{}:\\", abs[..1].to_ascii_uppercase()))
+    (b.len() >= 3 && b[1] == b':' && b[0].is_ascii_alphabetic())
+        .then(|| format!("{}:\\", abs[..1].to_ascii_uppercase()))
 }
 
 /// Says a path is on an optical drive.
@@ -109,11 +119,16 @@ pub fn has_media(p: &str) -> bool {
 
 /// Windows shows an audio CD as a folder of `.cda` tracks.
 fn is_audio_cd(root: &str) -> bool {
-    let Ok(entries) = std::fs::read_dir(root) else { return false };
+    let Ok(entries) = std::fs::read_dir(root) else {
+        return false;
+    };
     let mut any = false;
     for e in entries.flatten() {
         any = true;
-        let is_cda = e.path().extension().is_some_and(|x| x.eq_ignore_ascii_case("cda"));
+        let is_cda = e
+            .path()
+            .extension()
+            .is_some_and(|x| x.eq_ignore_ascii_case("cda"));
         if !is_cda {
             return false;
         }
@@ -127,7 +142,10 @@ pub(crate) fn device_path(root: &str) -> String {
 
 /// Opens a drive's device for reading, shared with everyone else.
 pub(crate) fn open_device(root: &str) -> std::io::Result<File> {
-    OpenOptions::new().read(true).share_mode(FILE_SHARE_READ_WRITE).open(device_path(root))
+    OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ_WRITE)
+        .open(device_path(root))
 }
 
 /// Asks the drive whether the DVD in it is marked as protected. This reads the disc's own label and nothing else: it
@@ -139,7 +157,9 @@ pub fn protection(root: &str) -> i32 {
     if !is_drive_root(&trimmed) {
         return PROTECTION_UNKNOWN;
     }
-    let Ok(f) = open_device(root) else { return PROTECTION_UNKNOWN };
+    let Ok(f) = open_device(root) else {
+        return PROTECTION_UNKNOWN;
+    };
     // DVD_READ_STRUCTURE: BlockByteOffset (8), SessionId (4), Format (4), LayerNumber (4).
     let mut input = [0u8; 24];
     input[12..16].copy_from_slice(&1u32.to_le_bytes()); // DvdCopyrightDescriptor
@@ -159,7 +179,11 @@ pub fn protection(root: &str) -> i32 {
             std::ptr::null_mut(),
         )
     };
-    if ok == 0 || got < 5 { PROTECTION_UNKNOWN } else { i32::from(out[4]) }
+    if ok == 0 || got < 5 {
+        PROTECTION_UNKNOWN
+    } else {
+        i32::from(out[4])
+    }
 }
 
 /// A whole disc, read sector by sector.
@@ -174,7 +198,9 @@ pub fn open_raw(root: &str) -> Result<RawDisc, DriveError> {
     quietly();
     let f = open_device(root).map_err(|e| {
         if e.raw_os_error() == Some(ERROR_ACCESS_DENIED) {
-            DriveError::Other(format!("Windows didn't allow reading this drive directly: {e}"))
+            DriveError::Other(format!(
+                "Windows didn't allow reading this drive directly: {e}"
+            ))
         } else {
             DriveError::Other(e.to_string())
         }
@@ -215,7 +241,10 @@ pub fn open_raw(root: &str) -> Result<RawDisc, DriveError> {
             std::io::Error::last_os_error()
         )));
     }
-    Ok(RawDisc { f, size: size as u64 })
+    Ok(RawDisc {
+        f,
+        size: size as u64,
+    })
 }
 
 impl Source for RawDisc {
@@ -234,7 +263,13 @@ mod tests {
     #[test]
     fn a_temp_folder_is_not_an_optical_drive_and_has_no_protection_answer() {
         let dir = tempfile::tempdir().unwrap();
-        assert!(!is_drive(&dir.path().to_string_lossy()) || list().unwrap().iter().any(|d| dir.path().starts_with(&d.path)));
+        assert!(
+            !is_drive(&dir.path().to_string_lossy())
+                || list()
+                    .unwrap()
+                    .iter()
+                    .any(|d| dir.path().starts_with(&d.path))
+        );
         assert_eq!(protection(r"C:\Windows"), PROTECTION_UNKNOWN);
     }
 

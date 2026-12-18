@@ -95,10 +95,19 @@ impl Builder {
     pub(super) fn cd(&mut self) {
         self.page("Audio CD", "music");
         let Some(c) = self.st().cd.clone() else {
-            self.add(notice("no-cd", "info", "", "No audio CD is open. Put one in a drive and open it from the start page."));
+            self.add(notice(
+                "no-cd",
+                "info",
+                "",
+                "No audio CD is open. Put one in a drive and open it from the start page.",
+            ));
             return;
         };
-        let title = if c.title.is_empty() { "Audio CD".to_string() } else { c.title.clone() };
+        let title = if c.title.is_empty() {
+            "Audio CD".to_string()
+        } else {
+            c.title.clone()
+        };
         self.page(&title, "music");
         let mut head = Vec::new();
         if !c.artist.is_empty() {
@@ -114,9 +123,30 @@ impl Builder {
             "names",
             "Names",
             vec![
-                item("name-album", "Album", &c.title, "Change…", "edit", Some(command("app.cd.album", "album", None))),
-                item("name-artist", "Artist", &c.artist, "Change…", "edit", Some(command("app.cd.album", "artist", None))),
-                item("name-year", "Year", &c.year, "Change…", "edit", Some(command("app.cd.album", "year", None))),
+                item(
+                    "name-album",
+                    "Album",
+                    &c.title,
+                    "Change…",
+                    "edit",
+                    Some(command("app.cd.album", "album", None)),
+                ),
+                item(
+                    "name-artist",
+                    "Artist",
+                    &c.artist,
+                    "Change…",
+                    "edit",
+                    Some(command("app.cd.album", "artist", None)),
+                ),
+                item(
+                    "name-year",
+                    "Year",
+                    &c.year,
+                    "Change…",
+                    "edit",
+                    Some(command("app.cd.album", "year", None)),
+                ),
             ],
         ));
         if !c.status.is_empty() {
@@ -164,27 +194,78 @@ impl Builder {
             props(json!({ "showNumbers": true, "showArtist": c.artist.is_empty(), "showDuration": true, "selectable": true })),
             tracks,
         ));
-        let mut lookup = button("lookup", "Look up names", "secondary", Some(command("app.cd.lookup", "", None)));
+        let mut lookup = button(
+            "lookup",
+            "Look up names",
+            "secondary",
+            Some(command("app.cd.lookup", "", None)),
+        );
         if !c.can_look_up {
             lookup.action = None;
         }
         self.add(row(
             "select",
             vec![
-                button("select-all", "Tick all", "ghost", Some(command("app.cd.all", "", None))),
-                button("select-none", "Tick none", "ghost", Some(command("app.cd.none", "", None))),
+                button(
+                    "select-all",
+                    "Tick all",
+                    "ghost",
+                    Some(command("app.cd.all", "", None)),
+                ),
+                button(
+                    "select-none",
+                    "Tick none",
+                    "ghost",
+                    Some(command("app.cd.none", "", None)),
+                ),
                 lookup,
             ],
         ));
         if !c.lookup.is_empty() {
             self.add(caption("lookup-note", &c.lookup));
         }
-        let folder = if c.folder.is_empty() { "Not chosen" } else { &c.folder };
+        let folder = if c.folder.is_empty() {
+            "Not chosen"
+        } else {
+            &c.folder
+        };
         let mut opts = vec![
-            item("format", "Format", "", &c.format, "music", Some(command("app.cd.format", &next(&c.formats, &c.format), None))),
-            item("quality", "Quality", "", &c.quality, "", Some(command("app.cd.quality", &next(&c.qualities, &c.quality), None))),
-            item("folder", "Folder", folder, "Choose…", "folder", Some(command("app.cd.folder", "", None))),
-            item("template", "Names of files", &c.template, "Change…", "edit", Some(command("app.cd.template", "", None))),
+            item(
+                "format",
+                "Format",
+                "",
+                &c.format,
+                "music",
+                Some(command("app.cd.format", &next(&c.formats, &c.format), None)),
+            ),
+            item(
+                "quality",
+                "Quality",
+                "",
+                &c.quality,
+                "",
+                Some(command(
+                    "app.cd.quality",
+                    &next(&c.qualities, &c.quality),
+                    None,
+                )),
+            ),
+            item(
+                "folder",
+                "Folder",
+                folder,
+                "Choose…",
+                "folder",
+                Some(command("app.cd.folder", "", None)),
+            ),
+            item(
+                "template",
+                "Names of files",
+                &c.template,
+                "Change…",
+                "edit",
+                Some(command("app.cd.template", "", None)),
+            ),
         ];
         if c.drive {
             // An image reads the same every time: these only mean something for a drive.
@@ -206,9 +287,24 @@ impl Builder {
             ));
         }
         self.add(list("options", "Copy", opts));
-        let mut copy = button("copy", "Copy ticked tracks", "primary", Some(command("app.cd.copy", "", None)));
-        let mut img = button("image", "Make image", "secondary", Some(command("app.cd.image", "", None)));
-        let mut stop = button("stop", "Stop copying", "secondary", Some(command("app.cd.stop", "", None)));
+        let mut copy = button(
+            "copy",
+            "Copy ticked tracks",
+            "primary",
+            Some(command("app.cd.copy", "", None)),
+        );
+        let mut img = button(
+            "image",
+            "Make image",
+            "secondary",
+            Some(command("app.cd.image", "", None)),
+        );
+        let mut stop = button(
+            "stop",
+            "Stop copying",
+            "secondary",
+            Some(command("app.cd.stop", "", None)),
+        );
         if c.busy {
             copy.action = None;
             img.action = None;

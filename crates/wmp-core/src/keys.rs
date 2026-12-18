@@ -50,9 +50,24 @@ pub struct Mods {
 }
 
 impl Mods {
-    pub const NONE: Mods = Mods { ctrl: false, shift: false, alt: false, meta: false };
-    pub const CTRL: Mods = Mods { ctrl: true, shift: false, alt: false, meta: false };
-    pub const CTRL_SHIFT: Mods = Mods { ctrl: true, shift: true, alt: false, meta: false };
+    pub const NONE: Mods = Mods {
+        ctrl: false,
+        shift: false,
+        alt: false,
+        meta: false,
+    };
+    pub const CTRL: Mods = Mods {
+        ctrl: true,
+        shift: false,
+        alt: false,
+        meta: false,
+    };
+    pub const CTRL_SHIFT: Mods = Mods {
+        ctrl: true,
+        shift: true,
+        alt: false,
+        meta: false,
+    };
 
     fn any_command(&self) -> bool {
         self.ctrl || self.alt || self.meta
@@ -220,7 +235,10 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
     }
     // The focused control keeps what it needs: arrows on the sliders, Space and Enter on a button, every
     // key on the start page, and every key but Escape in the message box.
-    let arrow = matches!(key, Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End);
+    let arrow = matches!(
+        key,
+        Key::Left | Key::Right | Key::Up | Key::Down | Key::Home | Key::End
+    );
     let activate = matches!(key, Key::Space | Key::Enter);
     match ctx.focus {
         Focus::Slider if arrow => return None,
@@ -230,10 +248,12 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
         _ => {}
     }
     // On the picture, or on the whole screen, the visualizer's own keys come first: the arrows change effect.
-    if ctx.visualizer_showing && (ctx.fullscreen || ctx.visualizer_focused)
-        && let Some(v) = visualizer_key(key) {
-            return Some(Action::Visualizer(v));
-        }
+    if ctx.visualizer_showing
+        && (ctx.fullscreen || ctx.visualizer_focused)
+        && let Some(v) = visualizer_key(key)
+    {
+        return Some(Action::Visualizer(v));
+    }
     let disc = ctx.disc_active;
     match key {
         Key::Char('v') => Some(Action::ToggleVisualizer),
@@ -255,7 +275,9 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
             })
         }
         Key::Enter => (disc && ctx.in_menu).then_some(Action::DiscPressSelected),
-        Key::Space | Key::Char('k') | Key::MediaPlayPause | Key::MediaPlay | Key::MediaPause => Some(Action::TogglePlay),
+        Key::Space | Key::Char('k') | Key::MediaPlayPause | Key::MediaPlay | Key::MediaPause => {
+            Some(Action::TogglePlay)
+        }
         Key::MediaStop => Some(Action::Stop),
         Key::Char('f') => Some(Action::ToggleFullscreen),
         Key::Escape => {
@@ -269,7 +291,11 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
                 None
             }
         }
-        Key::Char('m') => Some(if disc { Action::DiscTogglePopup } else { Action::ToggleMute }),
+        Key::Char('m') => Some(if disc {
+            Action::DiscTogglePopup
+        } else {
+            Action::ToggleMute
+        }),
         Key::Char('t') => disc.then_some(Action::DiscTitleMenu),
         Key::Char('a') => Some(Action::CycleAudio),
         Key::Char('s') => Some(Action::CycleSubtitle),
@@ -302,10 +328,12 @@ pub fn cd_action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
         return Some(Action::LeaveFullscreen);
     }
     // On its picture, the effects' own keys come first: the arrows change effect.
-    if ctx.cd_effects_showing && (ctx.cd_visual_full || ctx.cd_effects_focused)
-        && let Some(v) = visualizer_key(key) {
-            return Some(Action::Visualizer(v));
-        }
+    if ctx.cd_effects_showing
+        && (ctx.cd_visual_full || ctx.cd_effects_focused)
+        && let Some(v) = visualizer_key(key)
+    {
+        return Some(Action::Visualizer(v));
+    }
     let on_slider = ctx.focus == Focus::Slider;
     let on_button = matches!(ctx.focus, Focus::Button | Focus::DiscButton);
     let on_list = ctx.focus == Focus::TrackList;
@@ -321,7 +349,11 @@ pub fn cd_action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
             if on_slider || on_list {
                 return None;
             }
-            Some(if ctx.cd_stream_open { Action::SeekBy(if key == Key::Left { -10.0 } else { 10.0 }) } else { Action::Nothing })
+            Some(if ctx.cd_stream_open {
+                Action::SeekBy(if key == Key::Left { -10.0 } else { 10.0 })
+            } else {
+                Action::Nothing
+            })
         }
         Key::Up | Key::Down => {
             if on_slider || on_list {
@@ -393,7 +425,9 @@ pub fn remote_command(key: &str) -> Option<RemoteCommand> {
         "previous" => Key(self::Key::Char('p')),
         "next" => Key(self::Key::Char('n')),
         "return" => Key(self::Key::Backspace),
-        k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => Key(self::Key::Digit(k.as_bytes()[0] - b'0')),
+        k if k.len() == 1 && k.as_bytes()[0].is_ascii_digit() => {
+            Key(self::Key::Digit(k.as_bytes()[0] - b'0'))
+        }
         _ => return None,
     })
 }
@@ -408,11 +442,19 @@ mod tests {
     use super::*;
 
     fn file() -> Context {
-        Context { has_media: true, duration_known: true, ..Context::default() }
+        Context {
+            has_media: true,
+            duration_known: true,
+            ..Context::default()
+        }
     }
 
     fn disc() -> Context {
-        Context { has_media: true, disc_active: true, ..Context::default() }
+        Context {
+            has_media: true,
+            disc_active: true,
+            ..Context::default()
+        }
     }
 
     fn k(c: char) -> Key {
@@ -428,7 +470,13 @@ mod tests {
     fn window_keyboard() {
         let ctx = file();
         // Space pauses and plays, as K and the media keys do.
-        for key in [Key::Space, k('k'), Key::MediaPlayPause, Key::MediaPlay, Key::MediaPause] {
+        for key in [
+            Key::Space,
+            k('k'),
+            Key::MediaPlayPause,
+            Key::MediaPlay,
+            Key::MediaPause,
+        ] {
             assert_eq!(press(key, &ctx), Some(Action::TogglePlay), "{key:?}");
         }
         assert_eq!(press(Key::MediaStop, &ctx), Some(Action::Stop));
@@ -450,9 +498,21 @@ mod tests {
         assert_eq!(press(Key::Enter, &ctx), None);
         assert_eq!(press(Key::Escape, &ctx), None);
         // Nothing open: the arrows are still the window's, with nothing to do.
-        assert_eq!(press(Key::Right, &Context::default()), Some(Action::Nothing));
+        assert_eq!(
+            press(Key::Right, &Context::default()),
+            Some(Action::Nothing)
+        );
         assert_eq!(press(Key::Digit(5), &Context::default()), None);
-        assert_eq!(press(Key::Digit(5), &Context { has_media: true, ..Context::default() }), Some(Action::Nothing));
+        assert_eq!(
+            press(
+                Key::Digit(5),
+                &Context {
+                    has_media: true,
+                    ..Context::default()
+                }
+            ),
+            Some(Action::Nothing)
+        );
     }
 
     #[test]
@@ -473,7 +533,10 @@ mod tests {
         assert_eq!(press(Key::Up, &ctx), Some(Action::VolumeBy(5)));
         ctx.in_menu = true;
         assert_eq!(press(Key::Up, &ctx), Some(Action::DiscMove(Direction::Up)));
-        assert_eq!(press(Key::Right, &ctx), Some(Action::DiscMove(Direction::Right)));
+        assert_eq!(
+            press(Key::Right, &ctx),
+            Some(Action::DiscMove(Direction::Right))
+        );
         assert_eq!(press(Key::Enter, &ctx), Some(Action::DiscPressSelected));
         ctx.popup_open = true;
         assert_eq!(press(Key::Escape, &ctx), Some(Action::DiscBack));
@@ -483,14 +546,27 @@ mod tests {
     #[test]
     fn chapter_keys_are_for_discs() {
         let ctx = file();
-        for key in [k('n'), k('p'), Key::PageDown, Key::PageUp, Key::MediaNext, Key::MediaPrevious, k('t'), Key::Backspace] {
+        for key in [
+            k('n'),
+            k('p'),
+            Key::PageDown,
+            Key::PageUp,
+            Key::MediaNext,
+            Key::MediaPrevious,
+            k('t'),
+            Key::Backspace,
+        ] {
             assert_eq!(press(key, &ctx), None, "{key:?}");
         }
     }
 
     #[test]
     fn escape_goes_in_order() {
-        let mut ctx = Context { fullscreen: true, message_visible: true, ..file() };
+        let mut ctx = Context {
+            fullscreen: true,
+            message_visible: true,
+            ..file()
+        };
         assert_eq!(press(Key::Escape, &ctx), Some(Action::DismissMessage));
         ctx.message_visible = false;
         assert_eq!(press(Key::Escape, &ctx), Some(Action::LeaveFullscreen));
@@ -500,21 +576,45 @@ mod tests {
 
     #[test]
     fn visualizer_keys_come_first() {
-        let mut ctx = Context { visualizer_showing: true, ..file() };
+        let mut ctx = Context {
+            visualizer_showing: true,
+            ..file()
+        };
         // Not focused and not full screen: the usual keys.
         assert_eq!(press(Key::Right, &ctx), Some(Action::SeekBy(10.0)));
         assert_eq!(press(k('s'), &ctx), Some(Action::CycleSubtitle));
         ctx.visualizer_focused = true;
-        assert_eq!(press(Key::Right, &ctx), Some(Action::Visualizer(VisualizerKey::NextEffect)));
-        assert_eq!(press(Key::Left, &ctx), Some(Action::Visualizer(VisualizerKey::PreviousEffect)));
-        assert_eq!(press(k('r'), &ctx), Some(Action::Visualizer(VisualizerKey::Random)));
-        assert_eq!(press(k('s'), &ctx), Some(Action::Visualizer(VisualizerKey::Favourite)));
-        assert_eq!(press(Key::Char('+'), &ctx), Some(Action::Visualizer(VisualizerKey::Stronger)));
-        assert_eq!(press(Key::Char('-'), &ctx), Some(Action::Visualizer(VisualizerKey::Weaker)));
+        assert_eq!(
+            press(Key::Right, &ctx),
+            Some(Action::Visualizer(VisualizerKey::NextEffect))
+        );
+        assert_eq!(
+            press(Key::Left, &ctx),
+            Some(Action::Visualizer(VisualizerKey::PreviousEffect))
+        );
+        assert_eq!(
+            press(k('r'), &ctx),
+            Some(Action::Visualizer(VisualizerKey::Random))
+        );
+        assert_eq!(
+            press(k('s'), &ctx),
+            Some(Action::Visualizer(VisualizerKey::Favourite))
+        );
+        assert_eq!(
+            press(Key::Char('+'), &ctx),
+            Some(Action::Visualizer(VisualizerKey::Stronger))
+        );
+        assert_eq!(
+            press(Key::Char('-'), &ctx),
+            Some(Action::Visualizer(VisualizerKey::Weaker))
+        );
         assert_eq!(press(k('v'), &ctx), Some(Action::ToggleVisualizer));
         ctx.visualizer_focused = false;
         ctx.fullscreen = true;
-        assert_eq!(press(Key::Left, &ctx), Some(Action::Visualizer(VisualizerKey::PreviousEffect)));
+        assert_eq!(
+            press(Key::Left, &ctx),
+            Some(Action::Visualizer(VisualizerKey::PreviousEffect))
+        );
     }
 
     #[test]
@@ -550,14 +650,36 @@ mod tests {
         assert_eq!(a(k('r'), Mods::CTRL), Some(Action::ShowRemote));
         // A command key with a plain key's letter is no plain key.
         assert_eq!(a(k('f'), Mods::CTRL), None);
-        assert_eq!(a(k('k'), Mods { alt: true, ..Mods::NONE }), None);
+        assert_eq!(
+            a(
+                k('k'),
+                Mods {
+                    alt: true,
+                    ..Mods::NONE
+                }
+            ),
+            None
+        );
         // Shift alone doesn't stop a key (capital letters, plus).
-        assert_eq!(a(k('A'), Mods { shift: true, ..Mods::NONE }), Some(Action::CycleAudio));
+        assert_eq!(
+            a(
+                k('A'),
+                Mods {
+                    shift: true,
+                    ..Mods::NONE
+                }
+            ),
+            Some(Action::CycleAudio)
+        );
     }
 
     #[test]
     fn cd_screen_keys() {
-        let ctx = Context { screen: Screen::Cd, cd_stream_open: true, ..Context::default() };
+        let ctx = Context {
+            screen: Screen::Cd,
+            cd_stream_open: true,
+            ..Context::default()
+        };
         let cd = |key, ctx: &Context| action_for(key, Mods::NONE, ctx);
         assert_eq!(cd(Key::Space, &ctx), Some(Action::CdTogglePlay));
         assert_eq!(cd(k('k'), &ctx), Some(Action::CdTogglePlay));
@@ -568,16 +690,48 @@ mod tests {
         assert_eq!(cd(k('e'), &ctx), Some(Action::CdToggleEffects));
         assert_eq!(cd(Key::Right, &ctx), Some(Action::SeekBy(10.0)));
         assert_eq!(cd(Key::Down, &ctx), Some(Action::VolumeBy(-5)));
-        let closed = Context { cd_stream_open: false, ..ctx };
+        let closed = Context {
+            cd_stream_open: false,
+            ..ctx
+        };
         assert_eq!(cd(Key::Left, &closed), Some(Action::Nothing));
-        let on_list = Context { focus: Focus::TrackList, ..ctx };
-        assert_eq!((cd(Key::Space, &on_list), cd(Key::Left, &on_list), cd(Key::Up, &on_list)), (None, None, None));
-        let on_button = Context { focus: Focus::Button, ..ctx };
+        let on_list = Context {
+            focus: Focus::TrackList,
+            ..ctx
+        };
+        assert_eq!(
+            (
+                cd(Key::Space, &on_list),
+                cd(Key::Left, &on_list),
+                cd(Key::Up, &on_list)
+            ),
+            (None, None, None)
+        );
+        let on_button = Context {
+            focus: Focus::Button,
+            ..ctx
+        };
         assert_eq!(cd(Key::Space, &on_button), None);
-        assert_eq!(cd(Key::Escape, &Context { fullscreen: true, ..ctx }), Some(Action::LeaveFullscreen));
+        assert_eq!(
+            cd(
+                Key::Escape,
+                &Context {
+                    fullscreen: true,
+                    ..ctx
+                }
+            ),
+            Some(Action::LeaveFullscreen)
+        );
         assert_eq!(cd(Key::Escape, &ctx), None);
-        let fx = Context { cd_effects_showing: true, cd_visual_full: true, ..ctx };
-        assert_eq!(cd(Key::Left, &fx), Some(Action::Visualizer(VisualizerKey::PreviousEffect)));
+        let fx = Context {
+            cd_effects_showing: true,
+            cd_visual_full: true,
+            ..ctx
+        };
+        assert_eq!(
+            cd(Key::Left, &fx),
+            Some(Action::Visualizer(VisualizerKey::PreviousEffect))
+        );
         assert_eq!(cd(k('q'), &ctx), None);
     }
 
@@ -598,8 +752,14 @@ mod tests {
         assert_eq!(remote_command("forward"), Some(RemoteCommand::SeekBy(30.0)));
         assert_eq!(remote_command("back"), Some(RemoteCommand::SeekBy(-10.0)));
         assert_eq!(remote_command("7"), Some(RemoteCommand::Key(Key::Digit(7))));
-        assert_eq!(remote_command("return"), Some(RemoteCommand::Key(Key::Backspace)));
+        assert_eq!(
+            remote_command("return"),
+            Some(RemoteCommand::Key(Key::Backspace))
+        );
         assert_eq!(remote_command("red"), None);
-        assert_eq!(remote_unusable("red"), "This player can't send the red key to a disc.");
+        assert_eq!(
+            remote_unusable("red"),
+            "This player can't send the red key to a disc."
+        );
     }
 }

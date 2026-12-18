@@ -83,7 +83,11 @@ impl Canvas {
         for _ in 0..width * height {
             pixels.extend_from_slice(&[fill[0], fill[1], fill[2], 255]);
         }
-        Canvas { width, height, pixels }
+        Canvas {
+            width,
+            height,
+            pixels,
+        }
     }
 
     pub fn fill(&mut self, c: Rgb) {
@@ -104,8 +108,14 @@ impl Canvas {
     }
 
     pub fn rect(&mut self, x: f64, y: f64, w: f64, h: f64, c: Rgb, alpha: f32) {
-        let (x0, x1) = (x.round().max(0.0) as i64, (x + w).round().min(self.width as f64) as i64);
-        let (y0, y1) = (y.round().max(0.0) as i64, (y + h).round().min(self.height as f64) as i64);
+        let (x0, x1) = (
+            x.round().max(0.0) as i64,
+            (x + w).round().min(self.width as f64) as i64,
+        );
+        let (y0, y1) = (
+            y.round().max(0.0) as i64,
+            (y + h).round().min(self.height as f64) as i64,
+        );
         for yy in y0..y1 {
             for xx in x0..x1 {
                 self.blend(xx, yy, c, alpha);
@@ -125,7 +135,8 @@ impl Canvas {
             let (y0, y1) = ((py - r).floor() as i64, (py + r).ceil() as i64);
             for yy in y0..y1 {
                 for xx in x0..x1 {
-                    let d = ((xx as f64 + 0.5 - px).hypot(yy as f64 + 0.5 - py) - r).clamp(-0.5, 0.5);
+                    let d =
+                        ((xx as f64 + 0.5 - px).hypot(yy as f64 + 0.5 - py) - r).clamp(-0.5, 0.5);
                     let cover = (0.5 - d) as f32;
                     if cover > 0.0 {
                         self.blend(xx, yy, c, alpha * cover);
@@ -141,7 +152,8 @@ impl Canvas {
         let (x0, y0) = (x.floor() as usize, y.floor() as usize);
         let (x1, y1) = ((x0 + 1).min(self.width - 1), (y0 + 1).min(self.height - 1));
         let (fx, fy) = ((x - x0 as f64) as f32, (y - y0 as f64) as f32);
-        let px = |xx: usize, yy: usize, k: usize| self.pixels[(yy * self.width + xx) * 4 + k] as f32;
+        let px =
+            |xx: usize, yy: usize, k: usize| self.pixels[(yy * self.width + xx) * 4 + k] as f32;
         let mut out = [0.0; 3];
         for (k, o) in out.iter_mut().enumerate() {
             let top = px(x0, y0, k) * (1.0 - fx) + px(x1, y0, k) * fx;
@@ -224,7 +236,11 @@ impl CpuRenderer {
     }
 
     pub fn set_style(&mut self, style: Style) {
-        self.style = if self.calm && !style.gentle() { Style::Bars } else { style };
+        self.style = if self.calm && !style.gentle() {
+            Style::Bars
+        } else {
+            style
+        };
         self.canvas = None;
     }
 
@@ -288,11 +304,17 @@ impl CpuRenderer {
             Style::Rings => {
                 self.step_rings();
                 // A copy: the limiter's dimming must not feed back into the next picture.
-                self.canvas.as_ref().map(|c| c.scaled(width, height)).unwrap_or_else(|| Canvas::new(width, height, self.background))
+                self.canvas
+                    .as_ref()
+                    .map(|c| c.scaled(width, height))
+                    .unwrap_or_else(|| Canvas::new(width, height, self.background))
             }
             Style::Plasma => {
                 self.step_plasma();
-                self.canvas.as_ref().map(|c| c.scaled(width, height)).unwrap_or_else(|| Canvas::new(width, height, self.background))
+                self.canvas
+                    .as_ref()
+                    .map(|c| c.scaled(width, height))
+                    .unwrap_or_else(|| Canvas::new(width, height, self.background))
             }
         }
     }
@@ -310,11 +332,25 @@ impl CpuRenderer {
             let lit = (self.bands[b] * rows as f32).round() as i64;
             for r in 0..lit {
                 let t = r as f32 / (rows - 1).max(1) as f32;
-                c.rect(x, h - 6.0 * k - (r + 1) as f64 * (led_h + led_gap), bar_w, led_h, mix(self.low, self.high, t), 1.0);
+                c.rect(
+                    x,
+                    h - 6.0 * k - (r + 1) as f64 * (led_h + led_gap),
+                    bar_w,
+                    led_h,
+                    mix(self.low, self.high, t),
+                    1.0,
+                );
             }
             let peak = (self.peaks[b] * rows as f32).round() as i64;
             if peak > 0 {
-                c.rect(x, h - 6.0 * k - peak as f64 * (led_h + led_gap), bar_w, led_h, [255, 255, 255], 220.0 / 255.0);
+                c.rect(
+                    x,
+                    h - 6.0 * k - peak as f64 * (led_h + led_gap),
+                    bar_w,
+                    led_h,
+                    [255, 255, 255],
+                    220.0 / 255.0,
+                );
             }
         }
     }
@@ -322,13 +358,36 @@ impl CpuRenderer {
     fn draw_scope(&self, c: &mut Canvas) {
         let (w, h) = (c.width as f64, c.height as f64);
         let k = (w / 480.0).max(0.5);
-        c.line((0.0, h / 3.0), (w, h / 3.0), 1.0, [255, 255, 255], 24.0 / 255.0);
-        c.line((0.0, h * 2.0 / 3.0), (w, h * 2.0 / 3.0), 1.0, [255, 255, 255], 24.0 / 255.0);
-        for (channel, centre, colour) in [(0usize, h / 3.0, self.low), (1, h * 2.0 / 3.0, self.high)] {
+        c.line(
+            (0.0, h / 3.0),
+            (w, h / 3.0),
+            1.0,
+            [255, 255, 255],
+            24.0 / 255.0,
+        );
+        c.line(
+            (0.0, h * 2.0 / 3.0),
+            (w, h * 2.0 / 3.0),
+            1.0,
+            [255, 255, 255],
+            24.0 / 255.0,
+        );
+        for (channel, centre, colour) in
+            [(0usize, h / 3.0, self.low), (1, h * 2.0 / 3.0, self.high)]
+        {
             let n = FRAMES.min(c.width * 2);
-            let point = |i: usize| (i as f64 * w / n as f64, centre - self.samples[i * 2 + channel] as f64 / 32768.0 * h * 0.42);
+            let point = |i: usize| {
+                (
+                    i as f64 * w / n as f64,
+                    centre - self.samples[i * 2 + channel] as f64 / 32768.0 * h * 0.42,
+                )
+            };
             for pass in 0..2 {
-                let (thick, alpha) = if pass == 0 { (5.0 * k, 60.0 / 255.0) } else { (1.5 * k, 1.0) };
+                let (thick, alpha) = if pass == 0 {
+                    (5.0 * k, 60.0 / 255.0)
+                } else {
+                    (1.5 * k, 1.0)
+                };
                 let mut last = point(0);
                 for i in 1..n {
                     let p = point(i);
@@ -342,7 +401,10 @@ impl CpuRenderer {
     // Each picture is the last one, a little larger and fainter, with the sound drawn over it.
     fn step_rings(&mut self) {
         let (w, h) = (320usize, 180usize);
-        let last = self.canvas.take().unwrap_or_else(|| Canvas::new(w, h, self.background));
+        let last = self
+            .canvas
+            .take()
+            .unwrap_or_else(|| Canvas::new(w, h, self.background));
         let mut c = Canvas::new(w, h, self.background);
         let grow = 1.018 + self.bass as f64 * 0.03;
         let (cx, cy) = (w as f64 / 2.0, h as f64 / 2.0);
@@ -352,11 +414,16 @@ impl CpuRenderer {
             for x in 0..w {
                 // Where this pixel came from in the last picture: undo the turn and the growth.
                 let (dx, dy) = ((x as f64 + 0.5 - cx) / grow, (y as f64 + 0.5 - cy) / grow);
-                let (sx, sy) = (dx * cos + dy * sin + cx - 0.5, -dx * sin + dy * cos + cy - 0.5);
+                let (sx, sy) = (
+                    dx * cos + dy * sin + cx - 0.5,
+                    -dx * sin + dy * cos + cy - 0.5,
+                );
                 let p = last.sample(sx, sy);
                 let at = (y * w + x) * 4;
                 for k in 0..3 {
-                    c.pixels[at + k] = (c.pixels[at + k] as f32 + (p[k] - c.pixels[at + k] as f32) * 0.90).round() as u8;
+                    c.pixels[at + k] = (c.pixels[at + k] as f32
+                        + (p[k] - c.pixels[at + k] as f32) * 0.90)
+                        .round() as u8;
                 }
             }
         }
@@ -366,14 +433,24 @@ impl CpuRenderer {
             let r = base + self.bands[b] as f64 * 52.0;
             let inner = (cx + a0.cos() * base, cy + a0.sin() * base);
             let outer = (cx + a0.cos() * r, cy + a0.sin() * r);
-            c.line(inner, outer, 2.0, mix(self.low, self.high, b as f32 / BANDS as f32), 1.0);
+            c.line(
+                inner,
+                outer,
+                2.0,
+                mix(self.low, self.high, b as f32 / BANDS as f32),
+                1.0,
+            );
         }
         self.canvas = Some(c);
     }
 
     fn step_plasma(&mut self) {
         let (w, h) = (192usize, 108usize);
-        let mut c = self.canvas.take().filter(|c| c.width == w).unwrap_or_else(|| Canvas::new(w, h, [0, 0, 0]));
+        let mut c = self
+            .canvas
+            .take()
+            .filter(|c| c.width == w)
+            .unwrap_or_else(|| Canvas::new(w, h, [0, 0, 0]));
         let table = sine_table();
         let wave = |v: f32| table[(v * 162.97) as i32 as usize & 1023];
         let t = self.phase * 2.2;
@@ -383,7 +460,10 @@ impl CpuRenderer {
             let fy = y as f32 * 0.075;
             for x in 0..w {
                 let fx = x as f32 * 0.06;
-                let v = wave(fx + t) + wave(fy - t * 0.7) + wave((fx + fy) * 0.6 + t * 0.5) + wave(fx * 0.5 - fy * 0.8 + t * 1.3);
+                let v = wave(fx + t)
+                    + wave(fy - t * 0.7)
+                    + wave((fx + fy) * 0.6 + t * 0.5)
+                    + wave(fx * 0.5 - fy * 0.8 + t * 1.3);
                 let n = (v + 4.0) / 8.0;
                 let glow = energy * (0.35 + 0.65 * n);
                 let mix_at = 0.5 + 0.5 * wave(n * std::f32::consts::TAU + t);
@@ -416,14 +496,19 @@ mod tests {
     use super::*;
 
     fn tone(hz: f64, amp: f64) -> Vec<i16> {
-        (0..FRAMES).flat_map(|i| {
-            let v = ((2.0 * PI * hz * i as f64 / 48000.0).sin() * amp) as i16;
-            [v, v]
-        }).collect()
+        (0..FRAMES)
+            .flat_map(|i| {
+                let v = ((2.0 * PI * hz * i as f64 / 48000.0).sin() * amp) as i16;
+                [v, v]
+            })
+            .collect()
     }
 
     fn lit(c: &Canvas) -> usize {
-        c.pixels.chunks_exact(4).filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 45).count()
+        c.pixels
+            .chunks_exact(4)
+            .filter(|p| p[0] as u32 + p[1] as u32 + p[2] as u32 > 45)
+            .count()
     }
 
     #[test]
@@ -438,7 +523,10 @@ mod tests {
             }
             assert_eq!((img.width, img.height), (160, 90));
             assert_eq!(img.pixels.len(), 160 * 90 * 4);
-            assert!(img.pixels.chunks_exact(4).all(|p| p[3] == 255), "{style:?} is opaque");
+            assert!(
+                img.pixels.chunks_exact(4).all(|p| p[3] == 255),
+                "{style:?} is opaque"
+            );
             assert!(lit(&img) > 20, "{style:?} shows the sound");
             assert!(r.level() > 0.0);
         }

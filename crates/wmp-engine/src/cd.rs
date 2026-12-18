@@ -22,9 +22,9 @@ mod toc;
 #[cfg(windows)]
 mod windows;
 
-pub use witty_cd::Toc;
 pub use run::{run_cd_image, run_cd_image_with, run_cd_rip, run_cd_rip_with, run_cd_stream};
 pub use toc::{SESSION_GAP, parse_toc};
+pub use witty_cd::Toc;
 
 use discid::Crc32;
 
@@ -35,7 +35,11 @@ pub const VERSION: &str = "0.5.0";
 
 /// What the Disc modules page says of WittyCD.
 pub fn module() -> crate::disc::ModuleInfo {
-    crate::disc::ModuleInfo { id: MODULE.into(), name: "WittyCD".into(), version: VERSION.into() }
+    crate::disc::ModuleInfo {
+        id: MODULE.into(),
+        name: "WittyCD".into(),
+        version: VERSION.into(),
+    }
 }
 
 /// A made-up audio CD image for tests: a `.cue` and a `.bin` of sectors with a pattern in them. Not for a program.
@@ -48,12 +52,23 @@ pub mod testing {
     /// seconds is not made: tracks follow each other). Returns the cue's path and the audio the bin holds.
     pub fn cd_image(dir: &Path, sectors: &[usize]) -> (PathBuf, Vec<u8>) {
         let total: usize = sectors.iter().sum();
-        let pcm: Vec<u8> = (0..total * SECTOR_BYTES).map(|i| ((i * 7) ^ (i >> 9)) as u8).collect();
+        let pcm: Vec<u8> = (0..total * SECTOR_BYTES)
+            .map(|i| ((i * 7) ^ (i >> 9)) as u8)
+            .collect();
         std::fs::write(dir.join("album.bin"), &pcm).expect("the test folder is writable");
-        let mut cue = String::from("TITLE \"Made Here\"\nPERFORMER \"The Testers\"\nFILE \"album.bin\" BINARY\n");
+        let mut cue = String::from(
+            "TITLE \"Made Here\"\nPERFORMER \"The Testers\"\nFILE \"album.bin\" BINARY\n",
+        );
         let mut at = 0;
         for (i, n) in sectors.iter().enumerate() {
-            cue.push_str(&format!("  TRACK {:02} AUDIO\n    TITLE \"Song {}\"\n    INDEX 01 {:02}:{:02}:{:02}\n", i + 1, i + 1, at / 75 / 60, at / 75 % 60, at % 75));
+            cue.push_str(&format!(
+                "  TRACK {:02} AUDIO\n    TITLE \"Song {}\"\n    INDEX 01 {:02}:{:02}:{:02}\n",
+                i + 1,
+                i + 1,
+                at / 75 / 60,
+                at / 75 % 60,
+                at % 75
+            ));
             at += n;
         }
         let path = dir.join("album.cue");
@@ -84,7 +99,9 @@ const TOO_MANY_BAD: i64 = 2250;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum CdError {
     /// A disc that won't read by ordinary means. It's all a copy-protected disc ever gets from this program.
-    #[error("this disc can't be read normally. It may be dirty or damaged, or made so that ordinary reading fails. WittyMediaPlayer only reads discs the ordinary way")]
+    #[error(
+        "this disc can't be read normally. It may be dirty or damaged, or made so that ordinary reading fails. WittyMediaPlayer only reads discs the ordinary way"
+    )]
     NoRead,
     /// A drive whose disc has been taken out.
     #[error("the disc was taken out of the drive")]
@@ -157,7 +174,10 @@ pub struct Info {
 
 impl Info {
     pub fn new() -> Info {
-        Info { kind: "audiocd".into(), ..Info::default() }
+        Info {
+            kind: "audiocd".into(),
+            ..Info::default()
+        }
     }
 
     /// The tracks with sound.
@@ -185,7 +205,10 @@ impl ReadResult {
         ReadResult { bytes, error: None }
     }
     pub fn failed(bytes: usize, error: CdError) -> ReadResult {
-        ReadResult { bytes, error: Some(error) }
+        ReadResult {
+            bytes,
+            error: Some(error),
+        }
     }
 }
 
@@ -215,7 +238,9 @@ fn open_drive(root: &str) -> Result<Box<dyn CdSource>, CdError> {
 /// Reading a physical audio CD comes with these systems' releases. Images work anywhere.
 #[cfg(not(windows))]
 fn open_drive(_root: &str) -> Result<Box<dyn CdSource>, CdError> {
-    Err(CdError::Other("reading audio CDs from a drive isn't supported on this system yet".into()))
+    Err(CdError::Other(
+        "reading audio CDs from a drive isn't supported on this system yet".into(),
+    ))
 }
 
 /// Says whether a path looks like a CD image by its name alone.
@@ -229,7 +254,10 @@ pub fn may_be_image(path: &str) -> bool {
 }
 
 fn ext(path: &str) -> String {
-    Path::new(path).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+    Path::new(path)
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default()
 }
 
 /// Says how to read.
@@ -263,7 +291,10 @@ impl Report {
     /// Says in words how a track came out.
     pub fn quality(&self) -> String {
         if self.unreadable > 0 {
-            format!("{} sectors couldn't be read and are silent", self.unreadable)
+            format!(
+                "{} sectors couldn't be read and are silent",
+                self.unreadable
+            )
         } else if self.disagreed > 0 || self.retries > 0 {
             "Read correctly, after some retries".into()
         } else if self.verified {
@@ -378,7 +409,10 @@ pub fn rip_track(
         src,
         cancel,
         offset: i64::from(opt.offset),
-        report: Report { number: t.number, ..Report::default() },
+        report: Report {
+            number: t.number,
+            ..Report::default()
+        },
         tmp: Vec::new(),
     };
     let work = if secure { total * 2 } else { total };
@@ -389,7 +423,11 @@ pub fn rip_track(
     if secure {
         for c in 0..chunks {
             let n = size(c);
-            r.read(t.start + (c * CHUNK_SECTORS) as i64, n, &mut buf[..n * SECTOR_BYTES])?;
+            r.read(
+                t.start + (c * CHUNK_SECTORS) as i64,
+                n,
+                &mut buf[..n * SECTOR_BYTES],
+            )?;
             first.push(discid::crc32(&buf[..n * SECTOR_BYTES]));
             done += n;
             if let Some(p) = progress.as_deref_mut() {
@@ -451,8 +489,13 @@ pub fn rip_track(
 fn nothing_there(paths: &[&Path]) -> Result<(), CdError> {
     for p in paths {
         if std::fs::symlink_metadata(p).is_ok() {
-            let name = p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-            return Err(CdError::Other(format!("{name} is already there, and copying a disc never overwrites anything")));
+            let name = p
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            return Err(CdError::Other(format!(
+                "{name} is already there, and copying a disc never overwrites anything"
+            )));
         }
     }
     Ok(())
@@ -496,17 +539,32 @@ pub fn write_image(
     };
     let (first, end) = (f.pregap, l.end);
     let started = Instant::now();
-    let (bin_part, cue_part) = (with_suffix(&bin_path, ".part"), with_suffix(cue_path, ".part"));
+    let (bin_part, cue_part) = (
+        with_suffix(&bin_path, ".part"),
+        with_suffix(cue_path, ".part"),
+    );
     let _temps = Temps(vec![bin_part.clone(), cue_part.clone()]);
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&bin_part)?;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&bin_part)?;
     // Everything from the first sector, read as one long track so it gets the same care.
-    let whole = Track { number: 0, audio: true, start: first, end, ..Track::default() };
+    let whole = Track {
+        number: 0,
+        audio: true,
+        start: first,
+        end,
+        ..Track::default()
+    };
     use std::io::Write;
     let mut rep = rip_track(src, &whole, opt, cancel, progress, &mut |p| f.write_all(p))?;
     rep.seconds = started.elapsed().as_secs_f64();
     f.sync_all()?;
     drop(f);
-    let bin_name = bin_path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+    let bin_name = bin_path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     std::fs::write(&cue_part, cue_sheet(&audio_only(&info, first), &bin_name))?;
     // A copy takes a while, and something may have appeared under these names meanwhile.
     nothing_there(&[cue_path, &bin_path])?;
@@ -524,7 +582,12 @@ pub fn audio_only(info: &Info, first: i64) -> Info {
     c.tracks = info
         .audio_tracks()
         .into_iter()
-        .map(|t| Track { pregap: t.pregap - first, start: t.start - first, end: t.end - first, ..t.clone() })
+        .map(|t| Track {
+            pregap: t.pregap - first,
+            start: t.start - first,
+            end: t.end - first,
+            ..t.clone()
+        })
         .collect();
     c
 }
@@ -583,7 +646,10 @@ pub struct Layout {
 pub fn stream_layout(info: &Info) -> Layout {
     let audio = info.audio_tracks();
     match (audio.first(), audio.last()) {
-        (Some(f), Some(l)) => Layout { first: f.start, last: l.end },
+        (Some(f), Some(l)) => Layout {
+            first: f.start,
+            last: l.end,
+        },
         _ => Layout::default(),
     }
 }
@@ -609,7 +675,12 @@ pub fn wav_header(bytes: i64) -> [u8; 44] {
 
 /// Reads the WAV form of a disc's playing stretch at a byte offset: what the player's decoder reads. A sector that
 /// won't read plays as silence rather than stopping.
-pub fn read_stream(src: &mut dyn CdSource, l: Layout, p: &mut [u8], off: i64) -> Result<usize, CdError> {
+pub fn read_stream(
+    src: &mut dyn CdSource,
+    l: Layout,
+    p: &mut [u8],
+    off: i64,
+) -> Result<usize, CdError> {
     let total = (l.last - l.first) * SECTOR_BYTES as i64;
     let h = wav_header(total);
     let mut n = 0;
@@ -676,14 +747,19 @@ mod tests {
                     && *f > 0
                 {
                     *f -= 1;
-                    return ReadResult::failed(s * SECTOR_BYTES, CdError::Other(format!("can't read sector {sec}")));
+                    return ReadResult::failed(
+                        s * SECTOR_BYTES,
+                        CdError::Other(format!("can't read sector {sec}")),
+                    );
                 }
                 let d = &mut p[s * SECTOR_BYTES..(s + 1) * SECTOR_BYTES];
                 if sec < 0 || (sec as usize + 1) * SECTOR_BYTES > self.pcm.len() {
                     d.fill(0);
                     continue;
                 }
-                d.copy_from_slice(&self.pcm[sec as usize * SECTOR_BYTES..(sec as usize + 1) * SECTOR_BYTES]);
+                d.copy_from_slice(
+                    &self.pcm[sec as usize * SECTOR_BYTES..(sec as usize + 1) * SECTOR_BYTES],
+                );
                 if let Some(j) = self.jitter.get_mut(&sec)
                     && *j > 0
                 {
@@ -698,7 +774,9 @@ mod tests {
     pub(super) fn tone(sectors: usize) -> Vec<u8> {
         let mut b = vec![0u8; sectors * SECTOR_BYTES];
         for i in (0..b.len()).step_by(4) {
-            let v = (12000.0 * (i as f64 / 4.0 / 44100.0 * 2.0 * std::f64::consts::PI * 440.0).sin()) as i16;
+            let v = (12000.0
+                * (i as f64 / 4.0 / 44100.0 * 2.0 * std::f64::consts::PI * 440.0).sin())
+                as i16;
             b[i..i + 2].copy_from_slice(&v.to_le_bytes());
             b[i + 2..i + 4].copy_from_slice(&(-v).to_le_bytes());
         }
@@ -708,10 +786,31 @@ mod tests {
     fn disc(sectors: i64) -> FakeDisc {
         let mut inf = Info::new();
         inf.tracks = vec![
-            Track { number: 1, audio: true, pregap: 0, start: 0, end: sectors / 2, ..Track::default() },
-            Track { number: 2, audio: true, pregap: sectors / 2, start: sectors / 2, end: sectors, ..Track::default() },
+            Track {
+                number: 1,
+                audio: true,
+                pregap: 0,
+                start: 0,
+                end: sectors / 2,
+                ..Track::default()
+            },
+            Track {
+                number: 2,
+                audio: true,
+                pregap: sectors / 2,
+                start: sectors / 2,
+                end: sectors,
+                ..Track::default()
+            },
         ];
-        FakeDisc { pcm: tone(sectors as usize), inf, fail: HashMap::new(), jitter: HashMap::new(), reads: 0, exact: false }
+        FakeDisc {
+            pcm: tone(sectors as usize),
+            inf,
+            fail: HashMap::new(),
+            jitter: HashMap::new(),
+            reads: 0,
+            exact: false,
+        }
     }
 
     fn rip(f: &mut FakeDisc, n: usize, opt: Options) -> (Vec<u8>, Result<Report, CdError>) {
@@ -724,8 +823,14 @@ mod tests {
         (out, r)
     }
 
-    const SECURE: Options = Options { secure: true, offset: 0 };
-    const BURST: Options = Options { secure: false, offset: 0 };
+    const SECURE: Options = Options {
+        secure: true,
+        offset: 0,
+    };
+    const BURST: Options = Options {
+        secure: false,
+        offset: 0,
+    };
 
     // Was: engine/internal/cdrip/cdrip_test.go:TestCleanCopy
     #[test]
@@ -735,7 +840,10 @@ mod tests {
         let rep = rep.unwrap();
         let want = &f.pcm[250 * SECTOR_BYTES..500 * SECTOR_BYTES];
         assert_eq!(got, want, "the copy differs");
-        assert!(rep.verified && rep.retries == 0 && rep.unreadable == 0, "{rep:?}");
+        assert!(
+            rep.verified && rep.retries == 0 && rep.unreadable == 0,
+            "{rep:?}"
+        );
         assert_eq!(rep.crc, format!("{:08X}", discid::crc32(want)));
         assert_eq!(rep.quality(), "Read correctly, checked twice");
     }
@@ -747,7 +855,10 @@ mod tests {
         f.fail.insert(50, 2); // fails twice, then reads
         let (got, rep) = rip(&mut f, 0, BURST);
         let rep = rep.unwrap();
-        assert!(got == f.pcm[..150 * SECTOR_BYTES] && rep.retries > 0 && rep.unreadable == 0, "{rep:?}");
+        assert!(
+            got == f.pcm[..150 * SECTOR_BYTES] && rep.retries > 0 && rep.unreadable == 0,
+            "{rep:?}"
+        );
     }
 
     // Was: engine/internal/cdrip/cdrip_test.go:TestSectorThatNeverReadsIsSilenceAndCounted
@@ -758,10 +869,16 @@ mod tests {
         f.fail.insert(51, 1 << 30);
         let (got, rep) = rip(&mut f, 0, BURST);
         let rep = rep.unwrap();
-        assert!(rep.unreadable == 2 && rep.quality().contains("2 sectors"), "{rep:?}");
+        assert!(
+            rep.unreadable == 2 && rep.quality().contains("2 sectors"),
+            "{rep:?}"
+        );
         let mut want = f.pcm[..150 * SECTOR_BYTES].to_vec();
         want[50 * SECTOR_BYTES..52 * SECTOR_BYTES].fill(0);
-        assert_eq!(got, want, "everything readable should be there, and the rest silent");
+        assert_eq!(
+            got, want,
+            "everything readable should be there, and the rest silent"
+        );
     }
 
     // Two reads that disagree are read again until two in a row match.
@@ -772,8 +889,15 @@ mod tests {
         f.jitter.insert(60, 2); // the first two reads of this sector are wrong, and differ
         let (got, rep) = rip(&mut f, 0, SECURE);
         let rep = rep.unwrap();
-        assert!(rep.disagreed == 1 && rep.unreadable == 0 && rep.verified, "{rep:?}");
-        assert_eq!(got, f.pcm[..150 * SECTOR_BYTES], "it should have settled on the true samples");
+        assert!(
+            rep.disagreed == 1 && rep.unreadable == 0 && rep.verified,
+            "{rep:?}"
+        );
+        assert_eq!(
+            got,
+            f.pcm[..150 * SECTOR_BYTES],
+            "it should have settled on the true samples"
+        );
         assert_eq!(rep.quality(), "Read correctly, after some retries");
     }
 
@@ -801,15 +925,50 @@ mod tests {
     #[test]
     fn drive_offset_shifts_the_samples() {
         let mut f = disc(400);
-        let (got, _) = rip(&mut f, 0, Options { secure: false, offset: 6 });
-        assert_eq!(got, f.pcm[6 * SAMPLE_BYTES..6 * SAMPLE_BYTES + 200 * SECTOR_BYTES], "a positive offset reads later samples");
-        let (got, _) = rip(&mut f, 1, Options { secure: false, offset: -30 });
+        let (got, _) = rip(
+            &mut f,
+            0,
+            Options {
+                secure: false,
+                offset: 6,
+            },
+        );
+        assert_eq!(
+            got,
+            f.pcm[6 * SAMPLE_BYTES..6 * SAMPLE_BYTES + 200 * SECTOR_BYTES],
+            "a positive offset reads later samples"
+        );
+        let (got, _) = rip(
+            &mut f,
+            1,
+            Options {
+                secure: false,
+                offset: -30,
+            },
+        );
         let start = 200 * SECTOR_BYTES - 30 * SAMPLE_BYTES;
-        assert_eq!(got, f.pcm[start..start + 200 * SECTOR_BYTES], "a negative offset reads earlier samples");
+        assert_eq!(
+            got,
+            f.pcm[start..start + 200 * SECTOR_BYTES],
+            "a negative offset reads earlier samples"
+        );
         // Past the disc's start, it's silence.
-        let (got, _) = rip(&mut f, 0, Options { secure: false, offset: -10 });
-        assert!(got[..10 * SAMPLE_BYTES].iter().all(|&b| b == 0), "before the disc's start should be silence");
-        assert_eq!(got[10 * SAMPLE_BYTES..], f.pcm[..200 * SECTOR_BYTES - 10 * SAMPLE_BYTES]);
+        let (got, _) = rip(
+            &mut f,
+            0,
+            Options {
+                secure: false,
+                offset: -10,
+            },
+        );
+        assert!(
+            got[..10 * SAMPLE_BYTES].iter().all(|&b| b == 0),
+            "before the disc's start should be silence"
+        );
+        assert_eq!(
+            got[10 * SAMPLE_BYTES..],
+            f.pcm[..200 * SECTOR_BYTES - 10 * SAMPLE_BYTES]
+        );
     }
 
     // A disc that won't read at all gets a clear message rather than a silent copy.
@@ -831,7 +990,14 @@ mod tests {
     fn stop_works() {
         let mut f = disc(300);
         let t = f.inf.tracks[0].clone();
-        let r = rip_track(&mut f, &t, Options::default(), &AtomicBool::new(true), None, &mut |_| Ok(()));
+        let r = rip_track(
+            &mut f,
+            &t,
+            Options::default(),
+            &AtomicBool::new(true),
+            None,
+            &mut |_| Ok(()),
+        );
         assert_eq!(r.unwrap_err(), CdError::Cancelled);
     }
 
@@ -841,31 +1007,64 @@ mod tests {
         let mut f = disc(300);
         f.inf.tracks[0].start = 10;
         let l = stream_layout(&f.inf);
-        assert_eq!(l, Layout { first: 10, last: 300 });
+        assert_eq!(
+            l,
+            Layout {
+                first: 10,
+                last: 300
+            }
+        );
         let mut head = [0u8; 44];
         assert_eq!(read_stream(&mut f, l, &mut head, 0).unwrap(), 44);
         assert!(&head[..4] == b"RIFF" && &head[36..40] == b"data");
-        assert_eq!(u32::from_le_bytes(head[40..44].try_into().unwrap()) as usize, 290 * SECTOR_BYTES);
+        assert_eq!(
+            u32::from_le_bytes(head[40..44].try_into().unwrap()) as usize,
+            290 * SECTOR_BYTES
+        );
         // Any range reads, across the header's end and part way through sectors.
         let mut p = vec![0u8; 5000];
         assert_eq!(read_stream(&mut f, l, &mut p, 30).unwrap(), 5000);
-        assert_eq!(p[14..], f.pcm[10 * SECTOR_BYTES..10 * SECTOR_BYTES + 5000 - 14], "the samples after the header");
+        assert_eq!(
+            p[14..],
+            f.pcm[10 * SECTOR_BYTES..10 * SECTOR_BYTES + 5000 - 14],
+            "the samples after the header"
+        );
         let off = (44 + 7 * SECTOR_BYTES + 100) as i64;
         assert_eq!(read_stream(&mut f, l, &mut p, off).unwrap(), 5000);
-        assert_eq!(p, f.pcm[17 * SECTOR_BYTES + 100..17 * SECTOR_BYTES + 5100], "mid-sector read");
+        assert_eq!(
+            p,
+            f.pcm[17 * SECTOR_BYTES + 100..17 * SECTOR_BYTES + 5100],
+            "mid-sector read"
+        );
         // A scratched sector plays as silence rather than stopping.
         f.fail.insert(20, 1 << 30);
-        assert_eq!(read_stream(&mut f, l, &mut p[..SECTOR_BYTES], 44 + 10 * SECTOR_BYTES as i64).unwrap(), SECTOR_BYTES);
+        assert_eq!(
+            read_stream(
+                &mut f,
+                l,
+                &mut p[..SECTOR_BYTES],
+                44 + 10 * SECTOR_BYTES as i64
+            )
+            .unwrap(),
+            SECTOR_BYTES
+        );
     }
 
     // Real images, made here from nothing: a cue and bin, read back through the image reader.
     fn write_test_image(dir: &Path, tracks: &[usize]) -> (PathBuf, Vec<u8>) {
         let pcm = tone(tracks.iter().sum());
         std::fs::write(dir.join("disc.bin"), &pcm).unwrap();
-        let mut cue = String::from("PERFORMER \"The Testers\"\nTITLE \"Made Here\"\nFILE \"disc.bin\" BINARY\n");
+        let mut cue = String::from(
+            "PERFORMER \"The Testers\"\nTITLE \"Made Here\"\nFILE \"disc.bin\" BINARY\n",
+        );
         let mut at = 0;
         for (i, s) in tracks.iter().enumerate() {
-            cue.push_str(&format!("  TRACK {:02} AUDIO\n    TITLE \"Song {}\"\n    INDEX 01 {}\n", i + 1, i + 1, msf(at)));
+            cue.push_str(&format!(
+                "  TRACK {:02} AUDIO\n    TITLE \"Song {}\"\n    INDEX 01 {}\n",
+                i + 1,
+                i + 1,
+                msf(at)
+            ));
             at += *s as i64;
         }
         let path = dir.join("disc.cue");
@@ -881,32 +1080,59 @@ mod tests {
         let mut src = open(&cue.to_string_lossy()).unwrap();
         let info = src.info().clone();
         assert!(
-            info.audio_tracks().len() == 3 && info.title == "Made Here" && info.performer == "The Testers" && info.tracks[1].title == "Song 2"
-                && !info.disc_id.is_empty() && !info.toc.is_empty() && src.exact(),
+            info.audio_tracks().len() == 3
+                && info.title == "Made Here"
+                && info.performer == "The Testers"
+                && info.tracks[1].title == "Song 2"
+                && !info.disc_id.is_empty()
+                && !info.toc.is_empty()
+                && src.exact(),
             "{info:?}"
         );
         let mut out = Vec::new();
         let t = info.audio_tracks()[1].clone();
-        let rep = rip_track(src.as_mut(), &t, SECURE, &AtomicBool::new(false), None, &mut |p| {
-            out.extend_from_slice(p);
-            Ok(())
-        })
+        let rep = rip_track(
+            src.as_mut(),
+            &t,
+            SECURE,
+            &AtomicBool::new(false),
+            None,
+            &mut |p| {
+                out.extend_from_slice(p);
+                Ok(())
+            },
+        )
         .unwrap();
-        assert_eq!(out, pcm[400 * SECTOR_BYTES..1000 * SECTOR_BYTES], "track 2's samples differ");
+        assert_eq!(
+            out,
+            pcm[400 * SECTOR_BYTES..1000 * SECTOR_BYTES],
+            "track 2's samples differ"
+        );
         assert!(rep.unreadable == 0 && rep.retries == 0, "{rep:?}");
         // The whole disc to a new cue and bin, which reads back the same.
         let out_dir = tempfile::tempdir().unwrap();
         let img = out_dir.path().join("copy.cue");
         let no = AtomicBool::new(false);
         write_image(src.as_mut(), &img, SECURE, &no, None).unwrap();
-        assert_eq!(std::fs::read(img.with_extension("bin")).unwrap(), pcm, "the image's samples differ");
+        assert_eq!(
+            std::fs::read(img.with_extension("bin")).unwrap(),
+            pcm,
+            "the image's samples differ"
+        );
         let back = open(&img.to_string_lossy()).unwrap();
         let bi = back.info();
-        assert!(bi.disc_id == info.disc_id && bi.tracks[2].title == "Song 3" && bi.title == "Made Here", "{bi:?}");
+        assert!(
+            bi.disc_id == info.disc_id && bi.tracks[2].title == "Song 3" && bi.title == "Made Here",
+            "{bi:?}"
+        );
         // And it never overwrites.
         let err = write_image(src.as_mut(), &img, Options::default(), &no, None).unwrap_err();
         assert!(err.to_string().contains("never overwrites"), "{err}");
-        assert_eq!(std::fs::read_dir(out_dir.path()).unwrap().count(), 2, "something was left behind");
+        assert_eq!(
+            std::fs::read_dir(out_dir.path()).unwrap().count(),
+            2,
+            "something was left behind"
+        );
     }
 
     // Was: engine/internal/cdrip/cdrip_test.go:TestStoppedImageLeavesNothing
@@ -914,9 +1140,20 @@ mod tests {
     fn stopped_image_leaves_nothing() {
         let mut f = disc(300);
         let dir = tempfile::tempdir().unwrap();
-        let err = write_image(&mut f, &dir.path().join("x.cue"), Options::default(), &AtomicBool::new(true), None).unwrap_err();
+        let err = write_image(
+            &mut f,
+            &dir.path().join("x.cue"),
+            Options::default(),
+            &AtomicBool::new(true),
+            None,
+        )
+        .unwrap_err();
         assert_eq!(err, CdError::Cancelled);
-        assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0, "something was left behind");
+        assert_eq!(
+            std::fs::read_dir(dir.path()).unwrap().count(),
+            0,
+            "something was left behind"
+        );
     }
 
     // A file that appears during the copy is still never overwritten.
@@ -933,10 +1170,25 @@ mod tests {
                     std::fs::write(&there, "mine").unwrap();
                 }
             };
-            let err = write_image(&mut disc(40), &dir.path().join("x.cue"), Options::default(), &AtomicBool::new(false), Some(&mut cb)).unwrap_err();
+            let err = write_image(
+                &mut disc(40),
+                &dir.path().join("x.cue"),
+                Options::default(),
+                &AtomicBool::new(false),
+                Some(&mut cb),
+            )
+            .unwrap_err();
             assert!(err.to_string().contains("already there"), "{name}: {err}");
-            assert_eq!(std::fs::read(&there).unwrap(), b"mine", "{name} was overwritten");
-            assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 1, "{name}: left behind");
+            assert_eq!(
+                std::fs::read(&there).unwrap(),
+                b"mine",
+                "{name} was overwritten"
+            );
+            assert_eq!(
+                std::fs::read_dir(dir.path()).unwrap().count(),
+                1,
+                "{name}: left behind"
+            );
         }
     }
 
@@ -946,13 +1198,34 @@ mod tests {
         let mut info = Info::new();
         info.title = "A \"Quoted\" Album".into();
         info.tracks = vec![
-            Track { number: 1, audio: true, pregap: 0, start: 150, end: 300, title: "One".into(), isrc: "USABC0000001".into(), ..Track::default() },
-            Track { number: 2, pregap: 300, start: 300, end: 900, ..Track::default() },
+            Track {
+                number: 1,
+                audio: true,
+                pregap: 0,
+                start: 150,
+                end: 300,
+                title: "One".into(),
+                isrc: "USABC0000001".into(),
+                ..Track::default()
+            },
+            Track {
+                number: 2,
+                pregap: 300,
+                start: 300,
+                end: 900,
+                ..Track::default()
+            },
         ];
         let got = cue_sheet(&info, "x.bin");
         for want in [
-            "TITLE \"A 'Quoted' Album\"", "FILE \"x.bin\" BINARY", "TRACK 01 AUDIO", "ISRC USABC0000001", "INDEX 00 00:00:00",
-            "INDEX 01 00:02:00", "TRACK 02 MODE1/2352", "INDEX 01 00:04:00",
+            "TITLE \"A 'Quoted' Album\"",
+            "FILE \"x.bin\" BINARY",
+            "TRACK 01 AUDIO",
+            "ISRC USABC0000001",
+            "INDEX 00 00:00:00",
+            "INDEX 01 00:02:00",
+            "TRACK 02 MODE1/2352",
+            "INDEX 01 00:04:00",
         ] {
             assert!(got.contains(want), "no {want:?} in:\n{got}");
         }
@@ -964,21 +1237,69 @@ mod tests {
     fn image_of_mixed_disc() {
         let mut info = Info::new();
         info.tracks = vec![
-            Track { number: 1, pregap: 0, start: 0, end: 100, ..Track::default() },
-            Track { number: 2, audio: true, pregap: 100, start: 150, end: 300, ..Track::default() },
-            Track { number: 3, audio: true, pregap: 300, start: 300, end: 500, ..Track::default() },
+            Track {
+                number: 1,
+                pregap: 0,
+                start: 0,
+                end: 100,
+                ..Track::default()
+            },
+            Track {
+                number: 2,
+                audio: true,
+                pregap: 100,
+                start: 150,
+                end: 300,
+                ..Track::default()
+            },
+            Track {
+                number: 3,
+                audio: true,
+                pregap: 300,
+                start: 300,
+                end: 500,
+                ..Track::default()
+            },
         ];
         let got = audio_only(&info, 100);
-        assert!(got.tracks.len() == 2 && got.tracks[0].pregap == 0 && got.tracks[0].start == 50 && got.tracks[1].end == 400 && info.tracks.len() == 3, "{:?}", got.tracks);
+        assert!(
+            got.tracks.len() == 2
+                && got.tracks[0].pregap == 0
+                && got.tracks[0].start == 50
+                && got.tracks[1].end == 400
+                && info.tracks.len() == 3,
+            "{:?}",
+            got.tracks
+        );
     }
 
     #[test]
     fn data_tracks_are_not_copied() {
         let mut info = Info::new();
-        info.tracks = vec![Track { number: 1, pregap: 0, start: 0, end: 100, ..Track::default() }];
-        let mut f = FakeDisc { pcm: vec![], inf: info, fail: HashMap::new(), jitter: HashMap::new(), reads: 0, exact: true };
+        info.tracks = vec![Track {
+            number: 1,
+            pregap: 0,
+            start: 0,
+            end: 100,
+            ..Track::default()
+        }];
+        let mut f = FakeDisc {
+            pcm: vec![],
+            inf: info,
+            fail: HashMap::new(),
+            jitter: HashMap::new(),
+            reads: 0,
+            exact: true,
+        };
         let dir = tempfile::tempdir().unwrap();
-        let err = write_image(&mut f, &dir.path().join("d.cue"), Options::default(), &AtomicBool::new(false), None).unwrap_err();
+        let err = write_image(
+            &mut f,
+            &dir.path().join("d.cue"),
+            Options::default(),
+            &AtomicBool::new(false),
+            None,
+        )
+        .unwrap_err();
         assert_eq!(err.to_string(), "this disc has no audio tracks");
     }
 

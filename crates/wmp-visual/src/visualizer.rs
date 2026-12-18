@@ -10,8 +10,8 @@
 
 use crate::analysis::{Analyzer, FFT_SIZE, MIN_BEAT_GAP};
 use crate::controls::Controls;
-use crate::cpu::{style_infos, CpuRenderer, Style};
-use crate::effects::{builtin_effects, builtin_palettes, Budget, Palettes, Rng, Settings};
+use crate::cpu::{CpuRenderer, Style, style_infos};
+use crate::effects::{Budget, Palettes, Rng, Settings, builtin_effects, builtin_palettes};
 use crate::gpu::{DrawInput, GpuError, GpuRenderer};
 use crate::limiter::{FlashLimiter, GUARD, GUARD_CALM};
 use crate::tap::{SampleSource, SampleTap, TapReader};
@@ -85,7 +85,10 @@ impl Visualizer {
     /// With the effects, on this graphics device.
     pub fn new(device: wgpu::Device, queue: wgpu::Queue) -> Result<Visualizer, VisualError> {
         let gpu = GpuRenderer::new(device, queue)?;
-        Ok(Self::build(Backend::Gpu(Box::new(gpu)), Settings::default()))
+        Ok(Self::build(
+            Backend::Gpu(Box::new(gpu)),
+            Settings::default(),
+        ))
     }
 
     /// With the pictures drawn on the processor, for a machine with no graphics card.
@@ -95,7 +98,11 @@ impl Visualizer {
 
     fn build(backend: Backend, settings: Settings) -> Visualizer {
         let gpu = matches!(backend, Backend::Gpu(_));
-        let infos = if gpu { crate::effects::builtin_infos() } else { style_infos() };
+        let infos = if gpu {
+            crate::effects::builtin_infos()
+        } else {
+            style_infos()
+        };
         let mut rng = Rng::from_clock();
         let controls = Controls::new(infos, settings, rng.next_u64());
         let mut v = Visualizer {
@@ -152,16 +159,36 @@ impl Visualizer {
 
     fn apply_settings(&mut self) {
         self.analyzer.sensitivity = self.controls.settings.sensitivity;
-        self.analyzer.min_beat_gap = if self.controls.is_calm() { 0.5 } else { MIN_BEAT_GAP };
+        self.analyzer.min_beat_gap = if self.controls.is_calm() {
+            0.5
+        } else {
+            MIN_BEAT_GAP
+        };
         let chosen = self.controls.settings.scale;
-        let start = if chosen > 0.0 { chosen } else if self.weak { 0.33 } else { 1.0 };
-        let floor = if chosen > 0.0 { chosen } else if self.weak { 0.2 } else { 0.25 };
+        let start = if chosen > 0.0 {
+            chosen
+        } else if self.weak {
+            0.33
+        } else {
+            1.0
+        };
+        let floor = if chosen > 0.0 {
+            chosen
+        } else if self.weak {
+            0.2
+        } else {
+            0.25
+        };
         let ceiling = if chosen > 0.0 { chosen } else { 1.0 };
         self.budget = Budget::new(start, floor, ceiling);
         if self.weak {
             self.budget.frame_gap = 1.0 / 30.0;
         }
-        let limits = if self.controls.is_calm() { GUARD_CALM } else { GUARD };
+        let limits = if self.controls.is_calm() {
+            GUARD_CALM
+        } else {
+            GUARD
+        };
         self.limiter.set_limits(limits.dead_band, limits.rise);
         self.cpu.set_calm(self.controls.is_calm());
     }
@@ -178,7 +205,9 @@ impl Visualizer {
     }
 
     fn rate(&self) -> u32 {
-        self.source.as_ref().map_or_else(|| self.tap.rate(), |s| s.rate())
+        self.source
+            .as_ref()
+            .map_or_else(|| self.tap.rate(), |s| s.rate())
     }
 
     pub fn controls(&self) -> &Controls {
@@ -228,7 +257,10 @@ impl Visualizer {
         let (w, h) = self.full;
         let fit = (self.max_long_edge as f64 / w.max(h) as f64).min(1.0);
         let scale = self.budget.scale * fit;
-        (((w as f64 * scale).round() as u32).max(2), ((h as f64 * scale).round() as u32).max(2))
+        (
+            ((w as f64 * scale).round() as u32).max(2),
+            ((h as f64 * scale).round() as u32).max(2),
+        )
     }
 
     /// On screen or not. Off, nothing runs: no frames, the audio thread stops copying, and the
@@ -260,7 +292,11 @@ impl Visualizer {
         if !self.running {
             return None;
         }
-        Some(Duration::from_secs_f64(if self.budget.frame_gap > 0.0 { self.budget.frame_gap } else { 1.0 / 60.0 }))
+        Some(Duration::from_secs_f64(if self.budget.frame_gap > 0.0 {
+            self.budget.frame_gap
+        } else {
+            1.0 / 60.0
+        }))
     }
 
     /// The effect on screen, or coming in.
@@ -299,7 +335,8 @@ impl Visualizer {
             }
             any
         } else {
-            self.tap.read(&mut self.reader, &mut self.left, &mut self.right)
+            self.tap
+                .read(&mut self.reader, &mut self.left, &mut self.right)
         };
         if moving {
             self.ever_heard = true;
@@ -312,14 +349,22 @@ impl Visualizer {
         // When this path is not carrying the sound, the picture follows slow swells and a soft
         // pulse instead (the same pattern as WittyVisualizer's tap.ts).
         let slow = self.pattern_at;
-        let (low, middle, high) = (0.25 + 0.2 * (slow * 0.7).sin(), 0.12 + 0.1 * (slow * 1.1 + 2.0).sin(), 0.05 + 0.04 * (slow * 1.7 + 4.0).sin());
+        let (low, middle, high) = (
+            0.25 + 0.2 * (slow * 0.7).sin(),
+            0.12 + 0.1 * (slow * 1.1 + 2.0).sin(),
+            0.05 + 0.04 * (slow * 1.7 + 4.0).sin(),
+        );
         let two = std::f64::consts::TAU;
         for i in 0..FFT_SIZE {
             let t = self.pattern_at + (i as f64 - FFT_SIZE as f64) / 44100.0;
             let phase = (t * 1.2).rem_euclid(1.0);
             let pulse = (-phase * 7.0).exp();
-            self.left[i] = ((t * two * 70.0).sin() * low * pulse + (t * two * 440.0).sin() * middle + (t * two * 3500.0).sin() * high) as f32;
-            self.right[i] = ((t * two * 70.0).sin() * low * pulse + (t * two * 660.0).sin() * middle + (t * two * 2500.0).sin() * high) as f32;
+            self.left[i] = ((t * two * 70.0).sin() * low * pulse
+                + (t * two * 440.0).sin() * middle
+                + (t * two * 3500.0).sin() * high) as f32;
+            self.right[i] = ((t * two * 70.0).sin() * low * pulse
+                + (t * two * 660.0).sin() * middle
+                + (t * two * 2500.0).sin() * high) as f32;
         }
         self.pattern_at += dt;
     }
@@ -327,7 +372,9 @@ impl Visualizer {
     /// Draws one step, timed by the clock. False if it is off.
     pub fn step(&mut self) -> Result<bool, VisualError> {
         let now = Instant::now();
-        let dt = self.last.map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f64());
+        let dt = self
+            .last
+            .map_or(1.0 / 60.0, |l| now.duration_since(l).as_secs_f64());
         self.last = Some(now);
         self.step_dt(dt)
     }
@@ -384,7 +431,8 @@ impl Visualizer {
         let a = self.analyzer.frame().clone();
         let intensity = self.controls.settings.intensity;
         self.time += dt * if calm { 0.6 } else { 1.0 };
-        self.flow += dt * (0.3 + 0.75 * a.level * intensity + 0.5 * a.beat) * if calm { 0.45 } else { 1.0 };
+        self.flow +=
+            dt * (0.3 + 0.75 * a.level * intensity + 0.5 * a.beat) * if calm { 0.45 } else { 1.0 };
         self.palettes.step(dt, a.beat_count, calm);
         self.shown_for += dt;
         let cycle = self.controls.settings.cycle_sec;
@@ -396,7 +444,9 @@ impl Visualizer {
         let (dw, dh) = self.draw_size();
         let from = self.from_id.clone();
         let to = self.to_id.clone();
-        let Backend::Gpu(g) = &mut self.backend else { return Ok(()) };
+        let Backend::Gpu(g) = &mut self.backend else {
+            return Ok(());
+        };
         g.set_size(dw, dh);
         if let Err(e) = g.prepare_builtin(&from) {
             // An effect that will not compile is a reason to fall back, not to stop.
@@ -441,7 +491,14 @@ impl Visualizer {
         self.backend = Backend::Cpu;
         let settings = self.controls.settings.clone();
         let seed = self.rng.next_u64();
-        self.controls = Controls::new(style_infos(), Settings { effect: String::new(), ..settings }, seed);
+        self.controls = Controls::new(
+            style_infos(),
+            Settings {
+                effect: String::new(),
+                ..settings
+            },
+            seed,
+        );
         self.from_id = self.controls.current().to_string();
         self.to_id = None;
         self.apply_settings();
@@ -467,7 +524,8 @@ impl Visualizer {
         let (w, h) = (w.min(480) as usize, h.min(270) as usize);
         let mut canvas = self.cpu.draw(w, h);
         // The same rule as the guard on the graphics card, on the processor.
-        self.limiter.apply(&mut canvas.pixels, canvas.width, canvas.height, _dt);
+        self.limiter
+            .apply(&mut canvas.pixels, canvas.width, canvas.height, _dt);
         self.size = (canvas.width as u32, canvas.height as u32);
         self.pixels = canvas.pixels;
         self.stale = false;
@@ -494,7 +552,12 @@ impl Visualizer {
         if self.pixels.is_empty() {
             return None;
         }
-        Some(Frame { width: self.size.0, height: self.size.1, pixels: &self.pixels, serial: self.serial })
+        Some(Frame {
+            width: self.size.0,
+            height: self.size.1,
+            pixels: &self.pixels,
+            serial: self.serial,
+        })
     }
 
     /// The picture as a texture, for a window that draws on the same device. `None` on the
@@ -533,7 +596,9 @@ mod tests {
         (from..from + n)
             .flat_map(|i| {
                 let t = i as f64 / 48000.0;
-                let v = ((2.0 * std::f64::consts::PI * 70.0 * t).sin() * (-(t % 0.5) * 9.0).exp() * 26000.0) as i16;
+                let v = ((2.0 * std::f64::consts::PI * 70.0 * t).sin()
+                    * (-(t % 0.5) * 9.0).exp()
+                    * 26000.0) as i16;
                 [v, v]
             })
             .collect()
@@ -606,7 +671,16 @@ mod tests {
         let mut at = 0;
         for i in 0..300 {
             let loud = i % 2 == 0;
-            let chunk: Vec<i16> = (0..800).flat_map(|k| { let x = if loud { ((k as f64 * 0.3).sin() * 30000.0) as i16 } else { 0 }; [x, x] }).collect();
+            let chunk: Vec<i16> = (0..800)
+                .flat_map(|k| {
+                    let x = if loud {
+                        ((k as f64 * 0.3).sin() * 30000.0) as i16
+                    } else {
+                        0
+                    };
+                    [x, x]
+                })
+                .collect();
             at += 800;
             tap.write(&chunk);
             v.step_dt(1.0 / 30.0).unwrap();

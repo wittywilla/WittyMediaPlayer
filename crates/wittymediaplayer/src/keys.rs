@@ -15,7 +15,12 @@ pub fn from_event(event: &Event) -> Option<(Key, Mods)> {
         Event::Right => Key::Right,
         Event::Up => Key::Up,
         Event::Down => Key::Down,
-        Event::Key { key, ctrl, shift, alt } => return from_key_event(*key, *ctrl, *shift, *alt),
+        Event::Key {
+            key,
+            ctrl,
+            shift,
+            alt,
+        } => return from_key_event(*key, *ctrl, *shift, *alt),
         _ => return None,
     };
     Some((key, Mods::NONE))
@@ -46,7 +51,15 @@ pub fn from_key_event(pressed: Pressed, ctrl: bool, shift: bool, alt: bool) -> O
             _ => Key::Other,
         },
     };
-    Some((key, Mods { ctrl, shift, alt, meta: false }))
+    Some((
+        key,
+        Mods {
+            ctrl,
+            shift,
+            alt,
+            meta: false,
+        },
+    ))
 }
 
 #[cfg(test)]
@@ -56,13 +69,21 @@ mod tests {
     #[test]
     fn the_shells_events_are_keys() {
         assert_eq!(from_event(&Event::Back), Some((Key::Escape, Mods::NONE)));
-        assert_eq!(from_event(&Event::PlayPause), Some((Key::MediaPlayPause, Mods::NONE)));
+        assert_eq!(
+            from_event(&Event::PlayPause),
+            Some((Key::MediaPlayPause, Mods::NONE))
+        );
         assert_eq!(from_event(&Event::Left), Some((Key::Left, Mods::NONE)));
         assert_eq!(from_event(&Event::Hidden), None);
     }
 
     fn key(pressed: Pressed, ctrl: bool, shift: bool) -> Option<(Key, Mods)> {
-        from_event(&Event::Key { key: pressed, ctrl, shift, alt: false })
+        from_event(&Event::Key {
+            key: pressed,
+            ctrl,
+            shift,
+            alt: false,
+        })
     }
 
     #[test]
@@ -70,10 +91,22 @@ mod tests {
         let char = |c| key(Pressed::Char(c), false, false);
         assert_eq!(char('k'), Some((Key::Char('k'), Mods::NONE)));
         assert_eq!(char('7'), Some((Key::Digit(7), Mods::NONE)));
-        assert_eq!(key(Pressed::Named(NamedKey::Space), false, false), Some((Key::Space, Mods::NONE)));
-        assert_eq!(key(Pressed::Char('o'), true, true), Some((Key::Char('o'), Mods::CTRL_SHIFT)));
-        assert_eq!(key(Pressed::Named(NamedKey::PageDown), false, false), Some((Key::PageDown, Mods::NONE)));
-        assert_eq!(key(Pressed::Named(NamedKey::F5), false, false), Some((Key::Other, Mods::NONE)));
+        assert_eq!(
+            key(Pressed::Named(NamedKey::Space), false, false),
+            Some((Key::Space, Mods::NONE))
+        );
+        assert_eq!(
+            key(Pressed::Char('o'), true, true),
+            Some((Key::Char('o'), Mods::CTRL_SHIFT))
+        );
+        assert_eq!(
+            key(Pressed::Named(NamedKey::PageDown), false, false),
+            Some((Key::PageDown, Mods::NONE))
+        );
+        assert_eq!(
+            key(Pressed::Named(NamedKey::F5), false, false),
+            Some((Key::Other, Mods::NONE))
+        );
     }
 
     #[test]
@@ -82,6 +115,9 @@ mod tests {
         assert_eq!(media(NamedKey::MediaPlayPause), Some(Key::MediaPlayPause));
         assert_eq!(media(NamedKey::MediaStop), Some(Key::MediaStop));
         assert_eq!(media(NamedKey::MediaNextTrack), Some(Key::MediaNext));
-        assert_eq!(media(NamedKey::MediaPreviousTrack), Some(Key::MediaPrevious));
+        assert_eq!(
+            media(NamedKey::MediaPreviousTrack),
+            Some(Key::MediaPrevious)
+        );
     }
 }

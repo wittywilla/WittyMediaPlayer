@@ -110,7 +110,12 @@ impl Guide {
             c.truncate(MAX_CHOICES);
         }
         fn lines(l: &mut Vec<String>) {
-            *l = l.iter().map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).take(MAX_NOTES).collect();
+            *l = l
+                .iter()
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .take(MAX_NOTES)
+                .collect();
         }
         cut(&mut self.versions);
         cut(&mut self.episodes);
@@ -142,11 +147,19 @@ impl Guide {
 
 impl Disc {
     fn unit(&self) -> &'static str {
-        if self.kind == "bluray" { "playlist" } else { "title" }
+        if self.kind == "bluray" {
+            "playlist"
+        } else {
+            "title"
+        }
     }
 
     fn versions_name(&self) -> &'static str {
-        if self.kind == "bluray" { "Editions" } else { "Versions" }
+        if self.kind == "bluray" {
+            "Editions"
+        } else {
+            "Versions"
+        }
     }
 }
 
@@ -154,11 +167,19 @@ impl Disc {
 pub fn format_time(sec: f64) -> String {
     let sec = if sec.is_nan() || sec < 0.0 { 0.0 } else { sec };
     let s = sec as i64;
-    if s >= 3600 { format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60) } else { format!("{}:{:02}", s / 60, s % 60) }
+    if s >= 3600 {
+        format!("{}:{:02}:{:02}", s / 3600, s / 60 % 60, s % 60)
+    } else {
+        format!("{}:{:02}", s / 60, s % 60)
+    }
 }
 
 fn counted(n: i64, one: &str, many: &str) -> String {
-    if n == 1 { format!("1 {one}") } else { format!("{n} {many}") }
+    if n == 1 {
+        format!("1 {one}")
+    } else {
+        format!("{n} {many}")
+    }
 }
 
 fn lower_first(s: &str) -> String {
@@ -179,7 +200,11 @@ fn choice_detail(c: &Choice) -> (String, String) {
             sub.push_str(&c.detail);
         }
     }
-    let trailing = if c.duration_sec > 0.0 { format_time(c.duration_sec) } else { String::new() };
+    let trailing = if c.duration_sec > 0.0 {
+        format_time(c.duration_sec)
+    } else {
+        String::new()
+    };
     (sub, trailing)
 }
 
@@ -204,27 +229,55 @@ impl Builder {
     /// The disc's guide: the film as picked, and the other things to play.
     pub(super) fn disc_page(&mut self) -> Result<(), PageError> {
         let d = self.disc()?;
-        let name = if d.label.is_empty() { "This disc" } else { &d.label };
+        let name = if d.label.is_empty() {
+            "This disc"
+        } else {
+            &d.label
+        };
         self.page(name, "disc");
         let Some(g) = d.guide.as_ref() else {
             self.add(notice("no-guide", "info", "", "This disc's module is from before it could say which title is the film. A newer one may be in Settings, Disc modules."));
             self.add(dock(
                 "dock",
                 &["select", "back"],
-                vec![button("dock-modules", "Disc modules", "ghost", Some(navigate(&format!("/page/{PAGE_MODULES}"))))],
+                vec![button(
+                    "dock-modules",
+                    "Disc modules",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_MODULES}"))),
+                )],
             ));
             return Ok(());
         };
         if g.feature.id.is_empty() {
-            self.add(notice("no-feature", "warning", "", "The disc engine found nothing on this disc that could be its main feature."));
+            self.add(notice(
+                "no-feature",
+                "warning",
+                "",
+                "The disc engine found nothing on this disc that could be its main feature.",
+            ));
         } else {
             self.add(notice("summary", tone_of(&g.level), "", &summary(&d, g)));
             let (sub, trailing) = choice_detail(&g.feature);
-            let mut rows = vec![item("feature", &g.feature.label, &sub, &trailing, "play", Some(command("app.disc.choose", &g.feature.id, None)))];
-            if d.playing_title != 0 && !g.feature.titles.contains(&d.playing_title) && g.feature.title != d.playing_title {
+            let mut rows = vec![item(
+                "feature",
+                &g.feature.label,
+                &sub,
+                &trailing,
+                "play",
+                Some(command("app.disc.choose", &g.feature.id, None)),
+            )];
+            if d.playing_title != 0
+                && !g.feature.titles.contains(&d.playing_title)
+                && g.feature.title != d.playing_title
+            {
                 rows.push(item(
                     "make-main",
-                    &format!("Play {} {} as the main feature from now on", d.unit(), d.playing_title),
+                    &format!(
+                        "Play {} {} as the main feature from now on",
+                        d.unit(),
+                        d.playing_title
+                    ),
                     "",
                     "",
                     "star",
@@ -265,8 +318,18 @@ impl Builder {
             "dock",
             &["select", "back"],
             vec![
-                button("dock-why", &format!("Why this {}", d.unit()), "ghost", Some(navigate(&format!("/page/{PAGE_WHY}")))),
-                button("dock-health", "Disc health", "ghost", Some(navigate(&format!("/page/{PAGE_DIAGNOSIS}")))),
+                button(
+                    "dock-why",
+                    &format!("Why this {}", d.unit()),
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_WHY}"))),
+                ),
+                button(
+                    "dock-health",
+                    "Disc health",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_DIAGNOSIS}"))),
+                ),
             ],
         ));
         Ok(())
@@ -281,10 +344,19 @@ impl Builder {
             return Ok(());
         };
         if g.feature.id.is_empty() {
-            self.add(notice("none", "warning", "", "The disc engine found nothing on this disc that could be its main feature."));
+            self.add(notice(
+                "none",
+                "warning",
+                "",
+                "The disc engine found nothing on this disc that could be its main feature.",
+            ));
             return Ok(());
         }
-        let why = if g.why.trim().is_empty() { format!("{} was picked as the main feature.", g.feature.label) } else { g.why.clone() };
+        let why = if g.why.trim().is_empty() {
+            format!("{} was picked as the main feature.", g.feature.label)
+        } else {
+            g.why.clone()
+        };
         self.add(text("pick", &why, "title"));
         self.add(notice(
             "sure",
@@ -300,18 +372,33 @@ impl Builder {
         self.add(para("length", &format!("{length}.")));
         let n = g.feature.titles.len();
         if n > 1 {
-            let nums = g.feature.titles.iter().map(i64::to_string).collect::<Vec<_>>().join(", ");
+            let nums = g
+                .feature
+                .titles
+                .iter()
+                .map(i64::to_string)
+                .collect::<Vec<_>>()
+                .join(", ");
             let line = if g.feature.one_stream {
-                format!("The disc cuts the film into {n} titles ({nums}). They play here as one film, in the disc's order.")
+                format!(
+                    "The disc cuts the film into {n} titles ({nums}). They play here as one film, in the disc's order."
+                )
             } else {
-                format!("The disc cuts the film into {n} titles ({nums}), and its own program plays them one after another.")
+                format!(
+                    "The disc cuts the film into {n} titles ({nums}), and its own program plays them one after another."
+                )
             };
             self.add(para("parts", &line));
         } else if g.feature.source == "commands" {
             self.add(para("parts", "The film is put together by the disc's own commands, and plays here in that order."));
         }
         if !g.reasons.is_empty() {
-            let rows = g.reasons.iter().enumerate().map(|(i, r)| item(&format!("reason-{i}"), r, "", "", "", None)).collect();
+            let rows = g
+                .reasons
+                .iter()
+                .enumerate()
+                .map(|(i, r)| item(&format!("reason-{i}"), r, "", "", "", None))
+                .collect();
             self.add(list("reasons", "What the engine noticed", rows));
         }
         for (i, w) in g.warnings.iter().enumerate() {
@@ -322,8 +409,18 @@ impl Builder {
             "dock",
             &["back"],
             vec![
-                button("dock-health", "Disc health", "ghost", Some(navigate(&format!("/page/{PAGE_DIAGNOSIS}")))),
-                button("dock-disc", "This disc", "ghost", Some(navigate(&format!("/page/{PAGE_DISC}")))),
+                button(
+                    "dock-health",
+                    "Disc health",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_DIAGNOSIS}"))),
+                ),
+                button(
+                    "dock-disc",
+                    "This disc",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_DISC}"))),
+                ),
             ],
         ));
         Ok(())
@@ -337,30 +434,92 @@ impl Builder {
             self.add(notice("old", "info", "", "This disc's module is from before it reported how the disc reads. A newer one may be in Settings, Disc modules."));
             return Ok(());
         };
-        let clean = g.decoys == 0 && g.repair_count == 0 && g.padded_sectors == 0 && g.read_retries == 0 && g.warnings.is_empty();
+        let clean = g.decoys == 0
+            && g.repair_count == 0
+            && g.padded_sectors == 0
+            && g.read_retries == 0
+            && g.warnings.is_empty();
         if clean {
-            self.add(notice("fine", "success", "", "Nothing needed mending, and every sector read so far was read."));
+            self.add(notice(
+                "fine",
+                "success",
+                "",
+                "Nothing needed mending, and every sector read so far was read.",
+            ));
         }
         let unit = d.unit();
         let rows = vec![
-            item("decoys", &format!("Decoy {unit}s left out of the menus"), "Settings, More titles still lists them", &g.decoys.to_string(), "", None),
-            item("hidden", &format!("Hidden {unit}s"), "Not offered because they are too short, repeated or past the disc's limits", &g.hidden.to_string(), "", None),
-            item("repairs", "Places the disc's index disagreed with itself", "", &g.repair_count.to_string(), "", None),
-            item("padded", "Sectors that couldn't be read and were taken as empty", "So far", &g.padded_sectors.to_string(), "", None),
-            item("retries", "Reads that had to be tried again", "So far", &g.read_retries.to_string(), "", None),
+            item(
+                "decoys",
+                &format!("Decoy {unit}s left out of the menus"),
+                "Settings, More titles still lists them",
+                &g.decoys.to_string(),
+                "",
+                None,
+            ),
+            item(
+                "hidden",
+                &format!("Hidden {unit}s"),
+                "Not offered because they are too short, repeated or past the disc's limits",
+                &g.hidden.to_string(),
+                "",
+                None,
+            ),
+            item(
+                "repairs",
+                "Places the disc's index disagreed with itself",
+                "",
+                &g.repair_count.to_string(),
+                "",
+                None,
+            ),
+            item(
+                "padded",
+                "Sectors that couldn't be read and were taken as empty",
+                "So far",
+                &g.padded_sectors.to_string(),
+                "",
+                None,
+            ),
+            item(
+                "retries",
+                "Reads that had to be tried again",
+                "So far",
+                &g.read_retries.to_string(),
+                "",
+                None,
+            ),
         ];
         self.add(list("facts", "What the engine found", rows));
         if g.repair_count > 0 {
             let head = if d.kind == "bluray" {
-                format!("The disc's playlists, clip information and stream files disagree in {}.", counted(g.repair_count, "place", "places"))
+                format!(
+                    "The disc's playlists, clip information and stream files disagree in {}.",
+                    counted(g.repair_count, "place", "places")
+                )
             } else {
-                format!("The disc's tables disagreed in {}.", counted(g.repair_count, "place", "places"))
+                format!(
+                    "The disc's tables disagreed in {}.",
+                    counted(g.repair_count, "place", "places")
+                )
             };
-            let mut rr: Vec<Node> =
-                g.repairs.iter().take(4).enumerate().map(|(i, r)| item(&format!("repair-{i}"), r, "", "", "", None)).collect();
+            let mut rr: Vec<Node> = g
+                .repairs
+                .iter()
+                .take(4)
+                .enumerate()
+                .map(|(i, r)| item(&format!("repair-{i}"), r, "", "", "", None))
+                .collect();
             let more = g.repair_count - rr.len() as i64;
             if more > 0 {
-                rr.push(item("repair-more", &format!("and {more} more"), "", "", "", None));
+                rr.push(item(
+                    "repair-more",
+                    &format!("and {more} more"),
+                    "",
+                    "",
+                    "",
+                    None,
+                ));
             }
             self.add(list("repairs-list", &head, rr));
         }
@@ -371,8 +530,18 @@ impl Builder {
             "dock",
             &["back"],
             vec![
-                button("dock-why", &format!("Why this {unit}"), "ghost", Some(navigate(&format!("/page/{PAGE_WHY}")))),
-                button("dock-disc", "This disc", "ghost", Some(navigate(&format!("/page/{PAGE_DISC}")))),
+                button(
+                    "dock-why",
+                    &format!("Why this {unit}"),
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_WHY}"))),
+                ),
+                button(
+                    "dock-disc",
+                    "This disc",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_DISC}"))),
+                ),
             ],
         ));
         Ok(())
@@ -380,11 +549,20 @@ impl Builder {
 }
 
 fn summary(d: &Disc, g: &Guide) -> String {
-    let s = format!("The main feature is {}, {}.", lower_first(&g.feature.label), format_time(g.feature.duration_sec));
+    let s = format!(
+        "The main feature is {}, {}.",
+        lower_first(&g.feature.label),
+        format_time(g.feature.duration_sec)
+    );
     match g.level.as_str() {
         "high" => s + " The disc engine is sure of it.",
         "medium" => s + " The disc engine is fairly sure of it.",
-        _ => s + &format!(" The disc engine isn't sure of it: see Why this {}.", d.unit()),
+        _ => {
+            s + &format!(
+                " The disc engine isn't sure of it: see Why this {}.",
+                d.unit()
+            )
+        }
     }
 }
 
@@ -395,9 +573,18 @@ fn choices(id: &str, title: &str, cs: &[Choice]) -> Node {
         .map(|(i, c)| {
             let (mut sub, trailing) = choice_detail(c);
             if c.start_sec > 0.0 {
-                sub = format!("{sub} from {}", format_time(c.start_sec)).trim_start_matches([',', ' ']).to_string();
+                sub = format!("{sub} from {}", format_time(c.start_sec))
+                    .trim_start_matches([',', ' '])
+                    .to_string();
             }
-            item(&format!("{id}-{i}"), &c.label, &sub, &trailing, "play", Some(command("app.disc.choose", &c.id, None)))
+            item(
+                &format!("{id}-{i}"),
+                &c.label,
+                &sub,
+                &trailing,
+                "play",
+                Some(command("app.disc.choose", &c.id, None)),
+            )
         })
         .collect();
     list(id, title, rows)

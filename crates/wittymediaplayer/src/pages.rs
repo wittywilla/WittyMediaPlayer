@@ -35,11 +35,25 @@ pub enum Command {
     ThemeSet(String),
     ThemeImport,
     ThemeRemove(String),
-    FinishSet { flat: bool },
+    FinishSet {
+        flat: bool,
+    },
     FirstRunDone,
-    Cd { op: String, item: String, params: Value },
-    Disc { op: String, item: String, params: Value },
-    Remote { op: String, item: String, params: Value },
+    Cd {
+        op: String,
+        item: String,
+        params: Value,
+    },
+    Disc {
+        op: String,
+        item: String,
+        params: Value,
+    },
+    Remote {
+        op: String,
+        item: String,
+        params: Value,
+    },
 }
 
 /// The separator between an action's item and the parameters the page's document gave it.
@@ -49,12 +63,21 @@ impl Command {
     /// What `op` with `item` (and the page's parameters) means. `None` for an op that isn't the player's.
     pub fn parse(op: &str, item: &str) -> Option<Command> {
         let (item, params) = match item.split_once(PARAMS) {
-            Some((item, json)) => (item, serde_json::from_str::<Value>(json).unwrap_or(Value::Null)),
+            Some((item, json)) => (
+                item,
+                serde_json::from_str::<Value>(json).unwrap_or(Value::Null),
+            ),
             None => (item, Value::Null),
         };
         let on = || params.get("on").and_then(Value::as_bool).unwrap_or(false);
         let item_s = item.to_string();
-        let path = || params.get("path").and_then(Value::as_str).unwrap_or(item).to_string();
+        let path = || {
+            params
+                .get("path")
+                .and_then(Value::as_str)
+                .unwrap_or(item)
+                .to_string()
+        };
         Some(match op {
             "app.openFile" => Command::OpenFile,
             "app.openFolder" => Command::OpenFolder,
@@ -70,13 +93,26 @@ impl Command {
             "app.theme.set" => Command::ThemeSet(item_s),
             "app.theme.import" => Command::ThemeImport,
             "app.theme.remove" => Command::ThemeRemove(item_s),
-            "app.finish.set" => Command::FinishSet { flat: item == "flat" },
+            "app.finish.set" => Command::FinishSet {
+                flat: item == "flat",
+            },
             "app.firstRun.done" => Command::FirstRunDone,
-            "app.disc.locks" | "app.disc.forced" | "app.disc.choose" | "app.disc.makeMain" | "app.disc.forget" => {
-                Command::Disc { op: op.into(), item: item_s, params }
-            }
-            "app.remote.key" | "app.remote.page" | "app.remote.close" => Command::Remote { op: op.into(), item: item_s, params },
-            o if o.starts_with("app.cd.") && pages::ACTIONS.contains(&o) => Command::Cd { op: op.into(), item: item_s, params },
+            "app.disc.locks" | "app.disc.forced" | "app.disc.choose" | "app.disc.makeMain"
+            | "app.disc.forget" => Command::Disc {
+                op: op.into(),
+                item: item_s,
+                params,
+            },
+            "app.remote.key" | "app.remote.page" | "app.remote.close" => Command::Remote {
+                op: op.into(),
+                item: item_s,
+                params,
+            },
+            o if o.starts_with("app.cd.") && pages::ACTIONS.contains(&o) => Command::Cd {
+                op: op.into(),
+                item: item_s,
+                params,
+            },
             _ => return None,
         })
     }
@@ -138,7 +174,9 @@ impl Default for Pages {
 pub fn page_of(route: &str) -> Option<&str> {
     match route {
         "/" | "" => Some(PAGE_START),
-        r => r.strip_prefix("/page/").filter(|id| pages::ALL_PAGES.contains(id)),
+        r => r
+            .strip_prefix("/page/")
+            .filter(|id| pages::ALL_PAGES.contains(id)),
     }
 }
 
@@ -149,7 +187,8 @@ impl Pages {
             if id == PAGE_START {
                 self.trail.clear();
             } else {
-                self.trail.push(std::mem::replace(&mut self.current, id.to_string()));
+                self.trail
+                    .push(std::mem::replace(&mut self.current, id.to_string()));
             }
             self.current = id.to_string();
             self.page = None;
@@ -203,7 +242,11 @@ impl Pages {
                     scheme: t.scheme.clone(),
                     desc: t.description.clone(),
                     imported: t.imported,
-                    finish: if t.finish.any() { "theme".into() } else { String::new() },
+                    finish: if t.finish.any() {
+                        "theme".into()
+                    } else {
+                        String::new()
+                    },
                     tokens: [
                         ("bg", t.bg),
                         ("bg2", t.bg2),
@@ -231,7 +274,10 @@ impl Pages {
             recent: settings
                 .recent
                 .iter()
-                .map(|path| pages::Recent { path: path.clone(), gone: !Path::new(path).exists() })
+                .map(|path| pages::Recent {
+                    path: path.clone(),
+                    gone: !Path::new(path).exists(),
+                })
                 .collect(),
             use_vlc: settings.use_vlc,
             vlc_folder,
@@ -252,14 +298,24 @@ impl Pages {
             forced_subs: settings.forced_subs,
             visualizer: self.visualizer,
             disc: self.disc.clone(),
-            java: Some(pages::Java { folder: settings.java_folder.clone(), status: self.java_status.clone() }),
+            java: Some(pages::Java {
+                folder: settings.java_folder.clone(),
+                status: self.java_status.clone(),
+            }),
             theme_import: true,
             ..pages::State::default()
         }
     }
 
     /// Makes the document of the page on show, if it is out of date. Says why not when the engine can't.
-    fn refresh(&mut self, engine: &Engine, settings: &Settings, look: &Look, space: &Space, text: &mut dyn TextMeasure) {
+    fn refresh(
+        &mut self,
+        engine: &Engine,
+        settings: &Settings,
+        look: &Look,
+        space: &Space,
+        text: &mut dyn TextMeasure,
+    ) {
         if !self.dirty && self.page.is_some() {
             return;
         }
@@ -271,9 +327,9 @@ impl Pages {
             state: self.state(settings, look),
             ..Default::default()
         };
-        let made = serde_json::to_value(&request).map_err(|e| e.to_string()).and_then(|params| {
-            engine.pages(&params).map_err(|e| e.message)
-        });
+        let made = serde_json::to_value(&request)
+            .map_err(|e| e.to_string())
+            .and_then(|params| engine.pages(&params).map_err(|e| e.message));
         let json = match made {
             Ok(json) => json,
             Err(why) => {
@@ -393,7 +449,10 @@ mod tests {
     #[test]
     fn every_op_the_pages_carry_is_read() {
         for op in pages::ACTIONS {
-            assert!(Command::parse(op, "x").is_some(), "{op} isn't read by Command::parse");
+            assert!(
+                Command::parse(op, "x").is_some(),
+                "{op} isn't read by Command::parse"
+            );
         }
         assert_eq!(Command::parse("app.nothing", ""), None);
     }
@@ -409,10 +468,22 @@ mod tests {
     #[test]
     fn parameters_come_with_the_item() {
         let item = format!("{PARAMS}{}", json!({"on": true}));
-        assert_eq!(Command::parse("app.vlc.set", &item), Some(Command::VlcSet(true)));
-        assert_eq!(Command::parse("app.vlc.set", ""), Some(Command::VlcSet(false)));
-        assert_eq!(Command::parse("app.finish.set", "flat"), Some(Command::FinishSet { flat: true }));
+        assert_eq!(
+            Command::parse("app.vlc.set", &item),
+            Some(Command::VlcSet(true))
+        );
+        assert_eq!(
+            Command::parse("app.vlc.set", ""),
+            Some(Command::VlcSet(false))
+        );
+        assert_eq!(
+            Command::parse("app.finish.set", "flat"),
+            Some(Command::FinishSet { flat: true })
+        );
         let open = format!("/a/b.mkv{PARAMS}{}", json!({"path": "/a/b.mkv"}));
-        assert_eq!(Command::parse("app.open", &open), Some(Command::Open("/a/b.mkv".into())));
+        assert_eq!(
+            Command::parse("app.open", &open),
+            Some(Command::Open("/a/b.mkv".into()))
+        );
     }
 }

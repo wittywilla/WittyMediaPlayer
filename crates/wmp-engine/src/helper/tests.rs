@@ -23,7 +23,16 @@ struct FakeDrives {
 
 impl DriveProbe for FakeDrives {
     fn list(&self) -> Result<Vec<Drive>, String> {
-        Ok(self.roots.iter().map(|r| Drive { path: r.clone(), name: "fake".into(), media: self.media, ..Drive::default() }).collect())
+        Ok(self
+            .roots
+            .iter()
+            .map(|r| Drive {
+                path: r.clone(),
+                name: "fake".into(),
+                media: self.media,
+                ..Drive::default()
+            })
+            .collect())
     }
     fn is_drive_root(&self, p: &str) -> bool {
         self.roots.iter().any(|r| r == p)
@@ -38,7 +47,11 @@ impl DriveProbe for FakeDrives {
         self.media
     }
     fn protection(&self, _root: &str) -> i32 {
-        if self.css { PROTECTION_CSS } else { PROTECTION_NONE }
+        if self.css {
+            PROTECTION_CSS
+        } else {
+            PROTECTION_NONE
+        }
     }
     fn is_audio_cd(&self, _p: &str) -> bool {
         self.audio
@@ -86,7 +99,8 @@ fn path_str(p: &Path) -> &str {
 }
 
 fn open(e: &mut Engine, p: &Path) -> Result<Value, CallError> {
-    e.handle("open", &json!({ "path": path_str(p) })).map(|r| r.json)
+    e.handle("open", &json!({ "path": path_str(p) }))
+        .map(|r| r.json)
 }
 
 fn err_code(r: Result<Reply, CallError>) -> CallError {
@@ -97,19 +111,32 @@ fn err_code(r: Result<Reply, CallError>) -> CallError {
 #[test]
 fn helper_answers_plainly() {
     let mut h = engine();
-    assert!(h.handle("drives", &Value::Null).unwrap().json.is_array(), "listing drives");
+    assert!(
+        h.handle("drives", &Value::Null).unwrap().json.is_array(),
+        "listing drives"
+    );
     let dir = tempfile::tempdir().unwrap();
     let movie = dir.path().join("movie.mkv");
     fs::write(&movie, b"x").unwrap();
-    assert_eq!(open(&mut h, &movie).unwrap()["kind"], "file", "a plain file");
+    assert_eq!(
+        open(&mut h, &movie).unwrap()["kind"],
+        "file",
+        "a plain file"
+    );
     // A folder with no disc in it is refused with its reason, and the helper lives.
     let e = err_code(h.handle("open", &json!({ "path": path_str(dir.path()) })));
     assert_eq!(e.code, session::CODE_NOT_VIDEO, "an empty folder: {e}");
     assert_eq!(e.message, session::MSG_NOT_VIDEO);
     let e = err_code(h.handle("action", &json!({ "type": "tick" })));
     assert!(e.message.contains("no disc"), "an action with no disc: {e}");
-    let e = err_code(h.handle("open", &json!({ "path": path_str(&dir.path().join("missing.iso")) })));
-    assert!(e.message.contains("can't be found"), "a missing file says: {e}");
+    let e = err_code(h.handle(
+        "open",
+        &json!({ "path": path_str(&dir.path().join("missing.iso")) }),
+    ));
+    assert!(
+        e.message.contains("can't be found"),
+        "a missing file says: {e}"
+    );
 }
 
 // Was: engine/pages_helper_test.go:TestHelperMakesPages
@@ -129,17 +156,29 @@ fn helper_makes_pages() {
         }
         offered |= n.id == "player" && serde_json::to_string(n).unwrap().contains("9.9.9");
     });
-    assert_eq!((names, offered), (3, true), "modules listed {names}, update offered {offered}");
-    let e = h.pages(&json!({ "page": "nope" })).expect_err("a page that doesn't exist must be refused");
+    assert_eq!(
+        (names, offered),
+        (3, true),
+        "modules listed {names}, update offered {offered}"
+    );
+    let e = h
+        .pages(&json!({ "page": "nope" }))
+        .expect_err("a page that doesn't exist must be refused");
     assert_eq!(e.code, "bad-page");
 }
 
 #[test]
 fn the_start_page_lists_the_drives_the_engine_reads() {
     let mut cfg = Config::new("0.1.0", Engines::new());
-    cfg.drives = Box::new(FakeDrives { roots: vec!["/mnt/disc".into()], media: true, ..FakeDrives::default() });
+    cfg.drives = Box::new(FakeDrives {
+        roots: vec!["/mnt/disc".into()],
+        media: true,
+        ..FakeDrives::default()
+    });
     let h = Engine::new(cfg);
-    let v = h.pages(&json!({ "page": "start", "width": 900, "state": {} })).unwrap();
+    let v = h
+        .pages(&json!({ "page": "start", "width": 900, "state": {} }))
+        .unwrap();
     assert!(v.to_string().contains("drive-0-play"), "{v}");
 }
 
@@ -150,12 +189,22 @@ fn modules_fit_this_player() {
     let list = h.modules();
     let list = list.as_array().unwrap();
     assert_eq!(list.len(), 3, "{list:?}");
-    for (m, id) in list.iter().zip([disc::MODULE_DVD, disc::MODULE_BLURAY, crate::cd::MODULE]) {
+    for (m, id) in list
+        .iter()
+        .zip([disc::MODULE_DVD, disc::MODULE_BLURAY, crate::cd::MODULE])
+    {
         assert_eq!(m["id"], id);
         assert_eq!(m["isBuiltin"], true);
         // A version a person can read: numbers and dots, then anything after a dash.
         let v = m["inUse"].as_str().unwrap();
-        assert!(v.split('-').next().unwrap().split('.').all(|p| p.parse::<u32>().is_ok()), "{id}: version {v:?}");
+        assert!(
+            v.split('-')
+                .next()
+                .unwrap()
+                .split('.')
+                .all(|p| p.parse::<u32>().is_ok()),
+            "{id}: version {v:?}"
+        );
     }
 }
 
@@ -168,11 +217,30 @@ fn no_network_code() {
     let toml = fs::read_to_string(manifest.join("Cargo.toml")).unwrap();
     let deps = toml.split("[dev-dependencies]").next().unwrap();
     let banned = [
-        "reqwest", "ureq", "hyper", "tokio", "rustls", "native-tls", "openssl", "curl", "isahc", "surf", "attohttpc", "libloading", "libbluray",
-        "libdvdcss", "libaacs", "libdvdread", "witty-bdj", "jni",
+        "reqwest",
+        "ureq",
+        "hyper",
+        "tokio",
+        "rustls",
+        "native-tls",
+        "openssl",
+        "curl",
+        "isahc",
+        "surf",
+        "attohttpc",
+        "libloading",
+        "libbluray",
+        "libdvdcss",
+        "libaacs",
+        "libdvdread",
+        "witty-bdj",
+        "jni",
     ];
     for dep in banned {
-        let found = deps.lines().any(|l| l.trim_start().starts_with(&format!("{dep} ")) || l.trim_start().starts_with(&format!("{dep}=")));
+        let found = deps.lines().any(|l| {
+            l.trim_start().starts_with(&format!("{dep} "))
+                || l.trim_start().starts_with(&format!("{dep}="))
+        });
         assert!(!found, "the engine depends on {dep}");
     }
     // Nor does its own code open a connection.
@@ -183,7 +251,10 @@ fn no_network_code() {
             files.extend(fs::read_dir(&p).unwrap().flatten().map(|e| e.path()));
         } else if p.extension().is_some_and(|e| e == "rs") && !p.ends_with("helper/tests.rs") {
             let text = fs::read_to_string(&p).unwrap();
-            let bad = text.lines().filter(|l| !l.trim_start().starts_with("//")).any(|l| l.contains(&needle) || l.contains("TcpStream"));
+            let bad = text
+                .lines()
+                .filter(|l| !l.trim_start().starts_with("//"))
+                .any(|l| l.contains(&needle) || l.contains("TcpStream"));
             assert!(!bad, "{} opens a connection", p.display());
         }
     }
@@ -195,11 +266,17 @@ fn a_scrambled_disc_is_refused_with_its_code() {
     let (_dir, root) = skeleton(Kind::Dvd, &["VIDEO_TS/SCRAMBLED"]);
     let mut h = engine();
     let e = err_code(h.handle("open", &json!({ "path": path_str(&root) })));
-    assert_eq!((e.code.as_str(), e.message.as_str()), (session::CODE_PROTECTED, session::MSG_DVD_PROTECTED));
+    assert_eq!(
+        (e.code.as_str(), e.message.as_str()),
+        (session::CODE_PROTECTED, session::MSG_DVD_PROTECTED)
+    );
     assert!(!h.has_disc());
     let (_dir, root) = skeleton(Kind::Bluray, &["BDMV/ENCRYPTED"]);
     let e = err_code(h.handle("open", &json!({ "path": path_str(&root) })));
-    assert_eq!((e.code.as_str(), e.message.as_str()), (session::CODE_PROTECTED, session::MSG_BLURAY_PROTECTED));
+    assert_eq!(
+        (e.code.as_str(), e.message.as_str()),
+        (session::CODE_PROTECTED, session::MSG_BLURAY_PROTECTED)
+    );
 }
 
 #[test]
@@ -209,25 +286,55 @@ fn drives_are_refused_in_plain_words() {
     let engines = || Engines::new().with(FakeDisc::dvd().engine());
     // No disc in the drive.
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives { roots: vec![p.clone()], media: false, ..FakeDrives::default() });
+    cfg.drives = Box::new(FakeDrives {
+        roots: vec![p.clone()],
+        media: false,
+        ..FakeDrives::default()
+    });
     let e = err_code(Engine::new(cfg).handle("open", &json!({ "path": p })));
-    assert_eq!((e.code.as_str(), e.message.as_str()), (session::CODE_NO_MEDIA, session::MSG_NO_MEDIA));
+    assert_eq!(
+        (e.code.as_str(), e.message.as_str()),
+        (session::CODE_NO_MEDIA, session::MSG_NO_MEDIA)
+    );
     // A drive that reports copy protection is refused before anything is read.
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives { roots: vec![p.clone()], media: true, css: true, ..FakeDrives::default() });
+    cfg.drives = Box::new(FakeDrives {
+        roots: vec![p.clone()],
+        media: true,
+        css: true,
+        ..FakeDrives::default()
+    });
     let e = err_code(Engine::new(cfg).handle("open", &json!({ "path": p })));
-    assert_eq!((e.code.as_str(), e.message.as_str()), (session::CODE_PROTECTED, session::MSG_DVD_PROTECTED));
+    assert_eq!(
+        (e.code.as_str(), e.message.as_str()),
+        (session::CODE_PROTECTED, session::MSG_DVD_PROTECTED)
+    );
     // A drive with an audio CD in it.
     let data = tempfile::tempdir().unwrap();
     let d = path_str(data.path()).to_string();
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives { roots: vec![d.clone()], media: true, audio: true, ..FakeDrives::default() });
+    cfg.drives = Box::new(FakeDrives {
+        roots: vec![d.clone()],
+        media: true,
+        audio: true,
+        ..FakeDrives::default()
+    });
     let e = err_code(Engine::new(cfg).handle("open", &json!({ "path": d })));
     assert_eq!(e.code, session::CODE_AUDIO_CD);
     // The same folder, read as a drive without protection, plays.
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives { roots: vec![p.clone()], media: true, ..FakeDrives::default() });
-    assert_eq!(Engine::new(cfg).handle("open", &json!({ "path": p })).unwrap().json["kind"], "dvd");
+    cfg.drives = Box::new(FakeDrives {
+        roots: vec![p.clone()],
+        media: true,
+        ..FakeDrives::default()
+    });
+    assert_eq!(
+        Engine::new(cfg)
+            .handle("open", &json!({ "path": p }))
+            .unwrap()
+            .json["kind"],
+        "dvd"
+    );
 }
 
 #[test]
@@ -241,8 +348,14 @@ fn an_audio_cd_is_the_cd_codes_to_describe() {
     let mut cfg = Config::new("0.1.0", Engines::new());
     cfg.audio_cd = Box::new(Cd);
     let mut h = Engine::new(cfg);
-    let r = h.handle("open", &json!({ "path": "album.cue" })).unwrap().json;
-    assert_eq!((r["kind"].as_str(), r["cd"]["tracks"].as_i64()), (Some("audiocd"), Some(2)));
+    let r = h
+        .handle("open", &json!({ "path": "album.cue" }))
+        .unwrap()
+        .json;
+    assert_eq!(
+        (r["kind"].as_str(), r["cd"]["tracks"].as_i64()),
+        (Some("audiocd"), Some(2))
+    );
 }
 
 // Was: tests/tst_core.cpp:cdScreenCopies (the opening: an image of an audio CD is described, a folder that isn't one is left alone)
@@ -251,19 +364,34 @@ fn the_computers_audio_cds_are_images_the_cd_code_reads() {
     let dir = tempfile::tempdir().unwrap();
     let (cue, _) = crate::cd::testing::cd_image(dir.path(), &[150, 225]);
     let mut h = Engine::new(Config::new("0.1.0", Engines::new()));
-    let r = h.handle("open", &json!({ "path": path_str(&cue) })).unwrap().json;
+    let r = h
+        .handle("open", &json!({ "path": path_str(&cue) }))
+        .unwrap()
+        .json;
     assert_eq!(r["kind"], "audiocd");
     assert_eq!(r["cd"]["title"], "Made Here");
     assert_eq!(r["cd"]["tracks"].as_array().unwrap().len(), 2);
     assert_eq!(r["cd"]["tracks"][1]["end"], 375);
     assert_eq!(r["cd"]["drive"], false);
-    assert!(r["cd"]["discId"].as_str().is_some_and(|id| !id.is_empty()), "the disc can be looked up");
+    assert!(
+        r["cd"]["discId"].as_str().is_some_and(|id| !id.is_empty()),
+        "the disc can be looked up"
+    );
     // A .bin that isn't a CD is an ordinary file, and a missing .cue is refused.
     fs::write(dir.path().join("x.bin"), b"not a disc").unwrap();
     let r = open(&mut h, &dir.path().join("x.bin")).unwrap();
-    assert_eq!(r["kind"], "file", "a .bin that isn't a CD is an ordinary file, not an audio CD");
-    let e = err_code(h.handle("open", &json!({ "path": path_str(&dir.path().join("gone.cue")) })));
-    assert!(!e.message.is_empty(), "a CD image that isn't there is a plain message");
+    assert_eq!(
+        r["kind"], "file",
+        "a .bin that isn't a CD is an ordinary file, not an audio CD"
+    );
+    let e = err_code(h.handle(
+        "open",
+        &json!({ "path": path_str(&dir.path().join("gone.cue")) }),
+    ));
+    assert!(
+        !e.message.is_empty(),
+        "a CD image that isn't there is a plain message"
+    );
 }
 
 /// What the window reads out of an engine's guide.
@@ -283,18 +411,41 @@ fn open_disc_comes_with_its_guide() {
         assert_eq!(reply["kind"], kind.as_str());
         let fp = reply["fingerprint"].as_str().unwrap();
         assert_eq!(fp.len(), 32, "fingerprint {fp:?}");
-        assert!(reply["info"].is_object() && reply["presentation"].is_object(), "{reply}");
+        assert!(
+            reply["info"].is_object() && reply["presentation"].is_object(),
+            "{reply}"
+        );
         let g = &reply["guide"];
         let main = reply["info"]["mainTitle"].as_i64().unwrap();
-        assert!(g["kind"] == kind.as_str() && feature_title(g) == main, "{kind}: feature {}, main title {main}", g["feature"]);
+        assert!(
+            g["kind"] == kind.as_str() && feature_title(g) == main,
+            "{kind}: feature {}, main title {main}",
+            g["feature"]
+        );
         let level = g["level"].as_str().unwrap();
         let conf = g["confidence"].as_f64().unwrap();
-        assert!(!g["why"].as_str().unwrap().is_empty() && conf > 0.0 && conf <= 1.0 && ["high", "medium", "low"].contains(&level), "{g}");
+        assert!(
+            !g["why"].as_str().unwrap().is_empty()
+                && conf > 0.0
+                && conf <= 1.0
+                && ["high", "medium", "low"].contains(&level),
+            "{g}"
+        );
         // Playing the feature plays the film the engine picked, at its whole length.
-        let p = h.handle("choose", &json!({ "id": "feature" })).unwrap().json;
-        assert_eq!(p["title"]["ttn"], main, "{kind}: the feature plays title {}", p["title"]["ttn"]);
+        let p = h
+            .handle("choose", &json!({ "id": "feature" }))
+            .unwrap()
+            .json;
+        assert_eq!(
+            p["title"]["ttn"], main,
+            "{kind}: the feature plays title {}",
+            p["title"]["ttn"]
+        );
         let len = p["title"]["durationSec"].as_f64().unwrap();
-        assert!((len - g["feature"]["durationSec"].as_f64().unwrap()).abs() < 2.0, "{kind}: {len}");
+        assert!(
+            (len - g["feature"]["durationSec"].as_f64().unwrap()).abs() < 2.0,
+            "{kind}: {len}"
+        );
         assert!(!p["media"]["extents"].as_array().unwrap().is_empty());
         // The guide asked for again is the same guide, and one line of the protocol.
         let again = h.handle("guide", &Value::Null).unwrap().json;
@@ -302,12 +453,23 @@ fn open_disc_comes_with_its_guide() {
         assert!(again.to_string().len() < MAX_GUIDE);
         // A choice the disc doesn't have is a plain no, and the disc stays open.
         let e = err_code(h.handle("choose", &json!({ "id": "episode:999" })));
-        assert_eq!(e.code, session::CODE_MISSING, "{kind}: a choice that isn't there: {e}");
-        h.handle("action", &json!({ "type": "tick" })).expect("after a refused choice");
+        assert_eq!(
+            e.code,
+            session::CODE_MISSING,
+            "{kind}: a choice that isn't there: {e}"
+        );
+        h.handle("action", &json!({ "type": "tick" }))
+            .expect("after a refused choice");
         // With the disc closed there is no guide and nothing to choose.
         h.handle("close", &Value::Null).unwrap();
-        assert!(h.handle("guide", &Value::Null).is_err(), "a guide with no disc open");
-        assert!(h.handle("choose", &json!({ "id": "feature" })).is_err(), "a choice with no disc open");
+        assert!(
+            h.handle("guide", &Value::Null).is_err(),
+            "a guide with no disc open"
+        );
+        assert!(
+            h.handle("choose", &json!({ "id": "feature" })).is_err(),
+            "a choice with no disc open"
+        );
     }
 }
 
@@ -317,38 +479,82 @@ fn open_disc_comes_with_its_guide() {
 fn choices_play() {
     // A DVD's episodes inside its play-all title.
     let starts = [0.0, 1310.0, 2640.0];
-    let mut h = engine_with(FakeDisc::new(Kind::Dvd).title(1, 3900.0, 12).title(2, 45.0, 1).episodes(1, &starts), FakeDisc::bluray());
+    let mut h = engine_with(
+        FakeDisc::new(Kind::Dvd)
+            .title(1, 3900.0, 12)
+            .title(2, 45.0, 1)
+            .episodes(1, &starts),
+        FakeDisc::bluray(),
+    );
     let (_dir, root) = skeleton(Kind::Dvd, &[]);
     let g = open(&mut h, &root).unwrap()["guide"].clone();
     let eps = g["episodes"].as_array().unwrap();
     assert_eq!(eps.len(), starts.len());
     for (i, e) in eps.iter().enumerate() {
         let p = h.handle("choose", &json!({ "id": e["id"] })).unwrap().json;
-        assert_eq!(p["title"]["ttn"], 1, "episode {} plays title {}", i + 1, p["title"]["ttn"]);
-        assert!((p["title"]["startSec"].as_f64().unwrap() - starts[i]).abs() < 2.0, "episode {i}: {}", p["title"]["startSec"]);
+        assert_eq!(
+            p["title"]["ttn"],
+            1,
+            "episode {} plays title {}",
+            i + 1,
+            p["title"]["ttn"]
+        );
+        assert!(
+            (p["title"]["startSec"].as_f64().unwrap() - starts[i]).abs() < 2.0,
+            "episode {i}: {}",
+            p["title"]["startSec"]
+        );
     }
-    let p = h.handle("choose", &json!({ "id": g["playAll"]["id"] })).unwrap().json;
+    let p = h
+        .handle("choose", &json!({ "id": g["playAll"]["id"] }))
+        .unwrap()
+        .json;
     assert_eq!(p["title"]["ttn"], 1, "play all");
 
     // A DVD's other cut and other titles.
     let mut h = engine();
     let g = open(&mut h, &root).unwrap()["guide"].clone();
-    let (versions, others) = (g["versions"].as_array().unwrap(), g["others"].as_array().unwrap());
-    assert!(!versions.is_empty() && !others.is_empty(), "versions {versions:?}, others {others:?}");
+    let (versions, others) = (
+        g["versions"].as_array().unwrap(),
+        g["others"].as_array().unwrap(),
+    );
+    assert!(
+        !versions.is_empty() && !others.is_empty(),
+        "versions {versions:?}, others {others:?}"
+    );
     for v in versions.iter().chain(others) {
         let p = h.handle("choose", &json!({ "id": v["id"] })).unwrap().json;
-        assert_eq!(p["title"]["ttn"], v["title"], "{} plays title {}", v["id"], p["title"]["ttn"]);
-        assert!((p["title"]["durationSec"].as_f64().unwrap() - v["durationSec"].as_f64().unwrap()).abs() < 2.0);
+        assert_eq!(
+            p["title"]["ttn"], v["title"],
+            "{} plays title {}",
+            v["id"], p["title"]["ttn"]
+        );
+        assert!(
+            (p["title"]["durationSec"].as_f64().unwrap() - v["durationSec"].as_f64().unwrap())
+                .abs()
+                < 2.0
+        );
     }
 
     // A Blu-ray's editions and parts.
-    let bd = FakeDisc::new(Kind::Bluray).title(100, 6000.0, 10).title(101, 6300.0, 10).title(200, 90.0, 1).main(100).editions(&[101]).episodes(300, &[0.0, 600.0]).title(300, 1200.0, 2);
+    let bd = FakeDisc::new(Kind::Bluray)
+        .title(100, 6000.0, 10)
+        .title(101, 6300.0, 10)
+        .title(200, 90.0, 1)
+        .main(100)
+        .editions(&[101])
+        .episodes(300, &[0.0, 600.0])
+        .title(300, 1200.0, 2);
     let mut h = engine_with(FakeDisc::dvd(), bd);
     let (_dir, bdroot) = skeleton(Kind::Bluray, &[]);
     let g = open(&mut h, &bdroot).unwrap()["guide"].clone();
     let v = &g["versions"][0];
     let p = h.handle("choose", &json!({ "id": v["id"] })).unwrap().json;
-    assert_eq!(p["title"]["ttn"], 101, "the edition plays playlist {}", p["title"]["ttn"]);
+    assert_eq!(
+        p["title"]["ttn"], 101,
+        "the edition plays playlist {}",
+        p["title"]["ttn"]
+    );
     for (i, e) in g["episodes"].as_array().unwrap().iter().enumerate() {
         let p = h.handle("choose", &json!({ "id": e["id"] })).unwrap().json;
         assert_eq!(p["title"]["ttn"], 300);
@@ -364,13 +570,25 @@ fn fingerprint_stays_the_same() {
     let mut prints = Vec::new();
     for _ in 0..2 {
         let mut h = engine();
-        prints.push(open(&mut h, &root).unwrap()["fingerprint"].as_str().unwrap().to_string());
+        prints.push(
+            open(&mut h, &root).unwrap()["fingerprint"]
+                .as_str()
+                .unwrap()
+                .to_string(),
+        );
     }
-    assert!(!prints[0].is_empty() && prints[0] == prints[1], "fingerprints {prints:?}");
+    assert!(
+        !prints[0].is_empty() && prints[0] == prints[1],
+        "fingerprints {prints:?}"
+    );
     // A folder and an image of the same disc, however each is named, read the same index.
     let (_d2, other) = skeleton(Kind::Dvd, &["VIDEO_TS/VTS_02_1.VOB"]);
     let mut h = engine();
-    assert_eq!(open(&mut h, &other).unwrap()["fingerprint"], prints[0].as_str(), "a label or an extra file isn't in it");
+    assert_eq!(
+        open(&mut h, &other).unwrap()["fingerprint"],
+        prints[0].as_str(),
+        "a label or an extra file isn't in it"
+    );
 }
 
 // A disc that makes its engine fail costs that session, and the next open still works: the window is never taken
@@ -409,8 +627,15 @@ fn a_disc_that_never_answers_is_given_up_on() {
     let (_dir, root) = skeleton(Kind::Dvd, &["VIDEO_TS/HANG"]);
     let t = std::time::Instant::now();
     let e = err_code(h.handle("open", &json!({ "path": path_str(&root) })));
-    assert!(e.message.contains("may be damaged") && e.code == session::CODE_UNREADABLE, "{e}");
-    assert!(t.elapsed() < Duration::from_secs(20), "it waited {:?}", t.elapsed());
+    assert!(
+        e.message.contains("may be damaged") && e.code == session::CODE_UNREADABLE,
+        "{e}"
+    );
+    assert!(
+        t.elapsed() < Duration::from_secs(20),
+        "it waited {:?}",
+        t.elapsed()
+    );
     assert!(!h.has_disc());
 }
 
@@ -418,7 +643,9 @@ fn a_disc_that_never_answers_is_given_up_on() {
 #[test]
 #[ignore = "needs a real disc named by WITTY_TEST_DVD and the WittyDVD engine plugged in"]
 fn helper_plays_a_real_disc() {
-    let Ok(path) = std::env::var("WITTY_TEST_DVD") else { return };
+    let Ok(path) = std::env::var("WITTY_TEST_DVD") else {
+        return;
+    };
     assert_eq!(disc::classify(&path).unwrap(), Kind::Dvd);
 }
 
@@ -429,7 +656,11 @@ fn a_presentation_fits_a_line() {
     let mut h = engine();
     open(&mut h, &root).unwrap();
     let p = h.handle("title", &json!({ "ttn": 1 })).unwrap().json;
-    assert!(p.to_string().len() < 1 << 20, "a presentation is {} bytes", p.to_string().len());
+    assert!(
+        p.to_string().len() < 1 << 20,
+        "a presentation is {} bytes",
+        p.to_string().len()
+    );
 }
 
 #[test]
@@ -437,12 +668,28 @@ fn art_and_other_blobs_come_beside_the_json() {
     let (_dir, root) = skeleton(Kind::Dvd, &[]);
     let mut h = engine();
     open(&mut h, &root).unwrap();
-    let r = h.handle("art", &json!({ "art": 1, "kind": "overlay" })).unwrap();
+    let r = h
+        .handle("art", &json!({ "art": 1, "kind": "overlay" }))
+        .unwrap();
     assert_eq!(&r.blob.unwrap()[1..4], b"PNG");
-    assert_eq!(err_code(h.handle("art", &json!({ "art": 2 }))).code, session::CODE_MISSING);
-    assert_eq!(err_code(h.handle("sound", &json!({ "id": 1 }))).code, session::CODE_MISSING);
+    assert_eq!(
+        err_code(h.handle("art", &json!({ "art": 2 }))).code,
+        session::CODE_MISSING
+    );
+    assert_eq!(
+        err_code(h.handle("sound", &json!({ "id": 1 }))).code,
+        session::CODE_MISSING
+    );
     let loc = h.handle("locate", &json!({ "sec": 600.0 })).unwrap().json;
-    assert!(loc["offset"].as_i64().unwrap() % 2048 == 0 && loc["sec"] == 600.0, "{loc}");
+    assert!(
+        loc["offset"].as_i64().unwrap() % 2048 == 0 && loc["sec"] == 600.0,
+        "{loc}"
+    );
     assert!(h.handle("locate", &json!({ "sec": -1.0 })).is_err());
-    assert!(h.handle("nonsense", &Value::Null).unwrap_err().message.contains("unknown call"));
+    assert!(
+        h.handle("nonsense", &Value::Null)
+            .unwrap_err()
+            .message
+            .contains("unknown call")
+    );
 }

@@ -27,7 +27,10 @@ pub enum Command {
     VolumeUp,
     VolumeDown,
     SelectAudio(i32),
-    SelectSubtitle { id: i32, external: bool },
+    SelectSubtitle {
+        id: i32,
+        external: bool,
+    },
     DiscRootMenu,
     DiscTitleMenu,
     DiscResume,
@@ -42,7 +45,12 @@ pub enum Command {
     /// A choice of the disc guide by id: an episode, or "play all".
     ChooseGuide(String),
     /// A version of the film: chosen, and kept as the viewer's main feature unless it is the engine's pick.
-    ChooseVersion { id: String, title: i32, label: String, main: bool },
+    ChooseVersion {
+        id: String,
+        title: i32,
+        label: String,
+        main: bool,
+    },
     PlayChapter(usize),
     SwitchAngle(i32),
     ToggleObeyLocks,
@@ -123,11 +131,21 @@ impl Menu {
 }
 
 fn item(label: &str, command: Command) -> MenuItem {
-    MenuItem { label: label.into(), enabled: true, checked: None, shortcut: None, tooltip: None, command }
+    MenuItem {
+        label: label.into(),
+        enabled: true,
+        checked: None,
+        shortcut: None,
+        tooltip: None,
+        command,
+    }
 }
 
 fn with_key(label: &str, key: &str, command: Command) -> Entry {
-    Entry::Item(MenuItem { shortcut: Some(key.into()), ..item(label, command) })
+    Entry::Item(MenuItem {
+        shortcut: Some(key.into()),
+        ..item(label, command)
+    })
 }
 
 fn plain(label: &str, command: Command) -> Entry {
@@ -135,7 +153,10 @@ fn plain(label: &str, command: Command) -> Entry {
 }
 
 fn checkable(label: &str, on: bool, command: Command) -> Entry {
-    Entry::Item(MenuItem { checked: Some(on), ..item(label, command) })
+    Entry::Item(MenuItem {
+        checked: Some(on),
+        ..item(label, command)
+    })
 }
 
 // ------------------------------------------------------------------ tracks
@@ -158,7 +179,11 @@ pub struct Track {
 /// "English (Commentary, AC3, Stereo)".
 pub fn track_label(language: &str, detail: &str) -> String {
     let lang = language_name(language);
-    if detail.is_empty() { lang } else { format!("{lang} ({detail})") }
+    if detail.is_empty() {
+        lang
+    } else {
+        format!("{lang} ({detail})")
+    }
 }
 
 /// Mono, Stereo, 5.1; nothing for no channels.
@@ -223,29 +248,59 @@ pub fn track_menus(s: &TrackState) -> TrackMenus {
     let (mut audio_labels, mut sub_labels) = (Vec::new(), Vec::new());
     let (mut has_audio, mut has_subs) = (false, false);
     let mut add_audio = |label: String, id: i32, current: bool, enabled: bool| {
-        audio_entries.push(Entry::Item(MenuItem { enabled, checked: Some(current), ..item(&label, Command::SelectAudio(id)) }));
+        audio_entries.push(Entry::Item(MenuItem {
+            enabled,
+            checked: Some(current),
+            ..item(&label, Command::SelectAudio(id))
+        }));
         audio_ids.push(id);
         audio_labels.push(label);
     };
     let mut add_sub = |label: String, id: i32, external: bool, current: bool, enabled: bool| {
-        sub_entries.push(Entry::Item(MenuItem { enabled, checked: Some(current), ..item(&label, Command::SelectSubtitle { id, external }) }));
+        sub_entries.push(Entry::Item(MenuItem {
+            enabled,
+            checked: Some(current),
+            ..item(&label, Command::SelectSubtitle { id, external })
+        }));
         sub_ids.push(id);
         sub_ext.push(external);
         sub_labels.push(label);
     };
     if s.disc_active {
         for t in &s.audio {
-            add_audio(audio_label(t, &t.purpose), t.id, t.id == s.current_audio, !s.audio_locked);
+            add_audio(
+                audio_label(t, &t.purpose),
+                t.id,
+                t.id == s.current_audio,
+                !s.audio_locked,
+            );
         }
-        add_sub("Off".into(), -1, false, s.current_subtitle < 0, !s.subtitle_locked);
+        add_sub(
+            "Off".into(),
+            -1,
+            false,
+            s.current_subtitle < 0,
+            !s.subtitle_locked,
+        );
         for t in &s.subtitles {
-            add_sub(track_label(&t.language, &t.purpose), t.id, t.external, t.id == s.current_subtitle, !s.subtitle_locked);
+            add_sub(
+                track_label(&t.language, &t.purpose),
+                t.id,
+                t.external,
+                t.id == s.current_subtitle,
+                !s.subtitle_locked,
+            );
         }
         has_audio = s.audio.len() > 1;
         has_subs = !s.subtitles.is_empty();
     } else if s.has_media {
         for t in &s.audio {
-            add_audio(audio_label(t, &t.title), t.id, t.id == s.current_audio, true);
+            add_audio(
+                audio_label(t, &t.title),
+                t.id,
+                t.id == s.current_audio,
+                true,
+            );
         }
         add_sub("Off".into(), -1, false, s.current_subtitle < 0, true);
         for t in &s.subtitles {
@@ -274,8 +329,16 @@ pub fn track_menus(s: &TrackState) -> TrackMenus {
         sub_entries.push(Entry::Note("No subtitles".into()));
     }
     TrackMenus {
-        audio: Menu { title: "&Audio".into(), enabled: true, entries: audio_entries },
-        subtitles: Menu { title: "&Subtitles".into(), enabled: true, entries: sub_entries },
+        audio: Menu {
+            title: "&Audio".into(),
+            enabled: true,
+            entries: audio_entries,
+        },
+        subtitles: Menu {
+            title: "&Subtitles".into(),
+            enabled: true,
+            entries: sub_entries,
+        },
         audio_ids,
         subtitle_ids: sub_ids,
         subtitle_external: sub_ext,
@@ -293,8 +356,15 @@ pub enum Cycle {
     Nothing,
     /// The disc forbids it: say so.
     Locked(String),
-    Audio { id: i32, notice: String },
-    Subtitle { id: i32, external: bool, notice: String },
+    Audio {
+        id: i32,
+        notice: String,
+    },
+    Subtitle {
+        id: i32,
+        external: bool,
+        notice: String,
+    },
 }
 
 /// A: the next audio track, wrapping round.
@@ -305,9 +375,16 @@ pub fn cycle_audio(menus: &TrackMenus, state: &TrackState) -> Cycle {
     if state.disc_active && state.audio_locked {
         return Cycle::Locked("The disc doesn't allow changing the audio here".into());
     }
-    let at = menus.audio_ids.iter().position(|&i| i == state.current_audio).map_or(-1, |p| p as i32);
+    let at = menus
+        .audio_ids
+        .iter()
+        .position(|&i| i == state.current_audio)
+        .map_or(-1, |p| p as i32);
     let k = (at + 1).rem_euclid(menus.audio_ids.len() as i32) as usize;
-    Cycle::Audio { id: menus.audio_ids[k], notice: format!("Audio: {}", menus.audio_labels[k]) }
+    Cycle::Audio {
+        id: menus.audio_ids[k],
+        notice: format!("Audio: {}", menus.audio_labels[k]),
+    }
 }
 
 /// S: the next subtitle track, then off, wrapping round.
@@ -321,18 +398,32 @@ pub fn cycle_subtitle(menus: &TrackMenus, state: &TrackState) -> Cycle {
     }
     let mut at = 0usize;
     if state.disc_active {
-        at = menus.subtitle_ids.iter().position(|&i| i == state.current_subtitle).unwrap_or(0);
+        at = menus
+            .subtitle_ids
+            .iter()
+            .position(|&i| i == state.current_subtitle)
+            .unwrap_or(0);
     } else {
         for i in 0..n {
-            if menus.subtitle_ids[i] == state.current_subtitle && menus.subtitle_external[i] == state.current_subtitle_external {
+            if menus.subtitle_ids[i] == state.current_subtitle
+                && menus.subtitle_external[i] == state.current_subtitle_external
+            {
                 at = i;
             }
         }
     }
     let k = (at + 1) % n;
     let id = menus.subtitle_ids[k];
-    let notice = if id < 0 { "Subtitles off".to_string() } else { format!("Subtitles: {}", menus.subtitle_labels[k]) };
-    Cycle::Subtitle { id, external: menus.subtitle_external[k], notice }
+    let notice = if id < 0 {
+        "Subtitles off".to_string()
+    } else {
+        format!("Subtitles: {}", menus.subtitle_labels[k])
+    };
+    Cycle::Subtitle {
+        id,
+        external: menus.subtitle_external[k],
+        notice,
+    }
 }
 
 // ------------------------------------------------------------------ the disc
@@ -409,7 +500,9 @@ pub struct MenuState {
 }
 
 fn file_name_of(path: &str) -> &str {
-    path.rsplit(['/', '\\']).find(|s| !s.is_empty()).unwrap_or(path)
+    path.rsplit(['/', '\\'])
+        .find(|s| !s.is_empty())
+        .unwrap_or(path)
 }
 
 pub fn file_menu(s: &MenuState) -> Menu {
@@ -428,7 +521,13 @@ pub fn file_menu(s: &MenuState) -> Menu {
                 } else {
                     d.label.clone()
                 };
-                Entry::Item(MenuItem { enabled: d.media, ..item(&format!("{} ({})", d.name, what), Command::OpenDrive(d.path.clone())) })
+                Entry::Item(MenuItem {
+                    enabled: d.media,
+                    ..item(
+                        &format!("{} ({})", d.name, what),
+                        Command::OpenDrive(d.path.clone()),
+                    )
+                })
             })
             .collect()
     };
@@ -438,7 +537,12 @@ pub fn file_menu(s: &MenuState) -> Menu {
         let mut v: Vec<Entry> = s
             .recent
             .iter()
-            .map(|p| Entry::Item(MenuItem { tooltip: Some(p.clone()), ..item(file_name_of(p), Command::OpenRecent(p.clone())) }))
+            .map(|p| {
+                Entry::Item(MenuItem {
+                    tooltip: Some(p.clone()),
+                    ..item(file_name_of(p), Command::OpenRecent(p.clone()))
+                })
+            })
             .collect();
         v.push(Entry::Separator);
         v.push(plain("Clear this list", Command::ClearRecent));
@@ -450,8 +554,18 @@ pub fn file_menu(s: &MenuState) -> Menu {
         entries: vec![
             with_key("&Open file…", "Ctrl+O", Command::OpenFile),
             with_key("Open disc &folder…", "Ctrl+Shift+O", Command::OpenFolder),
-            Entry::Submenu(Submenu { label: "Play from &drive".into(), enabled: true, visible: true, entries: drives }),
-            Entry::Submenu(Submenu { label: "&Recent".into(), enabled: true, visible: true, entries: recent }),
+            Entry::Submenu(Submenu {
+                label: "Play from &drive".into(),
+                enabled: true,
+                visible: true,
+                entries: drives,
+            }),
+            Entry::Submenu(Submenu {
+                label: "&Recent".into(),
+                enabled: true,
+                visible: true,
+                entries: recent,
+            }),
             Entry::Separator,
             with_key("Make disc &image…", "Ctrl+I", Command::MakeImage),
             with_key("&Settings…", "Ctrl+,", Command::Settings),
@@ -465,7 +579,13 @@ pub fn file_menu(s: &MenuState) -> Menu {
 /// Playback. Chapters are a disc's, as on the control bar.
 pub fn playback_menu(s: &MenuState) -> Menu {
     let disc = s.disc.is_some();
-    let chapter = |label: &str, key: &str, c: Command| Entry::Item(MenuItem { enabled: disc, shortcut: Some(key.into()), ..item(label, c) });
+    let chapter = |label: &str, key: &str, c: Command| {
+        Entry::Item(MenuItem {
+            enabled: disc,
+            shortcut: Some(key.into()),
+            ..item(label, c)
+        })
+    };
     Menu {
         title: "&Playback".into(),
         enabled: true,
@@ -488,7 +608,11 @@ pub fn view_menu(s: &MenuState) -> Menu {
         enabled: true,
         entries: vec![
             with_key("Full screen", "F", Command::ToggleFullscreen),
-            Entry::Item(MenuItem { checked: Some(s.visualizer_showing), shortcut: Some("V".into()), ..item("Visualizer", Command::ToggleVisualizer) }),
+            Entry::Item(MenuItem {
+                checked: Some(s.visualizer_showing),
+                shortcut: Some("V".into()),
+                ..item("Visualizer", Command::ToggleVisualizer)
+            }),
             plain("&Look…", Command::ShowLook),
             with_key("&WittyRemote", "Ctrl+R", Command::ShowRemote),
         ],
@@ -499,7 +623,10 @@ pub fn help_menu() -> Menu {
     Menu {
         title: "&Help".into(),
         enabled: true,
-        entries: vec![plain("Keyboard shortcuts", Command::ShowShortcuts), plain("About WittyMediaPlayer", Command::ShowAbout)],
+        entries: vec![
+            plain("Keyboard shortcuts", Command::ShowShortcuts),
+            plain("About WittyMediaPlayer", Command::ShowAbout),
+        ],
     }
 }
 
@@ -513,35 +640,65 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     let guided = on && guide.present;
 
     let mut main_label = if guided && guide.feature.valid() {
-        format!("Play main feature ({}, {})", lower_first(&guide.feature.label), format_time(guide.feature.duration))
+        format!(
+            "Play main feature ({}, {})",
+            lower_first(&guide.feature.label),
+            format_time(guide.feature.duration)
+        )
     } else {
         "Play main feature".to_string()
     };
     if on && d.pick_usable {
         main_label = format!("Play main feature (your choice: {})", d.pick.label);
     }
-    let why_label = if guided && guide.kind == "bluray" { "Why this playlist…" } else { "Why this title…" };
+    let why_label = if guided && guide.kind == "bluray" {
+        "Why this playlist…"
+    } else {
+        "Why this title…"
+    };
     let offer = on && d.can_make_main();
-    let make_label =
-        if offer { format!("Play {} {} as the main feature from now on", guide.unit(), d.ttn) } else { "Play this as the main feature from now on".to_string() };
+    let make_label = if offer {
+        format!(
+            "Play {} {} as the main feature from now on",
+            guide.unit(),
+            d.ttn
+        )
+    } else {
+        "Play this as the main feature from now on".to_string()
+    };
 
     let mut entries = vec![
         with_key("Disc menu", "M", Command::DiscRootMenu),
         with_key("Title menu", "T", Command::DiscTitleMenu),
         plain("Resume", Command::DiscResume),
-        Entry::Item(MenuItem { tooltip: guided.then(|| guide.why.clone()), ..item(&main_label, Command::PlayMainFeature) }),
+        Entry::Item(MenuItem {
+            tooltip: guided.then(|| guide.why.clone()),
+            ..item(&main_label, Command::PlayMainFeature)
+        }),
     ];
     // Only a guided disc has a reason to give: the entry is dropped from the list otherwise.
     if guided {
         entries.push(plain(why_label, Command::WhyThis));
     }
-    entries.push(Entry::Item(MenuItem { enabled: on, ..item("Disc guide…", Command::DiscGuidePage) }));
-    entries.push(Entry::Item(MenuItem { enabled: on, ..item("Disc health…", Command::DiscHealthPage) }));
+    entries.push(Entry::Item(MenuItem {
+        enabled: on,
+        ..item("Disc guide…", Command::DiscGuidePage)
+    }));
+    entries.push(Entry::Item(MenuItem {
+        enabled: on,
+        ..item("Disc health…", Command::DiscHealthPage)
+    }));
     if offer {
         entries.push(plain(&make_label, Command::MakeThisTheFeature));
     }
     if on && d.pick.valid() {
-        entries.push(Entry::Item(MenuItem { enabled: !d.fingerprint.is_empty(), ..item("Forget your main feature for this disc", Command::ForgetChosenFeature) }));
+        entries.push(Entry::Item(MenuItem {
+            enabled: !d.fingerprint.is_empty(),
+            ..item(
+                "Forget your main feature for this disc",
+                Command::ForgetChosenFeature,
+            )
+        }));
     }
     entries.push(plain("Skip this clip", Command::SkipClip));
 
@@ -573,12 +730,24 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     }
     if !more.is_empty() {
         if more_left > 0 {
-            more.push(Entry::Note(format!("and {more_left} more, which the disc's own menu can reach")));
+            more.push(Entry::Note(format!(
+                "and {more_left} more, which the disc's own menu can reach"
+            )));
         }
         titles.push(Entry::Separator);
-        titles.push(Entry::Submenu(Submenu { label: "More titles".into(), enabled: true, visible: true, entries: more }));
+        titles.push(Entry::Submenu(Submenu {
+            label: "More titles".into(),
+            enabled: true,
+            visible: true,
+            entries: more,
+        }));
     }
-    entries.push(Entry::Submenu(Submenu { label: "Titles".into(), enabled: true, visible: true, entries: titles }));
+    entries.push(Entry::Submenu(Submenu {
+        label: "Titles".into(),
+        enabled: true,
+        visible: true,
+        entries: titles,
+    }));
 
     // A film's other cuts and a TV disc's episodes, as the disc engine found them. Each shows only on a
     // disc that has some.
@@ -589,7 +758,12 @@ pub fn disc_menu(s: &MenuState) -> Menu {
             .map(|c| {
                 plain(
                     &c.menu_label(),
-                    Command::ChooseVersion { id: c.id.clone(), title: c.title, label: c.label.clone(), main: c.main },
+                    Command::ChooseVersion {
+                        id: c.id.clone(),
+                        title: c.title,
+                        label: c.label.clone(),
+                        main: c.main,
+                    },
                 )
             })
             .collect()
@@ -597,7 +771,11 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         Vec::new()
     };
     entries.push(Entry::Submenu(Submenu {
-        label: if guided { guide.versions_name().to_string() } else { "Versions".to_string() },
+        label: if guided {
+            guide.versions_name().to_string()
+        } else {
+            "Versions".to_string()
+        },
         enabled: true,
         visible: guided && !guide.versions.is_empty(),
         entries: versions,
@@ -605,17 +783,34 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     let mut episodes: Vec<Entry> = Vec::new();
     if guided {
         if guide.play_all.valid() && !guide.episodes.is_empty() {
-            episodes.push(plain(&guide.play_all.menu_label(), Command::ChooseGuide(guide.play_all.id.clone())));
+            episodes.push(plain(
+                &guide.play_all.menu_label(),
+                Command::ChooseGuide(guide.play_all.id.clone()),
+            ));
             episodes.push(Entry::Separator);
         }
         for c in &guide.episodes {
             episodes.push(plain(&c.menu_label(), Command::ChooseGuide(c.id.clone())));
         }
     }
-    entries.push(Entry::Submenu(Submenu { label: "Episodes".into(), enabled: true, visible: guided && !guide.episodes.is_empty(), entries: episodes }));
+    entries.push(Entry::Submenu(Submenu {
+        label: "Episodes".into(),
+        enabled: true,
+        visible: guided && !guide.episodes.is_empty(),
+        entries: episodes,
+    }));
 
-    let chapters: Vec<Entry> =
-        d.chapters.iter().enumerate().map(|(i, t)| plain(&format!("Chapter {}, {}", i + 1, format_time(*t)), Command::PlayChapter(i))).collect();
+    let chapters: Vec<Entry> = d
+        .chapters
+        .iter()
+        .enumerate()
+        .map(|(i, t)| {
+            plain(
+                &format!("Chapter {}, {}", i + 1, format_time(*t)),
+                Command::PlayChapter(i),
+            )
+        })
+        .collect();
     entries.push(Entry::Submenu(Submenu {
         label: "Chapters".into(),
         enabled: !d.chapters.is_empty() && !d.is_locked("chapter"),
@@ -623,9 +818,19 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         entries: chapters,
     }));
     let angles: Vec<Entry> = (1..=d.angles)
-        .map(|i| Entry::Item(MenuItem { checked: Some(i == d.angle), ..item(&format!("Angle {i}"), Command::SwitchAngle(i)) }))
+        .map(|i| {
+            Entry::Item(MenuItem {
+                checked: Some(i == d.angle),
+                ..item(&format!("Angle {i}"), Command::SwitchAngle(i))
+            })
+        })
         .collect();
-    entries.push(Entry::Submenu(Submenu { label: "Camera angle".into(), enabled: d.angles > 1 && !d.is_locked("angle"), visible: true, entries: angles }));
+    entries.push(Entry::Submenu(Submenu {
+        label: "Camera angle".into(),
+        enabled: d.angles > 1 && !d.is_locked("angle"),
+        visible: true,
+        entries: angles,
+    }));
 
     entries.push(Entry::Separator);
     entries.push(Entry::Item(MenuItem {
@@ -633,14 +838,30 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         checked: Some(s.obey_locks),
         ..item("Obey the disc's restrictions", Command::ToggleObeyLocks)
     }));
-    entries.push(checkable("Show forced captions when subtitles are off", s.forced_captions, Command::ToggleForcedCaptions));
-    Menu { title: "&Disc".into(), enabled: on, entries }
+    entries.push(checkable(
+        "Show forced captions when subtitles are off",
+        s.forced_captions,
+        Command::ToggleForcedCaptions,
+    ));
+    Menu {
+        title: "&Disc".into(),
+        enabled: on,
+        entries,
+    }
 }
 
 /// The whole menu bar, in order.
 pub fn menu_bar(s: &MenuState) -> Vec<Menu> {
     let t = track_menus(&s.tracks);
-    vec![file_menu(s), playback_menu(s), t.audio, t.subtitles, disc_menu(s), view_menu(s), help_menu()]
+    vec![
+        file_menu(s),
+        playback_menu(s),
+        t.audio,
+        t.subtitles,
+        disc_menu(s),
+        view_menu(s),
+        help_menu(),
+    ]
 }
 
 // ------------------------------------------------------------------ the control bar
@@ -783,37 +1004,125 @@ impl ControlBarModel {
 
     /// The icon a mute button has: muted, or at zero, is the crossed-out speaker.
     pub fn mute_icon(&self) -> crate::icons::Icon {
-        if self.muted || self.volume == 0 { crate::icons::Icon::Mute } else { crate::icons::Icon::Volume }
+        if self.muted || self.volume == 0 {
+            crate::icons::Icon::Mute
+        } else {
+            crate::icons::Icon::Volume
+        }
     }
 
     /// The buttons, left to right.
     pub fn buttons(&self) -> Vec<ControlButton> {
         use crate::icons::Icon;
-        let b = |id, name: &str, tip: &str, icon, enabled, visible, checked| ControlButton { id, name: name.into(), tooltip: tip.into(), icon, enabled, visible, checked };
+        let b = |id, name: &str, tip: &str, icon, enabled, visible, checked| ControlButton {
+            id,
+            name: name.into(),
+            tooltip: tip.into(),
+            icon,
+            enabled,
+            visible,
+            checked,
+        };
         let chapters = self.has_media && self.disc;
         vec![
-            b(ControlId::Previous, "Previous chapter", "Previous chapter (P)", Icon::Prev, chapters, true, None),
+            b(
+                ControlId::Previous,
+                "Previous chapter",
+                "Previous chapter (P)",
+                Icon::Prev,
+                chapters,
+                true,
+                None,
+            ),
             b(
                 ControlId::PlayPause,
                 if self.playing { "Pause" } else { "Play" },
                 "Play or pause (Space)",
-                if self.playing { Icon::Pause } else { Icon::Play },
+                if self.playing {
+                    Icon::Pause
+                } else {
+                    Icon::Play
+                },
                 self.has_media,
                 true,
                 None,
             ),
-            b(ControlId::Next, "Next chapter", "Next chapter (N)", Icon::Next, chapters, true, None),
-            b(ControlId::Mute, if self.muted { "Unmute" } else { "Mute" }, "Mute", self.mute_icon(), true, true, None),
-            b(ControlId::DiscMenu, "Disc menu", "Disc menu (M)", Icon::Menu, true, self.disc, None),
-            b(ControlId::TitleMenu, "Title menu", "Title menu (T)", Icon::Title, true, self.disc, None),
-            b(ControlId::Audio, "Audio track", "Audio track (A)", Icon::Audio, self.has_audio, true, None),
-            b(ControlId::Subtitles, "Subtitles", "Subtitles (S)", Icon::Subtitles, self.has_subs, true, None),
-            b(ControlId::Visualizer, "Visualizer", "Visualizer (V)", Icon::Visualizer, true, true, Some(self.visualizer_on)),
+            b(
+                ControlId::Next,
+                "Next chapter",
+                "Next chapter (N)",
+                Icon::Next,
+                chapters,
+                true,
+                None,
+            ),
+            b(
+                ControlId::Mute,
+                if self.muted { "Unmute" } else { "Mute" },
+                "Mute",
+                self.mute_icon(),
+                true,
+                true,
+                None,
+            ),
+            b(
+                ControlId::DiscMenu,
+                "Disc menu",
+                "Disc menu (M)",
+                Icon::Menu,
+                true,
+                self.disc,
+                None,
+            ),
+            b(
+                ControlId::TitleMenu,
+                "Title menu",
+                "Title menu (T)",
+                Icon::Title,
+                true,
+                self.disc,
+                None,
+            ),
+            b(
+                ControlId::Audio,
+                "Audio track",
+                "Audio track (A)",
+                Icon::Audio,
+                self.has_audio,
+                true,
+                None,
+            ),
+            b(
+                ControlId::Subtitles,
+                "Subtitles",
+                "Subtitles (S)",
+                Icon::Subtitles,
+                self.has_subs,
+                true,
+                None,
+            ),
+            b(
+                ControlId::Visualizer,
+                "Visualizer",
+                "Visualizer (V)",
+                Icon::Visualizer,
+                true,
+                true,
+                Some(self.visualizer_on),
+            ),
             b(
                 ControlId::Fullscreen,
-                if self.fullscreen { "Leave full screen" } else { "Full screen" },
+                if self.fullscreen {
+                    "Leave full screen"
+                } else {
+                    "Full screen"
+                },
                 "Full screen (F)",
-                if self.fullscreen { Icon::ExitFullscreen } else { Icon::Fullscreen },
+                if self.fullscreen {
+                    Icon::ExitFullscreen
+                } else {
+                    Icon::Fullscreen
+                },
                 true,
                 true,
                 None,
@@ -822,7 +1131,10 @@ impl ControlBarModel {
     }
 
     pub fn button(&self, id: ControlId) -> ControlButton {
-        self.buttons().into_iter().find(|b| b.id == id).expect("every control is listed")
+        self.buttons()
+            .into_iter()
+            .find(|b| b.id == id)
+            .expect("every control is listed")
     }
 }
 
@@ -837,9 +1149,11 @@ pub mod say {
     pub const FINISHED: &str = "Finished";
     pub const OPENING: &str = "Opening…";
     pub const COULDNT_OPEN: &str = "This couldn't be opened.";
-    pub const CD_BEING_COPIED_OPEN: &str = "A CD is being copied. Stop that or let it finish first.";
+    pub const CD_BEING_COPIED_OPEN: &str =
+        "A CD is being copied. Stop that or let it finish first.";
     pub const DISC_TAKEN_OUT: &str = "The disc was taken out of the drive.";
-    pub const HELPER_STOPPED: &str = "WittyMediaPlayer's disc helper stopped unexpectedly. This disc may be damaged.";
+    pub const HELPER_STOPPED: &str =
+        "WittyMediaPlayer's disc helper stopped unexpectedly. This disc may be damaged.";
     pub const VISUALIZER_FOR_MUSIC: &str = "The visualizer is for music: open an audio file first.";
 
     pub fn paused(now_paused: bool) -> &'static str {
@@ -847,7 +1161,11 @@ pub mod say {
     }
 
     pub fn playing_file(name: &str, through_vlc: bool) -> String {
-        if through_vlc { format!("Playing {name} through the VLC libraries") } else { format!("Playing {name}") }
+        if through_vlc {
+            format!("Playing {name} through the VLC libraries")
+        } else {
+            format!("Playing {name}")
+        }
     }
 
     /// "Playing title 2 of Disc name".
@@ -865,10 +1183,20 @@ pub mod say {
     }
 
     /// What a disc says as it changes: a title's, or a menu's.
-    pub fn disc_changed(presentation: &str, ttn: i32, label: &str, in_menu: bool, buttons: usize) -> Option<String> {
+    pub fn disc_changed(
+        presentation: &str,
+        ttn: i32,
+        label: &str,
+        in_menu: bool,
+        buttons: usize,
+    ) -> Option<String> {
         match presentation {
             "title" => Some(disc_title(ttn, label)),
-            "menu" => Some(if in_menu { disc_menu(buttons) } else { disc_playing(label) }),
+            "menu" => Some(if in_menu {
+                disc_menu(buttons)
+            } else {
+                disc_playing(label)
+            }),
             _ => None,
         }
     }
@@ -883,7 +1211,9 @@ pub mod say {
     }
 
     pub fn main_now_plays(label: &str) -> String {
-        format!("Play main feature now plays {label} on this disc. Disc, Forget your main feature undoes it.")
+        format!(
+            "Play main feature now plays {label} on this disc. Disc, Forget your main feature undoes it."
+        )
     }
 
     pub fn main_plays_engines_pick() -> &'static str {
@@ -895,7 +1225,13 @@ pub mod say {
     }
 
     /// What is said when a disc opens: its first note, else the viewer's choice, else the guide's pick.
-    pub fn disc_opened(notes: &[String], pick_usable: bool, pick: &DiscPick, guide: &DiscGuide, status_so_far: &str) -> String {
+    pub fn disc_opened(
+        notes: &[String],
+        pick_usable: bool,
+        pick: &DiscPick,
+        guide: &DiscGuide,
+        status_so_far: &str,
+    ) -> String {
         if let Some(n) = notes.first() {
             return n.clone();
         }
@@ -914,7 +1250,11 @@ pub mod say {
 
     /// The window's title.
     pub fn window_title(what: &str) -> String {
-        if what.is_empty() { "WittyMediaPlayer".into() } else { format!("{what} — WittyMediaPlayer") }
+        if what.is_empty() {
+            "WittyMediaPlayer".into()
+        } else {
+            format!("{what} — WittyMediaPlayer")
+        }
     }
 
     pub fn cd_title(title: &str) -> String {
@@ -977,7 +1317,12 @@ mod tests {
     #[test]
     fn chapter_buttons_are_for_discs() {
         let mut bar = ControlBarModel::new();
-        let on = |bar: &ControlBarModel| (bar.button(ControlId::Previous).enabled, bar.button(ControlId::Next).enabled);
+        let on = |bar: &ControlBarModel| {
+            (
+                bar.button(ControlId::Previous).enabled,
+                bar.button(ControlId::Next).enabled,
+            )
+        };
         assert_eq!(on(&bar), (false, false));
         // In the order the window sets them when it opens a file, then a disc.
         bar.set_has_media(true);
@@ -995,12 +1340,17 @@ mod tests {
     fn control_bar_states() {
         let mut bar = ControlBarModel::new();
         assert!(!bar.button(ControlId::PlayPause).enabled);
-        assert!(!bar.button(ControlId::DiscMenu).visible && !bar.button(ControlId::TitleMenu).visible);
+        assert!(
+            !bar.button(ControlId::DiscMenu).visible && !bar.button(ControlId::TitleMenu).visible
+        );
         assert!(!bar.button(ControlId::Audio).enabled && !bar.button(ControlId::Subtitles).enabled);
         bar.set_has_media(true);
         bar.set_playing(true);
         let p = bar.button(ControlId::PlayPause);
-        assert_eq!((p.name.as_str(), p.icon, p.enabled), ("Pause", Icon::Pause, true));
+        assert_eq!(
+            (p.name.as_str(), p.icon, p.enabled),
+            ("Pause", Icon::Pause, true)
+        );
         bar.set_playing(false);
         assert_eq!(bar.button(ControlId::PlayPause).name, "Play");
         // Mute: its name says what it will do, its icon what you hear.
@@ -1008,20 +1358,41 @@ mod tests {
         let m = bar.button(ControlId::Mute);
         assert_eq!((m.name.as_str(), m.icon), ("Mute", Icon::Volume));
         bar.set_volume(60, true);
-        assert_eq!((bar.button(ControlId::Mute).name.as_str(), bar.button(ControlId::Mute).icon), ("Unmute", Icon::Mute));
+        assert_eq!(
+            (
+                bar.button(ControlId::Mute).name.as_str(),
+                bar.button(ControlId::Mute).icon
+            ),
+            ("Unmute", Icon::Mute)
+        );
         bar.set_volume(0, false);
-        assert_eq!((bar.button(ControlId::Mute).name.as_str(), bar.button(ControlId::Mute).icon), ("Mute", Icon::Mute));
+        assert_eq!(
+            (
+                bar.button(ControlId::Mute).name.as_str(),
+                bar.button(ControlId::Mute).icon
+            ),
+            ("Mute", Icon::Mute)
+        );
         bar.set_fullscreen(true);
         let f = bar.button(ControlId::Fullscreen);
-        assert_eq!((f.name.as_str(), f.icon), ("Leave full screen", Icon::ExitFullscreen));
+        assert_eq!(
+            (f.name.as_str(), f.icon),
+            ("Leave full screen", Icon::ExitFullscreen)
+        );
         bar.set_has_tracks(true, false);
         assert!(bar.button(ControlId::Audio).enabled && !bar.button(ControlId::Subtitles).enabled);
         bar.set_visualizer(true);
         assert_eq!(bar.button(ControlId::Visualizer).checked, Some(true));
-        assert_eq!(bar.button(ControlId::PlayPause).tooltip, "Play or pause (Space)");
+        assert_eq!(
+            bar.button(ControlId::PlayPause).tooltip,
+            "Play or pause (Space)"
+        );
         assert_eq!(bar.button(ControlId::Audio).tooltip, "Audio track (A)");
         bar.set_position(65.9, 3725.0);
-        assert_eq!(bar.time_texts(), ("1:05".to_string(), "1:02:05".to_string()));
+        assert_eq!(
+            bar.time_texts(),
+            ("1:05".to_string(), "1:02:05".to_string())
+        );
         // A disc can forbid seeking; losing the media clears the chapters.
         bar.set_chapters(vec![0.0, 60.0]);
         bar.set_seekable(false);
@@ -1061,36 +1432,98 @@ mod tests {
         let mut st = TrackState {
             has_media: true,
             audio: vec![
-                Track { id: 1, language: "eng".into(), codec: "ac3".into(), channels: 2, ..Track::default() },
-                Track { id: 2, language: "fra".into(), codec: "ac3".into(), channels: 6, title: "Dub".into(), ..Track::default() },
+                Track {
+                    id: 1,
+                    language: "eng".into(),
+                    codec: "ac3".into(),
+                    channels: 2,
+                    ..Track::default()
+                },
+                Track {
+                    id: 2,
+                    language: "fra".into(),
+                    codec: "ac3".into(),
+                    channels: 6,
+                    title: "Dub".into(),
+                    ..Track::default()
+                },
             ],
-            subtitles: vec![Track { id: 3, language: "spa".into(), forced: true, ..Track::default() }, Track { id: 0, language: "en".into(), external: true, title: "m.en.srt".into(), ..Track::default() }],
+            subtitles: vec![
+                Track {
+                    id: 3,
+                    language: "spa".into(),
+                    forced: true,
+                    ..Track::default()
+                },
+                Track {
+                    id: 0,
+                    language: "en".into(),
+                    external: true,
+                    title: "m.en.srt".into(),
+                    ..Track::default()
+                },
+            ],
             current_audio: 1,
             current_subtitle: -1,
             ..TrackState::default()
         };
         let m = track_menus(&st);
-        assert_eq!(m.audio_labels, ["English (AC3, Stereo)", "French (Dub, AC3, 5.1)"]);
-        assert_eq!(m.subtitle_labels, ["Off", "Spanish (forced)", "English (m.en.srt)"]);
+        assert_eq!(
+            m.audio_labels,
+            ["English (AC3, Stereo)", "French (Dub, AC3, 5.1)"]
+        );
+        assert_eq!(
+            m.subtitle_labels,
+            ["Off", "Spanish (forced)", "English (m.en.srt)"]
+        );
         assert!(m.has_audio_choice && m.has_subtitles);
         // The current one is ticked, and only one.
-        let ticked = |menu: &Menu| menu.items().iter().filter(|i| i.checked == Some(true)).map(|i| i.label.clone()).collect::<Vec<_>>();
+        let ticked = |menu: &Menu| {
+            menu.items()
+                .iter()
+                .filter(|i| i.checked == Some(true))
+                .map(|i| i.label.clone())
+                .collect::<Vec<_>>()
+        };
         assert_eq!(ticked(&m.audio), ["English (AC3, Stereo)"]);
         assert_eq!(ticked(&m.subtitles), ["Off"]);
-        assert_eq!(cycle_subtitle(&m, &st), Cycle::Subtitle { id: 3, external: false, notice: "Subtitles: Spanish (forced)".into() });
-        assert_eq!(cycle_audio(&m, &st), Cycle::Audio { id: 2, notice: "Audio: French (Dub, AC3, 5.1)".into() });
+        assert_eq!(
+            cycle_subtitle(&m, &st),
+            Cycle::Subtitle {
+                id: 3,
+                external: false,
+                notice: "Subtitles: Spanish (forced)".into()
+            }
+        );
+        assert_eq!(
+            cycle_audio(&m, &st),
+            Cycle::Audio {
+                id: 2,
+                notice: "Audio: French (Dub, AC3, 5.1)".into()
+            }
+        );
         st.current_audio = 2;
         assert!(matches!(cycle_audio(&m, &st), Cycle::Audio { id: 1, .. })); // wraps
         // The external track with the same number as an internal one is not the same track.
         st.current_subtitle = 0;
         st.current_subtitle_external = true;
-        assert_eq!(cycle_subtitle(&track_menus(&st), &st), Cycle::Subtitle { id: -1, external: false, notice: "Subtitles off".into() });
+        assert_eq!(
+            cycle_subtitle(&track_menus(&st), &st),
+            Cycle::Subtitle {
+                id: -1,
+                external: false,
+                notice: "Subtitles off".into()
+            }
+        );
         // A disc can forbid it.
         st.disc_active = true;
         st.audio_locked = true;
         let m = track_menus(&st);
         assert!(m.audio.items().iter().all(|i| !i.enabled));
-        assert_eq!(cycle_audio(&m, &st), Cycle::Locked("The disc doesn't allow changing the audio here".into()));
+        assert_eq!(
+            cycle_audio(&m, &st),
+            Cycle::Locked("The disc doesn't allow changing the audio here".into())
+        );
     }
 
     fn disc_guide() -> DiscGuide {
@@ -1105,16 +1538,33 @@ mod tests {
     #[test]
     fn disc_menu_follows_the_disc() {
         // No disc: the menu is off, and says nothing it can't do.
-        let s = MenuState { obey_locks: true, forced_captions: true, ..MenuState::default() };
+        let s = MenuState {
+            obey_locks: true,
+            forced_captions: true,
+            ..MenuState::default()
+        };
         let m = disc_menu(&s);
         assert!(!m.enabled);
         assert!(!m.submenu("Versions").unwrap().visible && !m.submenu("Episodes").unwrap().visible);
         assert!(!m.items().iter().any(|i| i.label.starts_with("Why this")));
 
-        let titles: Vec<DiscTitle> = [(7, true), (3, false), (1, false), (6, false), (5, false), (4, false), (9, false)]
-            .iter()
-            .map(|&(n, main)| DiscTitle { n, duration: 60.0 * n as f64, chapters: 3, main })
-            .collect();
+        let titles: Vec<DiscTitle> = [
+            (7, true),
+            (3, false),
+            (1, false),
+            (6, false),
+            (5, false),
+            (4, false),
+            (9, false),
+        ]
+        .iter()
+        .map(|&(n, main)| DiscTitle {
+            n,
+            duration: 60.0 * n as f64,
+            chapters: 3,
+            main,
+        })
+        .collect();
         let disc = DiscState {
             guide: disc_guide(),
             titles,
@@ -1126,21 +1576,62 @@ mod tests {
             ttn: 6,
             ..DiscState::default()
         };
-        let s = MenuState { disc: Some(disc.clone()), obey_locks: true, forced_captions: false, ..MenuState::default() };
+        let s = MenuState {
+            disc: Some(disc.clone()),
+            obey_locks: true,
+            forced_captions: false,
+            ..MenuState::default()
+        };
         let m = disc_menu(&s);
         assert!(m.enabled);
         let all = labels(&m);
-        assert!(all.contains(&"Play main feature (titles 7, 3, 2:00:00)".to_string()), "{all:?}");
+        assert!(
+            all.contains(&"Play main feature (titles 7, 3, 2:00:00)".to_string()),
+            "{all:?}"
+        );
         assert!(all.contains(&"Why this title…".to_string()));
         assert!(all.contains(&"Play title 6 as the main feature from now on".to_string()));
         assert!(!all.contains(&"Forget your main feature for this disc".to_string()));
-        let main = m.items().into_iter().find(|i| i.command == Command::PlayMainFeature).unwrap();
+        let main = m
+            .items()
+            .into_iter()
+            .find(|i| i.command == Command::PlayMainFeature)
+            .unwrap();
         assert_eq!(main.tooltip.as_deref(), Some("because"));
         // Titles: the guide's own are listed, a decoy goes under "More titles".
         let t = m.submenu("Titles").unwrap();
-        let tl: Vec<String> = t.entries.iter().filter_map(|e| if let Entry::Item(i) = e { Some(i.label.clone()) } else { None }).collect();
-        assert_eq!(tl, ["Title 7, 7:00 (main feature)", "Title 3, 3:00 (part 2 of the main feature)", "Title 1, 1:00", "Title 6, 6:00 (trailer)", "Title 5, 5:00"]);
-        let more = t.entries.iter().find_map(|e| if let Entry::Submenu(s) = e { Some(s) } else { None }).unwrap();
+        let tl: Vec<String> = t
+            .entries
+            .iter()
+            .filter_map(|e| {
+                if let Entry::Item(i) = e {
+                    Some(i.label.clone())
+                } else {
+                    None
+                }
+            })
+            .collect();
+        assert_eq!(
+            tl,
+            [
+                "Title 7, 7:00 (main feature)",
+                "Title 3, 3:00 (part 2 of the main feature)",
+                "Title 1, 1:00",
+                "Title 6, 6:00 (trailer)",
+                "Title 5, 5:00"
+            ]
+        );
+        let more = t
+            .entries
+            .iter()
+            .find_map(|e| {
+                if let Entry::Submenu(s) = e {
+                    Some(s)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
         assert_eq!(more.label, "More titles");
         assert_eq!(more.entries.len(), 2);
         // Versions and episodes show because the disc has some.
@@ -1149,54 +1640,130 @@ mod tests {
         assert_eq!(labels_of(&v.entries), ["Shorter cut, 1:00:00"]);
         let e = m.submenu("Episodes").unwrap();
         assert!(e.visible);
-        assert_eq!(labels_of(&e.entries), ["Play all, 2:14:06", "-", "Episode 1, 21:36"]);
+        assert_eq!(
+            labels_of(&e.entries),
+            ["Play all, 2:14:06", "-", "Episode 1, 21:36"]
+        );
         let ch = m.submenu("Chapters").unwrap();
         assert!(ch.enabled);
-        assert_eq!(labels_of(&ch.entries), ["Chapter 1, 0:00", "Chapter 2, 1:01"]);
+        assert_eq!(
+            labels_of(&ch.entries),
+            ["Chapter 1, 0:00", "Chapter 2, 1:01"]
+        );
         let an = m.submenu("Camera angle").unwrap();
         assert!(an.enabled);
-        assert_eq!(an.entries[1], Entry::Item(MenuItem { checked: Some(true), ..item("Angle 2", Command::SwitchAngle(2)) }));
+        assert_eq!(
+            an.entries[1],
+            Entry::Item(MenuItem {
+                checked: Some(true),
+                ..item("Angle 2", Command::SwitchAngle(2))
+            })
+        );
         // Locks switch menus off.
         let mut locked = disc.clone();
         locked.locked = vec!["chapter".into(), "angle".into()];
-        let m2 = disc_menu(&MenuState { disc: Some(locked), ..MenuState::default() });
-        assert!(!m2.submenu("Chapters").unwrap().enabled && !m2.submenu("Camera angle").unwrap().enabled);
+        let m2 = disc_menu(&MenuState {
+            disc: Some(locked),
+            ..MenuState::default()
+        });
+        assert!(
+            !m2.submenu("Chapters").unwrap().enabled
+                && !m2.submenu("Camera angle").unwrap().enabled
+        );
         // The viewer's own film: named, and can be forgotten.
         let mut picked = disc;
         picked.pick = DiscPick::new("cut:1", 1, "Shorter & cut");
         picked.pick_usable = true;
         picked.ttn = 1;
-        let m3 = disc_menu(&MenuState { disc: Some(picked), ..MenuState::default() });
+        let m3 = disc_menu(&MenuState {
+            disc: Some(picked),
+            ..MenuState::default()
+        });
         let l3 = labels(&m3);
-        assert!(l3.contains(&"Play main feature (your choice: Shorter & cut)".to_string()), "{l3:?}");
+        assert!(
+            l3.contains(&"Play main feature (your choice: Shorter & cut)".to_string()),
+            "{l3:?}"
+        );
         assert!(l3.contains(&"Forget your main feature for this disc".to_string()));
-        assert!(!l3.iter().any(|l| l.contains("as the main feature from now on")));
+        assert!(
+            !l3.iter()
+                .any(|l| l.contains("as the main feature from now on"))
+        );
         // Checkable settings reflect the player's.
-        let ob = m.items().into_iter().find(|i| i.command == Command::ToggleObeyLocks).unwrap();
-        let fc = m.items().into_iter().find(|i| i.command == Command::ToggleForcedCaptions).unwrap();
+        let ob = m
+            .items()
+            .into_iter()
+            .find(|i| i.command == Command::ToggleObeyLocks)
+            .unwrap();
+        let fc = m
+            .items()
+            .into_iter()
+            .find(|i| i.command == Command::ToggleForcedCaptions)
+            .unwrap();
         assert_eq!((ob.checked, fc.checked), (Some(true), Some(false)));
     }
 
     fn labels_of(es: &[Entry]) -> Vec<String> {
-        labels(&Menu { title: String::new(), enabled: true, entries: es.to_vec() })
+        labels(&Menu {
+            title: String::new(),
+            enabled: true,
+            entries: es.to_vec(),
+        })
     }
 
     #[test]
     fn many_titles_are_cut_with_a_count() {
-        let titles: Vec<DiscTitle> = (10..10 + 150).map(|n| DiscTitle { n, duration: 10.0, chapters: 1, main: false }).collect();
-        let disc = DiscState { guide: disc_guide(), titles, ..DiscState::default() };
-        let m = disc_menu(&MenuState { disc: Some(disc), ..MenuState::default() });
+        let titles: Vec<DiscTitle> = (10..10 + 150)
+            .map(|n| DiscTitle {
+                n,
+                duration: 10.0,
+                chapters: 1,
+                main: false,
+            })
+            .collect();
+        let disc = DiscState {
+            guide: disc_guide(),
+            titles,
+            ..DiscState::default()
+        };
+        let m = disc_menu(&MenuState {
+            disc: Some(disc),
+            ..MenuState::default()
+        });
         let t = m.submenu("Titles").unwrap();
-        let more = t.entries.iter().find_map(|e| if let Entry::Submenu(s) = e { Some(s) } else { None }).unwrap();
+        let more = t
+            .entries
+            .iter()
+            .find_map(|e| {
+                if let Entry::Submenu(s) = e {
+                    Some(s)
+                } else {
+                    None
+                }
+            })
+            .unwrap();
         assert_eq!(more.entries.len(), MAX_CHOICES + 1);
-        assert_eq!(more.entries.last(), Some(&Entry::Note("and 50 more, which the disc's own menu can reach".into())));
+        assert_eq!(
+            more.entries.last(),
+            Some(&Entry::Note(
+                "and 50 more, which the disc's own menu can reach".into()
+            ))
+        );
     }
 
     #[test]
     fn bluray_words() {
-        let g = DiscGuide::from_json(&json!({"kind":"bluray","feature":{"id":"feature","label":"Playlist 00100","title":100,"durationSec":60},
-            "versions":[{"id":"e","label":"Cut","title":101}]}));
-        let m = disc_menu(&MenuState { disc: Some(DiscState { guide: g, ..DiscState::default() }), ..MenuState::default() });
+        let g = DiscGuide::from_json(
+            &json!({"kind":"bluray","feature":{"id":"feature","label":"Playlist 00100","title":100,"durationSec":60},
+            "versions":[{"id":"e","label":"Cut","title":101}]}),
+        );
+        let m = disc_menu(&MenuState {
+            disc: Some(DiscState {
+                guide: g,
+                ..DiscState::default()
+            }),
+            ..MenuState::default()
+        });
         assert!(labels(&m).contains(&"Why this playlist…".to_string()));
         assert!(m.submenu("Editions").is_some() && m.submenu("Versions").is_none());
     }
@@ -1206,62 +1773,161 @@ mod tests {
         let s = MenuState {
             recent: vec!["/films/a.mkv".into(), "C:\\x\\b.mp4".into()],
             drives: vec![
-                Drive { path: "D:".into(), name: "D:".into(), label: "MY_DISC".into(), media: true, audio: false },
-                Drive { path: "E:".into(), name: "E:".into(), media: false, ..Drive::default() },
-                Drive { path: "F:".into(), name: "F:".into(), media: true, audio: true, ..Drive::default() },
+                Drive {
+                    path: "D:".into(),
+                    name: "D:".into(),
+                    label: "MY_DISC".into(),
+                    media: true,
+                    audio: false,
+                },
+                Drive {
+                    path: "E:".into(),
+                    name: "E:".into(),
+                    media: false,
+                    ..Drive::default()
+                },
+                Drive {
+                    path: "F:".into(),
+                    name: "F:".into(),
+                    media: true,
+                    audio: true,
+                    ..Drive::default()
+                },
             ],
             ..MenuState::default()
         };
         let f = file_menu(&s);
         assert_eq!(f.plain_title(), "File");
         let file_items = f.items();
-        let open = file_items.iter().find(|i| i.command == Command::OpenFile).unwrap();
+        let open = file_items
+            .iter()
+            .find(|i| i.command == Command::OpenFile)
+            .unwrap();
         assert_eq!(open.shortcut.as_deref(), Some("Ctrl+O"));
-        assert_eq!(file_items.iter().find(|i| i.command == Command::OpenFolder).unwrap().shortcut.as_deref(), Some("Ctrl+Shift+O"));
-        assert_eq!(file_items.iter().find(|i| i.command == Command::Quit).unwrap().shortcut.as_deref(), Some("Ctrl+Q"));
+        assert_eq!(
+            file_items
+                .iter()
+                .find(|i| i.command == Command::OpenFolder)
+                .unwrap()
+                .shortcut
+                .as_deref(),
+            Some("Ctrl+Shift+O")
+        );
+        assert_eq!(
+            file_items
+                .iter()
+                .find(|i| i.command == Command::Quit)
+                .unwrap()
+                .shortcut
+                .as_deref(),
+            Some("Ctrl+Q")
+        );
         let drives = f.submenu("Play from &drive").unwrap();
-        assert_eq!(labels_of(&drives.entries), ["D: (MY_DISC)", "E: (no disc)", "F: (audio CD)"]);
+        assert_eq!(
+            labels_of(&drives.entries),
+            ["D: (MY_DISC)", "E: (no disc)", "F: (audio CD)"]
+        );
         assert!(!matches!(&drives.entries[1], Entry::Item(i) if i.enabled));
         let recent = f.submenu("&Recent").unwrap();
-        assert_eq!(labels_of(&recent.entries), ["a.mkv", "b.mp4", "-", "Clear this list"]);
+        assert_eq!(
+            labels_of(&recent.entries),
+            ["a.mkv", "b.mp4", "-", "Clear this list"]
+        );
         let none = file_menu(&MenuState::default());
-        assert_eq!(labels_of(&none.submenu("&Recent").unwrap().entries), ["Nothing yet"]);
-        assert_eq!(labels_of(&none.submenu("Play from &drive").unwrap().entries), ["No disc drive found"]);
+        assert_eq!(
+            labels_of(&none.submenu("&Recent").unwrap().entries),
+            ["Nothing yet"]
+        );
+        assert_eq!(
+            labels_of(&none.submenu("Play from &drive").unwrap().entries),
+            ["No disc drive found"]
+        );
         // Chapters in Playback are a disc's.
         let p = playback_menu(&MenuState::default());
-        let chap = p.items().into_iter().filter(|i| matches!(i.command, Command::PreviousChapter | Command::NextChapter)).collect::<Vec<_>>();
+        let chap = p
+            .items()
+            .into_iter()
+            .filter(|i| matches!(i.command, Command::PreviousChapter | Command::NextChapter))
+            .collect::<Vec<_>>();
         assert!(chap.iter().all(|i| !i.enabled));
-        let p = playback_menu(&MenuState { disc: Some(DiscState::default()), ..MenuState::default() });
+        let p = playback_menu(&MenuState {
+            disc: Some(DiscState::default()),
+            ..MenuState::default()
+        });
         assert!(p.items().iter().all(|i| i.enabled));
         assert_eq!(p.items()[0].shortcut.as_deref(), Some("Space"));
-        let v = view_menu(&MenuState { visualizer_showing: true, ..MenuState::default() });
+        let v = view_menu(&MenuState {
+            visualizer_showing: true,
+            ..MenuState::default()
+        });
         assert_eq!(v.items()[1].checked, Some(true));
         assert_eq!(help_menu().items().len(), 2);
         let bar = menu_bar(&s);
-        assert_eq!(bar.iter().map(Menu::plain_title).collect::<Vec<_>>(), ["File", "Playback", "Audio", "Subtitles", "Disc", "View", "Help"]);
+        assert_eq!(
+            bar.iter().map(Menu::plain_title).collect::<Vec<_>>(),
+            [
+                "File",
+                "Playback",
+                "Audio",
+                "Subtitles",
+                "Disc",
+                "View",
+                "Help"
+            ]
+        );
     }
 
     #[test]
     fn what_is_said() {
         assert_eq!(say::disc_title(2, "My Disc"), "Playing title 2 of My Disc");
-        assert_eq!(say::disc_menu(5), "Disc menu, 5 options. Use the arrow keys and Enter.");
-        assert_eq!(say::disc_changed("menu", 1, "X", false, 0), Some("Playing X".into()));
+        assert_eq!(
+            say::disc_menu(5),
+            "Disc menu, 5 options. Use the arrow keys and Enter."
+        );
+        assert_eq!(
+            say::disc_changed("menu", 1, "X", false, 0),
+            Some("Playing X".into())
+        );
         assert_eq!(say::disc_changed("still", 1, "X", false, 0), None);
         assert_eq!(say::paused(true), "Paused");
         assert_eq!(say::paused(false), "Playing");
         assert_eq!(say::FINISHED, "Finished");
         assert_eq!(say::menu_option(2, 6), "Menu option 2 of 6");
-        assert_eq!(say::not_sure_which("playlist"), "Not sure which playlist is the film. See Disc, Why this playlist");
+        assert_eq!(
+            say::not_sure_which("playlist"),
+            "Not sure which playlist is the film. See Disc, Why this playlist"
+        );
         assert_eq!(say::window_title(""), "WittyMediaPlayer");
         assert_eq!(say::cd_title(""), "Audio CD — WittyMediaPlayer");
-        assert_eq!(say::playing_file("a.mkv", true), "Playing a.mkv through the VLC libraries");
+        assert_eq!(
+            say::playing_file("a.mkv", true),
+            "Playing a.mkv through the VLC libraries"
+        );
         let g = disc_guide();
-        assert_eq!(say::disc_opened(&[], false, &DiscPick::default(), &g, ""), "The main feature is titles 7, 3, 2:00:00. The disc engine is sure of it.");
-        assert!(say::disc_opened(&[], false, &DiscPick::default(), &g, "Hi.").starts_with("Hi. The main feature"));
-        assert_eq!(say::disc_opened(&["Note".into()], true, &DiscPick::default(), &g, ""), "Note");
-        assert_eq!(say::title_as_feature_label(&g, 6), ("title:6".to_string(), "Title 6".to_string()));
-        assert_eq!(say::title_as_feature_label(&g, 9), (String::new(), "Title 9".to_string()));
-        assert_eq!(say::title_as_feature_label(&DiscGuide::default(), 4).1, "Title 4");
+        assert_eq!(
+            say::disc_opened(&[], false, &DiscPick::default(), &g, ""),
+            "The main feature is titles 7, 3, 2:00:00. The disc engine is sure of it."
+        );
+        assert!(
+            say::disc_opened(&[], false, &DiscPick::default(), &g, "Hi.")
+                .starts_with("Hi. The main feature")
+        );
+        assert_eq!(
+            say::disc_opened(&["Note".into()], true, &DiscPick::default(), &g, ""),
+            "Note"
+        );
+        assert_eq!(
+            say::title_as_feature_label(&g, 6),
+            ("title:6".to_string(), "Title 6".to_string())
+        );
+        assert_eq!(
+            say::title_as_feature_label(&g, 9),
+            (String::new(), "Title 9".to_string())
+        );
+        assert_eq!(
+            say::title_as_feature_label(&DiscGuide::default(), 4).1,
+            "Title 4"
+        );
         assert!(SHORTCUTS_TEXT.contains("Space or K: play or pause"));
         assert!(about_text("0.10.0")[0].ends_with("0.10.0"));
     }

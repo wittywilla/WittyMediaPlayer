@@ -11,7 +11,10 @@ use witty_paint::Video;
 use witty_shell::Waker;
 use wmp_core::menus::{ControlBarModel, Track, TrackState};
 use wmp_media::vlc::{self, Segment, VlcInput, VlcOptions, VlcPlayback};
-use wmp_media::{Music, TimeSegment, Timeline, AudioOutput, Event, MediaSource, OpenOptions, Player, SubtitleCue, TrackInfo, VideoFrame};
+use wmp_media::{
+    AudioOutput, Event, MediaSource, Music, OpenOptions, Player, SubtitleCue, TimeSegment,
+    Timeline, TrackInfo, VideoFrame,
+};
 
 /// What the player's threads leave for the window.
 #[derive(Default)]
@@ -165,7 +168,9 @@ impl Playback {
         self.paused = false;
         self.has_media = true;
         self.path = Some(path.to_string());
-        self.name = Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+        self.name = Path::new(path)
+            .file_name()
+            .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
         self.through_vlc = use_vlc && self.vlc.is_some();
         match (&self.vlc, self.through_vlc) {
             (Some(vlc), true) => vlc.open(VlcInput::File(path.into()), None)?,
@@ -187,7 +192,13 @@ impl Playback {
         self.path = None;
         self.name = name.to_string();
         self.through_vlc = false;
-        self.ff.open_with(MediaSource::Cd(opener), OpenOptions { start_sec, ..OpenOptions::default() });
+        self.ff.open_with(
+            MediaSource::Cd(opener),
+            OpenOptions {
+                start_sec,
+                ..OpenOptions::default()
+            },
+        );
         self.apply_volume();
         self.bar.set_has_media(true);
         self.bar.set_disc_mode(false);
@@ -196,7 +207,15 @@ impl Playback {
 
     /// Plays bytes the engine laid out (a disc's extents), starting `start_sec` in. Through VLC when `vlc` says how
     /// and VLC is loaded (the viewer's choice, as for a file), else the built-in player.
-    pub fn open_stream(&mut self, mut io: Box<dyn wmp_media::ByteSource>, name: &str, label: &str, start_sec: f64, disc: DiscStream, use_vlc: bool) {
+    pub fn open_stream(
+        &mut self,
+        mut io: Box<dyn wmp_media::ByteSource>,
+        name: &str,
+        label: &str,
+        start_sec: f64,
+        disc: DiscStream,
+        use_vlc: bool,
+    ) {
         self.ff.stop();
         if let Some(vlc) = &self.vlc {
             vlc.stop();
@@ -215,7 +234,15 @@ impl Playback {
         let through = match (&self.vlc, use_vlc) {
             (Some(player), true) if size > 0 => {
                 let start = (disc.start_offset as f64 / size as f64).clamp(0.0, 1.0) as f32;
-                match player.open_at(VlcInput::Stream { io, size, container: Some(disc.container.clone()) }, None, start) {
+                match player.open_at(
+                    VlcInput::Stream {
+                        io,
+                        size,
+                        container: Some(disc.container.clone()),
+                    },
+                    None,
+                    start,
+                ) {
                     Ok(()) => {
                         self.segments = disc.segments;
                         true
@@ -227,9 +254,29 @@ impl Playback {
                 }
             }
             (_, _) => {
-                let timeline = Timeline::new(disc.segments.iter().map(|g| TimeSegment { start_sec: g.start_sec, duration_sec: g.duration_sec, base_pts: g.base_pts }).collect());
-                let opts = OpenOptions { start_sec, timeline, sub_palette: disc.palette, ..OpenOptions::default() };
-                self.ff.open_with(MediaSource::Stream { io, name: name.to_string() }, opts);
+                let timeline = Timeline::new(
+                    disc.segments
+                        .iter()
+                        .map(|g| TimeSegment {
+                            start_sec: g.start_sec,
+                            duration_sec: g.duration_sec,
+                            base_pts: g.base_pts,
+                        })
+                        .collect(),
+                );
+                let opts = OpenOptions {
+                    start_sec,
+                    timeline,
+                    sub_palette: disc.palette,
+                    ..OpenOptions::default()
+                };
+                self.ff.open_with(
+                    MediaSource::Stream {
+                        io,
+                        name: name.to_string(),
+                    },
+                    opts,
+                );
                 false
             }
         };
@@ -246,7 +293,9 @@ impl Playback {
         self.ended = true;
         self.bar.set_playing(false);
         if let Ok(mut events) = self.inbox.events.lock() {
-            events.push(Event::Failed("VLC's libraries couldn't play this part of the disc.".into()));
+            events.push(Event::Failed(
+                "VLC's libraries couldn't play this part of the disc.".into(),
+            ));
         }
         self.waker.wake();
     }
@@ -279,12 +328,25 @@ impl Playback {
 
     /// Plays a second, hidden stream mixed into the output: a still's or slideshow's music. The same `token` is the
     /// same stream, which goes on playing.
-    pub fn play_music(&mut self, io: Box<dyn wmp_media::ByteSource>, name: &str, token: &str, looping: bool) {
+    pub fn play_music(
+        &mut self,
+        io: Box<dyn wmp_media::ByteSource>,
+        name: &str,
+        token: &str,
+        looping: bool,
+    ) {
         if self.music.as_ref().is_some_and(|(_, t)| t == token) {
             return;
         }
         self.stop_music();
-        let music = Music::play(self.audio.clone(), MediaSource::Stream { io, name: name.to_string() }, looping);
+        let music = Music::play(
+            self.audio.clone(),
+            MediaSource::Stream {
+                io,
+                name: name.to_string(),
+            },
+            looping,
+        );
         self.music = Some((music, token.to_string()));
     }
 
@@ -354,7 +416,9 @@ impl Playback {
 
     pub fn seek(&self, sec: f64) {
         match (&self.vlc, self.through_vlc) {
-            (Some(vlc), true) if !self.segments.is_empty() => vlc.seek_fraction(vlc::fraction_at(&self.segments, sec) as f32),
+            (Some(vlc), true) if !self.segments.is_empty() => {
+                vlc.seek_fraction(vlc::fraction_at(&self.segments, sec) as f32)
+            }
             (Some(vlc), true) => vlc.seek(sec),
             _ => self.ff.seek(sec),
         }
@@ -382,7 +446,10 @@ impl Playback {
 
     pub fn duration(&self) -> f64 {
         match (&self.vlc, self.through_vlc) {
-            (Some(_), true) if !self.segments.is_empty() => self.segments.last().map_or(0.0, |g| g.start_sec + g.duration_sec),
+            (Some(_), true) if !self.segments.is_empty() => self
+                .segments
+                .last()
+                .map_or(0.0, |g| g.start_sec + g.duration_sec),
             (Some(vlc), true) => vlc.duration(),
             _ => self.ff.duration(),
         }
@@ -396,11 +463,19 @@ impl Playback {
     }
 
     pub fn title(&self) -> String {
-        if self.through_vlc { String::new() } else { self.ff.title() }
+        if self.through_vlc {
+            String::new()
+        } else {
+            self.ff.title()
+        }
     }
 
     fn apply_volume(&self) {
-        let v = if self.muted { 0.0 } else { f64::from(self.volume) / 100.0 };
+        let v = if self.muted {
+            0.0
+        } else {
+            f64::from(self.volume) / 100.0
+        };
         // The music is on the output whichever player has the picture.
         self.audio.set_volume(v);
         match (&self.vlc, self.through_vlc) {
@@ -450,7 +525,10 @@ impl Playback {
     pub fn current_subtitle(&self) -> (i32, bool) {
         match (&self.vlc, self.through_vlc) {
             (Some(vlc), true) => (vlc.current_subtitle_track(), false),
-            _ => (self.ff.current_subtitle_track(), self.ff.current_subtitle_external()),
+            _ => (
+                self.ff.current_subtitle_track(),
+                self.ff.current_subtitle_external(),
+            ),
         }
     }
 
@@ -486,7 +564,11 @@ impl Playback {
 
     /// Subtitles to draw now: the cues of a file's own or sidecar track (VLC draws its own).
     pub fn cues(&self, forced_only: bool) -> Vec<SubtitleCue> {
-        if self.through_vlc { Vec::new() } else { self.ff.active_cues(forced_only) }
+        if self.through_vlc {
+            Vec::new()
+        } else {
+            self.ff.active_cues(forced_only)
+        }
     }
 
     // ---- what the window reads
@@ -494,7 +576,12 @@ impl Playback {
     /// Takes what came since last time, and makes the control bar say what the player says.
     pub fn hear(&mut self) -> Heard {
         let frame = self.inbox.frame.swap(false, Ordering::AcqRel);
-        let events = self.inbox.events.lock().map(|mut e| std::mem::take(&mut *e)).unwrap_or_default();
+        let events = self
+            .inbox
+            .events
+            .lock()
+            .map(|mut e| std::mem::take(&mut *e))
+            .unwrap_or_default();
         if frame {
             self.frame = match (&self.vlc, self.through_vlc) {
                 (Some(vlc), true) => vlc.latest_frame(),
@@ -514,19 +601,30 @@ impl Playback {
     pub fn sync_bar(&mut self) {
         let tracks = self.track_state();
         let menus = wmp_core::menus::track_menus(&tracks);
-        self.bar.set_has_tracks(menus.has_audio_choice, menus.has_subtitles);
+        self.bar
+            .set_has_tracks(menus.has_audio_choice, menus.has_subtitles);
         self.bar.set_position(self.position(), self.duration());
         self.bar.set_volume(self.volume, self.muted);
     }
 
     /// The film's newest picture, for the scene.
     pub fn video(&self) -> Option<Video<'_>> {
-        self.frame.as_ref().map(|f| Video { width: f.width, height: f.height, pixels: &f.pixels, serial: f.serial })
+        self.frame.as_ref().map(|f| Video {
+            width: f.width,
+            height: f.height,
+            pixels: &f.pixels,
+            serial: f.serial,
+        })
     }
 
     /// The picture's shape, width over height.
     pub fn aspect(&self) -> Option<f64> {
-        self.display_aspect.or_else(|| self.frame.as_ref().filter(|f| f.height > 0).map(|f| f64::from(f.width) / f64::from(f.height)))
+        self.display_aspect.or_else(|| {
+            self.frame
+                .as_ref()
+                .filter(|f| f.height > 0)
+                .map(|f| f64::from(f.width) / f64::from(f.height))
+        })
     }
 
     /// Whether the media is playing right now (what the position tick is for).
@@ -549,11 +647,33 @@ mod tests {
     use wmp_media::NullSink;
 
     fn bars() -> ExtentReader {
-        let path = std::path::PathBuf::from(concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/bars.ts"));
+        let path = std::path::PathBuf::from(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/tests/fixtures/bars.ts"
+        ));
         let len = std::fs::metadata(&path).unwrap().len();
         let half = len / 2 / 188 * 188;
         // Two extents, then a stretch past the file's end that won't read.
-        ExtentReader::new(vec![path], vec![Extent { file: 0, offset: 0, length: half }, Extent { file: 0, offset: half, length: len - half }, Extent { file: 0, offset: len + 50_000, length: 40_000 }])
+        ExtentReader::new(
+            vec![path],
+            vec![
+                Extent {
+                    file: 0,
+                    offset: 0,
+                    length: half,
+                },
+                Extent {
+                    file: 0,
+                    offset: half,
+                    length: len - half,
+                },
+                Extent {
+                    file: 0,
+                    offset: len + 50_000,
+                    length: 40_000,
+                },
+            ],
+        )
     }
 
     // A disc's stream plays through VLC (muted) when VLC is there: the time follows the title's segments, and the
@@ -566,15 +686,39 @@ mod tests {
             return;
         }
         let reader = bars();
-        let (size, bad) = (wmp_core::extent_reader::ByteSource::size(&reader), reader.bad_handle());
-        let segments = vec![Segment { bytes: size as i64, start_sec: 100.0, duration_sec: 3.0, base_pts: -1 }];
-        pb.open_stream(Box::new(reader), "title.m2ts", "Disc", 100.0, DiscStream { container: "mpegts".into(), start_offset: 0, segments, palette: Vec::new() }, true);
+        let (size, bad) = (
+            wmp_core::extent_reader::ByteSource::size(&reader),
+            reader.bad_handle(),
+        );
+        let segments = vec![Segment {
+            bytes: size as i64,
+            start_sec: 100.0,
+            duration_sec: 3.0,
+            base_pts: -1,
+        }];
+        pb.open_stream(
+            Box::new(reader),
+            "title.m2ts",
+            "Disc",
+            100.0,
+            DiscStream {
+                container: "mpegts".into(),
+                start_offset: 0,
+                segments,
+                palette: Vec::new(),
+            },
+            true,
+        );
         assert!(pb.through_vlc, "VLC plays it");
         let end = Instant::now() + Duration::from_secs(15);
         while Instant::now() < end && !(pb.position() >= 100.0 && bad.load(Ordering::Relaxed) > 0) {
             std::thread::sleep(Duration::from_millis(20));
         }
-        assert!(pb.position() >= 100.0, "the time is on the title's timeline: {}", pb.position());
+        assert!(
+            pb.position() >= 100.0,
+            "the time is on the title's timeline: {}",
+            pb.position()
+        );
         assert!(bad.load(Ordering::Relaxed) > 0, "bad blocks are counted");
         assert_eq!(pb.duration(), 103.0);
         pb.stop();
@@ -584,7 +728,17 @@ mod tests {
     #[test]
     fn disc_stream_without_vlc_plays_built_in() {
         let mut pb = Playback::new(NullSink::new(), Waker::new(|| {}), 0, true);
-        pb.open_stream(Box::new(bars()), "title.m2ts", "Disc", 0.0, DiscStream { container: "mpegts".into(), ..DiscStream::default() }, false);
+        pb.open_stream(
+            Box::new(bars()),
+            "title.m2ts",
+            "Disc",
+            0.0,
+            DiscStream {
+                container: "mpegts".into(),
+                ..DiscStream::default()
+            },
+            false,
+        );
         assert!(!pb.through_vlc);
         pb.stop();
     }

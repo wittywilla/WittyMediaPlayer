@@ -77,7 +77,9 @@ END
     // A release is built on Windows, where the resource compiler is there, and it must not go out
     // without its manifest. A check from another system may lack the compiler, and carries on.
     if cfg!(windows) || env::var_os("WMP_REQUIRE_MANIFEST").is_some() {
-        result.manifest_required().expect("the manifest must be embedded");
+        result
+            .manifest_required()
+            .expect("the manifest must be embedded");
     } else {
         let _ = result.manifest_optional();
     }

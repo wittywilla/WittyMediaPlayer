@@ -11,14 +11,17 @@ use crate::paths::dir_of;
 use crate::plan::Env;
 use crate::windows::read_package_list;
 
-#[cfg(windows)]
-pub use crate::system_windows::{RealSystem, current_user_sid, is_admin, new_system, wait_for_process};
-#[cfg(windows)]
-pub use crate::worker_windows::{remove_self_later, start_worker};
 #[cfg(not(windows))]
 pub use crate::system_other::{
-    RealSystem, current_user_sid, is_admin, new_system, remove_self_later, start_worker, wait_for_process,
+    RealSystem, current_user_sid, is_admin, new_system, remove_self_later, start_worker,
+    wait_for_process,
 };
+#[cfg(windows)]
+pub use crate::system_windows::{
+    RealSystem, current_user_sid, is_admin, new_system, wait_for_process,
+};
+#[cfg(windows)]
+pub use crate::worker_windows::{remove_self_later, start_worker};
 
 /// This machine, as the running program sees it. `user_sid` is the account that asked, for a
 /// worker raised to an administrator: "HKCU" then still means that person, not the administrator.

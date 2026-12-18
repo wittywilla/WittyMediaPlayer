@@ -58,7 +58,11 @@ impl Rgba {
 
 fn channel(v: u8) -> f64 {
     let v = v as f64 / 255.0;
-    if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+    if v <= 0.03928 {
+        v / 12.92
+    } else {
+        ((v + 0.055) / 1.055).powf(2.4)
+    }
 }
 
 /// How two colours read against each other: 1 to 21.
@@ -91,7 +95,12 @@ pub fn css_color(text: &str) -> Option<Rgba> {
             6 => Some(Rgba::hex(u32::from_str_radix(&full, 16).ok()?)),
             8 => {
                 let n = u32::from_str_radix(&full, 16).ok()?;
-                Some(Rgba::new((n >> 24) as u8, (n >> 16) as u8, (n >> 8) as u8, n as u8))
+                Some(Rgba::new(
+                    (n >> 24) as u8,
+                    (n >> 16) as u8,
+                    (n >> 8) as u8,
+                    n as u8,
+                ))
             }
             _ => None,
         };
@@ -139,9 +148,18 @@ mod tests {
     fn css_colours_read() {
         assert_eq!(css_color("#fff"), Some(Rgba::WHITE));
         assert_eq!(css_color("#1a0f1e"), Some(Rgba::hex(0x1a0f1e)));
-        assert_eq!(css_color("#e8eaf01a"), Some(Rgba::new(0xe8, 0xea, 0xf0, 0x1a)));
-        assert_eq!(css_color("rgba(255,255,255,.35)"), Some(Rgba::new(255, 255, 255, 89)));
-        assert_eq!(css_color("rgb(10 20 30 / 50%)"), Some(Rgba::new(10, 20, 30, 128)));
+        assert_eq!(
+            css_color("#e8eaf01a"),
+            Some(Rgba::new(0xe8, 0xea, 0xf0, 0x1a))
+        );
+        assert_eq!(
+            css_color("rgba(255,255,255,.35)"),
+            Some(Rgba::new(255, 255, 255, 89))
+        );
+        assert_eq!(
+            css_color("rgb(10 20 30 / 50%)"),
+            Some(Rgba::new(10, 20, 30, 128))
+        );
         assert_eq!(css_color("hotpink"), None);
         assert_eq!(css_color("#12345"), None);
         assert_eq!(css_color("#12345z"), None);

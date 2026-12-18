@@ -44,7 +44,9 @@ pub struct FnSource<R: Fn(&mut [i16], usize) + Send + Sync, E: Fn(bool) + Send +
     pub rate: u32,
 }
 
-impl<R: Fn(&mut [i16], usize) + Send + Sync, E: Fn(bool) + Send + Sync> SampleSource for FnSource<R, E> {
+impl<R: Fn(&mut [i16], usize) + Send + Sync, E: Fn(bool) + Send + Sync> SampleSource
+    for FnSource<R, E>
+{
     fn set_enabled(&self, on: bool) {
         (self.enable)(on);
     }
@@ -80,7 +82,10 @@ pub struct TapReader {
 
 impl Default for TapReader {
     fn default() -> Self {
-        TapReader { last_head: 0, last_moved: Instant::now() }
+        TapReader {
+            last_head: 0,
+            last_moved: Instant::now(),
+        }
     }
 }
 
@@ -196,7 +201,8 @@ impl SampleTap {
         }
         let from = head - want;
         for i in 0..FFT_SIZE {
-            let (l, r) = unpack(self.ring[((from + i as u64) % CAPACITY as u64) as usize].load(Relaxed));
+            let (l, r) =
+                unpack(self.ring[((from + i as u64) % CAPACITY as u64) as usize].load(Relaxed));
             left[i] = l as f32 / 32768.0;
             right[i] = r as f32 / 32768.0;
         }
@@ -219,7 +225,9 @@ mod tests {
     use super::*;
 
     fn frames(from: i16, n: usize) -> Vec<i16> {
-        (0..n).flat_map(|i| [from + i as i16, -(from + i as i16)]).collect()
+        (0..n)
+            .flat_map(|i| [from + i as i16, -(from + i as i16)])
+            .collect()
     }
 
     // Was: WittyVisualizer qt/tests/tst_visualizer.cpp:tapNeverBlocksAndReadsTheNewest

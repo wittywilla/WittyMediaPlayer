@@ -32,7 +32,10 @@ fn every_shader_validates() {
         check(&name, &format!("{quad}\n{source}"));
         seen += 1;
     }
-    assert!(seen >= 3, "expected the quad, video and overlay shaders, found {seen}");
+    assert!(
+        seen >= 3,
+        "expected the quad, video and overlay shaders, found {seen}"
+    );
 }
 
 #[test]

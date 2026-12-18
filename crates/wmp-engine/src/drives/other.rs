@@ -20,13 +20,25 @@ pub fn parse_mounts(r: impl Read) -> Vec<Drive> {
         if f.len() < 3 {
             continue;
         }
-        let base = Path::new(f[0]).file_name().and_then(|b| b.to_str()).unwrap_or("");
+        let base = Path::new(f[0])
+            .file_name()
+            .and_then(|b| b.to_str())
+            .unwrap_or("");
         if !(base.starts_with("sr") || base.starts_with("cdrom")) || !f[0].starts_with("/dev/") {
             continue;
         }
         let mount = f[1].replace("\\040", " ");
-        let label = Path::new(&mount).file_name().map(|l| l.to_string_lossy().into_owned()).unwrap_or_else(|| "/".into());
-        out.push(Drive { path: mount, name: f[0].to_string(), label, media: true, audio: false });
+        let label = Path::new(&mount)
+            .file_name()
+            .map(|l| l.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "/".into());
+        out.push(Drive {
+            path: mount,
+            name: f[0].to_string(),
+            label,
+            media: true,
+            audio: false,
+        });
     }
     out
 }
@@ -41,9 +53,14 @@ pub fn list() -> Result<Vec<Drive>, DriveError> {
 
 /// Says a path is a mounted optical drive.
 pub fn is_drive(p: &str) -> bool {
-    let Ok(abs) = std::path::absolute(p) else { return false };
+    let Ok(abs) = std::path::absolute(p) else {
+        return false;
+    };
     let abs = abs.to_string_lossy().into_owned();
-    list().unwrap_or_default().iter().any(|d| abs == d.path || abs.starts_with(&format!("{}/", d.path)))
+    list()
+        .unwrap_or_default()
+        .iter()
+        .any(|d| abs == d.path || abs.starts_with(&format!("{}/", d.path)))
 }
 
 /// True for anything mounted.

@@ -71,7 +71,12 @@ fn rig_engines(settings: Settings, engines: Engines) -> Rig {
         themes: Themes::new(dir.path().join("themes")),
         updater: None,
     });
-    Rig { player, dir, text: Text::default(), asked: String::new() }
+    Rig {
+        player,
+        dir,
+        text: Text::default(),
+        asked: String::new(),
+    }
 }
 
 fn rig() -> Rig {
@@ -85,8 +90,12 @@ impl Rig {
 
     fn press(&mut self, label: &str) {
         let scene = self.scene();
-        let node = find(&scene, label).unwrap_or_else(|| panic!("no {label:?} on the screen: {:?}", names(&scene)));
-        let action = node.action.clone().unwrap_or_else(|| panic!("{label:?} does nothing"));
+        let node = find(&scene, label)
+            .unwrap_or_else(|| panic!("no {label:?} on the screen: {:?}", names(&scene)));
+        let action = node
+            .action
+            .clone()
+            .unwrap_or_else(|| panic!("{label:?} does nothing"));
         self.player.act(action, &mut Ask::default());
     }
 
@@ -119,16 +128,26 @@ impl Rig {
     fn play(&mut self, seconds: f64) {
         let path = clip(self.dir.path(), seconds);
         self.player.open_path(&path);
-        assert!(self.settle(8000, |p| p.playback().position() > 0.2), "the clip plays");
+        assert!(
+            self.settle(8000, |p| p.playback().position() > 0.2),
+            "the clip plays"
+        );
     }
 }
 
 fn names(scene: &Scene) -> Vec<String> {
-    scene.nodes.iter().filter_map(|n| n.access.as_ref().map(|a| a.label.clone())).collect()
+    scene
+        .nodes
+        .iter()
+        .filter_map(|n| n.access.as_ref().map(|a| a.label.clone()))
+        .collect()
 }
 
 fn find<'a>(scene: &'a Scene, label: &str) -> Option<&'a Node> {
-    scene.nodes.iter().find(|n| n.access.as_ref().is_some_and(|a| a.label == label))
+    scene
+        .nodes
+        .iter()
+        .find(|n| n.access.as_ref().is_some_and(|a| a.label == label))
 }
 
 /// A tone, as a WAV file: mono, 16 bits, 22.05 kHz.
@@ -149,7 +168,8 @@ fn tone(path: &Path, seconds: f64) {
     out.extend_from_slice(b"data");
     out.extend_from_slice(&(n * 2).to_le_bytes());
     for i in 0..n {
-        let v = (8000.0 * (f64::from(i) * 440.0 * std::f64::consts::TAU / f64::from(rate)).sin()) as i16;
+        let v = (8000.0 * (f64::from(i) * 440.0 * std::f64::consts::TAU / f64::from(rate)).sin())
+            as i16;
         out.extend_from_slice(&v.to_le_bytes());
     }
     std::fs::write(path, out).unwrap();
@@ -159,7 +179,11 @@ fn tone(path: &Path, seconds: f64) {
 fn clip(dir: &Path, seconds: f64) -> String {
     let path: PathBuf = dir.join("tone.wav");
     tone(&path, seconds);
-    std::fs::write(dir.join("tone.srt"), "1\n00:00:00,000 --> 00:00:30,000\nHello there\n").unwrap();
+    std::fs::write(
+        dir.join("tone.srt"),
+        "1\n00:00:00,000 --> 00:00:30,000\nHello there\n",
+    )
+    .unwrap();
     path.display().to_string()
 }
 
@@ -172,21 +196,39 @@ fn window_opens_and_refuses() {
     w.player.open_path(&folder);
     let message = w.player.shown_message().expect("a message").body.clone();
     assert!(message.contains("isn't a DVD or Blu-ray"), "{message}");
-    assert!(w.scene().nodes.iter().any(|n| n.access.as_ref().is_some_and(|a| a.role == Role::Alert)), "the message is an alert");
+    assert!(
+        w.scene()
+            .nodes
+            .iter()
+            .any(|n| n.access.as_ref().is_some_and(|a| a.role == Role::Alert)),
+        "the message is an alert"
+    );
     assert!(w.event(Event::Back), "Escape is used by the message");
     assert!(w.player.shown_message().is_none());
     // A playlist is a file but isn't media: refused in the player's own words, and not remembered.
     let list = w.dir.path().join("notes.m3u");
     std::fs::write(&list, "#EXTM3U\nsong.mp3\n").unwrap();
     w.player.open_path(&list.display().to_string());
-    assert!(w.settle(5000, |p| p.shown_message().is_some()), "a playlist is refused");
-    assert!(w.player.shown_message().unwrap().body.contains("can't read this kind of file"));
+    assert!(
+        w.settle(5000, |p| p.shown_message().is_some()),
+        "a playlist is refused"
+    );
+    assert!(
+        w.player
+            .shown_message()
+            .unwrap()
+            .body
+            .contains("can't read this kind of file")
+    );
     assert!(w.player.settings.recent.is_empty());
     assert!(w.key(Key::Escape));
     // A clip plays.
     let path = clip(w.dir.path(), 4.0);
     w.player.open_path(&path);
-    assert!(w.settle(8000, |p| p.playback().position() > 0.2), "the clip plays");
+    assert!(
+        w.settle(8000, |p| p.playback().position() > 0.2),
+        "the clip plays"
+    );
     assert_eq!(w.player.playback().path.as_deref(), Some(path.as_str()));
     assert_eq!(w.player.screen(), Screen::Playing);
     assert_eq!(w.player.settings.recent, vec![path]);
@@ -204,11 +246,21 @@ fn window_keyboard() {
     assert!(!w.player.playback().paused());
     // Right goes forward; S turns the subtitles on, and which one is said on screen and to a screen reader.
     assert!(w.key(Key::Right));
-    assert!(w.settle(3000, |p| p.playback().position() > 8.0), "ten seconds on");
+    assert!(
+        w.settle(3000, |p| p.playback().position() > 8.0),
+        "ten seconds on"
+    );
     assert!(w.key(Key::Char('s')));
-    assert!(w.player.shown_notice().starts_with("Subtitles: "), "{}", w.player.shown_notice());
+    assert!(
+        w.player.shown_notice().starts_with("Subtitles: "),
+        "{}",
+        w.player.shown_notice()
+    );
     assert_eq!(w.player.status_text(), w.player.shown_notice());
-    assert!(w.settle(3000, |p| p.playback().current_subtitle().0 >= 0), "the sidecar track is on");
+    assert!(
+        w.settle(3000, |p| p.playback().current_subtitle().0 >= 0),
+        "the sidecar track is on"
+    );
     // Its cue is drawn.
     assert!(w.settle(3000, |p| !p.playback().cues(false).is_empty()));
     let scene = w.scene();
@@ -229,8 +281,15 @@ fn window_keyboard() {
 fn track_menus_with_nothing_open() {
     let mut w = rig();
     let bar = wmp_core::menus::menu_bar(&wmp_core::menus::MenuState::default());
-    let title = |t: &str| bar.iter().find(|m| m.title == t).unwrap_or_else(|| panic!("no {t} menu"));
-    for (menu, empty) in [(title("&Audio"), "No audio tracks"), (title("&Subtitles"), "No subtitles")] {
+    let title = |t: &str| {
+        bar.iter()
+            .find(|m| m.title == t)
+            .unwrap_or_else(|| panic!("no {t} menu"))
+    };
+    for (menu, empty) in [
+        (title("&Audio"), "No audio tracks"),
+        (title("&Subtitles"), "No subtitles"),
+    ] {
         assert_eq!(menu.entries.len(), 1);
         assert_eq!(menu.entries[0], wmp_core::menus::Entry::Note(empty.into()));
     }
@@ -238,15 +297,29 @@ fn track_menus_with_nothing_open() {
     w.press("Subtitles");
     let scene = w.scene();
     assert!(w.player.menu_is_open());
-    assert!(scene.nodes.iter().any(|n| matches!(&n.paint, Paint::Text { text, .. } if text == "No subtitles")));
-    assert!(!scene.nodes.iter().any(|n| n.access.as_ref().is_some_and(|a| a.parent.is_some())), "no entry to choose");
+    assert!(
+        scene
+            .nodes
+            .iter()
+            .any(|n| matches!(&n.paint, Paint::Text { text, .. } if text == "No subtitles"))
+    );
+    assert!(
+        !scene
+            .nodes
+            .iter()
+            .any(|n| n.access.as_ref().is_some_and(|a| a.parent.is_some())),
+        "no entry to choose"
+    );
     // A and S with nothing open leave the lists as they were, every time.
     for _ in 0..5 {
         w.key(Key::Char('a'));
         w.key(Key::Char('s'));
     }
     let menus = wmp_core::menus::track_menus(&w.player.playback().track_state());
-    assert_eq!((menus.audio.entries.len(), menus.subtitles.entries.len()), (1, 1));
+    assert_eq!(
+        (menus.audio.entries.len(), menus.subtitles.entries.len()),
+        (1, 1)
+    );
 }
 
 // Was: tests/tst_core.cpp:appIconIsBundled
@@ -265,11 +338,32 @@ fn the_start_page_is_drawn_and_its_buttons_are_named() {
     let scene = w.scene();
     for name in ["Open a file", "Open a disc folder"] {
         let node = find(&scene, name).unwrap_or_else(|| panic!("{name}: {:?}", names(&scene)));
-        assert!(node.focus.is_some() && node.action.is_some(), "{name} can be reached and pressed");
+        assert!(
+            node.focus.is_some() && node.action.is_some(),
+            "{name} can be reached and pressed"
+        );
     }
-    assert!(names(&scene).iter().any(|n| n.contains("Nothing opened yet")), "{:?}", names(&scene));
-    assert!(names(&scene).iter().any(|n| n.contains("No disc drive found")));
-    for name in ["File", "Playback", "Audio", "Subtitles", "Disc", "View", "Help"] {
+    assert!(
+        names(&scene)
+            .iter()
+            .any(|n| n.contains("Nothing opened yet")),
+        "{:?}",
+        names(&scene)
+    );
+    assert!(
+        names(&scene)
+            .iter()
+            .any(|n| n.contains("No disc drive found"))
+    );
+    for name in [
+        "File",
+        "Playback",
+        "Audio",
+        "Subtitles",
+        "Disc",
+        "View",
+        "Help",
+    ] {
         assert!(find(&scene, name).is_some(), "the {name} menu");
     }
 }
@@ -281,11 +375,24 @@ fn recent_files_are_listed_and_cleared() {
     s.recent = vec!["/nowhere/a film.mkv".into()];
     let mut w = rig_with(s);
     let scene = w.scene();
-    assert!(names(&scene).iter().any(|n| n.contains("a film.mkv")), "{:?}", names(&scene));
+    assert!(
+        names(&scene).iter().any(|n| n.contains("a film.mkv")),
+        "{:?}",
+        names(&scene)
+    );
     w.press("Clear this list");
     assert!(w.player.settings.recent.is_empty());
-    assert!(Settings::load(&w.dir.path().join("settings.json")).recent.is_empty(), "saved");
-    assert!(names(&w.scene()).iter().any(|n| n.contains("Nothing opened yet")));
+    assert!(
+        Settings::load(&w.dir.path().join("settings.json"))
+            .recent
+            .is_empty(),
+        "saved"
+    );
+    assert!(
+        names(&w.scene())
+            .iter()
+            .any(|n| n.contains("Nothing opened yet"))
+    );
 }
 
 #[test]
@@ -293,11 +400,19 @@ fn settings_page_chooses_vlc_and_the_disc_options_and_saves_them() {
     let mut w = rig();
     w.player.run(wmp_core::menus::Command::Settings);
     // A row's words change with its state, so rows are found by a part of them.
-    let row = |w: &mut Rig, part: &str| names(&w.scene()).into_iter().find(|n| n.contains(part)).unwrap_or_else(|| panic!("{part}"));
+    let row = |w: &mut Rig, part: &str| {
+        names(&w.scene())
+            .into_iter()
+            .find(|n| n.contains(part))
+            .unwrap_or_else(|| panic!("{part}"))
+    };
     let scene = w.scene();
     let (vlc, built_in) = (row(&mut w, "VLC libraries"), row(&mut w, "Built in"));
     // Each press carries what it asks for: the two choices are different actions.
-    assert_ne!(find(&scene, &vlc).unwrap().action, find(&scene, &built_in).unwrap().action);
+    assert_ne!(
+        find(&scene, &vlc).unwrap().action,
+        find(&scene, &built_in).unwrap().action
+    );
     for _ in 0..2 {
         let locks = row(&mut w, "Obey the disc");
         w.press(&locks);
@@ -323,23 +438,38 @@ fn look_page_applies_themes_and_the_flat_finish() {
     let mut w = rig();
     w.player.run(wmp_core::menus::Command::ShowLook);
     let first = w.scene();
-    let paper = names(&first).into_iter().find(|n| n.contains("Paper")).unwrap_or_else(|| panic!("{:?}", names(&first)));
+    let paper = names(&first)
+        .into_iter()
+        .find(|n| n.contains("Paper"))
+        .unwrap_or_else(|| panic!("{:?}", names(&first)));
     let before = first.background;
     w.press(&paper);
     assert_eq!(w.player.settings.theme, "paper");
     assert!(w.player.settings.look_chosen);
     assert_ne!(before, w.scene().background, "the page wears the new theme");
     // A theme with a finish offers Flat.
-    let id = Themes::ids().iter().find(|id| w.player.look.themes().load(id).finish.any()).expect("one has a finish");
+    let id = Themes::ids()
+        .iter()
+        .find(|id| w.player.look.themes().load(id).finish.any())
+        .expect("one has a finish");
     let name = w.player.look.themes().load(id).name;
     let scene = w.scene();
-    let card = names(&scene).into_iter().find(|n| n.contains(&name)).unwrap();
+    let card = names(&scene)
+        .into_iter()
+        .find(|n| n.contains(&name))
+        .unwrap();
     w.press(&card);
     assert!(w.player.look.finish().any());
-    let flat = names(&w.scene()).into_iter().find(|n| n.contains("Flat")).expect("a Flat choice");
+    let flat = names(&w.scene())
+        .into_iter()
+        .find(|n| n.contains("Flat"))
+        .expect("a Flat choice");
     w.press(&flat);
     assert!(w.player.settings.flat_look);
-    assert!(!w.player.look.finish().any(), "flat turns gloss, glass and bevel off");
+    assert!(
+        !w.player.look.finish().any(),
+        "flat turns gloss, glass and bevel off"
+    );
     assert!(Settings::load(&w.dir.path().join("settings.json")).flat_look);
 }
 
@@ -349,13 +479,21 @@ fn an_imported_theme_is_listed_and_removed() {
     // A theme folder, as an import leaves it.
     let folder = w.dir.path().join("themes").join("mine");
     std::fs::create_dir_all(&folder).unwrap();
-    let mut json: serde_json::Value = serde_json::from_str(wmp_core::theme::builtin_json("default").unwrap()).unwrap();
+    let mut json: serde_json::Value =
+        serde_json::from_str(wmp_core::theme::builtin_json("default").unwrap()).unwrap();
     json["name"] = "My own look".into();
     std::fs::write(folder.join("theme.json"), json.to_string()).unwrap();
     w.player.run(wmp_core::menus::Command::ShowLook);
     let scene = w.scene();
-    assert!(names(&scene).iter().any(|n| n.contains("My own look")), "{:?}", names(&scene));
-    let remove = names(&scene).into_iter().find(|n| n.contains("Remove My own look")).expect("a way to remove it");
+    assert!(
+        names(&scene).iter().any(|n| n.contains("My own look")),
+        "{:?}",
+        names(&scene)
+    );
+    let remove = names(&scene)
+        .into_iter()
+        .find(|n| n.contains("Remove My own look"))
+        .expect("a way to remove it");
     w.press(&remove);
     assert!(!folder.exists());
     assert!(names(&w.scene()).iter().all(|n| !n.contains("My own look")));
@@ -369,7 +507,10 @@ fn the_first_run_look_is_chosen_with_use_this_look() {
     assert!(find(&w.scene(), "Use this look").is_some());
     w.press("Use this look");
     assert!(w.player.settings.look_chosen);
-    assert!(find(&w.scene(), "Open a file").is_some(), "on to the start page");
+    assert!(
+        find(&w.scene(), "Open a file").is_some(),
+        "on to the start page"
+    );
 }
 
 #[test]
@@ -377,7 +518,13 @@ fn credits_and_shortcuts_are_there() {
     let mut w = rig();
     w.player.run(wmp_core::menus::Command::ShowAbout);
     let scene = w.scene();
-    assert!(names(&scene).iter().any(|n| n.starts_with("WittyMediaPlayer 0.")), "{:?}", names(&scene));
+    assert!(
+        names(&scene)
+            .iter()
+            .any(|n| n.starts_with("WittyMediaPlayer 0.")),
+        "{:?}",
+        names(&scene)
+    );
     assert!(w.player.goes_back());
     assert!(w.event(Event::Back), "Back goes to the start page");
     assert!(!w.player.goes_back());
@@ -397,8 +544,19 @@ fn the_menu_bar_opens_with_the_pointer_and_the_keyboard() {
     assert!(open.focus.is_some() && open.action.is_some());
     assert_eq!(scene.default_focus, None.or(scene.default_focus));
     // The File title says it is open, and the page under it can't be reached.
-    assert_eq!(find(&scene, "File").unwrap().access.as_ref().unwrap().expanded, Some(true));
-    assert!(find(&scene, "Look").is_none(), "what is under the menu has no words");
+    assert_eq!(
+        find(&scene, "File")
+            .unwrap()
+            .access
+            .as_ref()
+            .unwrap()
+            .expanded,
+        Some(true)
+    );
+    assert!(
+        find(&scene, "Look").is_none(),
+        "what is under the menu has no words"
+    );
     // Escape closes it; so does pressing File again.
     assert!(w.event(Event::Back));
     assert!(!w.player.menu_is_open());
@@ -435,23 +593,53 @@ fn the_control_bar_has_names_and_seeks() {
     let mut w = rig();
     w.play(30.0);
     let scene = w.scene();
-    for name in ["Pause", "Mute", "Visualizer", "Full screen", "Seek", "Volume", "Previous chapter"] {
+    for name in [
+        "Pause",
+        "Mute",
+        "Visualizer",
+        "Full screen",
+        "Seek",
+        "Volume",
+        "Previous chapter",
+    ] {
         assert!(find(&scene, name).is_some(), "{name}: {:?}", names(&scene));
     }
-    assert_eq!(find(&scene, "Previous chapter").unwrap().action, None, "chapters are for discs");
-    assert!(find(&scene, "Seek").unwrap().access.as_ref().unwrap().value.is_some());
+    assert_eq!(
+        find(&scene, "Previous chapter").unwrap().action,
+        None,
+        "chapters are for discs"
+    );
+    assert!(
+        find(&scene, "Seek")
+            .unwrap()
+            .access
+            .as_ref()
+            .unwrap()
+            .value
+            .is_some()
+    );
     // A click on the seek bar goes to that place.
     let slice = scene.nodes.iter().rev().find_map(|n| match &n.action {
-        Some(Action::Command { op, item }) if op == "seek" && item.starts_with("0.5") => n.action.clone(),
+        Some(Action::Command { op, item }) if op == "seek" && item.starts_with("0.5") => {
+            n.action.clone()
+        }
         _ => None,
     });
-    w.player.act(slice.expect("a place at the middle"), &mut Ask::default());
-    assert!(w.settle(3000, |p| p.playback().position() > 12.0), "{}", w.player.playback().position());
+    w.player
+        .act(slice.expect("a place at the middle"), &mut Ask::default());
+    assert!(
+        w.settle(3000, |p| p.playback().position() > 12.0),
+        "{}",
+        w.player.playback().position()
+    );
     // Pause by the button, and the button says Play.
     w.press("Pause");
     assert!(w.player.playback().paused());
     assert!(find(&w.scene(), "Play").is_some());
-    assert!(w.settle(5000, |p| p.alarm().is_none()), "paused costs nothing once the notice is gone");
+    assert!(
+        w.settle(5000, |p| p.alarm().is_none()),
+        "paused costs nothing once the notice is gone"
+    );
 }
 
 #[test]
@@ -470,7 +658,11 @@ fn the_volume_is_remembered() {
     let saved = Settings::load(&w.dir.path().join("settings.json"));
     assert_eq!(saved.volume, 85);
     let again = rig_with(saved);
-    assert_eq!(again.player.playback().volume, 85, "a new window starts there");
+    assert_eq!(
+        again.player.playback().volume,
+        85,
+        "a new window starts there"
+    );
 }
 
 #[test]
@@ -511,7 +703,10 @@ fn idle_pages_and_stopped_playback_set_no_timer() {
     let mut w = rig();
     assert_eq!(w.player.alarm(), None);
     w.play(30.0);
-    assert!(w.player.alarm().is_some(), "the position ticks while playing");
+    assert!(
+        w.player.alarm().is_some(),
+        "the position ticks while playing"
+    );
     w.player.go_home();
     assert_eq!(w.player.alarm(), None);
     assert_eq!(w.player.screen(), Screen::Pages);
@@ -536,7 +731,14 @@ fn full_screen_hides_the_menu_bar_and_back_leaves_it() {
 fn every_page_command_is_carried_out_or_says_why_not() {
     let mut w = rig();
     for op in wmp_engine::pages::ACTIONS {
-        if matches!(*op, "app.openFile" | "app.openFolder" | "app.vlc.folder" | "app.java.folder" | "app.theme.import") {
+        if matches!(
+            *op,
+            "app.openFile"
+                | "app.openFolder"
+                | "app.vlc.folder"
+                | "app.java.folder"
+                | "app.theme.import"
+        ) {
             continue; // Those open the system's pickers.
         }
         let command = crate::pages::Command::parse(op, "x").unwrap_or_else(|| panic!("{op}"));
@@ -552,7 +754,6 @@ fn every_page_command_is_carried_out_or_says_why_not() {
     assert!(w.player.shown_message().is_some());
 }
 
-
 // ---------------------------------------------------------------- discs (synthetic ones only, and no sound)
 
 fn fake_rig() -> Rig {
@@ -565,7 +766,10 @@ fn fake_rig() -> Rig {
 fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
     let dir = tempfile::tempdir().unwrap();
     let root = dir.path().join("DISC");
-    for f in ["VIDEO_TS/VIDEO_TS.IFO", "VIDEO_TS/VTS_01_1.VOB"].iter().chain(extra) {
+    for f in ["VIDEO_TS/VIDEO_TS.IFO", "VIDEO_TS/VTS_01_1.VOB"]
+        .iter()
+        .chain(extra)
+    {
         std::fs::create_dir_all(root.join(f).parent().unwrap()).unwrap();
         std::fs::write(root.join(f), b"x").unwrap();
     }
@@ -574,7 +778,10 @@ fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
 }
 
 fn message_of(w: &Rig) -> String {
-    w.player.shown_message().map(|m| m.body.clone()).unwrap_or_default()
+    w.player
+        .shown_message()
+        .map(|m| m.body.clone())
+        .unwrap_or_default()
 }
 
 // Was: tst_core.cpp:chapterButtonsAreForDiscs
@@ -583,7 +790,11 @@ fn chapter_buttons_are_for_discs() {
     let mut w = fake_rig();
     let (_d, path) = fake_dvd(&[]);
     w.player.open_path(&path);
-    assert!(w.player.disc.is_some(), "the scripted disc opens: {}", message_of(&w));
+    assert!(
+        w.player.disc.is_some(),
+        "the scripted disc opens: {}",
+        message_of(&w)
+    );
     let scene = w.scene();
     for name in ["Previous chapter", "Next chapter"] {
         let node = find(&scene, name).unwrap_or_else(|| panic!("{name}: {:?}", names(&scene)));
@@ -599,16 +810,42 @@ fn java_picture_presses_reach_the_disc_as_pointer_actions() {
     // Without a pointer the picture has no cells.
     w.player.disc.as_mut().unwrap().bdj_view = Some(wmp_engine::disc::session::BdjView::default());
     let scene = w.scene();
-    assert!(!scene.nodes.iter().any(|n| matches!(&n.action, Some(Action::Command { op, .. }) if op == "disc-pointer")));
-    w.player.disc.as_mut().unwrap().bdj_view = Some(wmp_engine::disc::session::BdjView { pointer: true, ..Default::default() });
+    assert!(
+        !scene
+            .nodes
+            .iter()
+            .any(|n| matches!(&n.action, Some(Action::Command { op, .. }) if op == "disc-pointer"))
+    );
+    w.player.disc.as_mut().unwrap().bdj_view = Some(wmp_engine::disc::session::BdjView {
+        pointer: true,
+        ..Default::default()
+    });
     let scene = w.scene();
-    let cells: Vec<_> = scene.nodes.iter().filter(|n| matches!(&n.action, Some(Action::Command { op, .. }) if op == "disc-pointer")).collect();
+    let cells: Vec<_> = scene
+        .nodes
+        .iter()
+        .filter(|n| matches!(&n.action, Some(Action::Command { op, .. }) if op == "disc-pointer"))
+        .collect();
     assert_eq!(cells.len(), 32 * 18);
     let (x, y) = crate::disc::pointer_cell(16, 9);
     assert_eq!((x, y), (990, 570));
-    let cell = cells.iter().find(|n| n.action == Some(Action::Command { op: "disc-pointer".into(), item: "990,570".into() })).expect("the middle cell");
-    w.player.act(cell.action.clone().unwrap(), &mut Ask::default());
-    assert!(message_of(&w).contains("pointer 990,570"), "the disc got the press: {}", message_of(&w));
+    let cell = cells
+        .iter()
+        .find(|n| {
+            n.action
+                == Some(Action::Command {
+                    op: "disc-pointer".into(),
+                    item: "990,570".into(),
+                })
+        })
+        .expect("the middle cell");
+    w.player
+        .act(cell.action.clone().unwrap(), &mut Ask::default());
+    assert!(
+        message_of(&w).contains("pointer 990,570"),
+        "the disc got the press: {}",
+        message_of(&w)
+    );
 }
 
 // Music under a still: the disc's second stream plays hidden beside the first, on the same output, and goes when the
@@ -621,10 +858,19 @@ fn disc_music_plays_hidden_beside_the_picture() {
     assert!(w.player.disc.is_some(), "opens: {}", message_of(&w));
     let wav = clip(w.dir.path(), 2.0);
     let len = std::fs::metadata(&wav).unwrap().len() as i64;
-    let media = wmp_engine::disc::session::Media { kind: "clip".into(), token: "music-1".into(), files: vec![wav], extents: vec![[0, 0, len]], ..Default::default() };
+    let media = wmp_engine::disc::session::Media {
+        kind: "clip".into(),
+        token: "music-1".into(),
+        files: vec![wav],
+        extents: vec![[0, 0, len]],
+        ..Default::default()
+    };
     w.player.disc_music(Some(&media));
     let out = w.player.playback().audio_output().clone();
-    assert!(w.settle(8000, |_| out.music_queued_sec() > 0.05), "the music is queued on the shared output");
+    assert!(
+        w.settle(8000, |_| out.music_queued_sec() > 0.05),
+        "the music is queued on the shared output"
+    );
     assert!(w.player.playback().has_music());
     // The same token goes on; none stops it.
     w.player.disc_music(Some(&media));
@@ -641,12 +887,19 @@ fn synthetic_dvds_offer_their_choices() {
     let disc = witty_dvd::testkit::discs::simple_movie();
     let dir = disc.write_folder().expect("synthetic disc");
     w.player.open_path(&dir.path().display().to_string());
-    assert!(w.player.disc.is_some(), "the synthetic DVD opens: {}", message_of(&w));
+    assert!(
+        w.player.disc.is_some(),
+        "the synthetic DVD opens: {}",
+        message_of(&w)
+    );
     let state = w.player.disc_menu_state().expect("a disc is open");
     assert!(state.guide.present, "its guide is offered");
     assert!(!state.titles.is_empty(), "its titles are offered");
     w.player.disc_play_main();
-    assert!(w.player.disc.is_some() || !message_of(&w).is_empty(), "the film starts or is explained");
+    assert!(
+        w.player.disc.is_some() || !message_of(&w).is_empty(),
+        "the film starts or is explained"
+    );
 }
 
 // Was: tst_core.cpp:syntheticBluraysOfferTheirChoices
@@ -655,7 +908,11 @@ fn synthetic_bluray_offer_their_choices() {
     let mut w = rig();
     let (dir, _playlist) = witty_bluray::synth::synth_folder(1);
     w.player.open_path(&dir.path().display().to_string());
-    assert!(w.player.disc.is_some(), "the synthetic Blu-ray opens: {}", message_of(&w));
+    assert!(
+        w.player.disc.is_some(),
+        "the synthetic Blu-ray opens: {}",
+        message_of(&w)
+    );
     let state = w.player.disc_menu_state().expect("a disc is open");
     assert!(!state.titles.is_empty(), "its titles are offered");
     assert!(state.guide.present, "its guide is offered");
@@ -683,12 +940,22 @@ fn engine_client_helper_gone() {
     let mut w = fake_rig();
     let (_d, path) = fake_dvd(&["VIDEO_TS/PANIC"]);
     w.player.open_path(&path);
-    assert!(w.player.disc.is_none(), "a disc that crashes its engine is not left open");
-    assert!(message_of(&w).contains("may be damaged"), "said plainly: {}", message_of(&w));
+    assert!(
+        w.player.disc.is_none(),
+        "a disc that crashes its engine is not left open"
+    );
+    assert!(
+        message_of(&w).contains("may be damaged"),
+        "said plainly: {}",
+        message_of(&w)
+    );
     assert_eq!(w.player.screen(), Screen::Pages);
     let (_d2, scrambled) = fake_dvd(&["VIDEO_TS/SCRAMBLED"]);
     w.player.open_path(&scrambled);
-    assert!(w.player.disc.is_none(), "a protected disc is refused, never decrypted");
+    assert!(
+        w.player.disc.is_none(),
+        "a protected disc is refused, never decrypted"
+    );
     assert!(!message_of(&w).is_empty());
 }
 
@@ -701,7 +968,11 @@ fn engine_client_survives_its_helper_crashing() {
     assert!(w.player.disc.is_some(), "it opens: {}", message_of(&w));
     w.player.disc_skip();
     assert!(w.player.disc.is_none(), "the crashed disc is gone");
-    assert!(message_of(&w).contains("may be damaged"), "{}", message_of(&w));
+    assert!(
+        message_of(&w).contains("may be damaged"),
+        "{}",
+        message_of(&w)
+    );
     let (_d2, fine) = fake_dvd(&[]);
     w.player.open_path(&fine);
     assert!(w.player.disc.is_some(), "the next disc opens");
@@ -711,7 +982,10 @@ fn engine_client_survives_its_helper_crashing() {
 #[test]
 fn java_is_optional() {
     let w = rig();
-    assert!(!w.player.pages.java_status.is_empty(), "the Settings page says whether Java is there");
+    assert!(
+        !w.player.pages.java_status.is_empty(),
+        "the Settings page says whether Java is there"
+    );
     if !w.player.java_found {
         eprintln!("skipped: no Java here, Blu-rays play from their playlists");
     }
@@ -721,7 +995,9 @@ fn java_is_optional() {
 #[test]
 #[ignore = "needs a real disc named by WITTY_TEST_DVD"]
 fn real_dvd_menus_and_playback() {
-    let Ok(path) = std::env::var("WITTY_TEST_DVD") else { return };
+    let Ok(path) = std::env::var("WITTY_TEST_DVD") else {
+        return;
+    };
     let mut w = rig();
     w.player.open_path(&path);
     assert!(w.player.disc.is_some(), "{}", message_of(&w));
@@ -731,18 +1007,30 @@ fn real_dvd_menus_and_playback() {
 #[test]
 #[ignore = "needs a real disc named by WITTY_TEST_BD"]
 fn real_bluray() {
-    let Ok(path) = std::env::var("WITTY_TEST_BD") else { return };
+    let Ok(path) = std::env::var("WITTY_TEST_BD") else {
+        return;
+    };
     let mut w = rig();
     w.player.open_path(&path);
     assert!(w.player.disc.is_some(), "{}", message_of(&w));
 }
 
 fn typed(c: char, ctrl: bool) -> Event {
-    Event::Key { key: witty_shell::Key::Char(c), ctrl, shift: false, alt: false }
+    Event::Key {
+        key: witty_shell::Key::Char(c),
+        ctrl,
+        shift: false,
+        alt: false,
+    }
 }
 
 fn named(key: witty_shell::NamedKey) -> Event {
-    Event::Key { key: witty_shell::Key::Named(key), ctrl: false, shift: false, alt: false }
+    Event::Key {
+        key: witty_shell::Key::Named(key),
+        ctrl: false,
+        shift: false,
+        alt: false,
+    }
 }
 
 #[test]
@@ -756,7 +1044,10 @@ fn key_events_give_the_right_actions() {
     assert!(w.event(named(NamedKey::MediaPlayPause)));
     assert!(!w.player.playback().paused());
     assert!(w.event(typed('5', false)));
-    assert!(w.settle(3000, |p| p.playback().position() > 12.0), "the digit seeks");
+    assert!(
+        w.settle(3000, |p| p.playback().position() > 12.0),
+        "the digit seeks"
+    );
     assert!(w.event(named(NamedKey::MediaStop)), "stop is the player's");
     assert_eq!(w.player.screen(), Screen::Pages);
     // A key nothing takes is left to the shell.
@@ -787,38 +1078,96 @@ fn full_screen_and_the_title_are_asked_of_the_shell() {
     w.play(30.0);
     let mut ask = Ask::default();
     assert!(w.player.event(typed('f', false), &mut ask));
-    assert!(format!("{ask:?}").contains("fullscreen: Some(true)"), "{ask:?}");
+    assert!(
+        format!("{ask:?}").contains("fullscreen: Some(true)"),
+        "{ask:?}"
+    );
     let mut ask = Ask::default();
     assert!(w.player.event(Event::Back, &mut ask));
-    assert!(format!("{ask:?}").contains("fullscreen: Some(false)"), "{ask:?}");
+    assert!(
+        format!("{ask:?}").contains("fullscreen: Some(false)"),
+        "{ask:?}"
+    );
     // What plays is in the title, and the plain name is back once it stops.
-    let name = std::path::Path::new(w.player.playback().path.as_deref().unwrap()).file_name().unwrap().to_string_lossy().to_string();
-    assert!(w.player.window_title().ends_with(" \u{2014} WittyMediaPlayer"), "{}", w.player.window_title());
-    assert!(w.asked.contains(&format!("title: Some(\"{name} \u{2014} WittyMediaPlayer\")")), "{}", w.asked);
+    let name = std::path::Path::new(w.player.playback().path.as_deref().unwrap())
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .to_string();
+    assert!(
+        w.player
+            .window_title()
+            .ends_with(" \u{2014} WittyMediaPlayer"),
+        "{}",
+        w.player.window_title()
+    );
+    assert!(
+        w.asked.contains(&format!(
+            "title: Some(\"{name} \u{2014} WittyMediaPlayer\")"
+        )),
+        "{}",
+        w.asked
+    );
     w.player.go_home();
     let mut ask = Ask::default();
     w.player.act(Action::Back, &mut ask);
-    assert!(format!("{ask:?}").contains("title: Some(\"WittyMediaPlayer\")"), "{ask:?}");
+    assert!(
+        format!("{ask:?}").contains("title: Some(\"WittyMediaPlayer\")"),
+        "{ask:?}"
+    );
 }
 
 #[test]
 fn the_window_is_saved_where_it_was_and_opens_there() {
     let mut w = rig();
-    w.player.closing(&Geometry { size: (1120.0, 720.0), position: Some((40, 60)), fullscreen: false });
+    w.player.closing(&Geometry {
+        size: (1120.0, 720.0),
+        position: Some((40, 60)),
+        fullscreen: false,
+    });
     let saved = w.player.settings.window.expect("saved");
-    assert_eq!((saved.width, saved.height, saved.x, saved.y, saved.fullscreen), (1120, 720, 40, 60, false));
+    assert_eq!(
+        (
+            saved.width,
+            saved.height,
+            saved.x,
+            saved.y,
+            saved.fullscreen
+        ),
+        (1120, 720, 40, 60, false)
+    );
     let on_disk = Settings::load(&w.dir.path().join("settings.json"));
     assert_eq!(on_disk.window, Some(saved));
     let options = crate::app::window_options(&on_disk);
-    assert_eq!(options, witty_shell::Options { own_keys: true, size: Some((1120.0, 720.0)), position: Some((40, 60)), fullscreen: false });
+    assert_eq!(
+        options,
+        witty_shell::Options {
+            own_keys: true,
+            size: Some((1120.0, 720.0)),
+            position: Some((40, 60)),
+            fullscreen: false
+        }
+    );
     // Closed in full screen: the size and place stay, and that it was full screen is kept.
-    w.player.closing(&Geometry { size: (1120.0, 720.0), position: None, fullscreen: true });
+    w.player.closing(&Geometry {
+        size: (1120.0, 720.0),
+        position: None,
+        fullscreen: true,
+    });
     let saved = w.player.settings.window.unwrap();
     assert_eq!((saved.x, saved.y, saved.fullscreen), (40, 60, true));
     // And it opens full screen next time.
     assert!(crate::app::window_options(&w.player.settings).fullscreen);
     // Nothing saved: the shell chooses.
-    assert_eq!(crate::app::window_options(&Settings::default()), witty_shell::Options { own_keys: true, size: None, position: None, fullscreen: false });
+    assert_eq!(
+        crate::app::window_options(&Settings::default()),
+        witty_shell::Options {
+            own_keys: true,
+            size: None,
+            position: None,
+            fullscreen: false
+        }
+    );
 }
 
 #[test]
@@ -863,7 +1212,11 @@ fn cd_rig(sectors: &[usize]) -> (Rig, tempfile::TempDir, String, Vec<u8>) {
     let mut w = rig();
     let cue = cue.display().to_string();
     w.player.open_path(&cue);
-    assert!(w.settle(15000, |p| p.screen() == Screen::Cd), "the CD opens: {}", message_of(&w));
+    assert!(
+        w.settle(15000, |p| p.screen() == Screen::Cd),
+        "the CD opens: {}",
+        message_of(&w)
+    );
     (w, src, cue, pcm)
 }
 
@@ -879,19 +1232,45 @@ fn cd_screen_copies() {
     w.player.cd_set_checked(&[]);
     w.player.cd_copy();
     assert!(!w.player.cd_busy());
-    assert!(w.player.cd_status().contains("Tick"), "{}", w.player.cd_status());
+    assert!(
+        w.player.cd_status().contains("Tick"),
+        "{}",
+        w.player.cd_status()
+    );
     w.player.cd_set_checked(&[2]);
-    w.player.cd_set_options("wav", "", &out.path().join("not-here").display().to_string(), "{track} {title}", true, 0);
+    w.player.cd_set_options(
+        "wav",
+        "",
+        &out.path().join("not-here").display().to_string(),
+        "{track} {title}",
+        true,
+        0,
+    );
     w.player.cd_copy();
     assert!(!w.player.cd_busy());
-    w.player.cd_set_options("wav", "", &out.path().display().to_string(), "{track} {title}", true, 0);
+    w.player.cd_set_options(
+        "wav",
+        "",
+        &out.path().display().to_string(),
+        "{track} {title}",
+        true,
+        0,
+    );
     w.player.cd_copy();
     assert!(w.player.cd_busy());
     // Nothing else opens over a copy that's under way.
     w.player.open_path(&cue);
-    assert!(message_of(&w).contains("being copied"), "{}", message_of(&w));
+    assert!(
+        message_of(&w).contains("being copied"),
+        "{}",
+        message_of(&w)
+    );
     assert!(w.settle(60000, |p| !p.cd_busy()), "the copy finishes");
-    assert!(w.player.cd_status().contains("Copied 1 of 1"), "{}", w.player.cd_status());
+    assert!(
+        w.player.cd_status().contains("Copied 1 of 1"),
+        "{}",
+        w.player.cd_status()
+    );
     // A WAV is the disc's own samples after a header.
     let wav = std::fs::read(out.path().join("02 Song 2.wav")).unwrap();
     assert_eq!(&wav[44..], &pcm[150 * 2352..]);
@@ -903,11 +1282,17 @@ fn cd_screen_keys_and_names() {
     let (mut w, _src, _cue, _pcm) = cd_rig(&[75 * 6, 75 * 6, 75 * 6]);
     assert!(!w.player.cd_is_playing(), "an opened CD waits to be asked");
     assert!(w.key(Key::Char('k')));
-    assert!(w.settle(15000, |p| p.playback().position() > 0.3), "track one plays");
+    assert!(
+        w.settle(15000, |p| p.playback().position() > 0.3),
+        "track one plays"
+    );
     assert!(w.player.cd_is_playing());
     assert!(w.key(Key::Char('n')));
     assert_eq!(w.player.cd_current(), Some(1));
-    assert!(w.settle(15000, |p| p.playback().position() >= 0.3), "track two plays");
+    assert!(
+        w.settle(15000, |p| p.playback().position() >= 0.3),
+        "track two plays"
+    );
     assert!(w.key(Key::Char('k')));
     assert!(!w.player.cd_is_playing());
     assert!(w.key(Key::Char('s')));
@@ -922,11 +1307,18 @@ fn cd_screen_keys_and_names() {
     assert_eq!(sheet.rows[0].title, "First");
     assert_eq!(sheet.rows.len(), 3);
     // A picture that isn't one changes nothing.
-    w.player.cd_cover(w.player.cd.as_ref().unwrap().generation, Ok(b"not a picture".to_vec()));
+    w.player.cd_cover(
+        w.player.cd.as_ref().unwrap().generation,
+        Ok(b"not a picture".to_vec()),
+    );
     assert_eq!(w.player.cd_cover_len(), 0);
     // The page draws, with a button for each of its operations.
     let scene = w.scene();
-    assert!(names(&scene).iter().any(|n| n.contains("Look up")), "{:?}", names(&scene));
+    assert!(
+        names(&scene).iter().any(|n| n.contains("Look up")),
+        "{:?}",
+        names(&scene)
+    );
 }
 
 // Was: tests/tst_core.cpp:cdScreenMakesImage
@@ -938,12 +1330,17 @@ fn cd_screen_makes_image() {
     w.player.cd_make_image(&dst);
     assert!(w.player.cd_busy());
     assert!(w.settle(30000, |p| !p.cd_busy()), "the image is made");
-    assert!(w.player.cd_status().contains("matches the disc"), "{}", w.player.cd_status());
+    assert!(
+        w.player.cd_status().contains("matches the disc"),
+        "{}",
+        w.player.cd_status()
+    );
     assert_eq!(std::fs::read(out.path().join("copy.bin")).unwrap(), pcm);
     // The image it made opens as the same disc.
     w.player.go_home();
     w.player.open_path(&dst);
-    assert!(w.settle(15000, |p| p.screen() == Screen::Cd && p.cd_info().is_some_and(|i| i.path.ends_with("copy.cue"))));
+    assert!(w.settle(15000, |p| p.screen() == Screen::Cd
+        && p.cd_info().is_some_and(|i| i.path.ends_with("copy.cue"))));
     assert_eq!(w.player.cd_info().unwrap().tracks.len(), 2);
 }
 
@@ -952,7 +1349,11 @@ fn cd_screen_makes_image() {
 fn cd_lookup_without_an_updater_says_so() {
     let (mut w, _src, _cue, _pcm) = cd_rig(&[150]);
     w.player.cd_lookup();
-    assert!(w.player.cd_status().contains("updater"), "{}", w.player.cd_status());
+    assert!(
+        w.player.cd_status().contains("updater"),
+        "{}",
+        w.player.cd_status()
+    );
 }
 
 // Was: imagedialog.cpp, the Make disc image dialog
@@ -964,19 +1365,34 @@ fn the_image_dialog_copies_a_disc_and_says_how_it_went() {
     let dialog = w.player.image_dialog().expect("the dialog opens");
     assert_eq!(dialog.sources.len(), 1, "what was open is the one to copy");
     let scene = w.scene();
-    assert!(find(&scene, "Choose where to save…").is_some_and(|n| n.action.is_some()), "{:?}", names(&scene));
+    assert!(
+        find(&scene, "Choose where to save…").is_some_and(|n| n.action.is_some()),
+        "{:?}",
+        names(&scene)
+    );
     assert!(find(&scene, "Close").is_some());
     // It never overwrites.
     let out = w.dir.path().join("exists.iso");
     std::fs::write(&out, b"x").unwrap();
     w.player.image_start(&out.display().to_string());
-    assert!(w.player.image_dialog().unwrap().status.contains("already there"));
+    assert!(
+        w.player
+            .image_dialog()
+            .unwrap()
+            .status
+            .contains("already there")
+    );
     assert!(w.player.image_dialog().unwrap().running.is_none());
     // A folder that isn't a disc ends with a plain message, and the dialog is ready again.
     let out = w.dir.path().join("new.iso");
     w.player.image_start(&out.display().to_string());
     assert!(w.player.image_dialog().unwrap().running.is_some());
-    assert!(w.settle(30000, |p| p.image_dialog().is_some_and(|d| d.running.is_none())), "the copy ends");
+    assert!(
+        w.settle(30000, |p| p
+            .image_dialog()
+            .is_some_and(|d| d.running.is_none())),
+        "the copy ends"
+    );
     assert!(!w.player.image_dialog().unwrap().status.is_empty());
     assert!(w.key(Key::Escape));
     assert!(w.player.image_dialog().is_none());
@@ -989,7 +1405,8 @@ fn the_image_dialog_copies_a_disc_and_says_how_it_went() {
 #[test]
 fn a_text_dialog_edits_a_name_and_keeps_the_old_one_on_escape() {
     let (mut w, _src, _cue, _pcm) = cd_rig(&[150]);
-    w.player.cd_command("app.cd.album", "", &serde_json::Value::Null);
+    w.player
+        .cd_command("app.cd.album", "", &serde_json::Value::Null);
     assert!(w.player.dialog_is_open());
     for c in "New".chars() {
         w.key(Key::Char(c));
@@ -999,7 +1416,8 @@ fn a_text_dialog_edits_a_name_and_keeps_the_old_one_on_escape() {
     assert!(!w.player.dialog_is_open());
     assert!(w.player.cd_sheet().unwrap().album.ends_with("New"));
     let before = w.player.cd_sheet().unwrap().album.clone();
-    w.player.cd_command("app.cd.album", "", &serde_json::Value::Null);
+    w.player
+        .cd_command("app.cd.album", "", &serde_json::Value::Null);
     w.key(Key::Char('x'));
     assert!(w.key(Key::Escape));
     assert_eq!(w.player.cd_sheet().unwrap().album, before);
@@ -1021,14 +1439,33 @@ fn the_remote_opens_over_playback_and_its_keys_work() {
             _ => None,
         })
         .collect();
-    assert!(keys.iter().any(|k| k == "play") || keys.iter().any(|k| k == "pause"), "{keys:?}");
+    assert!(
+        keys.iter().any(|k| k == "play") || keys.iter().any(|k| k == "pause"),
+        "{keys:?}"
+    );
     // Pause through the remote.
     assert!(w.player.playback().playing());
-    w.player.act(Action::Command { op: "app.remote.key".into(), item: "pause".into() }, &mut Ask::default());
+    w.player.act(
+        Action::Command {
+            op: "app.remote.key".into(),
+            item: "pause".into(),
+        },
+        &mut Ask::default(),
+    );
     assert!(!w.player.playback().playing());
     // A key a video has no use for is said, not swallowed.
-    w.player.act(Action::Command { op: "app.remote.key".into(), item: "nonsense".into() }, &mut Ask::default());
-    assert!(w.player.status_text().contains("can't send"), "{}", w.player.status_text());
+    w.player.act(
+        Action::Command {
+            op: "app.remote.key".into(),
+            item: "nonsense".into(),
+        },
+        &mut Ask::default(),
+    );
+    assert!(
+        w.player.status_text().contains("can't send"),
+        "{}",
+        w.player.status_text()
+    );
     // Escape hides it and playback stays.
     assert!(w.key(Key::Escape));
     assert!(!w.player.remote_is_open());
@@ -1051,22 +1488,43 @@ fn updates_are_asked_of_the_updater_and_offered_on_the_modules_page() {
     let mut w = rig();
     // No updater: a plain word.
     w.player.check_for_updates(true);
-    assert!(w.player.pages.module_note.contains("updater"), "{}", w.player.pages.module_note);
+    assert!(
+        w.player.pages.module_note.contains("updater"),
+        "{}",
+        w.player.pages.module_note
+    );
     // One that finds a newer player.
-    let script = fake_updater(w.dir.path(), r#"{"current":"0.10.0","latest":"9.9.9","newer":true,"url":"https://example.test/p","note":""}"#);
+    let script = fake_updater(
+        w.dir.path(),
+        r#"{"current":"0.10.0","latest":"9.9.9","newer":true,"url":"https://example.test/p","note":""}"#,
+    );
     w.player.updater = Some(script);
     w.player.check_for_updates(true);
-    assert!(w.settle(15000, |p| p.pages.player_update.is_some()), "the offer arrives");
+    assert!(
+        w.settle(15000, |p| p.pages.player_update.is_some()),
+        "the offer arrives"
+    );
     assert!(w.player.pages.module_note.contains("9.9.9"));
     // The page lists it, and has no Install or Go back.
     w.player.pages.show(wmp_engine::pages::PAGE_MODULES);
     let scene = w.scene();
     let labels = names(&scene).join("|");
     assert!(labels.contains("9.9.9"), "{labels}");
-    assert!(!labels.contains("Install") && !labels.contains("Go back"), "{labels}");
+    assert!(
+        !labels.contains("Install") && !labels.contains("Go back"),
+        "{labels}"
+    );
     // One that is up to date says so, and offers nothing.
-    let script = fake_updater(w.dir.path(), r#"{"current":"0.10.0","latest":"0.10.0","newer":false,"url":"","note":""}"#);
+    let script = fake_updater(
+        w.dir.path(),
+        r#"{"current":"0.10.0","latest":"0.10.0","newer":false,"url":"","note":""}"#,
+    );
     w.player.updater = Some(script);
     w.player.check_for_updates(true);
-    assert!(w.settle(15000, |p| p.pages.player_update.is_none() && p.pages.module_note.contains("newest")), "{}", w.player.pages.module_note);
+    assert!(
+        w.settle(15000, |p| p.pages.player_update.is_none()
+            && p.pages.module_note.contains("newest")),
+        "{}",
+        w.player.pages.module_note
+    );
 }

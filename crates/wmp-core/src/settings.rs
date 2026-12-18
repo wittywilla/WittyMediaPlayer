@@ -145,7 +145,10 @@ impl Settings {
     pub fn load(path: &Path) -> Settings {
         let mut s: Settings = match std::fs::read_to_string(path) {
             Ok(text) => serde_json::from_str(&text).unwrap_or_else(|e| {
-                log::warn!("the settings file {} can't be read ({e}): using the defaults", path.display());
+                log::warn!(
+                    "the settings file {} can't be read ({e}): using the defaults",
+                    path.display()
+                );
                 Settings::default()
             }),
             Err(_) => Settings::default(),
@@ -198,7 +201,14 @@ mod tests {
     #[test]
     fn defaults_are_the_players() {
         let s = Settings::default();
-        assert!(s.obey_locks && s.forced_subs && !s.look_chosen && !s.check_modules && !s.use_vlc && !s.flat_look);
+        assert!(
+            s.obey_locks
+                && s.forced_subs
+                && !s.look_chosen
+                && !s.check_modules
+                && !s.use_vlc
+                && !s.flat_look
+        );
         assert_eq!((s.volume, s.theme.as_str()), (100, "default"));
         assert!(s.cd.secure && s.cd.classic);
     }
@@ -210,12 +220,20 @@ mod tests {
         let path = dir.path().join("deep").join(FILE_NAME);
         assert_eq!(Settings::load(&path), Settings::default()); // nothing there yet
         let mut s = Settings::default();
-        s.window = Some(WindowGeometry { x: 10, y: 20, width: 1120, height: 720, maximized: false, fullscreen: true });
+        s.window = Some(WindowGeometry {
+            x: 10,
+            y: 20,
+            width: 1120,
+            height: 720,
+            maximized: false,
+            fullscreen: true,
+        });
         s.set_volume(250);
         s.theme = "aeroday".into();
         s.look_chosen = true;
         s.remember_recent("/a.mkv");
-        s.extra.insert("visualizer".into(), serde_json::json!({"notice": true}));
+        s.extra
+            .insert("visualizer".into(), serde_json::json!({"notice": true}));
         s.save(&path).unwrap();
         assert!(!path.with_extension("json.tmp").exists());
         let back = Settings::load(&path);

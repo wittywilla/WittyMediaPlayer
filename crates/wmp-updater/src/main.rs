@@ -41,11 +41,15 @@ impl Where {
         match self {
             Where::Modules => modupdate::allowed(url),
             Where::Lookups => {
-                let Some(rest) = url.strip_prefix("https://") else { return false };
+                let Some(rest) = url.strip_prefix("https://") else {
+                    return false;
+                };
                 let host = rest.split(['/', '?', '#']).next().unwrap_or("");
                 !host.contains(['@', '\\', ' ']) && {
                     let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
-                    ["musicbrainz.org", "coverartarchive.org", "archive.org"].iter().any(|d| host == *d || host.ends_with(&format!(".{d}")))
+                    ["musicbrainz.org", "coverartarchive.org", "archive.org"]
+                        .iter()
+                        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
                 }
             }
         }
@@ -70,7 +74,13 @@ impl Net {
         Net { agent, allowed }
     }
 
-    fn fetch(&self, url: &str, accept: Option<&str>, agent: &str, limit: u64) -> Result<(u16, Vec<u8>), String> {
+    fn fetch(
+        &self,
+        url: &str,
+        accept: Option<&str>,
+        agent: &str,
+        limit: u64,
+    ) -> Result<(u16, Vec<u8>), String> {
         let mut url = url.to_string();
         for _ in 0..=MAX_REDIRECTS {
             if !self.allowed.ok(&url) {
@@ -89,7 +99,12 @@ impl Net {
                 url = next.to_string();
                 continue;
             }
-            let body = res.body_mut().with_config().limit(limit).read_to_vec().map_err(|e| e.to_string())?;
+            let body = res
+                .body_mut()
+                .with_config()
+                .limit(limit)
+                .read_to_vec()
+                .map_err(|e| e.to_string())?;
             return Ok((status, body));
         }
         Err("that download goes somewhere it shouldn't".into())
@@ -107,7 +122,13 @@ impl Fetch for Net {
 }
 
 impl cdlookup::Http for Net {
-    fn get(&self, url: &str, accept: &str, user_agent: &str, limit: u64) -> Result<(u16, Vec<u8>), String> {
+    fn get(
+        &self,
+        url: &str,
+        accept: &str,
+        user_agent: &str,
+        limit: u64,
+    ) -> Result<(u16, Vec<u8>), String> {
         self.fetch(url, Some(accept), user_agent, limit)
     }
 }
@@ -136,7 +157,9 @@ fn run(args: &[String]) -> ExitCode {
         ["--check"] => check(None),
         ["--check", "--channel", name] => match modupdate::Channel::parse(name) {
             Some(channel) => check(Some(channel)),
-            None => fail(format!("{name} isn't a release channel: nightly, alpha, beta or stable")),
+            None => fail(format!(
+                "{name} isn't a release channel: nightly, alpha, beta or stable"
+            )),
         },
         ["--cd-lookup", disc, toc, tracks] => {
             let net = Net::new(Where::Lookups, Duration::from_secs(30));
@@ -159,7 +182,9 @@ fn run(args: &[String]) -> ExitCode {
             }
         }
         _ => {
-            eprintln!("wittymediaplayer-updater --check [--channel <name>] | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id>");
+            eprintln!(
+                "wittymediaplayer-updater --check [--channel <name>] | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id>"
+            );
             ExitCode::from(2)
         }
     }
@@ -177,8 +202,18 @@ mod tests {
     #[test]
     fn redirects_stay_on_the_list() {
         assert!(Where::Modules.ok("https://objects.githubusercontent.com/x"));
-        assert!(!Where::Modules.ok("https://example.com/x") && !Where::Modules.ok("http://github.com/x"));
-        assert!(Where::Lookups.ok("https://musicbrainz.org/ws/2/x") && Where::Lookups.ok("https://ia800000.us.archive.org/x.jpg"));
-        assert!(!Where::Lookups.ok("https://archive.org.evil.example/x") && !Where::Lookups.ok("https://musicbrainz.org@evil.example/") && !Where::Lookups.ok("http://musicbrainz.org/"));
+        assert!(
+            !Where::Modules.ok("https://example.com/x")
+                && !Where::Modules.ok("http://github.com/x")
+        );
+        assert!(
+            Where::Lookups.ok("https://musicbrainz.org/ws/2/x")
+                && Where::Lookups.ok("https://ia800000.us.archive.org/x.jpg")
+        );
+        assert!(
+            !Where::Lookups.ok("https://archive.org.evil.example/x")
+                && !Where::Lookups.ok("https://musicbrainz.org@evil.example/")
+                && !Where::Lookups.ok("http://musicbrainz.org/")
+        );
     }
 }

@@ -8,7 +8,9 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::{CdError, Options, SECTOR_BYTES, open, read_stream, rip_track, stream_layout, write_image};
+use super::{
+    CdError, Options, SECTOR_BYTES, open, read_stream, rip_track, stream_layout, write_image,
+};
 use crate::imaging::{capitalize, watch_stop};
 
 fn say(out: &mut dyn Write, v: Value) {
@@ -35,7 +37,11 @@ fn code_of(e: &CdError) -> &'static str {
 /// `<source> <tracks, comma-separated> <secure|burst> <offset in samples>`
 ///
 /// Closing `stop` stops it. Returns the exit code.
-pub fn run_cd_rip(args: &[String], stop: Option<Box<dyn Read + Send>>, stdout: &mut dyn Write) -> i32 {
+pub fn run_cd_rip(
+    args: &[String],
+    stop: Option<Box<dyn Read + Send>>,
+    stdout: &mut dyn Write,
+) -> i32 {
     let cancel = watch_stop(stop);
     run_cd_rip_with(args, &cancel, stdout)
 }
@@ -44,7 +50,10 @@ pub fn run_cd_rip(args: &[String], stop: Option<Box<dyn Read + Send>>, stdout: &
 pub fn run_cd_rip_with(args: &[String], cancel: &AtomicBool, stdout: &mut dyn Write) -> i32 {
     let out = RefCell::new(stdout);
     let fail = |track: i32, e: &CdError| {
-        say(*out.borrow_mut(), json!({"event": "error", "track": track, "code": code_of(e), "message": sentence(e)}));
+        say(
+            *out.borrow_mut(),
+            json!({"event": "error", "track": track, "code": code_of(e), "message": sentence(e)}),
+        );
         1
     };
     let other = |msg: String| CdError::Other(msg);
@@ -58,9 +67,15 @@ pub fn run_cd_rip_with(args: &[String], cancel: &AtomicBool, stdout: &mut dyn Wr
     let info = src.info().clone();
     let offset: i32 = args[3].trim().parse().unwrap_or(0);
     if !(-5000..=5000).contains(&offset) {
-        return fail(0, &other("that drive offset isn't one any drive has".into()));
+        return fail(
+            0,
+            &other("that drive offset isn't one any drive has".into()),
+        );
     }
-    let opt = Options { secure: args[2] == "secure", offset };
+    let opt = Options {
+        secure: args[2] == "secure",
+        offset,
+    };
     let mut failed = false;
     for s in args[1].split(',') {
         let Ok(n) = s.trim().parse::<i32>() else {
@@ -72,23 +87,36 @@ pub fn run_cd_rip_with(args: &[String], cancel: &AtomicBool, stdout: &mut dyn Wr
         if !t.audio {
             return fail(n, &other(format!("track {n} is a data track: not copied")));
         }
-        say(*out.borrow_mut(), json!({"event": "track", "track": n, "bytes": t.sectors() * SECTOR_BYTES as i64}));
+        say(
+            *out.borrow_mut(),
+            json!({"event": "track", "track": n, "bytes": t.sectors() * SECTOR_BYTES as i64}),
+        );
         let mut last = -1i64;
         let mut progress = |done: usize, total: usize| {
             let pct = (done * 100 / total) as i64;
             if pct != last {
                 last = pct;
-                say(*out.borrow_mut(), json!({"event": "progress", "track": n, "percent": pct}));
+                say(
+                    *out.borrow_mut(),
+                    json!({"event": "progress", "track": n, "percent": pct}),
+                );
             }
         };
         let mut pcm = |p: &[u8]| -> std::io::Result<()> {
             let mut o = out.borrow_mut();
-            writeln!(o, "{}", json!({"event": "pcm", "track": n, "bytes": p.len()}))?;
+            writeln!(
+                o,
+                "{}",
+                json!({"event": "pcm", "track": n, "bytes": p.len()})
+            )?;
             o.write_all(p)?;
             o.flush()
         };
         match rip_track(src.as_mut(), t, opt, cancel, Some(&mut progress), &mut pcm) {
-            Ok(rep) => say(*out.borrow_mut(), json!({"event": "done", "track": n, "report": rep, "quality": rep.quality()})),
+            Ok(rep) => say(
+                *out.borrow_mut(),
+                json!({"event": "done", "track": n, "report": rep, "quality": rep.quality()}),
+            ),
             Err(CdError::NoRead) => {
                 // One bad track needn't cost the rest of the disc.
                 fail(n, &CdError::NoRead);
@@ -102,13 +130,27 @@ pub fn run_cd_rip_with(args: &[String], cancel: &AtomicBool, stdout: &mut dyn Wr
 }
 
 /// Copies a disc to a `.cue` and `.bin`, and opens the result to check it. Closing `stop` stops it.
-pub fn run_cd_image(source: &str, cue: &str, secure: bool, offset: i32, stop: Option<Box<dyn Read + Send>>, stdout: &mut dyn Write) -> i32 {
+pub fn run_cd_image(
+    source: &str,
+    cue: &str,
+    secure: bool,
+    offset: i32,
+    stop: Option<Box<dyn Read + Send>>,
+    stdout: &mut dyn Write,
+) -> i32 {
     let cancel = watch_stop(stop);
     run_cd_image_with(source, cue, secure, offset, &cancel, stdout)
 }
 
 /// [`run_cd_image`] with a flag the caller sets to stop.
-pub fn run_cd_image_with(source: &str, cue: &str, secure: bool, offset: i32, cancel: &AtomicBool, stdout: &mut dyn Write) -> i32 {
+pub fn run_cd_image_with(
+    source: &str,
+    cue: &str,
+    secure: bool,
+    offset: i32,
+    cancel: &AtomicBool,
+    stdout: &mut dyn Write,
+) -> i32 {
     let fail = |out: &mut dyn Write, code: &str, msg: String| {
         say(out, json!({"event": "error", "code": code, "message": msg}));
         1
@@ -126,15 +168,30 @@ pub fn run_cd_image_with(source: &str, cue: &str, secure: bool, offset: i32, can
                 say(&mut *stdout, json!({"event": "progress", "percent": pct}));
             }
         };
-        write_image(src.as_mut(), Path::new(cue), Options { secure, offset }, cancel, Some(&mut progress))
+        write_image(
+            src.as_mut(),
+            Path::new(cue),
+            Options { secure, offset },
+            cancel,
+            Some(&mut progress),
+        )
     };
     let rep = match res {
         Ok(r) => r,
-        Err(CdError::Cancelled) => return fail(stdout, "cancelled", "The copy was stopped, and the partial file removed.".into()),
+        Err(CdError::Cancelled) => {
+            return fail(
+                stdout,
+                "cancelled",
+                "The copy was stopped, and the partial file removed.".into(),
+            );
+        }
         Err(e) => return fail(stdout, "failed", sentence(&e)),
     };
     let verified = open(cue).is_ok_and(|check| check.info().disc_id == src.info().disc_id);
-    say(stdout, json!({"event": "done", "path": cue, "report": rep, "verified": verified}));
+    say(
+        stdout,
+        json!({"event": "done", "path": cue, "report": rep, "verified": verified}),
+    );
     0
 }
 
@@ -167,7 +224,9 @@ pub fn run_cd_stream(source: &str, input: &mut dyn BufRead, stdout: &mut dyn Wri
             ["R", off, n] => off.parse::<i64>().ok().zip(n.parse::<i64>().ok()),
             _ => None,
         };
-        let Some((off, n)) = parsed.filter(|&(off, n)| n > 0 && off >= 0) else { return 1 };
+        let Some((off, n)) = parsed.filter(|&(off, n)| n > 0 && off >= 0) else {
+            return 1;
+        };
         let n = (n as usize).min(buf.len());
         match read_stream(src.as_mut(), l, &mut buf[..n], off) {
             Ok(got) => {
@@ -212,7 +271,14 @@ mod tests {
         let (cue, _) = make_cue(dir.path());
         let src = open(&cue).unwrap();
         let info = src.info();
-        assert!(info.kind == "audiocd" && info.tracks.len() == 2 && info.title == "Album" && info.tracks[1].title == "Two" && !info.disc_id.is_empty(), "{info:?}");
+        assert!(
+            info.kind == "audiocd"
+                && info.tracks.len() == 2
+                && info.title == "Album"
+                && info.tracks[1].title == "Two"
+                && !info.disc_id.is_empty(),
+            "{info:?}"
+        );
         // A cue sheet that's nothing of the kind gets a plain answer.
         let bad = dir.path().join("x.cue");
         std::fs::write(&bad, "nonsense").unwrap();
@@ -253,8 +319,14 @@ mod tests {
                 _ => {}
             }
         }
-        assert!(order == [2, 1] && dones == 2 && finished, "{order:?} {dones} {finished}");
-        assert!(got[&1] == pcm[..150 * SECTOR_BYTES] && got[&2] == pcm[150 * SECTOR_BYTES..], "the samples differ");
+        assert!(
+            order == [2, 1] && dones == 2 && finished,
+            "{order:?} {dones} {finished}"
+        );
+        assert!(
+            got[&1] == pcm[..150 * SECTOR_BYTES] && got[&2] == pcm[150 * SECTOR_BYTES..],
+            "the samples differ"
+        );
     }
 
     // Was: engine/cdmain_test.go:TestRipRefusals
@@ -274,7 +346,10 @@ mod tests {
             let mut out = Vec::new();
             let code = run_cd_rip(&a, None, &mut out);
             let text = String::from_utf8_lossy(&out);
-            assert!(code != 0 && text.contains(r#""event":"error""#), "{a:?}: {code} {text}");
+            assert!(
+                code != 0 && text.contains(r#""event":"error""#),
+                "{a:?}: {code} {text}"
+            );
         }
     }
 
@@ -300,7 +375,14 @@ mod tests {
         let out_dir = tempfile::tempdir().unwrap();
         let dst = out_dir.path().join("copy.cue");
         let mut out = Vec::new();
-        let code = run_cd_image_with(&cue, &dst.to_string_lossy(), true, 0, &AtomicBool::new(true), &mut out);
+        let code = run_cd_image_with(
+            &cue,
+            &dst.to_string_lossy(),
+            true,
+            0,
+            &AtomicBool::new(true),
+            &mut out,
+        );
         assert_eq!(code, 1);
         assert!(String::from_utf8_lossy(&out).contains(r#""code":"cancelled""#));
         assert_eq!(std::fs::read_dir(out_dir.path()).unwrap().count(), 0);

@@ -61,8 +61,16 @@ pub fn normalize_root(p: &str) -> String {
 
 /// Says the disc at a path is an audio CD in a drive, which has no files to put in an image.
 pub fn is_audio_cd(path: &str) -> bool {
-    let volume = if path.len() >= 2 && path.as_bytes()[1] == b':' { format!("{}\\", &path[..2]) } else { "\\".to_string() };
-    list().unwrap_or_default().iter().find(|d| d.path.eq_ignore_ascii_case(&volume) || d.path == path).is_some_and(|d| d.audio)
+    let volume = if path.len() >= 2 && path.as_bytes()[1] == b':' {
+        format!("{}\\", &path[..2])
+    } else {
+        "\\".to_string()
+    };
+    list()
+        .unwrap_or_default()
+        .iter()
+        .find(|d| d.path.eq_ignore_ascii_case(&volume) || d.path == path)
+        .is_some_and(|d| d.audio)
 }
 
 /// The `--drives` output: the list of drives as one line of JSON.
@@ -93,14 +101,25 @@ mod tests {
     #[test]
     fn list_works() {
         for d in list().unwrap() {
-            assert!(!d.path.is_empty() && !d.name.is_empty(), "incomplete drive: {d:?}");
+            assert!(
+                !d.path.is_empty() && !d.name.is_empty(),
+                "incomplete drive: {d:?}"
+            );
         }
     }
 
     #[test]
     fn drive_json_leaves_out_what_is_empty() {
-        let d = Drive { path: "/mnt".into(), name: "/dev/sr0".into(), media: true, ..Drive::default() };
-        assert_eq!(serde_json::to_string(&d).unwrap(), r#"{"path":"/mnt","name":"/dev/sr0","media":true}"#);
+        let d = Drive {
+            path: "/mnt".into(),
+            name: "/dev/sr0".into(),
+            media: true,
+            ..Drive::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&d).unwrap(),
+            r#"{"path":"/mnt","name":"/dev/sr0","media":true}"#
+        );
         assert!(drives_json().unwrap().starts_with('['));
     }
 }

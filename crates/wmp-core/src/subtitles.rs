@@ -20,7 +20,9 @@ pub struct SubtitleCue {
 
 /// The cues showing at a time, by index into a sorted list.
 pub fn active_cues(cues: &[SubtitleCue], at: f64) -> Vec<&SubtitleCue> {
-    cues.iter().filter(|c| c.start <= at && at < c.end).collect()
+    cues.iter()
+        .filter(|c| c.start <= at && at < c.end)
+        .collect()
 }
 
 // ------------------------------------------------------------------ reading
@@ -33,7 +35,18 @@ pub fn decode_text(bytes: &[u8]) -> String {
     }
     for (mark, be) in [([0xFF, 0xFE], false), ([0xFE, 0xFF], true)] {
         if let Some(rest) = bytes.strip_prefix(&mark) {
-            let units: Vec<u16> = rest.as_chunks::<2>().0.iter().map(|p| if be { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) }).collect();
+            let units: Vec<u16> = rest
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .map(|p| {
+                    if be {
+                        u16::from_be_bytes([p[0], p[1]])
+                    } else {
+                        u16::from_le_bytes([p[0], p[1]])
+                    }
+                })
+                .collect();
             return String::from_utf16_lossy(&units);
         }
     }
@@ -60,7 +73,11 @@ fn parse_time(s: &str) -> Option<f64> {
 }
 
 fn unescape_entities(s: &str) -> String {
-    s.replace("&nbsp;", " ").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&amp;", "&")
+    s.replace("&nbsp;", " ")
+        .replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&amp;", "&")
 }
 
 /// Words with the markup taken off: `<i>`, `<font ...>`, `{\an8}` and the like.
@@ -105,14 +122,34 @@ pub fn parse_srt_or_vtt(text: &str) -> Vec<SubtitleCue> {
     let mut cues = Vec::new();
     for block in text.split("\n\n") {
         let lines: Vec<&str> = block.lines().collect();
-        let Some(at) = lines.iter().position(|l| l.contains("-->")) else { continue };
+        let Some(at) = lines.iter().position(|l| l.contains("-->")) else {
+            continue;
+        };
         // WebVTT's notes and styles are not cues, even if they hold an arrow.
-        if lines.first().is_some_and(|l| l.starts_with("NOTE") || l.starts_with("STYLE") || l.starts_with("REGION")) {
+        if lines.first().is_some_and(|l| {
+            l.starts_with("NOTE") || l.starts_with("STYLE") || l.starts_with("REGION")
+        }) {
             continue;
         }
-        let Some((start, end)) = timing_line(lines[at]) else { continue };
-        let words: Vec<String> = lines[at + 1..].iter().map(|l| plain(l).trim().to_string()).filter(|l| !l.is_empty()).collect();
-        cues.push(SubtitleCue { start, end: if end > start { end } else { start + DEFAULT_CUE_SECONDS }, text: words.join("\n"), forced: false, id: 0 });
+        let Some((start, end)) = timing_line(lines[at]) else {
+            continue;
+        };
+        let words: Vec<String> = lines[at + 1..]
+            .iter()
+            .map(|l| plain(l).trim().to_string())
+            .filter(|l| !l.is_empty())
+            .collect();
+        cues.push(SubtitleCue {
+            start,
+            end: if end > start {
+                end
+            } else {
+                start + DEFAULT_CUE_SECONDS
+            },
+            text: words.join("\n"),
+            forced: false,
+            id: 0,
+        });
     }
     finish(cues)
 }
@@ -129,7 +166,11 @@ pub fn ass_text(s: &str) -> String {
             _ => t.push(c),
         }
     }
-    t.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ").trim().to_string()
+    t.replace("\\N", "\n")
+        .replace("\\n", "\n")
+        .replace("\\h", " ")
+        .trim()
+        .to_string()
 }
 
 pub fn parse_ass(text: &str) -> Vec<SubtitleCue> {
@@ -152,13 +193,21 @@ pub fn parse_ass(text: &str) -> Vec<SubtitleCue> {
             end_i = names.iter().position(|n| n == "end");
             text_i = names.iter().position(|n| n == "text");
         } else if let Some(d) = line.strip_prefix("Dialogue:") {
-            let (Some(si), Some(ei), Some(ti)) = (start_i, end_i, text_i) else { continue };
+            let (Some(si), Some(ei), Some(ti)) = (start_i, end_i, text_i) else {
+                continue;
+            };
             let parts: Vec<&str> = d.trim_start().splitn(fields.max(1), ',').collect();
             if parts.len() <= ti.max(si).max(ei) {
                 continue;
             }
             if let (Some(start), Some(end)) = (parse_time(parts[si]), parse_time(parts[ei])) {
-                cues.push(SubtitleCue { start, end, text: ass_text(parts[ti]), forced: false, id: 0 });
+                cues.push(SubtitleCue {
+                    start,
+                    end,
+                    text: ass_text(parts[ti]),
+                    forced: false,
+                    id: 0,
+                });
             }
         }
     }
@@ -192,38 +241,71 @@ pub struct SidecarTrack {
 /// case, with `.srt`, `.ass`, `.ssa` or `.vtt`. Returns the language part (maybe empty).
 pub fn sidecar_language(base: &str, file_name: &str) -> Option<String> {
     let lower = file_name.to_lowercase();
-    let ext = [".srt", ".ass", ".ssa", ".vtt"].into_iter().find(|e| lower.ends_with(e))?;
+    let ext = [".srt", ".ass", ".ssa", ".vtt"]
+        .into_iter()
+        .find(|e| lower.ends_with(e))?;
     let stem = &file_name[..file_name.len() - ext.len()];
-    let rest = stem.get(..base.len()).filter(|h| h.to_lowercase() == base.to_lowercase()).map(|_| &stem[base.len()..])?;
+    let rest = stem
+        .get(..base.len())
+        .filter(|h| h.to_lowercase() == base.to_lowercase())
+        .map(|_| &stem[base.len()..])?;
     if rest.is_empty() {
         return Some(String::new());
     }
     let lang = rest.strip_prefix('.')?;
-    let ok = (2..=8).contains(&lang.chars().count()) && lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
+    let ok = (2..=8).contains(&lang.chars().count())
+        && lang.chars().all(|c| c.is_ascii_alphabetic() || c == '-');
     ok.then(|| lang.to_string())
 }
 
 /// The subtitle files beside a video that have something in them, by file name.
 pub fn find_sidecars(video: &Path) -> Vec<SidecarTrack> {
-    let (Some(dir), Some(base)) = (video.parent(), video.file_stem().map(|s| s.to_string_lossy().into_owned())) else { return Vec::new() };
-    let dir = if dir.as_os_str().is_empty() { Path::new(".") } else { dir };
-    let Ok(rd) = std::fs::read_dir(dir) else { return Vec::new() };
-    let mut names: Vec<String> = rd.flatten().filter(|e| e.path().is_file()).filter_map(|e| e.file_name().into_string().ok()).collect();
+    let (Some(dir), Some(base)) = (
+        video.parent(),
+        video.file_stem().map(|s| s.to_string_lossy().into_owned()),
+    ) else {
+        return Vec::new();
+    };
+    let dir = if dir.as_os_str().is_empty() {
+        Path::new(".")
+    } else {
+        dir
+    };
+    let Ok(rd) = std::fs::read_dir(dir) else {
+        return Vec::new();
+    };
+    let mut names: Vec<String> = rd
+        .flatten()
+        .filter(|e| e.path().is_file())
+        .filter_map(|e| e.file_name().into_string().ok())
+        .collect();
     names.sort_by_key(|n| n.to_lowercase());
     let mut out = Vec::new();
     for name in names {
-        let Some(language) = sidecar_language(&base, &name) else { continue };
+        let Some(language) = sidecar_language(&base, &name) else {
+            continue;
+        };
         let path = dir.join(&name);
         if std::fs::metadata(&path).map_or(true, |m| m.len() > MAX_SIDECAR_BYTES) {
             continue;
         }
-        let Ok(bytes) = std::fs::read(&path) else { continue };
-        let ext = path.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let Ok(bytes) = std::fs::read(&path) else {
+            continue;
+        };
+        let ext = path
+            .extension()
+            .map(|e| e.to_string_lossy().into_owned())
+            .unwrap_or_default();
         let cues = parse_by_extension(&ext, &bytes);
         if cues.is_empty() {
             continue;
         }
-        out.push(SidecarTrack { path, language, title: name, cues });
+        out.push(SidecarTrack {
+            path,
+            language,
+            title: name,
+            cues,
+        });
     }
     out
 }
@@ -291,7 +373,11 @@ pub fn language_name(code: &str) -> String {
 /// window. Returns width, height and the text's pixel size.
 pub fn subtitle_canvas(frame_w: u32, frame_h: u32) -> (u32, u32, u32) {
     let w = 1280;
-    let h = if frame_w > 0 && frame_h > 0 { w * frame_h / frame_w } else { 720 };
+    let h = if frame_w > 0 && frame_h > 0 {
+        w * frame_h / frame_w
+    } else {
+        720
+    };
     (w, h, 24.max(h / 18))
 }
 
@@ -323,7 +409,13 @@ pub struct SubtitleLayout {
 }
 
 /// Wraps text to 90% of the canvas and places each line, centred.
-pub fn layout_subtitle(text: &str, canvas_w: u32, canvas_h: u32, pixel: u32, m: &TextMetrics) -> SubtitleLayout {
+pub fn layout_subtitle(
+    text: &str,
+    canvas_w: u32,
+    canvas_h: u32,
+    pixel: u32,
+    m: &TextMetrics,
+) -> SubtitleLayout {
     let max_width = (canvas_w * 9 / 10) as i32;
     let mut wrapped: Vec<String> = Vec::new();
     for para in text.split('\n') {
@@ -346,7 +438,12 @@ pub fn layout_subtitle(text: &str, canvas_w: u32, canvas_h: u32, pixel: u32, m: 
                 }
             }
             wrapped.push(head(cut).trim().to_string());
-            rest = rest[cut..].iter().collect::<String>().trim().chars().collect();
+            rest = rest[cut..]
+                .iter()
+                .collect::<String>()
+                .trim()
+                .chars()
+                .collect();
         }
     }
     let line_h = m.line_spacing;
@@ -359,7 +456,13 @@ pub fn layout_subtitle(text: &str, canvas_w: u32, canvas_h: u32, pixel: u32, m: 
         y += line_h;
     }
     let frac = box_h as f32 / canvas_h as f32;
-    SubtitleLayout { canvas_w, box_h: box_h.max(0) as u32, lines, outline_width: pixel as f32 / 7.0, rect: (0.0, 0.94 - frac, 1.0, frac) }
+    SubtitleLayout {
+        canvas_w,
+        box_h: box_h.max(0) as u32,
+        lines,
+        outline_width: pixel as f32 / 7.0,
+        rect: (0.0, 0.94 - frac, 1.0, frac),
+    }
 }
 
 #[cfg(test)]
@@ -372,15 +475,45 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let movie = d.path().join("movie.mkv");
         std::fs::write(&movie, b"not really a movie").unwrap();
-        std::fs::write(d.path().join("movie.en.srt"), "1\n00:00:00,500 --> 00:00:04,000\nFrom beside the file\n").unwrap();
-        std::fs::write(d.path().join("Movie.srt"), "1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>Plain</i> one\r\n").unwrap();
-        std::fs::write(d.path().join("movie.fr.vtt"), "WEBVTT\n\n00:01.000 --> 00:02.500 line:90%\n<c.yellow>Salut</c>\n").unwrap();
+        std::fs::write(
+            d.path().join("movie.en.srt"),
+            "1\n00:00:00,500 --> 00:00:04,000\nFrom beside the file\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("Movie.srt"),
+            "1\r\n00:00:01,000 --> 00:00:02,000\r\n<i>Plain</i> one\r\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("movie.fr.vtt"),
+            "WEBVTT\n\n00:01.000 --> 00:02.500 line:90%\n<c.yellow>Salut</c>\n",
+        )
+        .unwrap();
         std::fs::write(d.path().join("movie.empty.srt"), "").unwrap();
-        std::fs::write(d.path().join("moviebonus.srt"), "1\n00:00:01,000 --> 00:00:02,000\nOther\n").unwrap();
-        std::fs::write(d.path().join("other.srt"), "1\n00:00:01,000 --> 00:00:02,000\nOther\n").unwrap();
+        std::fs::write(
+            d.path().join("moviebonus.srt"),
+            "1\n00:00:01,000 --> 00:00:02,000\nOther\n",
+        )
+        .unwrap();
+        std::fs::write(
+            d.path().join("other.srt"),
+            "1\n00:00:01,000 --> 00:00:02,000\nOther\n",
+        )
+        .unwrap();
         let found = find_sidecars(&movie);
-        let names: Vec<_> = found.iter().map(|t| (t.title.as_str(), t.language.as_str())).collect();
-        assert_eq!(names, [("movie.en.srt", "en"), ("movie.fr.vtt", "fr"), ("Movie.srt", "")]);
+        let names: Vec<_> = found
+            .iter()
+            .map(|t| (t.title.as_str(), t.language.as_str()))
+            .collect();
+        assert_eq!(
+            names,
+            [
+                ("movie.en.srt", "en"),
+                ("movie.fr.vtt", "fr"),
+                ("Movie.srt", "")
+            ]
+        );
         let side = found.iter().find(|t| t.language == "en").unwrap();
         assert_eq!(side.cues.len(), 1);
         assert_eq!(side.cues[0].text, "From beside the file");
@@ -397,7 +530,10 @@ mod tests {
     fn sidecar_names() {
         assert_eq!(sidecar_language("movie", "movie.srt"), Some(String::new()));
         assert_eq!(sidecar_language("movie", "MOVIE.EN.SRT"), Some("EN".into()));
-        assert_eq!(sidecar_language("movie", "movie.zh-Hans.ass"), Some("zh-Hans".into()));
+        assert_eq!(
+            sidecar_language("movie", "movie.zh-Hans.ass"),
+            Some("zh-Hans".into())
+        );
         assert_eq!(sidecar_language("movie", "movie.x.srt"), None); // one letter is no language
         assert_eq!(sidecar_language("movie", "movie2.srt"), None);
         assert_eq!(sidecar_language("movie", "movie.txt"), None);
@@ -423,7 +559,9 @@ mod tests {
         assert!(parse_srt_or_vtt("nothing here").is_empty());
         assert!(parse_srt_or_vtt("1\n00:00:01,000 --> nonsense\nx\n").is_empty());
         // Too many cues are cut.
-        let many: String = (0..MAX_CUES + 50).map(|i| format!("{i}\n00:00:{:02},000 --> 00:00:59,000\nx\n\n", i % 59)).collect();
+        let many: String = (0..MAX_CUES + 50)
+            .map(|i| format!("{i}\n00:00:{:02},000 --> 00:00:59,000\nx\n\n", i % 59))
+            .collect();
         assert_eq!(parse_srt_or_vtt(&many).len(), MAX_CUES);
     }
 
@@ -439,7 +577,11 @@ mod tests {
     #[test]
     fn subtitles_wrap_and_sit_low() {
         let adv = |s: &str| s.chars().count() as i32 * 20;
-        let m = TextMetrics { advance: &adv, ascent: 30, line_spacing: 40 };
+        let m = TextMetrics {
+            advance: &adv,
+            ascent: 30,
+            line_spacing: 40,
+        };
         let (w, h, pixel) = subtitle_canvas(1920, 1080);
         assert_eq!((w, h, pixel), (1280, 720, 40));
         let long = "word ".repeat(40);

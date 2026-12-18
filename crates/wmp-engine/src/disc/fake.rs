@@ -9,8 +9,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use witty_disc_session::{
-    self as session, Action, BoxError, Extent, Info, Location, Presentation, Prefs, Session, Start, SubEvent, TitleInfo,
-    TitleView, new_media,
+    self as session, Action, BoxError, Extent, Info, Location, Prefs, Presentation, Session, Start,
+    SubEvent, TitleInfo, TitleView, new_media,
 };
 
 use super::{DiscEngine, DiscError, DiscFs, DiscSession, Guide, GuideChoice, Kind, ModuleInfo};
@@ -41,23 +41,40 @@ pub struct FakeDisc {
 impl FakeDisc {
     /// A scripted DVD: a feature, a short extra and a longer cut of the feature.
     pub fn dvd() -> FakeDisc {
-        FakeDisc::new(Kind::Dvd).title(1, 5400.2, 20).title(2, 60.0, 1).title(3, 5702.0, 21).editions(&[3])
+        FakeDisc::new(Kind::Dvd)
+            .title(1, 5400.2, 20)
+            .title(2, 60.0, 1)
+            .title(3, 5702.0, 21)
+            .editions(&[3])
     }
 
     /// A scripted Blu-ray: a feature and a short extra.
     pub fn bluray() -> FakeDisc {
-        FakeDisc::new(Kind::Bluray).title(100, 6084.7, 11).title(200, 90.0, 1)
+        FakeDisc::new(Kind::Bluray)
+            .title(100, 6084.7, 11)
+            .title(200, 90.0, 1)
     }
 
     /// A disc with no titles yet.
     pub fn new(kind: Kind) -> FakeDisc {
-        FakeDisc { kind, titles: Vec::new(), main: None, editions: Vec::new(), episodes: None, version: "0.0.0-fake".into() }
+        FakeDisc {
+            kind,
+            titles: Vec::new(),
+            main: None,
+            editions: Vec::new(),
+            episodes: None,
+            version: "0.0.0-fake".into(),
+        }
     }
 
     /// Adds a title.
     #[must_use]
     pub fn title(mut self, n: i64, duration: f64, chapters: i64) -> FakeDisc {
-        self.titles.push(FakeTitle { n, duration, chapters });
+        self.titles.push(FakeTitle {
+            n,
+            duration,
+            chapters,
+        });
         self
     }
 
@@ -99,7 +116,12 @@ impl FakeDisc {
 }
 
 fn marker(fs: &dyn DiscFs, name: &str) -> bool {
-    fs.files().iter().any(|f| f.path.rsplit('/').next().is_some_and(|b| b.eq_ignore_ascii_case(name)))
+    fs.files().iter().any(|f| {
+        f.path
+            .rsplit('/')
+            .next()
+            .is_some_and(|b| b.eq_ignore_ascii_case(name))
+    })
 }
 
 impl DiscEngine for FakeDisc {
@@ -108,11 +130,24 @@ impl DiscEngine for FakeDisc {
     }
 
     fn module(&self) -> ModuleInfo {
-        let (id, name) = if self.kind == Kind::Bluray { ("wittyblurayplayer", "WittyBluray") } else { ("wittydvdplayer", "WittyDVD") };
-        ModuleInfo { id: id.into(), name: name.into(), version: self.version.clone() }
+        let (id, name) = if self.kind == Kind::Bluray {
+            ("wittyblurayplayer", "WittyBluray")
+        } else {
+            ("wittydvdplayer", "WittyDVD")
+        };
+        ModuleInfo {
+            id: id.into(),
+            name: name.into(),
+            version: self.version.clone(),
+        }
     }
 
-    fn open(&self, fs: Box<dyn DiscFs>, _drive: bool, _prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError> {
+    fn open(
+        &self,
+        fs: Box<dyn DiscFs>,
+        _drive: bool,
+        _prefs: Prefs,
+    ) -> Result<Box<dyn DiscSession>, DiscError> {
         protected_marker(self.kind, fs.as_ref())?;
         Ok(Box::new(FakeSession {
             script: self.clone(),
@@ -129,8 +164,14 @@ impl DiscEngine for FakeDisc {
     fn check_protected(&self, fs: Box<dyn DiscFs>, _drive: bool) -> Result<(), DiscError> {
         let fs = fs.as_ref();
         match self.kind {
-            Kind::Dvd if marker(fs, "SCRAMBLED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED)),
-            Kind::Bluray if marker(fs, "ENCRYPTED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_BLURAY_PROTECTED)),
+            Kind::Dvd if marker(fs, "SCRAMBLED") => Err(DiscError::refuse(
+                session::CODE_PROTECTED,
+                session::MSG_DVD_PROTECTED,
+            )),
+            Kind::Bluray if marker(fs, "ENCRYPTED") => Err(DiscError::refuse(
+                session::CODE_PROTECTED,
+                session::MSG_BLURAY_PROTECTED,
+            )),
             _ => Ok(()),
         }
     }
@@ -149,7 +190,11 @@ struct FakeSession {
 
 impl FakeSession {
     fn stream(&self) -> &'static str {
-        if self.script.kind == Kind::Bluray { "BDMV/STREAM/00001.m2ts" } else { "VIDEO_TS/VTS_01_1.VOB" }
+        if self.script.kind == Kind::Bluray {
+            "BDMV/STREAM/00001.m2ts"
+        } else {
+            "VIDEO_TS/VTS_01_1.VOB"
+        }
     }
 
     fn title(&self, n: i64) -> Option<&FakeTitle> {
@@ -158,7 +203,10 @@ impl FakeSession {
 
     fn present(&mut self, p: Presentation) -> Presentation {
         self.serial += 1;
-        self.now = Presentation { serial: self.serial, ..p };
+        self.now = Presentation {
+            serial: self.serial,
+            ..p
+        };
         self.now.clone()
     }
 
@@ -168,14 +216,33 @@ impl FakeSession {
     }
 
     fn menu(&mut self) -> Presentation {
-        let p = Presentation { kind: "menu".into(), reason: String::new(), ..Presentation::default() };
+        let p = Presentation {
+            kind: "menu".into(),
+            reason: String::new(),
+            ..Presentation::default()
+        };
         self.present(p)
     }
 
     fn play(&mut self, n: i64, start_sec: f64) -> Presentation {
-        let Some(t) = self.title(n).cloned() else { return self.stop(&format!("There is no title {n} on this disc.")) };
-        let extents = vec![Extent { file: self.stream().into(), offset: 0, length: (t.duration * 1000.0) as i64 }];
-        let mut media = new_media(if self.script.kind == Kind::Bluray { "mpegts" } else { "mpeg" }, &format!("fake-{n}"), &[extents], &[t.duration]);
+        let Some(t) = self.title(n).cloned() else {
+            return self.stop(&format!("There is no title {n} on this disc."));
+        };
+        let extents = vec![Extent {
+            file: self.stream().into(),
+            offset: 0,
+            length: (t.duration * 1000.0) as i64,
+        }];
+        let mut media = new_media(
+            if self.script.kind == Kind::Bluray {
+                "mpegts"
+            } else {
+                "mpeg"
+            },
+            &format!("fake-{n}"),
+            &[extents],
+            &[t.duration],
+        );
         media.video = 0xe0;
         media.audio = 0x80;
         media.duration = t.duration;
@@ -185,7 +252,9 @@ impl FakeSession {
             chapter: 1,
             duration: t.duration,
             start_sec,
-            chapters: (0..t.chapters).map(|i| t.duration * i as f64 / t.chapters.max(1) as f64).collect(),
+            chapters: (0..t.chapters)
+                .map(|i| t.duration * i as f64 / t.chapters.max(1) as f64)
+                .collect(),
             sub_n: -1,
             forced_stream: -1,
             angles: 1,
@@ -194,7 +263,12 @@ impl FakeSession {
             aspect: "16:9".into(),
             ..TitleView::default()
         };
-        self.present(Presentation { kind: "title".into(), media: Some(media), title: Some(title), ..Presentation::default() })
+        self.present(Presentation {
+            kind: "title".into(),
+            media: Some(media),
+            title: Some(title),
+            ..Presentation::default()
+        })
     }
 }
 
@@ -208,7 +282,12 @@ impl Session for FakeSession {
                 .script
                 .titles
                 .iter()
-                .map(|t| TitleInfo { n: t.n, duration: t.duration, chapters: t.chapters, main: Some(t.n) == self.script.main_title() })
+                .map(|t| TitleInfo {
+                    n: t.n,
+                    duration: t.duration,
+                    chapters: t.chapters,
+                    main: Some(t.n) == self.script.main_title(),
+                })
                 .collect(),
             has_menus: true,
             ..Info::default()
@@ -252,7 +331,11 @@ impl Session for FakeSession {
         if !sec.is_finite() || sec < 0.0 {
             return Err(Box::new(DiscError::Failed("no such time".into())));
         }
-        Ok(Location { offset: (sec * 1000.0) as i64 / 2048 * 2048, sec, pts: (sec * 90_000.0) as i64 })
+        Ok(Location {
+            offset: (sec * 1000.0) as i64 / 2048 * 2048,
+            sec,
+            pts: (sec * 90_000.0) as i64,
+        })
     }
 
     fn art(&mut self, art: i64, _kind: &str, _n: i64, _f: i64) -> Option<Vec<u8>> {
@@ -264,7 +347,13 @@ impl Session for FakeSession {
         None
     }
 
-    fn subtitles(&mut self, _ttn: i64, _n: i64, _from: f64, _to: f64) -> Result<Vec<SubEvent>, BoxError> {
+    fn subtitles(
+        &mut self,
+        _ttn: i64,
+        _n: i64,
+        _from: f64,
+        _to: f64,
+    ) -> Result<Vec<SubEvent>, BoxError> {
         Ok(Vec::new())
     }
 
@@ -301,45 +390,93 @@ impl DiscSession for FakeSession {
     }
 
     fn guide(&mut self) -> Result<Guide, DiscError> {
-        let unit = if self.script.kind == Kind::Bluray { "Playlist" } else { "Title" };
+        let unit = if self.script.kind == Kind::Bluray {
+            "Playlist"
+        } else {
+            "Title"
+        };
         let main = self.script.main_title();
-        let feature = main.map(|m| self.choice("feature", "feature", format!("{unit} {m}"), m, 0.0));
-        let mut g = Guide { kind: self.script.kind.as_str().into(), feature, level: "high".into(), confidence: 0.9, ..Guide::default() };
+        let feature =
+            main.map(|m| self.choice("feature", "feature", format!("{unit} {m}"), m, 0.0));
+        let mut g = Guide {
+            kind: self.script.kind.as_str().into(),
+            feature,
+            level: "high".into(),
+            confidence: 0.9,
+            ..Guide::default()
+        };
         if let Some(m) = main {
             g.why = format!("{unit} {m} is the longest with chapters.");
             g.reasons = vec!["It is the longest.".into()];
         }
         for n in &self.script.editions {
-            g.versions.push(self.choice(&format!("version:{n}"), "version", format!("{unit} {n}"), *n, 0.0));
+            g.versions.push(self.choice(
+                &format!("version:{n}"),
+                "version",
+                format!("{unit} {n}"),
+                *n,
+                0.0,
+            ));
         }
         if let Some((title, starts)) = &self.script.episodes {
             for (i, s) in starts.iter().enumerate() {
-                g.episodes.push(self.choice(&format!("episode:{}", i + 1), "episode", format!("Episode {}", i + 1), *title, *s));
+                g.episodes.push(self.choice(
+                    &format!("episode:{}", i + 1),
+                    "episode",
+                    format!("Episode {}", i + 1),
+                    *title,
+                    *s,
+                ));
             }
             g.play_all = Some(self.choice("playAll", "playAll", "Play all".into(), *title, 0.0));
         }
         for t in &self.script.titles {
-            let used = Some(t.n) == main || self.script.editions.contains(&t.n) || self.script.episodes.as_ref().is_some_and(|e| e.0 == t.n);
+            let used = Some(t.n) == main
+                || self.script.editions.contains(&t.n)
+                || self.script.episodes.as_ref().is_some_and(|e| e.0 == t.n);
             if !used {
-                g.others.push(self.choice(&format!("title:{}", t.n), "title", format!("{unit} {}", t.n), t.n, 0.0));
+                g.others.push(self.choice(
+                    &format!("title:{}", t.n),
+                    "title",
+                    format!("{unit} {}", t.n),
+                    t.n,
+                    0.0,
+                ));
             }
         }
         Ok(g)
     }
 
     fn choose(&mut self, id: &str) -> Result<Presentation, DiscError> {
-        let missing = || DiscError::refuse(session::CODE_MISSING, &format!("no such choice {id:?}"));
+        let missing =
+            || DiscError::refuse(session::CODE_MISSING, &format!("no such choice {id:?}"));
         let g = self.guide()?;
-        let all = g.feature.iter().chain(&g.versions).chain(&g.episodes).chain(g.play_all.iter()).chain(&g.others);
-        let c = all.into_iter().find(|c| c.id == id).cloned().ok_or_else(missing)?;
+        let all = g
+            .feature
+            .iter()
+            .chain(&g.versions)
+            .chain(&g.episodes)
+            .chain(g.play_all.iter())
+            .chain(&g.others);
+        let c = all
+            .into_iter()
+            .find(|c| c.id == id)
+            .cloned()
+            .ok_or_else(missing)?;
         Ok(self.play(c.title, c.start_sec))
     }
 }
 
 fn protected_marker(kind: Kind, fs: &dyn DiscFs) -> Result<(), DiscError> {
     match kind {
-        Kind::Dvd if marker(fs, "SCRAMBLED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED)),
-        Kind::Bluray if marker(fs, "ENCRYPTED") => Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_BLURAY_PROTECTED)),
+        Kind::Dvd if marker(fs, "SCRAMBLED") => Err(DiscError::refuse(
+            session::CODE_PROTECTED,
+            session::MSG_DVD_PROTECTED,
+        )),
+        Kind::Bluray if marker(fs, "ENCRYPTED") => Err(DiscError::refuse(
+            session::CODE_PROTECTED,
+            session::MSG_BLURAY_PROTECTED,
+        )),
         _ => Ok(()),
     }
 }

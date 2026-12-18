@@ -48,7 +48,13 @@ pub struct Thumbs {
 
 impl Thumbs {
     pub fn new(waker: Waker) -> Thumbs {
-        Thumbs { states: HashMap::new(), inbox: Arc::default(), waker, want: None, busy: false }
+        Thumbs {
+            states: HashMap::new(),
+            inbox: Arc::default(),
+            waker,
+            want: None,
+            busy: false,
+        }
     }
 
     /// Forgets everything (another disc).
@@ -69,7 +75,11 @@ impl Thumbs {
 
     /// Takes what the worker made. Returns the keys that got a picture.
     pub fn collect(&mut self) -> Vec<Key> {
-        let made: Vec<(Key, Option<Thumb>)> = self.inbox.lock().map(|mut v| std::mem::take(&mut *v)).unwrap_or_default();
+        let made: Vec<(Key, Option<Thumb>)> = self
+            .inbox
+            .lock()
+            .map(|mut v| std::mem::take(&mut *v))
+            .unwrap_or_default();
         let mut got = Vec::new();
         for (key, thumb) in made {
             self.busy = false;
@@ -82,7 +92,14 @@ impl Thumbs {
     }
 
     /// Starts the wanted chapter's picture when none is being made and it isn't kept. Returns whether one was started.
-    pub fn start_wanted(&mut self, engines: &Engines, path: &str, kind: Kind, drive: bool, prefs: &Prefs) -> bool {
+    pub fn start_wanted(
+        &mut self,
+        engines: &Engines,
+        path: &str,
+        kind: Kind,
+        drive: bool,
+        prefs: &Prefs,
+    ) -> bool {
         let Some(key) = self.want else { return false };
         if self.busy || self.states.contains_key(&key) {
             return false;
@@ -91,13 +108,19 @@ impl Thumbs {
         self.states.insert(key, State::Making);
         let (engines, path, prefs) = (engines.clone(), path.to_string(), prefs.clone());
         let (inbox, waker) = (self.inbox.clone(), self.waker.clone());
-        let spawned = std::thread::Builder::new().name("wmp-chapter-picture".into()).spawn(move || {
-            let made = guard::call(LIMIT + Duration::from_secs(20), move || make(&engines, &path, kind, drive, prefs, key)).ok().flatten();
-            if let Ok(mut inbox) = inbox.lock() {
-                inbox.push((key, made));
-            }
-            waker.wake();
-        });
+        let spawned = std::thread::Builder::new()
+            .name("wmp-chapter-picture".into())
+            .spawn(move || {
+                let made = guard::call(LIMIT + Duration::from_secs(20), move || {
+                    make(&engines, &path, kind, drive, prefs, key)
+                })
+                .ok()
+                .flatten();
+                if let Ok(mut inbox) = inbox.lock() {
+                    inbox.push((key, made));
+                }
+                waker.wake();
+            });
         if spawned.is_err() {
             self.busy = false;
             self.states.insert(key, State::Done(None));
@@ -107,7 +130,14 @@ impl Thumbs {
 }
 
 /// One frame of a chapter, on a session of its own.
-fn make(engines: &Engines, path: &str, kind: Kind, drive: bool, prefs: Prefs, (ttn, chapter): Key) -> Option<Thumb> {
+fn make(
+    engines: &Engines,
+    path: &str,
+    kind: Kind,
+    drive: bool,
+    prefs: Prefs,
+    (ttn, chapter): Key,
+) -> Option<Thumb> {
     let mut session = engines.open(path, kind, drive, prefs).ok()?;
     let presentation = {
         let contract = session.contract();
@@ -122,8 +152,33 @@ fn make(engines: &Engines, path: &str, kind: Kind, drive: bool, prefs: Prefs, (t
     }
     let reader = reader_for(&media)?;
     let player = Player::new(NullSink::new());
-    let name = if media.container == "mpegts" { "chapter.m2ts" } else { "chapter.vob" };
-    player.open_with(MediaSource::Stream { io: Box::new(reader), name: name.into() }, OpenOptions { hardware: false, start_sec: media.start_sec, timeline: wmp_media::Timeline::new(media.segments.iter().map(|g| wmp_media::TimeSegment { start_sec: g.start_sec, duration_sec: g.duration, base_pts: g.base_pts }).collect()), ..OpenOptions::default() });
+    let name = if media.container == "mpegts" {
+        "chapter.m2ts"
+    } else {
+        "chapter.vob"
+    };
+    player.open_with(
+        MediaSource::Stream {
+            io: Box::new(reader),
+            name: name.into(),
+        },
+        OpenOptions {
+            hardware: false,
+            start_sec: media.start_sec,
+            timeline: wmp_media::Timeline::new(
+                media
+                    .segments
+                    .iter()
+                    .map(|g| wmp_media::TimeSegment {
+                        start_sec: g.start_sec,
+                        duration_sec: g.duration,
+                        base_pts: g.base_pts,
+                    })
+                    .collect(),
+            ),
+            ..OpenOptions::default()
+        },
+    );
     player.set_paused(true);
     let end = Instant::now() + LIMIT;
     let mut shown = None;
@@ -145,7 +200,11 @@ pub fn reader_for(media: &wmp_engine::disc::session::Media) -> Option<ExtentRead
     let mut extents = Vec::with_capacity(media.extents.len());
     for e in &media.extents {
         let (file, offset, length) = (usize::try_from(e[0]).ok()?, e[1], u64::try_from(e[2]).ok()?);
-        extents.push(Extent { file, offset: if offset < 0 { ZEROS } else { offset as u64 }, length });
+        extents.push(Extent {
+            file,
+            offset: if offset < 0 { ZEROS } else { offset as u64 },
+            length,
+        });
     }
     Some(ExtentReader::new(files, extents))
 }
@@ -161,7 +220,11 @@ fn shrink(width: u32, height: u32, rgba: &[u8]) -> Thumb {
             out.extend_from_slice(rgba.get(at..at + 4).unwrap_or(&[0, 0, 0, 255]));
         }
     }
-    Thumb { width: w, height: h, rgba: out }
+    Thumb {
+        width: w,
+        height: h,
+        rgba: out,
+    }
 }
 
 #[cfg(test)]
@@ -178,7 +241,11 @@ mod tests {
 
     #[test]
     fn extents_that_are_zeros_read_as_zeros() {
-        let media = wmp_engine::disc::session::Media { files: vec!["/nowhere".into()], extents: vec![[0, -1, 8]], ..Default::default() };
+        let media = wmp_engine::disc::session::Media {
+            files: vec!["/nowhere".into()],
+            extents: vec![[0, -1, 8]],
+            ..Default::default()
+        };
         let mut reader = reader_for(&media).unwrap();
         let mut buf = [9u8; 8];
         let n = std::io::Read::read(&mut reader, &mut buf).unwrap();

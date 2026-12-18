@@ -25,14 +25,20 @@ fn make_temp_dir() -> std::io::Result<PathBuf> {
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |d| d.as_nanos());
     for n in 0..100u32 {
-        let dir = base.join(format!("{WORKER_FOLDER_PREFIX}{}-{}", stamp % 1_000_000_000, n));
+        let dir = base.join(format!(
+            "{WORKER_FOLDER_PREFIX}{}-{}",
+            stamp % 1_000_000_000,
+            n
+        ));
         match std::fs::create_dir(&dir) {
             Ok(()) => return Ok(dir),
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
             Err(e) => return Err(e),
         }
     }
-    Err(std::io::Error::other("no free folder name in the temp folder"))
+    Err(std::io::Error::other(
+        "no free folder name in the temp folder",
+    ))
 }
 
 /// Copies this program to the temp folder and starts the copy, because Windows won't delete a
@@ -49,7 +55,12 @@ pub fn start_worker(flags: &[String], elevate: bool) -> Result<(), String> {
     if elevate {
         return run_elevated(&copy, &dir, flags);
     }
-    match Command::new(&copy).args(flags).current_dir(&dir).creation_flags(CREATE_NO_WINDOW).spawn() {
+    match Command::new(&copy)
+        .args(flags)
+        .current_dir(&dir)
+        .creation_flags(CREATE_NO_WINDOW)
+        .spawn()
+    {
         Ok(_child) => Ok(()),
         Err(e) => {
             let _ = std::fs::remove_dir_all(&dir);
@@ -89,7 +100,11 @@ pub(crate) fn escape_arg(s: &str) -> String {
 }
 
 fn run_elevated(file: &Path, dir: &Path, flags: &[String]) -> Result<(), String> {
-    let args = flags.iter().map(|f| escape_arg(f)).collect::<Vec<_>>().join(" ");
+    let args = flags
+        .iter()
+        .map(|f| escape_arg(f))
+        .collect::<Vec<_>>()
+        .join(" ");
     let (verb, exe, args, wd) = (
         wide("runas".as_ref()),
         wide(file.as_os_str()),
@@ -98,7 +113,14 @@ fn run_elevated(file: &Path, dir: &Path, flags: &[String]) -> Result<(), String>
     );
     // SAFETY: every string is zero-ended and lives through the call.
     let r = unsafe {
-        ShellExecuteW(std::ptr::null_mut(), verb.as_ptr(), exe.as_ptr(), args.as_ptr(), wd.as_ptr(), SW_SHOWNORMAL)
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            exe.as_ptr(),
+            args.as_ptr(),
+            wd.as_ptr(),
+            SW_SHOWNORMAL,
+        )
     };
     // Above 32 is success.
     if (r as isize) <= 32 {
@@ -111,9 +133,14 @@ fn run_elevated(file: &Path, dir: &Path, flags: &[String]) -> Result<(), String>
 /// Clears a worker's temp folder after it has exited. Programs by their full path: cmd.exe looks
 /// in the current folder first, and anything may be in a temp folder.
 pub fn remove_self_later() {
-    let Ok(me) = std::env::current_exe() else { return };
+    let Ok(me) = std::env::current_exe() else {
+        return;
+    };
     let Some(dir) = me.parent() else { return };
-    let named = dir.file_name().map(|n| n.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let named = dir
+        .file_name()
+        .map(|n| n.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     if !named.starts_with(WORKER_FOLDER_PREFIX) {
         return;
     }

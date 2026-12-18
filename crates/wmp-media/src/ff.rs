@@ -26,7 +26,9 @@ pub fn protocol_names(output: bool) -> Vec<String> {
 
 /// Whether a URL names a protocol (not a plain file path) this FFmpeg knows, for `scheme:` strings.
 pub fn knows_protocol(url: &str) -> bool {
-    let Ok(c) = std::ffi::CString::new(url) else { return false };
+    let Ok(c) = std::ffi::CString::new(url) else {
+        return false;
+    };
     // SAFETY: a valid NUL-terminated string; the result is a static name or null.
     !unsafe { avio_find_protocol_name(c.as_ptr()) }.is_null()
 }
@@ -43,7 +45,11 @@ pub fn set_discard(input: &mut format::context::Input, index: usize, discard: bo
         let ctx = input.as_mut_ptr();
         if index < (*ctx).nb_streams as usize {
             let st = *(*ctx).streams.add(index);
-            (*st).discard = if discard { AVDiscard::AVDISCARD_ALL } else { AVDiscard::AVDISCARD_DEFAULT };
+            (*st).discard = if discard {
+                AVDiscard::AVDISCARD_ALL
+            } else {
+                AVDiscard::AVDISCARD_DEFAULT
+            };
         }
     }
 }
@@ -193,11 +199,35 @@ pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &fra
         let full = (*src).color_range == AVColorRange::AVCOL_RANGE_JPEG;
         let coeffs = sws_getCoefficients(space as c_int);
         let dst = sws_getCoefficients(SWS_CS_DEFAULT as c_int);
-        let (mut a, mut b, mut c, mut d, mut e, mut g): (*mut c_int, c_int, *mut c_int, c_int, c_int, c_int) =
-            (ptr::null_mut(), 0, ptr::null_mut(), 0, 0, 0);
+        let (mut a, mut b, mut c, mut d, mut e, mut g): (
+            *mut c_int,
+            c_int,
+            *mut c_int,
+            c_int,
+            c_int,
+            c_int,
+        ) = (ptr::null_mut(), 0, ptr::null_mut(), 0, 0, 0);
         // Keep the brightness, contrast and saturation the scaler already has.
-        sws_getColorspaceDetails(sws.as_mut_ptr(), &mut a, &mut b, &mut c, &mut d, &mut e, &mut g, &mut 0);
-        sws_setColorspaceDetails(sws.as_mut_ptr(), coeffs, full as c_int, dst, 1, 0, 1 << 16, 1 << 16);
+        sws_getColorspaceDetails(
+            sws.as_mut_ptr(),
+            &mut a,
+            &mut b,
+            &mut c,
+            &mut d,
+            &mut e,
+            &mut g,
+            &mut 0,
+        );
+        sws_setColorspaceDetails(
+            sws.as_mut_ptr(),
+            coeffs,
+            full as c_int,
+            dst,
+            1,
+            0,
+            1 << 16,
+            1 << 16,
+        );
     }
 }
 
@@ -205,7 +235,13 @@ pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &fra
 pub enum SubRect {
     Text(String),
     Ass(String),
-    Bitmap { x: i32, y: i32, w: u32, h: u32, rgba: Vec<u8> },
+    Bitmap {
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        rgba: Vec<u8>,
+    },
 }
 
 /// What a decoded subtitle holds.
@@ -220,12 +256,23 @@ pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
             let forced = (*rc).flags & AV_SUBTITLE_FLAG_FORCED as c_int != 0;
             match (*rc).type_ {
                 AVSubtitleType::SUBTITLE_ASS if !(*rc).ass.is_null() => {
-                    out.push((SubRect::Ass(CStr::from_ptr((*rc).ass).to_string_lossy().into_owned()), forced));
+                    out.push((
+                        SubRect::Ass(CStr::from_ptr((*rc).ass).to_string_lossy().into_owned()),
+                        forced,
+                    ));
                 }
                 AVSubtitleType::SUBTITLE_TEXT if !(*rc).text.is_null() => {
-                    out.push((SubRect::Text(CStr::from_ptr((*rc).text).to_string_lossy().into_owned()), forced));
+                    out.push((
+                        SubRect::Text(CStr::from_ptr((*rc).text).to_string_lossy().into_owned()),
+                        forced,
+                    ));
                 }
-                AVSubtitleType::SUBTITLE_BITMAP if (*rc).w > 0 && (*rc).h > 0 && !(*rc).data[0].is_null() && !(*rc).data[1].is_null() => {
+                AVSubtitleType::SUBTITLE_BITMAP
+                    if (*rc).w > 0
+                        && (*rc).h > 0
+                        && !(*rc).data[0].is_null()
+                        && !(*rc).data[1].is_null() =>
+                {
                     let (w, h) = ((*rc).w as usize, (*rc).h as usize);
                     let pal = (*rc).data[1] as *const u32;
                     let mut rgba = Vec::with_capacity(w * h * 4);
@@ -238,7 +285,16 @@ pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
                             rgba.extend_from_slice(&[r, g, b, a]);
                         }
                     }
-                    out.push((SubRect::Bitmap { x: (*rc).x, y: (*rc).y, w: w as u32, h: h as u32, rgba }, forced));
+                    out.push((
+                        SubRect::Bitmap {
+                            x: (*rc).x,
+                            y: (*rc).y,
+                            w: w as u32,
+                            h: h as u32,
+                            rgba,
+                        },
+                        forced,
+                    ));
                 }
                 _ => {}
             }
@@ -258,7 +314,11 @@ pub fn set_dvd_palette(ctx: &mut codec::Context, palette: &[u32]) {
     if ctx.id() != codec::Id::DVD_SUBTITLE || palette.is_empty() {
         return;
     }
-    let colours: Vec<String> = palette.iter().take(16).map(|c| format!("{:06x}", c & 0x00ff_ffff)).collect();
+    let colours: Vec<String> = palette
+        .iter()
+        .take(16)
+        .map(|c| format!("{:06x}", c & 0x00ff_ffff))
+        .collect();
     let text = format!("palette: {}\n", colours.join(", "));
     let bytes = text.as_bytes();
     // SAFETY: the context is not open yet. The extra data is allocated by FFmpeg's allocator with the padding it
@@ -287,18 +347,29 @@ mod tests {
     #[test]
     fn dvd_palette_reaches_the_decoder() {
         crate::init();
-        let codec = ffmpeg_next::decoder::find(codec::Id::DVD_SUBTITLE).expect("dvd subtitle decoder");
+        let codec =
+            ffmpeg_next::decoder::find(codec::Id::DVD_SUBTITLE).expect("dvd subtitle decoder");
         let mut ctx = codec::Context::new_with_codec(codec);
         let table: Vec<u32> = (0..16).map(|i| i * 0x0f0f0f).collect();
         set_dvd_palette(&mut ctx, &table);
         // SAFETY: reads the extra data just set, within its size.
         let text = unsafe {
             let c = ctx.as_ptr();
-            String::from_utf8_lossy(std::slice::from_raw_parts((*c).extradata, (*c).extradata_size as usize)).into_owned()
+            String::from_utf8_lossy(std::slice::from_raw_parts(
+                (*c).extradata,
+                (*c).extradata_size as usize,
+            ))
+            .into_owned()
         };
-        assert!(text.starts_with("palette: 000000, 0f0f0f, 1e1e1e,"), "{text}");
+        assert!(
+            text.starts_with("palette: 000000, 0f0f0f, 1e1e1e,"),
+            "{text}"
+        );
         assert_eq!(text.matches(',').count(), 15);
         // The decoder takes it (it reads the table when it opens).
-        assert!(ctx.decoder().subtitle().is_ok(), "the decoder opens with the table");
+        assert!(
+            ctx.decoder().subtitle().is_ok(),
+            "the decoder opens with the table"
+        );
     }
 }

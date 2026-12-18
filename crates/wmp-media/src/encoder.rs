@@ -40,8 +40,20 @@ pub struct RipFormat {
     pub default_quality: usize,
 }
 
-fn q(id: &'static str, label: &'static str, bitrate: i64, vbr: i32, compression: i32) -> RipQuality {
-    RipQuality { id, label, bitrate, vbr, compression }
+fn q(
+    id: &'static str,
+    label: &'static str,
+    bitrate: i64,
+    vbr: i32,
+    compression: i32,
+) -> RipQuality {
+    RipQuality {
+        id,
+        label,
+        bitrate,
+        vbr,
+        compression,
+    }
 }
 
 /// Every format on offer, in menu order.
@@ -51,20 +63,46 @@ pub fn rip_formats() -> &'static [RipFormat] {
     FORMATS.get_or_init(|| {
         vec![
             RipFormat {
-                id: "flac", name: "FLAC (lossless)", extension: "flac", muxer: "flac", codecs: &["flac"], lossless: true,
-                qualities: vec![q("5", "Balanced", 0, -1, 5), q("8", "Smallest files, slower", 0, -1, 8), q("0", "Fastest, bigger files", 0, -1, 0)],
+                id: "flac",
+                name: "FLAC (lossless)",
+                extension: "flac",
+                muxer: "flac",
+                codecs: &["flac"],
+                lossless: true,
+                qualities: vec![
+                    q("5", "Balanced", 0, -1, 5),
+                    q("8", "Smallest files, slower", 0, -1, 8),
+                    q("0", "Fastest, bigger files", 0, -1, 0),
+                ],
                 default_quality: 0,
             },
             RipFormat {
-                id: "alac", name: "ALAC (lossless, in .m4a)", extension: "m4a", muxer: "ipod", codecs: &["alac"], lossless: true,
-                qualities: vec![q("", "Lossless", 0, -1, -1)], default_quality: 0,
+                id: "alac",
+                name: "ALAC (lossless, in .m4a)",
+                extension: "m4a",
+                muxer: "ipod",
+                codecs: &["alac"],
+                lossless: true,
+                qualities: vec![q("", "Lossless", 0, -1, -1)],
+                default_quality: 0,
             },
             RipFormat {
-                id: "wav", name: "WAV (uncompressed)", extension: "wav", muxer: "wav", codecs: &["pcm_s16le"], lossless: true,
-                qualities: vec![q("", "Exactly as on the disc", 0, -1, -1)], default_quality: 0,
+                id: "wav",
+                name: "WAV (uncompressed)",
+                extension: "wav",
+                muxer: "wav",
+                codecs: &["pcm_s16le"],
+                lossless: true,
+                qualities: vec![q("", "Exactly as on the disc", 0, -1, -1)],
+                default_quality: 0,
             },
             RipFormat {
-                id: "mp3", name: "MP3", extension: "mp3", muxer: "mp3", codecs: &["libmp3lame"], lossless: false,
+                id: "mp3",
+                name: "MP3",
+                extension: "mp3",
+                muxer: "mp3",
+                codecs: &["libmp3lame"],
+                lossless: false,
                 qualities: vec![
                     q("320", "320 kbit/s", 320_000, -1, -1),
                     q("256", "256 kbit/s", 256_000, -1, -1),
@@ -76,17 +114,40 @@ pub fn rip_formats() -> &'static [RipFormat] {
                 default_quality: 0,
             },
             RipFormat {
-                id: "aac", name: "AAC (in .m4a)", extension: "m4a", muxer: "ipod", codecs: &["aac"], lossless: false,
-                qualities: vec![q("256", "256 kbit/s", 256_000, -1, -1), q("192", "192 kbit/s", 192_000, -1, -1), q("128", "128 kbit/s", 128_000, -1, -1)],
+                id: "aac",
+                name: "AAC (in .m4a)",
+                extension: "m4a",
+                muxer: "ipod",
+                codecs: &["aac"],
+                lossless: false,
+                qualities: vec![
+                    q("256", "256 kbit/s", 256_000, -1, -1),
+                    q("192", "192 kbit/s", 192_000, -1, -1),
+                    q("128", "128 kbit/s", 128_000, -1, -1),
+                ],
                 default_quality: 0,
             },
             RipFormat {
-                id: "opus", name: "Opus", extension: "opus", muxer: "ogg", codecs: &["libopus", "opus"], lossless: false,
-                qualities: vec![q("192", "192 kbit/s", 192_000, -1, -1), q("128", "128 kbit/s", 128_000, -1, -1), q("96", "96 kbit/s", 96_000, -1, -1)],
+                id: "opus",
+                name: "Opus",
+                extension: "opus",
+                muxer: "ogg",
+                codecs: &["libopus", "opus"],
+                lossless: false,
+                qualities: vec![
+                    q("192", "192 kbit/s", 192_000, -1, -1),
+                    q("128", "128 kbit/s", 128_000, -1, -1),
+                    q("96", "96 kbit/s", 96_000, -1, -1),
+                ],
                 default_quality: 1,
             },
             RipFormat {
-                id: "vorbis", name: "Ogg Vorbis", extension: "ogg", muxer: "ogg", codecs: &["libvorbis", "vorbis"], lossless: false,
+                id: "vorbis",
+                name: "Ogg Vorbis",
+                extension: "ogg",
+                muxer: "ogg",
+                codecs: &["libvorbis", "vorbis"],
+                lossless: false,
                 qualities: vec![
                     q("q8", "Quality 8, about 256 kbit/s", 0, 8, -1),
                     q("q6", "Quality 6, about 192 kbit/s", 0, 6, -1),
@@ -172,7 +233,8 @@ fn image_info(data: &[u8]) -> Option<(u32, u32, bool)> {
                 continue;
             }
             let len = u16::from_be_bytes([data[i + 2], data[i + 3]]) as usize;
-            if (0xc0..=0xcf).contains(&marker) && marker != 0xc4 && marker != 0xc8 && marker != 0xcc {
+            if (0xc0..=0xcf).contains(&marker) && marker != 0xc4 && marker != 0xc8 && marker != 0xcc
+            {
                 let h = u16::from_be_bytes([data[i + 5], data[i + 6]]) as u32;
                 let w = u16::from_be_bytes([data[i + 7], data[i + 8]]) as u32;
                 return Some((w, h, false));
@@ -187,11 +249,21 @@ fn base64(data: &[u8]) -> String {
     const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::with_capacity(data.len().div_ceil(3) * 4);
     for c in data.chunks(3) {
-        let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+        let n = (c[0] as u32) << 16
+            | (*c.get(1).unwrap_or(&0) as u32) << 8
+            | *c.get(2).unwrap_or(&0) as u32;
         out.push(T[(n >> 18) as usize & 63] as char);
         out.push(T[(n >> 12) as usize & 63] as char);
-        out.push(if c.len() > 1 { T[(n >> 6) as usize & 63] as char } else { '=' });
-        out.push(if c.len() > 2 { T[n as usize & 63] as char } else { '=' });
+        out.push(if c.len() > 1 {
+            T[(n >> 6) as usize & 63] as char
+        } else {
+            '='
+        });
+        out.push(if c.len() > 2 {
+            T[n as usize & 63] as char
+        } else {
+            '='
+        });
     }
     out
 }
@@ -297,12 +369,22 @@ impl AudioEncoder {
     }
 
     fn fail<T>(&mut self, message: &str, code: c_int) -> Result<T, String> {
-        self.error = if code != 0 { format!("{message} ({})", ff_error(code)) } else { message.to_string() };
+        self.error = if code != 0 {
+            format!("{message} ({})", ff_error(code))
+        } else {
+            message.to_string()
+        };
         Err(self.error.clone())
     }
 
     /// Writes to `path`, which should not exist yet. Says why not on failure.
-    pub fn open(&mut self, path: &std::path::Path, format_id: &str, quality_id: &str, tags: &TrackTags) -> Result<(), String> {
+    pub fn open(
+        &mut self,
+        path: &std::path::Path,
+        format_id: &str,
+        quality_id: &str,
+        tags: &TrackTags,
+    ) -> Result<(), String> {
         self.close();
         self.error.clear();
         match self.open_inner(path, format_id, quality_id, tags) {
@@ -317,12 +399,21 @@ impl AudioEncoder {
         }
     }
 
-    fn open_inner(&mut self, path: &std::path::Path, format_id: &str, quality_id: &str, tags: &TrackTags) -> Result<State, String> {
+    fn open_inner(
+        &mut self,
+        path: &std::path::Path,
+        format_id: &str,
+        quality_id: &str,
+        tags: &TrackTags,
+    ) -> Result<State, String> {
         let Some(f) = rip_format(format_id) else {
             return self.fail("This player doesn't write that format.", 0);
         };
         let Some(codec) = f.codecs.iter().find_map(|c| find_encoder(c)) else {
-            return self.fail(&format!("This copy of the player has no {} encoder.", f.name), 0);
+            return self.fail(
+                &format!("This copy of the player has no {} encoder.", f.name),
+                0,
+            );
         };
         let mut st = State::empty();
         // SAFETY: the whole block follows FFmpeg's documented encode-setup order; every pointer stays owned by `st`,
@@ -340,7 +431,14 @@ impl AudioEncoder {
             // What the encoder takes, nearest to what the disc has.
             let mut fmts: *const c_void = ptr::null();
             let mut count: c_int = 0;
-            avcodec_get_supported_config(ptr::null(), codec, AVCodecConfig::AV_CODEC_CONFIG_SAMPLE_FORMAT, 0, &mut fmts, &mut count);
+            avcodec_get_supported_config(
+                ptr::null(),
+                codec,
+                AVCodecConfig::AV_CODEC_CONFIG_SAMPLE_FORMAT,
+                0,
+                &mut fmts,
+                &mut count,
+            );
             let fmts = fmts as *const AVSampleFormat;
             let mut chosen = AVSampleFormat::AV_SAMPLE_FMT_NONE;
             for want in [
@@ -365,7 +463,14 @@ impl AudioEncoder {
             }
             let mut rates: *const c_void = ptr::null();
             let mut rate_count: c_int = 0;
-            avcodec_get_supported_config(ptr::null(), codec, AVCodecConfig::AV_CODEC_CONFIG_SAMPLE_RATE, 0, &mut rates, &mut rate_count);
+            avcodec_get_supported_config(
+                ptr::null(),
+                codec,
+                AVCodecConfig::AV_CODEC_CONFIG_SAMPLE_RATE,
+                0,
+                &mut rates,
+                &mut rate_count,
+            );
             let rates = rates as *const c_int;
             let mut rate = if rate_count > 0 { 0 } else { IN_RATE };
             for i in 0..rate_count.max(0) as usize {
@@ -380,7 +485,11 @@ impl AudioEncoder {
             (*st.ctx).sample_rate = rate;
             (*st.ctx).time_base = AVRational { num: 1, den: rate };
             av_channel_layout_default(&mut (*st.ctx).ch_layout, 2);
-            let quality = f.qualities.iter().find(|q| q.id == quality_id).unwrap_or(&f.qualities[f.default_quality]);
+            let quality = f
+                .qualities
+                .iter()
+                .find(|q| q.id == quality_id)
+                .unwrap_or(&f.qualities[f.default_quality]);
             if quality.bitrate > 0 {
                 (*st.ctx).bit_rate = quality.bitrate;
             }
@@ -396,7 +505,12 @@ impl AudioEncoder {
                 return self.fail("Couldn't set up the file.", 0);
             };
             let muxer = CString::new(f.muxer).unwrap_or_default();
-            let rc = avformat_alloc_output_context2(&mut st.fmt, ptr::null(), muxer.as_ptr(), utf8.as_ptr());
+            let rc = avformat_alloc_output_context2(
+                &mut st.fmt,
+                ptr::null(),
+                muxer.as_ptr(),
+                utf8.as_ptr(),
+            );
             if rc < 0 || st.fmt.is_null() {
                 return self.fail("Couldn't set up the file.", rc);
             }
@@ -422,11 +536,19 @@ impl AudioEncoder {
             set_tag(d, "date", &tags.date);
             set_tag(d, "ISRC", &tags.isrc);
             if tags.track > 0 {
-                let v = if tags.track_total > 0 { format!("{}/{}", tags.track, tags.track_total) } else { tags.track.to_string() };
+                let v = if tags.track_total > 0 {
+                    format!("{}/{}", tags.track, tags.track_total)
+                } else {
+                    tags.track.to_string()
+                };
                 set_tag(d, "track", &v);
             }
             if tags.disc > 0 {
-                let v = if tags.disc_total > 0 { format!("{}/{}", tags.disc, tags.disc_total) } else { tags.disc.to_string() };
+                let v = if tags.disc_total > 0 {
+                    format!("{}/{}", tags.disc, tags.disc_total)
+                } else {
+                    tags.disc.to_string()
+                };
                 set_tag(d, "disc", &v);
             }
             if !tags.cover.is_empty() && f.id != "wav" {
@@ -443,7 +565,11 @@ impl AudioEncoder {
                         (*cs).disposition = AV_DISPOSITION_ATTACHED_PIC as c_int;
                         (*cs).time_base = AVRational { num: 1, den: 90000 };
                         (*(*cs).codecpar).codec_type = AVMediaType::AVMEDIA_TYPE_VIDEO;
-                        (*(*cs).codecpar).codec_id = if png { AVCodecID::AV_CODEC_ID_PNG } else { AVCodecID::AV_CODEC_ID_MJPEG };
+                        (*(*cs).codecpar).codec_id = if png {
+                            AVCodecID::AV_CODEC_ID_PNG
+                        } else {
+                            AVCodecID::AV_CODEC_ID_MJPEG
+                        };
                         (*(*cs).codecpar).width = w as c_int;
                         (*(*cs).codecpar).height = h as c_int;
                         st.cover_stream = cs;
@@ -466,7 +592,11 @@ impl AudioEncoder {
             if rc < 0 || st.swr.is_null() || swr_init(st.swr) < 0 {
                 return self.fail("Couldn't convert the audio for this format.", 0);
             }
-            st.frame_size = if (*st.ctx).frame_size > 0 { (*st.ctx).frame_size } else { PCM_CHUNK };
+            st.frame_size = if (*st.ctx).frame_size > 0 {
+                (*st.ctx).frame_size
+            } else {
+                PCM_CHUNK
+            };
             st.fifo = av_audio_fifo_alloc((*st.ctx).sample_fmt, 2, st.frame_size * 4);
             if st.fifo.is_null() {
                 return self.fail("Not enough memory.", 0);
@@ -517,7 +647,14 @@ impl AudioEncoder {
         unsafe {
             let room = swr_get_out_samples(st.swr, in_frames);
             let mut out: *mut *mut u8 = ptr::null_mut();
-            let rc = av_samples_alloc_array_and_samples(&mut out, ptr::null_mut(), 2, room, (*st.ctx).sample_fmt, 0);
+            let rc = av_samples_alloc_array_and_samples(
+                &mut out,
+                ptr::null_mut(),
+                2,
+                room,
+                (*st.ctx).sample_fmt,
+                0,
+            );
             if rc < 0 {
                 return self.fail("Not enough memory.", 0);
             }
@@ -574,7 +711,12 @@ impl AudioEncoder {
                 if av_frame_get_buffer(st.frame, 0) < 0 {
                     return self.fail("Not enough memory.", 0);
                 }
-                if av_audio_fifo_read(st.fifo, (*st.frame).data.as_mut_ptr() as *mut *mut c_void, n) != n {
+                if av_audio_fifo_read(
+                    st.fifo,
+                    (*st.frame).data.as_mut_ptr() as *mut *mut c_void,
+                    n,
+                ) != n
+                {
                     return self.fail("The audio couldn't be converted.", 0);
                 }
                 (*st.frame).pts = st.pts;
@@ -600,7 +742,15 @@ impl AudioEncoder {
             let room = swr_get_out_samples(st.swr, 0);
             if room > 0 {
                 let mut out: *mut *mut u8 = ptr::null_mut();
-                if av_samples_alloc_array_and_samples(&mut out, ptr::null_mut(), 2, room, (*st.ctx).sample_fmt, 0) >= 0 {
+                if av_samples_alloc_array_and_samples(
+                    &mut out,
+                    ptr::null_mut(),
+                    2,
+                    room,
+                    (*st.ctx).sample_fmt,
+                    0,
+                ) >= 0
+                {
                     let got = swr_convert(st.swr, out, room, ptr::null(), 0);
                     if got > 0 {
                         av_audio_fifo_write(st.fifo, out as *mut *mut c_void, got);

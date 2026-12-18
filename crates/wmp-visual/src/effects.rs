@@ -15,7 +15,10 @@ impl Rng {
     }
     /// A seed from the clock, for when nobody cares which.
     pub fn from_clock() -> Self {
-        let n = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos() as u64).unwrap_or(1);
+        let n = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos() as u64)
+            .unwrap_or(1);
         Rng::new(n)
     }
     pub fn next_u64(&mut self) -> u64 {
@@ -26,7 +29,11 @@ impl Rng {
         z ^ (z >> 31)
     }
     pub fn below(&mut self, n: usize) -> usize {
-        if n == 0 { 0 } else { (self.next_u64() % n as u64) as usize }
+        if n == 0 {
+            0
+        } else {
+            (self.next_u64() % n as u64) as usize
+        }
     }
     pub fn unit(&mut self) -> f64 {
         (self.next_u64() >> 11) as f64 / (1u64 << 53) as f64
@@ -88,13 +95,26 @@ impl Default for Settings {
 impl Settings {
     /// Makes anything read from a file safe to use.
     pub fn normalize(mut self) -> Self {
-        self.effect.truncate(self.effect.char_indices().nth(40).map_or(self.effect.len(), |(i, _)| i));
+        self.effect.truncate(
+            self.effect
+                .char_indices()
+                .nth(40)
+                .map_or(self.effect.len(), |(i, _)| i),
+        );
         if !CYCLE_CHOICES.contains(&self.cycle_sec) {
             self.cycle_sec = 0;
         }
         self.favourites.truncate(64);
-        self.intensity = if self.intensity.is_finite() { self.intensity.clamp(0.3, 1.5) } else { 1.0 };
-        self.sensitivity = if self.sensitivity.is_finite() { self.sensitivity.clamp(0.25, 2.0) } else { 1.0 };
+        self.intensity = if self.intensity.is_finite() {
+            self.intensity.clamp(0.3, 1.5)
+        } else {
+            1.0
+        };
+        self.sensitivity = if self.sensitivity.is_finite() {
+            self.sensitivity.clamp(0.25, 2.0)
+        } else {
+            1.0
+        };
         self.calm = self.calm.clamp(-1, 1);
         if !SCALE_CHOICES.iter().any(|s| (*s - self.scale).abs() < 1e-9) {
             self.scale = 0.0;
@@ -104,7 +124,9 @@ impl Settings {
 
     /// Reads settings from JSON, with anything wrong made safe or defaulted.
     pub fn from_json(text: &str) -> Settings {
-        serde_json::from_str::<Settings>(text).map(Settings::normalize).unwrap_or_default()
+        serde_json::from_str::<Settings>(text)
+            .map(Settings::normalize)
+            .unwrap_or_default()
     }
 
     pub fn to_json(&self) -> String {
@@ -113,7 +135,11 @@ impl Settings {
 
     /// Whether calm mode is in force, given what the system asks for.
     pub fn is_calm(&self, system_wants_less_motion: bool) -> bool {
-        if self.calm >= 0 { self.calm == 1 } else { system_wants_less_motion }
+        if self.calm >= 0 {
+            self.calm == 1
+        } else {
+            system_wants_less_motion
+        }
     }
 }
 
@@ -147,7 +173,11 @@ pub fn parse_effect(file: &str) -> Option<EffectInfo> {
     }
     let text = |k: &str| v.get(k).and_then(|x| x.as_str()).unwrap_or("").to_string();
     let id = text("id");
-    if id.is_empty() || !id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_') {
+    if id.is_empty()
+        || !id
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
         return None;
     }
     Some(EffectInfo {
@@ -157,7 +187,11 @@ pub fn parse_effect(file: &str) -> Option<EffectInfo> {
         cost: v.get("cost").and_then(|x| x.as_u64()).unwrap_or(2) as u32,
         gentle: v.get("motion").and_then(|x| x.as_str()) == Some("gentle"),
         feedback: v.get("feedback").and_then(|x| x.as_bool()).unwrap_or(false),
-        quads: v.get("geometry").and_then(|g| g.get("quads")).and_then(|q| q.as_u64()).unwrap_or(0) as u32,
+        quads: v
+            .get("geometry")
+            .and_then(|g| g.get("quads"))
+            .and_then(|q| q.as_u64())
+            .unwrap_or(0) as u32,
     })
 }
 
@@ -175,8 +209,24 @@ macro_rules! effect_files {
 }
 
 const FILES: [&str; 18] = effect_files![
-    "aurora", "cascade", "embers", "hearth", "horizon", "inkdrift", "juliabloom", "lavalamp", "lissajous", "molten", "phosphor", "prism",
-    "rings", "ripple", "skyline", "sundial", "warpstars", "wormhole",
+    "aurora",
+    "cascade",
+    "embers",
+    "hearth",
+    "horizon",
+    "inkdrift",
+    "juliabloom",
+    "lavalamp",
+    "lissajous",
+    "molten",
+    "phosphor",
+    "prism",
+    "rings",
+    "ripple",
+    "skyline",
+    "sundial",
+    "warpstars",
+    "wormhole",
 ];
 
 /// The effects built in, by name.
@@ -205,7 +255,11 @@ pub fn eligible(all: &[EffectInfo], s: &Settings, calm: bool, weak: bool) -> Vec
         list.retain(|e| e.gentle);
     }
     if s.favourites_only && !s.favourites.is_empty() {
-        let f: Vec<&EffectInfo> = list.iter().copied().filter(|e| s.favourites.contains(&e.id)).collect();
+        let f: Vec<&EffectInfo> = list
+            .iter()
+            .copied()
+            .filter(|e| s.favourites.contains(&e.id))
+            .collect();
         if !f.is_empty() {
             list = f;
         }
@@ -234,11 +288,21 @@ pub struct Cycle {
 
 impl Cycle {
     pub fn new(seed: u64) -> Self {
-        Cycle { current: String::new(), queue: vec![], past: vec![], rng: Rng::new(seed) }
+        Cycle {
+            current: String::new(),
+            queue: vec![],
+            past: vec![],
+            rng: Rng::new(seed),
+        }
     }
 
     pub fn from_clock() -> Self {
-        Cycle { current: String::new(), queue: vec![], past: vec![], rng: Rng::from_clock() }
+        Cycle {
+            current: String::new(),
+            queue: vec![],
+            past: vec![],
+            rng: Rng::from_clock(),
+        }
     }
 
     pub fn next(&mut self, ids: &[String], random: bool) -> String {
@@ -248,14 +312,26 @@ impl Cycle {
         let n = if random {
             self.queue.retain(|q| ids.contains(q));
             if self.queue.is_empty() {
-                self.queue = ids.iter().filter(|i| **i != self.current).cloned().collect();
+                self.queue = ids
+                    .iter()
+                    .filter(|i| **i != self.current)
+                    .cloned()
+                    .collect();
                 let mut q = std::mem::take(&mut self.queue);
                 self.rng.shuffle(&mut q);
                 self.queue = q;
             }
-            if self.queue.is_empty() { ids[0].clone() } else { self.queue.remove(0) }
+            if self.queue.is_empty() {
+                ids[0].clone()
+            } else {
+                self.queue.remove(0)
+            }
         } else {
-            let i = if self.current.is_empty() { None } else { ids.iter().position(|x| *x == self.current) };
+            let i = if self.current.is_empty() {
+                None
+            } else {
+                ids.iter().position(|x| *x == self.current)
+            };
             ids[i.map_or(0, |i| (i + 1) % ids.len())].clone()
         };
         if !self.current.is_empty() {
@@ -283,7 +359,11 @@ impl Cycle {
                 }
             }
         }
-        let i = if self.current.is_empty() { 0 } else { ids.iter().position(|x| *x == self.current).unwrap_or(0) };
+        let i = if self.current.is_empty() {
+            0
+        } else {
+            ids.iter().position(|x| *x == self.current).unwrap_or(0)
+        };
         self.current = ids[(i + ids.len() - 1) % ids.len()].clone();
         self.current.clone()
     }
@@ -356,7 +436,11 @@ impl Budget {
             return false;
         }
         // Judged against the rate it is aiming for: 30 a second on purpose is not slow.
-        let aim = if self.frame_gap > 0.0 { self.frame_gap } else { 1.0 / 60.0 };
+        let aim = if self.frame_gap > 0.0 {
+            self.frame_gap
+        } else {
+            1.0 / 60.0
+        };
         let slow = self.avg > aim * 1.33;
         let fast = self.avg < aim * 1.11;
         if slow {
@@ -368,7 +452,9 @@ impl Budget {
             self.calm_for = 0.0;
             self.held = 0.0;
             if self.scale > self.floor + 1e-3 {
-                self.scale = self.floor.max(self.scale * if self.avg > 1.0 / 25.0 { 0.7 } else { 0.85 });
+                self.scale = self
+                    .floor
+                    .max(self.scale * if self.avg > 1.0 / 25.0 { 0.7 } else { 0.85 });
                 return true;
             }
             if self.frame_gap < 1.0 / 31.0 {
@@ -415,9 +501,18 @@ pub fn builtin_palettes() -> Vec<PaletteDef> {
             }
             out
         };
-        for o in v.get("palettes").and_then(|p| p.as_array()).into_iter().flatten() {
+        for o in v
+            .get("palettes")
+            .and_then(|p| p.as_array())
+            .into_iter()
+            .flatten()
+        {
             list.push(PaletteDef {
-                id: o.get("id").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                id: o
+                    .get("id")
+                    .and_then(|x| x.as_str())
+                    .unwrap_or("")
+                    .to_string(),
                 a: read(o, "a"),
                 b: read(o, "b"),
                 c: read(o, "c"),
@@ -426,7 +521,13 @@ pub fn builtin_palettes() -> Vec<PaletteDef> {
         }
     }
     if list.is_empty() {
-        list.push(PaletteDef { id: "rainbow".into(), a: [0.5; 3], b: [0.48; 3], c: [1.0; 3], d: [0.0, 0.33, 0.67] });
+        list.push(PaletteDef {
+            id: "rainbow".into(),
+            a: [0.5; 3],
+            b: [0.48; 3],
+            c: [1.0; 3],
+            d: [0.0, 0.33, 0.67],
+        });
     }
     list
 }
@@ -448,9 +549,22 @@ pub struct Palettes {
 impl Palettes {
     pub fn new(list: Vec<PaletteDef>, seed: u64) -> Self {
         let mut rng = Rng::new(seed);
-        let list = if list.is_empty() { builtin_palettes() } else { list };
+        let list = if list.is_empty() {
+            builtin_palettes()
+        } else {
+            list
+        };
         let from = rng.below(list.len());
-        let mut p = Palettes { list, from, to: from, t: 1.0, since: 0.0, beats_at_change: 0, rng, out: [[0.0; 3]; 4] };
+        let mut p = Palettes {
+            list,
+            from,
+            to: from,
+            t: 1.0,
+            since: 0.0,
+            beats_at_change: 0,
+            rng,
+            out: [[0.0; 3]; 4],
+        };
         p.blend();
         p
     }
@@ -470,7 +584,10 @@ impl Palettes {
         self.since += dt;
         let every_beats = if calm { 64 } else { 24 };
         let every_sec = if calm { 60.0 } else { 25.0 };
-        if self.t >= 1.0 && (beat_count.saturating_sub(self.beats_at_change) >= every_beats || self.since >= every_sec) {
+        if self.t >= 1.0
+            && (beat_count.saturating_sub(self.beats_at_change) >= every_beats
+                || self.since >= every_sec)
+        {
             self.beats_at_change = beat_count;
             self.since = 0.0;
             self.from = self.to;
@@ -531,8 +648,16 @@ mod tests {
     #[test]
     fn bad_descriptions_are_turned_away() {
         assert!(parse_effect("vec4 effect(vec2 uv) { return vec4(0.0); }").is_none());
-        assert!(parse_effect("/*wittyvisualizer\n{\"format\": 2, \"id\": \"x\", \"name\": \"X\"}\n*/").is_none());
-        assert!(parse_effect("/*wittyvisualizer\n{\"format\": 1, \"id\": \"../x\", \"name\": \"X\"}\n*/").is_none());
+        assert!(
+            parse_effect("/*wittyvisualizer\n{\"format\": 2, \"id\": \"x\", \"name\": \"X\"}\n*/")
+                .is_none()
+        );
+        assert!(
+            parse_effect(
+                "/*wittyvisualizer\n{\"format\": 1, \"id\": \"../x\", \"name\": \"X\"}\n*/"
+            )
+            .is_none()
+        );
         assert!(parse_effect("/*wittyvisualizer\nnot json\n*/").is_none());
         let ok = parse_effect("/*wittyvisualizer\n{\"format\": 1, \"id\": \"x\", \"name\": \"X\", \"motion\": \"gentle\"}\n*/").unwrap();
         assert!(ok.gentle && ok.cost == 2);
@@ -560,7 +685,14 @@ mod tests {
     fn in_order_it_goes_round_and_previous_really_goes_back() {
         let list = ids(&["a", "b", "c", "d", "e"]);
         let mut c = Cycle::new(1);
-        assert_eq!([c.next(&list, false), c.next(&list, false), c.next(&list, false)], ["a", "b", "c"]);
+        assert_eq!(
+            [
+                c.next(&list, false),
+                c.next(&list, false),
+                c.next(&list, false)
+            ],
+            ["a", "b", "c"]
+        );
         assert_eq!(c.previous(&list, false), "b");
         let mut r = Cycle::new(1);
         let (first, second) = (r.next(&list, true), r.next(&list, true));
@@ -581,22 +713,52 @@ mod tests {
     }
 
     fn item(id: &str, gentle: bool, cost: u32) -> EffectInfo {
-        EffectInfo { id: id.into(), name: id.into(), gentle, cost, ..Default::default() }
+        EffectInfo {
+            id: id.into(),
+            name: id.into(),
+            gentle,
+            cost,
+            ..Default::default()
+        }
     }
 
     // Was: tests/engine.test.mjs: calm mode, favourites and a weak machine each narrow the running
     #[test]
     fn calm_mode_favourites_and_a_weak_machine_each_narrow_the_running() {
-        let items = vec![item("gentle1", true, 1), item("gentle2", true, 3), item("lively1", false, 1), item("lively2", false, 2)];
+        let items = vec![
+            item("gentle1", true, 1),
+            item("gentle2", true, 3),
+            item("lively1", false, 1),
+            item("lively2", false, 2),
+        ];
         let none = Settings::default();
-        assert_eq!(eligible(&items, &none, false, false), ids(&["gentle1", "gentle2", "lively1", "lively2"]));
-        assert_eq!(eligible(&items, &none, true, false), ids(&["gentle1", "gentle2"]));
-        assert_eq!(eligible(&items, &none, false, true), ids(&["gentle1", "lively1", "lively2"]));
-        let fav = Settings { favourites: ids(&["lively2"]), favourites_only: true, ..Default::default() };
+        assert_eq!(
+            eligible(&items, &none, false, false),
+            ids(&["gentle1", "gentle2", "lively1", "lively2"])
+        );
+        assert_eq!(
+            eligible(&items, &none, true, false),
+            ids(&["gentle1", "gentle2"])
+        );
+        assert_eq!(
+            eligible(&items, &none, false, true),
+            ids(&["gentle1", "lively1", "lively2"])
+        );
+        let fav = Settings {
+            favourites: ids(&["lively2"]),
+            favourites_only: true,
+            ..Default::default()
+        };
         assert_eq!(eligible(&items, &fav, false, false), ids(&["lively2"]));
         // A choice that leaves nothing is not taken literally.
-        assert_eq!(eligible(&items, &fav, true, false), ids(&["gentle1", "gentle2"]));
-        let empty = Settings { favourites_only: true, ..Default::default() };
+        assert_eq!(
+            eligible(&items, &fav, true, false),
+            ids(&["gentle1", "gentle2"])
+        );
+        let empty = Settings {
+            favourites_only: true,
+            ..Default::default()
+        };
         assert_eq!(eligible(&items, &empty, false, false).len(), 4);
     }
 
@@ -648,12 +810,19 @@ mod tests {
         let limit = b.scale;
         let mut changes = 0;
         for _ in 0..60 * 300 {
-            let dt = if b.scale > limit + 1e-6 { 1.0 / 40.0 } else { 1.0 / 60.0 };
+            let dt = if b.scale > limit + 1e-6 {
+                1.0 / 40.0
+            } else {
+                1.0 / 60.0
+            };
             if b.frame(dt) {
                 changes += 1;
             }
         }
-        assert!(changes < 16, "changed resolution {changes} times in five minutes");
+        assert!(
+            changes < 16,
+            "changed resolution {changes} times in five minutes"
+        );
     }
 
     // Was: tests/engine.test.mjs: a chosen resolution stays, and a long pause is not taken for slowness
@@ -678,10 +847,11 @@ mod tests {
         assert_eq!(Settings::from_json("null"), Settings::default());
         assert_eq!(Settings::from_json("\"x\""), Settings::default());
         assert_eq!(Settings::from_json("{not json"), Settings::default());
-        let s = Settings::from_json(
-            &format!(r#"{{"effect":"{}","cycle_sec":7,"favourites":{},"intensity":90,"sensitivity":-4,"calm":5,"scale":0.2,"on":true}}"#,
-                "x".repeat(99), format_args!("[{}]", vec!["\"a\""; 500].join(","))),
-        );
+        let s = Settings::from_json(&format!(
+            r#"{{"effect":"{}","cycle_sec":7,"favourites":{},"intensity":90,"sensitivity":-4,"calm":5,"scale":0.2,"on":true}}"#,
+            "x".repeat(99),
+            format_args!("[{}]", vec!["\"a\""; 500].join(","))
+        ));
         assert_eq!(s.effect.len(), 40);
         assert_eq!(s.cycle_sec, 0);
         assert_eq!(s.favourites.len(), 64);
@@ -692,9 +862,20 @@ mod tests {
         let d = Settings::default();
         assert!(!d.on, "off until someone turns it on");
         assert!(!d.notice, "and the notice comes first");
-        let nan = Settings { intensity: f64::NAN, ..Default::default() }.normalize();
+        let nan = Settings {
+            intensity: f64::NAN,
+            ..Default::default()
+        }
+        .normalize();
         assert_eq!(nan.intensity, 1.0);
-        let round = Settings::from_json(&Settings { favourites: ids(&["a"]), intensity: 0.7, ..Default::default() }.to_json());
+        let round = Settings::from_json(
+            &Settings {
+                favourites: ids(&["a"]),
+                intensity: 0.7,
+                ..Default::default()
+            }
+            .to_json(),
+        );
         assert_eq!(round.favourites, ids(&["a"]));
         assert_eq!(round.intensity, 0.7);
     }
@@ -703,8 +884,20 @@ mod tests {
     #[test]
     fn colours_move_with_the_beats_slowly_and_stay_in_range() {
         let list = vec![
-            PaletteDef { id: "x".into(), a: [0.0; 3], b: [1.0; 3], c: [1.0; 3], d: [0.0; 3] },
-            PaletteDef { id: "y".into(), a: [1.0; 3], b: [0.0; 3], c: [1.0; 3], d: [1.0; 3] },
+            PaletteDef {
+                id: "x".into(),
+                a: [0.0; 3],
+                b: [1.0; 3],
+                c: [1.0; 3],
+                d: [0.0; 3],
+            },
+            PaletteDef {
+                id: "y".into(),
+                a: [1.0; 3],
+                b: [0.0; 3],
+                c: [1.0; 3],
+                d: [1.0; 3],
+            },
         ];
         let mut p = Palettes::new(list, 5);
         let start = p.out[0][0];

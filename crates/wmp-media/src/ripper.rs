@@ -49,14 +49,27 @@ pub struct RipResult {
 pub enum RipEvent {
     /// This track's audio follows.
     Track(u32),
-    Progress { number: u32, percent: u32 },
+    Progress {
+        number: u32,
+        percent: u32,
+    },
     /// 16-bit stereo 44.1 kHz audio of the current track.
     Pcm(Vec<u8>),
     /// The current track is whole.
-    Done { crc: String, verified: bool, retries: u32, unreadable: u32, quality: String },
+    Done {
+        crc: String,
+        verified: bool,
+        retries: u32,
+        unreadable: u32,
+        quality: String,
+    },
     /// A track (or the whole job, when `number` is 0) went wrong. Code "cancelled" ends quietly and "unreadable"
     /// leaves the other tracks to carry on.
-    Error { number: u32, code: String, message: String },
+    Error {
+        number: u32,
+        code: String,
+        message: String,
+    },
     Finished,
 }
 
@@ -69,10 +82,17 @@ pub trait RipSource: Send + 'static {
 #[derive(Clone, Debug)]
 pub enum RipNotice {
     TrackStarted(u32),
-    TrackProgress { number: u32, percent: u32 },
+    TrackProgress {
+        number: u32,
+        percent: u32,
+    },
     TrackFinished(RipResult),
     /// Everything's over. An empty message is a job finished without trouble.
-    Finished { stopped: bool, message: String, report_path: Option<PathBuf> },
+    Finished {
+        stopped: bool,
+        message: String,
+        report_path: Option<PathBuf>,
+    },
 }
 
 const MAX_PCM: usize = 1 << 20;
@@ -88,7 +108,10 @@ pub fn unique_path(path: &Path) -> Option<PathBuf> {
         return Some(path.to_path_buf());
     }
     let stem = path.file_stem()?.to_string_lossy().into_owned();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     for i in 2..1000 {
         let next = path.with_file_name(format!("{stem} ({i}){ext}"));
         if !next.exists() && !part(&next).exists() {
@@ -112,26 +135,60 @@ fn civil_from_days(z: i64) -> (i64, u32, u32) {
 }
 
 fn iso_now() -> String {
-    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs() as i64).unwrap_or(0);
+    let secs = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs() as i64)
+        .unwrap_or(0);
     let (y, m, d) = civil_from_days(secs.div_euclid(86_400));
     let t = secs.rem_euclid(86_400);
-    format!("{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z", t / 3600, t % 3600 / 60, t % 60)
+    format!(
+        "{y:04}-{m:02}-{d:02}T{:02}:{:02}:{:02}Z",
+        t / 3600,
+        t % 3600 / 60,
+        t % 60
+    )
 }
 
 fn safe_part(s: &str) -> String {
-    let s: String = s.chars().map(|c| if "<>:\"/\\|?*".contains(c) || c.is_control() { '_' } else { c }).collect();
+    let s: String = s
+        .chars()
+        .map(|c| {
+            if "<>:\"/\\|?*".contains(c) || c.is_control() {
+                '_'
+            } else {
+                c
+            }
+        })
+        .collect();
     s.trim().trim_end_matches('.').chars().take(120).collect()
 }
 
 fn write_report(job: &RipJob, results: &[RipResult]) -> Option<PathBuf> {
     use std::io::Write;
     let folder = results.iter().find(|r| r.ok)?.path.parent()?.to_path_buf();
-    let name = if job.album.is_empty() { "CD".to_string() } else { safe_part(&job.album) };
+    let name = if job.album.is_empty() {
+        "CD".to_string()
+    } else {
+        safe_part(&job.album)
+    };
     let path = unique_path(&folder.join(format!("{name} - copy report.txt")))?;
     let mut lines = vec![
-        format!("WittyMediaPlayer {}, copied {}", env!("CARGO_PKG_VERSION"), iso_now()),
-        format!("Format: {}", rip_format(&job.format).map(|f| f.name).unwrap_or(&job.format)),
-        format!("Reading: {}, drive offset {} samples", if job.secure { "checked twice" } else { "once" }, job.offset),
+        format!(
+            "WittyMediaPlayer {}, copied {}",
+            env!("CARGO_PKG_VERSION"),
+            iso_now()
+        ),
+        format!(
+            "Format: {}",
+            rip_format(&job.format)
+                .map(|f| f.name)
+                .unwrap_or(&job.format)
+        ),
+        format!(
+            "Reading: {}, drive offset {} samples",
+            if job.secure { "checked twice" } else { "once" },
+            job.offset
+        ),
         String::new(),
     ];
     for r in results {
@@ -143,13 +200,20 @@ fn write_report(job: &RipJob, results: &[RipResult]) -> Option<PathBuf> {
                 r.crc,
                 r.retries,
                 r.unreadable,
-                r.path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                r.path
+                    .file_name()
+                    .map(|n| n.to_string_lossy().into_owned())
+                    .unwrap_or_default()
             ));
         } else {
             lines.push(format!("Track {:02}: not copied. {}", r.number, r.error));
         }
     }
-    let mut f = std::fs::OpenOptions::new().write(true).create_new(true).open(&path).ok()?;
+    let mut f = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)
+        .ok()?;
     f.write_all((lines.join("\n") + "\n").as_bytes()).ok()?;
     Some(path)
 }
@@ -163,7 +227,11 @@ pub struct CdRipper {
 
 impl Default for CdRipper {
     fn default() -> Self {
-        CdRipper { stop: Arc::new(AtomicBool::new(false)), thread: None, done: Arc::new(AtomicBool::new(true)) }
+        CdRipper {
+            stop: Arc::new(AtomicBool::new(false)),
+            thread: None,
+            done: Arc::new(AtomicBool::new(true)),
+        }
     }
 }
 
@@ -178,7 +246,12 @@ impl CdRipper {
     }
 
     /// Starts the job; does nothing if one is running. `notify` is called from the job's thread.
-    pub fn start(&mut self, job: RipJob, source: Box<dyn RipSource>, notify: impl Fn(RipNotice) + Send + 'static) {
+    pub fn start(
+        &mut self,
+        job: RipJob,
+        source: Box<dyn RipSource>,
+        notify: impl Fn(RipNotice) + Send + 'static,
+    ) {
         if self.running() {
             return;
         }
@@ -192,7 +265,11 @@ impl CdRipper {
         self.thread = Some(std::thread::spawn(move || {
             let (stopped, message, report) = run(&job, source, &stop, &notify);
             done.store(true, Ordering::Release);
-            notify(RipNotice::Finished { stopped, message, report_path: report });
+            notify(RipNotice::Finished {
+                stopped,
+                message,
+                report_path: report,
+            });
         }));
     }
 
@@ -216,10 +293,19 @@ impl Drop for CdRipper {
     }
 }
 
-fn run(job: &RipJob, mut source: Box<dyn RipSource>, stop: &AtomicBool, notify: &dyn Fn(RipNotice)) -> (bool, String, Option<PathBuf>) {
+fn run(
+    job: &RipJob,
+    mut source: Box<dyn RipSource>,
+    stop: &AtomicBool,
+    notify: &dyn Fn(RipNotice),
+) -> (bool, String, Option<PathBuf>) {
     let mut results: Vec<RipResult> = Vec::new();
     if rip_format(&job.format).is_none() {
-        return (false, "This player doesn't write that format.".to_string(), None);
+        return (
+            false,
+            "This player doesn't write that format.".to_string(),
+            None,
+        );
     }
     let mut encoder = AudioEncoder::new();
     let (mut final_path, mut part_path) = (PathBuf::new(), PathBuf::new());
@@ -243,7 +329,10 @@ fn run(job: &RipJob, mut source: Box<dyn RipSource>, stop: &AtomicBool, notify: 
         }
         match ev {
             RipEvent::Track(number) => {
-                current = RipResult { number, ..Default::default() };
+                current = RipResult {
+                    number,
+                    ..Default::default()
+                };
                 notify(RipNotice::TrackStarted(number));
                 let Some(t) = job.tracks.iter().find(|t| t.number == number) else {
                     trouble = "The helper program sent a track that wasn't asked for.".to_string();
@@ -253,7 +342,10 @@ fn run(job: &RipJob, mut source: Box<dyn RipSource>, stop: &AtomicBool, notify: 
                     trouble = format!("The folder for track {number} couldn't be made.");
                     break;
                 };
-                if path.parent().is_some_and(|p| std::fs::create_dir_all(p).is_err()) {
+                if path
+                    .parent()
+                    .is_some_and(|p| std::fs::create_dir_all(p).is_err())
+                {
                     trouble = format!("The folder for track {number} couldn't be made.");
                     break;
                 }
@@ -269,7 +361,9 @@ fn run(job: &RipJob, mut source: Box<dyn RipSource>, stop: &AtomicBool, notify: 
                 }
                 open = true;
             }
-            RipEvent::Progress { number, percent } => notify(RipNotice::TrackProgress { number, percent }),
+            RipEvent::Progress { number, percent } => {
+                notify(RipNotice::TrackProgress { number, percent })
+            }
             RipEvent::Pcm(bytes) => {
                 if bytes.is_empty() || bytes.len() > MAX_PCM || !open {
                     trouble = "The helper program stopped sending this track.".to_string();
@@ -280,7 +374,13 @@ fn run(job: &RipJob, mut source: Box<dyn RipSource>, stop: &AtomicBool, notify: 
                     break;
                 }
             }
-            RipEvent::Done { crc, verified, retries, unreadable, quality } => {
+            RipEvent::Done {
+                crc,
+                verified,
+                retries,
+                unreadable,
+                quality,
+            } => {
                 current.crc = crc;
                 current.verified = verified;
                 current.retries = retries;
@@ -305,7 +405,11 @@ fn run(job: &RipJob, mut source: Box<dyn RipSource>, stop: &AtomicBool, notify: 
                 results.push(current.clone());
                 notify(RipNotice::TrackFinished(current.clone()));
             }
-            RipEvent::Error { number, code, message } => {
+            RipEvent::Error {
+                number,
+                code,
+                message,
+            } => {
                 drop_partial(&mut encoder, &mut part_path, &mut open);
                 if code == "cancelled" {
                     break;
@@ -328,8 +432,16 @@ fn run(job: &RipJob, mut source: Box<dyn RipSource>, stop: &AtomicBool, notify: 
     }
     drop_partial(&mut encoder, &mut part_path, &mut open);
     let stopped = stop.load(Ordering::Acquire);
-    let report = if stopped && results.is_empty() { None } else { write_report(job, &results) };
-    (stopped, if stopped { String::new() } else { trouble }, report)
+    let report = if stopped && results.is_empty() {
+        None
+    } else {
+        write_report(job, &results)
+    };
+    (
+        stopped,
+        if stopped { String::new() } else { trouble },
+        report,
+    )
 }
 
 /// The reading side for a [`CdPcmSource`]: copies sector ranges, in the order given, with a checksum for the
@@ -345,14 +457,30 @@ pub struct PcmRipSource {
 
 enum PcmState {
     Idle,
-    Reading { number: u32, at: u64, end: u64, total: u64, crc: u32, last_percent: u32 },
-    Report { number: u32, crc: u32 },
+    Reading {
+        number: u32,
+        at: u64,
+        end: u64,
+        total: u64,
+        crc: u32,
+        last_percent: u32,
+    },
+    Report {
+        number: u32,
+        crc: u32,
+    },
     Done,
 }
 
 impl PcmRipSource {
     pub fn new(source: Box<dyn CdPcmSource>, tracks: Vec<(u32, u64, u64)>) -> Self {
-        PcmRipSource { source, tracks, next_track: 0, state: PcmState::Idle, pending: Default::default() }
+        PcmRipSource {
+            source,
+            tracks,
+            next_track: 0,
+            state: PcmState::Idle,
+            pending: Default::default(),
+        }
     }
 }
 
@@ -363,7 +491,11 @@ fn crc32_update(mut crc: u32, data: &[u8]) -> u32 {
         for (i, e) in t.iter_mut().enumerate() {
             let mut c = i as u32;
             for _ in 0..8 {
-                c = if c & 1 != 0 { 0xEDB8_8320 ^ (c >> 1) } else { c >> 1 };
+                c = if c & 1 != 0 {
+                    0xEDB8_8320 ^ (c >> 1)
+                } else {
+                    c >> 1
+                };
             }
             *e = c;
         }
@@ -389,13 +521,34 @@ impl RipSource for PcmRipSource {
                         return Some(RipEvent::Finished);
                     };
                     self.next_track += 1;
-                    let (at, end) = (start * SECTOR_BYTES, (end * SECTOR_BYTES).min(self.source.size()));
-                    self.state = PcmState::Reading { number, at, end, total: end.saturating_sub(at).max(1), crc: 0, last_percent: 0 };
+                    let (at, end) = (
+                        start * SECTOR_BYTES,
+                        (end * SECTOR_BYTES).min(self.source.size()),
+                    );
+                    self.state = PcmState::Reading {
+                        number,
+                        at,
+                        end,
+                        total: end.saturating_sub(at).max(1),
+                        crc: 0,
+                        last_percent: 0,
+                    };
                     return Some(RipEvent::Track(number));
                 }
-                PcmState::Reading { number, at, end, total, crc, last_percent } => {
+                PcmState::Reading {
+                    number,
+                    at,
+                    end,
+                    total,
+                    crc,
+                    last_percent,
+                } => {
                     if stop.load(Ordering::Acquire) {
-                        return Some(RipEvent::Error { number: *number, code: "cancelled".into(), message: String::new() });
+                        return Some(RipEvent::Error {
+                            number: *number,
+                            code: "cancelled".into(),
+                            message: String::new(),
+                        });
                     }
                     if *at >= *end {
                         let (n, c) = (*number, *crc);
@@ -407,7 +560,11 @@ impl RipSource for PcmRipSource {
                         Ok(0) | Err(_) => {
                             let n = *number;
                             self.state = PcmState::Idle;
-                            return Some(RipEvent::Error { number: n, code: "unreadable".into(), message: "This track couldn't be read.".into() });
+                            return Some(RipEvent::Error {
+                                number: n,
+                                code: "unreadable".into(),
+                                message: "This track couldn't be read.".into(),
+                            });
                         }
                         Ok(got) => {
                             buf.truncate(got);
@@ -416,14 +573,23 @@ impl RipSource for PcmRipSource {
                             let percent = (100 - (*end - *at) * 100 / *total) as u32;
                             if percent != *last_percent {
                                 *last_percent = percent;
-                                self.pending.push_back(RipEvent::Progress { number: *number, percent });
+                                self.pending.push_back(RipEvent::Progress {
+                                    number: *number,
+                                    percent,
+                                });
                             }
                             return Some(RipEvent::Pcm(buf));
                         }
                     }
                 }
                 PcmState::Report { number, crc } => {
-                    let ev = RipEvent::Done { crc: format!("{crc:08X}"), verified: true, retries: 0, unreadable: 0, quality: "Copied exactly".into() };
+                    let ev = RipEvent::Done {
+                        crc: format!("{crc:08X}"),
+                        verified: true,
+                        retries: 0,
+                        unreadable: 0,
+                        quality: "Copied exactly".into(),
+                    };
                     let _ = number;
                     self.state = PcmState::Idle;
                     return Some(ev);

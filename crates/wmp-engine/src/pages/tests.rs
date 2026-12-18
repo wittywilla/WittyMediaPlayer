@@ -18,15 +18,26 @@ fn sample_guide() -> Guide {
         ..Choice::default()
     };
     Guide {
-        feature: Choice { chapters: 12, titles: vec![3], main: true, ..choice("f", "Title 3", 6000.0, 3) },
+        feature: Choice {
+            chapters: 12,
+            titles: vec![3],
+            main: true,
+            ..choice("f", "Title 3", 6000.0, 3)
+        },
         why: "It is the longest title with chapters.".into(),
         reasons: vec!["Twelve chapters".into(), "Longest by far".into()],
         level: "high".into(),
         confidence: 0.93,
         versions: vec![choice("v1", "Extended cut", 6600.0, 4)],
-        episodes: vec![Choice { start_sec: 43.0, ..choice("e1", "Episode 1", 1300.0, 5) }],
+        episodes: vec![Choice {
+            start_sec: 43.0,
+            ..choice("e1", "Episode 1", 1300.0, 5)
+        }],
         play_all: choice("all", "Play all", 0.0, 5),
-        others: vec![Choice { detail: "trailer".into(), ..choice("o1", "Trailer", 90.0, 9) }],
+        others: vec![Choice {
+            detail: "trailer".into(),
+            ..choice("o1", "Trailer", 90.0, 9)
+        }],
         decoys: 2,
         repair_count: 5,
         repairs: ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
@@ -39,21 +50,48 @@ fn sample_guide() -> Guide {
 fn state() -> State {
     State {
         version: "0.2.0".into(),
-        recent: vec![Recent { path: "C:\\Movies\\film.mkv".into(), gone: false }, Recent { path: "/tmp/gone.iso".into(), gone: true }],
-        player_update: Some(PlayerUpdate { version: "0.2.1".into(), url: "https://github.com/example/releases/v0.2.1".into() }),
+        recent: vec![
+            Recent {
+                path: "C:\\Movies\\film.mkv".into(),
+                gone: false,
+            },
+            Recent {
+                path: "/tmp/gone.iso".into(),
+                gone: true,
+            },
+        ],
+        player_update: Some(PlayerUpdate {
+            version: "0.2.1".into(),
+            url: "https://github.com/example/releases/v0.2.1".into(),
+        }),
         themes: vec![
             Theme {
                 id: "default".into(),
                 name: "Witty".into(),
                 scheme: "dark".into(),
-                tokens: BTreeMap::from([("bg".into(), "#101114".into()), ("accent".into(), "#e4e6eb".into())]),
+                tokens: BTreeMap::from([
+                    ("bg".into(), "#101114".into()),
+                    ("accent".into(), "#e4e6eb".into()),
+                ]),
                 ..Theme::default()
             },
-            Theme { id: "my".into(), name: "Mine".into(), scheme: "light".into(), imported: true, ..Theme::default() },
+            Theme {
+                id: "my".into(),
+                name: "Mine".into(),
+                scheme: "light".into(),
+                imported: true,
+                ..Theme::default()
+            },
         ],
         theme: "default".into(),
         finishes: true,
-        disc: Some(Disc { kind: "dvd".into(), label: "FILM".into(), guide: Some(sample_guide()), playing_title: 9, chosen: "v1".into() }),
+        disc: Some(Disc {
+            kind: "dvd".into(),
+            label: "FILM".into(),
+            guide: Some(sample_guide()),
+            playing_title: 9,
+            chosen: "v1".into(),
+        }),
         cd: Some(CD {
             title: "Album".into(),
             artist: "Band".into(),
@@ -62,16 +100,35 @@ fn state() -> State {
             qualities: vec!["5".into(), "8".into()],
             quality: "5".into(),
             tracks: vec![
-                CDTrack { number: 1, title: "One".into(), duration_sec: 180.0, checked: true, ..CDTrack::default() },
-                CDTrack { number: 2, duration_sec: 200.0, percent: 40, ..CDTrack::default() },
-                CDTrack { number: 3, data: true, ..CDTrack::default() },
+                CDTrack {
+                    number: 1,
+                    title: "One".into(),
+                    duration_sec: 180.0,
+                    checked: true,
+                    ..CDTrack::default()
+                },
+                CDTrack {
+                    number: 2,
+                    duration_sec: 200.0,
+                    percent: 40,
+                    ..CDTrack::default()
+                },
+                CDTrack {
+                    number: 3,
+                    data: true,
+                    ..CDTrack::default()
+                },
             ],
             template: "{artist}/{title}".into(),
             drive: true,
             can_look_up: true,
             ..CD::default()
         }),
-        remote: RemoteState { kind: "dvd".into(), angles: 1, page: 0 },
+        remote: RemoteState {
+            kind: "dvd".into(),
+            angles: 1,
+            page: 0,
+        },
         ..State::default()
     }
 }
@@ -90,9 +147,25 @@ fn request(page: &str) -> Request {
             note: "ok".into(),
         }],
         drives: vec![
-            Drive { path: "D:\\".into(), name: "D:".into(), media: true, label: "FILM".into(), audio: false },
-            Drive { path: "E:\\".into(), name: "E:".into(), media: true, audio: true, label: String::new() },
-            Drive { path: "F:\\".into(), name: "F:".into(), ..Drive::default() },
+            Drive {
+                path: "D:\\".into(),
+                name: "D:".into(),
+                media: true,
+                label: "FILM".into(),
+                audio: false,
+            },
+            Drive {
+                path: "E:\\".into(),
+                name: "E:".into(),
+                media: true,
+                audio: true,
+                label: String::new(),
+            },
+            Drive {
+                path: "F:\\".into(),
+                name: "F:".into(),
+                ..Drive::default()
+            },
         ],
     }
 }
@@ -115,7 +188,9 @@ fn walk(n: &Node, f: &mut impl FnMut(&Node)) {
 }
 
 fn valid_id(s: &str) -> bool {
-    (1..=128).contains(&s.len()) && s.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '~' | '-'))
+    (1..=128).contains(&s.len())
+        && s.chars()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '~' | '-'))
 }
 
 fn texts_of(doc: &Document) -> String {
@@ -135,31 +210,56 @@ fn texts_of(doc: &Document) -> String {
 fn every_page_is_a_valid_document() {
     for p in ALL_PAGES {
         let doc = decode(p);
-        assert!(doc.version == sdui::VERSION && doc.root.component == "Page" && doc.page.id == *p, "{p}");
+        assert!(
+            doc.version == sdui::VERSION && doc.root.component == "Page" && doc.page.id == *p,
+            "{p}"
+        );
         let mut seen = std::collections::HashSet::new();
         let mut order = 0;
         walk(&doc.root, &mut |n| {
             assert!(valid_id(&n.id), "{p}: bad id {:?}", n.id);
             assert!(seen.insert(n.id.clone()), "{p}: duplicate id {:?}", n.id);
-            assert!(witty_screens::catalogue::component(&n.component).is_some(), "{p}: {:?} is not in the catalogue", n.component);
+            assert!(
+                witty_screens::catalogue::component(&n.component).is_some(),
+                "{p}: {:?} is not in the catalogue",
+                n.component
+            );
             if let Some(f) = &n.focus {
                 order += 1;
                 assert_eq!(f.order, order, "{p}: focus order of {}", n.id);
             }
             assert!(
-                !(witty_screens::focusable(n, false) && n.component != "Card" && n.focus.is_none() && n.action.is_some()),
+                !(witty_screens::focusable(n, false)
+                    && n.component != "Card"
+                    && n.focus.is_none()
+                    && n.action.is_some()),
                 "{p}: {} can be acted on and has no focus",
                 n.id
             );
             if let Some(a) = &n.action {
                 match a.kind.as_str() {
                     ACT_NAVIGATE => {
-                        assert!(witty_screens::valid_route(&a.to), "{p}: {} routes to {:?}", n.id, a.to);
+                        assert!(
+                            witty_screens::valid_route(&a.to),
+                            "{p}: {} routes to {:?}",
+                            n.id,
+                            a.to
+                        );
                         if let Some(page) = a.to.strip_prefix("/page/") {
-                            assert!(ALL_PAGES.contains(&page), "{p}: {} opens a page that doesn't exist: {:?}", n.id, a.to);
+                            assert!(
+                                ALL_PAGES.contains(&page),
+                                "{p}: {} opens a page that doesn't exist: {:?}",
+                                n.id,
+                                a.to
+                            );
                         }
                     }
-                    ACT_COMMAND => assert!(ACTIONS.contains(&a.op.as_str()), "{p}: {} uses {:?}, which the window doesn't carry out", n.id, a.op),
+                    ACT_COMMAND => assert!(
+                        ACTIONS.contains(&a.op.as_str()),
+                        "{p}: {} uses {:?}, which the window doesn't carry out",
+                        n.id,
+                        a.op
+                    ),
                     other => panic!("{p}: {} has action type {other:?}", n.id),
                 }
             }
@@ -181,13 +281,19 @@ fn start_lists_drives_and_recent() {
             play.push(label);
         } else if n.component == "Button" && n.id.ends_with("-image") {
             image.push(n.id.clone());
-        } else if n.component == "ListItem" && n.props.get("trailing").and_then(Value::as_str) == Some("not found") {
+        } else if n.component == "ListItem"
+            && n.props.get("trailing").and_then(Value::as_str) == Some("not found")
+        {
             gone.push(n.id.clone());
             assert!(n.action.is_none(), "a missing file must not open");
         }
     });
     assert_eq!(play, ["Play", "Open CD", "Play(off)"], "drive buttons");
-    assert_eq!(image.len(), 1, "a CD's image is made on its own screen, an empty drive has nothing: {image:?}");
+    assert_eq!(
+        image.len(),
+        1,
+        "a CD's image is made on its own screen, an empty drive has nothing: {image:?}"
+    );
     assert_eq!(gone.len(), 1, "missing recent: {gone:?}");
 }
 
@@ -199,7 +305,11 @@ fn remote_keeps_every_key_and_dims_by_kind() {
         for angles in [1, 3] {
             let mut req = request(PAGE_REMOTE);
             req.width = 1600;
-            req.state.remote = RemoteState { kind: kind.into(), angles, page: 0 };
+            req.state.remote = RemoteState {
+                kind: kind.into(),
+                angles,
+                page: 0,
+            };
             let doc = decode_req(&req);
             let mut got = std::collections::BTreeSet::new();
             let mut dimmed = BTreeMap::new();
@@ -208,11 +318,19 @@ fn remote_keeps_every_key_and_dims_by_kind() {
                     got.insert(k.to_string());
                     let d = n.props.get("dimmed") == Some(&Value::Bool(true));
                     dimmed.insert(k.to_string(), d);
-                    assert!(!(d && n.action.is_some() || !d && n.action.is_none()), "{kind}: key {k} dimmed {d} but action {:?}", n.action);
+                    assert!(
+                        !(d && n.action.is_some() || !d && n.action.is_none()),
+                        "{kind}: key {k} dimmed {d} but action {:?}",
+                        n.action
+                    );
                 }
             });
             for k in &table.keys {
-                assert!(got.contains(&k.id), "{kind}: key {} is missing: keys are never hidden", k.id);
+                assert!(
+                    got.contains(&k.id),
+                    "{kind}: key {} is missing: keys are never hidden",
+                    k.id
+                );
             }
             let want = table.dimmed(kind, angles);
             for (id, d) in &dimmed {
@@ -221,9 +339,15 @@ fn remote_keeps_every_key_and_dims_by_kind() {
         }
     }
     let dim = table.dimmed("dvd", 3);
-    assert!(dim.contains("red") && !dim.contains("angle"), "a DVD dims the colour keys and not ANGLE: {dim:?}");
+    assert!(
+        dim.contains("red") && !dim.contains("angle"),
+        "a DVD dims the colour keys and not ANGLE: {dim:?}"
+    );
     let dim = table.dimmed("bluray", 1);
-    assert!(dim.contains("angle") && !dim.contains("red"), "a one-angle Blu-ray dims ANGLE only: {dim:?}");
+    assert!(
+        dim.contains("angle") && !dim.contains("red"),
+        "a one-angle Blu-ray dims ANGLE only: {dim:?}"
+    );
 }
 
 // Was: engine/internal/pages/pages_test.go:TestNarrowRemoteIsTwoPages
@@ -231,7 +355,11 @@ fn remote_keeps_every_key_and_dims_by_kind() {
 fn narrow_remote_is_two_pages() {
     let mut req = request(PAGE_REMOTE);
     req.width = 420;
-    req.state.remote = RemoteState { kind: "dvd".into(), angles: 1, page: 1 };
+    req.state.remote = RemoteState {
+        kind: "dvd".into(),
+        angles: 1,
+        page: 1,
+    };
     let doc = decode_req(&req);
     let mut keys = std::collections::BTreeSet::new();
     walk(&doc.root, &mut |n| {
@@ -239,7 +367,10 @@ fn narrow_remote_is_two_pages() {
             keys.insert(k.to_string());
         }
     });
-    assert!(keys.contains("1") && !keys.contains("play"), "page 1 holds the digits and colours: {keys:?}");
+    assert!(
+        keys.contains("1") && !keys.contains("play"),
+        "page 1 holds the digits and colours: {keys:?}"
+    );
 }
 
 // Was: engine/internal/pages/pages_test.go:TestDiscPagesNeedADiscAndSayWhy
@@ -247,7 +378,11 @@ fn narrow_remote_is_two_pages() {
 fn disc_pages_need_a_disc_and_say_why() {
     let mut req = request(PAGE_DISC);
     req.state.disc = None;
-    assert_eq!(render(&req).unwrap_err(), PageError::NoDisc, "a disc page with no disc open must be an error");
+    assert_eq!(
+        render(&req).unwrap_err(),
+        PageError::NoDisc,
+        "a disc page with no disc open must be an error"
+    );
     let joined = texts_of(&decode(PAGE_WHY));
     for want in ["longest title", "93%", "never from unlocking"] {
         assert!(joined.contains(want), "why page lacks {want:?}:\n{joined}");
@@ -279,8 +414,15 @@ fn look_gives_each_theme_its_own_colours() {
             cards.push(n.clone());
         }
     });
-    assert!(cards.len() == 2 && cards[0].props["itemId"] == "my", "imported themes come first: {cards:?}");
-    assert_eq!(cards[1].tokens.get("accent").map(String::as_str), Some("#e4e6eb"), "a theme's card wears its own tokens");
+    assert!(
+        cards.len() == 2 && cards[0].props["itemId"] == "my",
+        "imported themes come first: {cards:?}"
+    );
+    assert_eq!(
+        cards[1].tokens.get("accent").map(String::as_str),
+        Some("#e4e6eb"),
+        "a theme's card wears its own tokens"
+    );
 }
 
 // Was: engine/internal/pages/pages_test.go:TestCDPage
@@ -294,7 +436,10 @@ fn cd_page() {
             if n.props["checked"] == true {
                 ticked += 1;
             }
-            assert!(!(n.props["number"] == 3 && n.action.is_some()), "a data track can't be played from here");
+            assert!(
+                !(n.props["number"] == 3 && n.action.is_some()),
+                "a data track can't be played from here"
+            );
         }
     });
     assert_eq!((tracks, ticked), (3, 1));
@@ -303,8 +448,14 @@ fn cd_page() {
 // Was: engine/internal/pages/pages_test.go:TestUnknownPage
 #[test]
 fn unknown_page() {
-    let req = Request { page: "nope".into(), ..Request::default() };
-    assert_eq!(render(&req).unwrap_err(), PageError::UnknownPage("nope".into()));
+    let req = Request {
+        page: "nope".into(),
+        ..Request::default()
+    };
+    assert_eq!(
+        render(&req).unwrap_err(),
+        PageError::UnknownPage("nope".into())
+    );
 }
 
 // Was: engine/internal/pages/pages_test.go:TestDocumentIsJSONAsTheServerWritesIt
@@ -358,7 +509,13 @@ fn why_page_says_everything_the_old_text_did() {
     req.state.disc = Some(Disc {
         kind: "bluray".into(),
         guide: Some(Guide {
-            feature: Choice { id: "f".into(), label: "Playlist 00100".into(), duration_sec: 6084.7, chapters: 11, ..Choice::default() },
+            feature: Choice {
+                id: "f".into(),
+                label: "Playlist 00100".into(),
+                duration_sec: 6084.7,
+                chapters: 11,
+                ..Choice::default()
+            },
             level: "medium".into(),
             confidence: 0.7,
             ..Guide::default()
@@ -366,9 +523,15 @@ fn why_page_says_everything_the_old_text_did() {
         ..Disc::default()
     });
     assert_eq!(decode_req(&req).page.title, "Why this playlist");
-    req.state.disc = Some(Disc { kind: "dvd".into(), ..Disc::default() });
+    req.state.disc = Some(Disc {
+        kind: "dvd".into(),
+        ..Disc::default()
+    });
     let got = texts_of(&decode_req(&req));
-    assert!(got.contains("from before it could say why"), "no guide: {got}");
+    assert!(
+        got.contains("from before it could say why"),
+        "no guide: {got}"
+    );
 }
 
 // Was: engine/internal/pages/pages_test.go:TestDiagnosisCountsWhatWasMendedAndLost
@@ -378,7 +541,10 @@ fn diagnosis_counts_what_was_mended_and_lost() {
     req.state.disc = Some(Disc {
         kind: "bluray".into(),
         guide: Some(Guide {
-            feature: Choice { id: "f".into(), ..Choice::default() },
+            feature: Choice {
+                id: "f".into(),
+                ..Choice::default()
+            },
             repair_count: 5,
             repairs: ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
             padded_sectors: 2,
@@ -388,30 +554,68 @@ fn diagnosis_counts_what_was_mended_and_lost() {
         ..Disc::default()
     });
     let got = texts_of(&decode_req(&req));
-    for want in ["playlists, clip information and stream files disagree in 5 places", "and 1 more", "Sectors that couldn't be read", "9"] {
+    for want in [
+        "playlists, clip information and stream files disagree in 5 places",
+        "and 1 more",
+        "Sectors that couldn't be read",
+        "9",
+    ] {
         assert!(got.contains(want), "missing {want:?} in:\n{got}");
     }
-    req.state.disc = Some(Disc { kind: "dvd".into(), guide: Some(Guide { feature: Choice { id: "f".into(), ..Choice::default() }, ..Guide::default() }), ..Disc::default() });
-    assert!(texts_of(&decode_req(&req)).contains("Nothing needed mending"), "a clean disc says so");
+    req.state.disc = Some(Disc {
+        kind: "dvd".into(),
+        guide: Some(Guide {
+            feature: Choice {
+                id: "f".into(),
+                ..Choice::default()
+            },
+            ..Guide::default()
+        }),
+        ..Disc::default()
+    });
+    assert!(
+        texts_of(&decode_req(&req)).contains("Nothing needed mending"),
+        "a clean disc says so"
+    );
 }
 
 // Was: engine/internal/pages/pages_test.go:TestSettingsCreditsVLCWhereItIsChosen
 #[test]
 fn settings_credits_vlc_where_it_is_chosen() {
-    assert!(texts_of(&decode(PAGE_SETTINGS)).contains("VideoLAN"), "the VLC credit must be on the page that chooses it");
+    assert!(
+        texts_of(&decode(PAGE_SETTINGS)).contains("VideoLAN"),
+        "the VLC credit must be on the page that chooses it"
+    );
 }
 
 // Was: engine/internal/pages/pages_test.go:TestAGuideIsCutAndCleaned
 #[test]
 fn a_guide_is_cut_and_cleaned() {
-    let mut g = Guide { level: "weird".into(), confidence: 7.0, decoys: -3, warnings: vec![" ".into(), "x".into()], ..Guide::default() };
+    let mut g = Guide {
+        level: "weird".into(),
+        confidence: 7.0,
+        decoys: -3,
+        warnings: vec![" ".into(), "x".into()],
+        ..Guide::default()
+    };
     for _ in 0..500 {
-        g.others.push(Choice { id: "t".into(), label: "T".into(), ..Choice::default() });
+        g.others.push(Choice {
+            id: "t".into(),
+            label: "T".into(),
+            ..Choice::default()
+        });
     }
-    g.others.push(Choice { label: "no id".into(), ..Choice::default() });
+    g.others.push(Choice {
+        label: "no id".into(),
+        ..Choice::default()
+    });
     g.clean();
     assert!(
-        g.others.len() == MAX_CHOICES && g.level == "low" && g.confidence == 1.0 && g.decoys == 0 && g.warnings.len() == 1,
+        g.others.len() == MAX_CHOICES
+            && g.level == "low"
+            && g.confidence == 1.0
+            && g.decoys == 0
+            && g.warnings.len() == 1,
         "{} {} {} {} {:?}",
         g.others.len(),
         g.level,
@@ -425,9 +629,16 @@ fn a_guide_is_cut_and_cleaned() {
 #[test]
 fn why_page_for_a_guide_with_no_feature() {
     let mut req = request(PAGE_WHY);
-    req.state.disc = Some(Disc { kind: "bluray".into(), guide: Some(Guide::default()), ..Disc::default() });
+    req.state.disc = Some(Disc {
+        kind: "bluray".into(),
+        guide: Some(Guide::default()),
+        ..Disc::default()
+    });
     let got = texts_of(&decode_req(&req));
-    assert!(got.contains("found nothing"), "a guide with no feature says so: {got}");
+    assert!(
+        got.contains("found nothing"),
+        "a guide with no feature says so: {got}"
+    );
 }
 
 // Was: engine/pages_helper_test.go:TestHelperMakesPages (the page half; the helper half is in helper.rs)
@@ -435,10 +646,25 @@ fn why_page_for_a_guide_with_no_feature() {
 // update on offer.
 #[test]
 fn modules_page_lists_each_module_and_the_player_update() {
-    let mut req = Request { page: PAGE_MODULES.into(), width: 900, height: 700, ..Request::default() };
+    let mut req = Request {
+        page: PAGE_MODULES.into(),
+        width: 900,
+        height: 700,
+        ..Request::default()
+    };
     req.state.version = "0.2.0".into();
-    req.state.player_update = Some(PlayerUpdate { version: "9.9.9".into(), url: "https://github.com/example/releases/v9.9.9".into() });
-    req.modules = ["wittydvdplayer", "wittyblurayplayer", "wittycdplayer"].iter().map(|id| Module { id: (*id).into(), name: (*id).into(), ..Module::default() }).collect();
+    req.state.player_update = Some(PlayerUpdate {
+        version: "9.9.9".into(),
+        url: "https://github.com/example/releases/v9.9.9".into(),
+    });
+    req.modules = ["wittydvdplayer", "wittyblurayplayer", "wittycdplayer"]
+        .iter()
+        .map(|id| Module {
+            id: (*id).into(),
+            name: (*id).into(),
+            ..Module::default()
+        })
+        .collect();
     let doc = decode_req(&req);
     let (mut names, mut offered, mut changes) = (0, false, 0);
     walk(&doc.root, &mut |n| {
@@ -446,11 +672,18 @@ fn modules_page_lists_each_module_and_the_player_update() {
             names += 1;
         }
         offered |= n.id == "player" && serde_json::to_string(n).unwrap().contains("9.9.9");
-        if n.action.as_ref().is_some_and(|a| a.op == "app.modules.install" || a.op == "app.modules.back") {
+        if n.action
+            .as_ref()
+            .is_some_and(|a| a.op == "app.modules.install" || a.op == "app.modules.back")
+        {
             changes += 1;
         }
     });
-    assert_eq!((names, offered, changes), (3, true, 0), "modules listed {names}, offer shown {offered}, install or back buttons {changes}");
+    assert_eq!(
+        (names, offered, changes),
+        (3, true, 0),
+        "modules listed {names}, offer shown {offered}, install or back buttons {changes}"
+    );
     assert!(!ACTIONS.contains(&"app.modules.install") && !ACTIONS.contains(&"app.modules.back"));
 }
 
@@ -552,7 +785,11 @@ fn documents_say_and_do_what_the_go_provider_wrote() {
                 let want = as_current(want);
                 assert_eq!(says_and_does(&got), says_and_does(&want), "{name}");
             }
-            Err(e) => assert_eq!(serde_json::json!({ "error": e.to_string() }), want, "{name}"),
+            Err(e) => assert_eq!(
+                serde_json::json!({ "error": e.to_string() }),
+                want,
+                "{name}"
+            ),
         }
     }
 }
@@ -585,11 +822,20 @@ fn every_property_is_one_the_catalogue_gives_the_component() {
             let spec = witty_screens::catalogue::component(&n.component).unwrap();
             for key in n.props.keys() {
                 let full = format!("{}.{key}", n.component);
-                if !spec.props.iter().chain(&spec.rendered).any(|s| s.name == *key) && !PLAYER_PROPERTIES.contains(&full.as_str()) {
+                if !spec
+                    .props
+                    .iter()
+                    .chain(&spec.rendered)
+                    .any(|s| s.name == *key)
+                    && !PLAYER_PROPERTIES.contains(&full.as_str())
+                {
                     bad.insert(full);
                 }
             }
         });
     }
-    assert!(bad.is_empty(), "properties the catalogue doesn't have: {bad:?}");
+    assert!(
+        bad.is_empty(),
+        "properties the catalogue doesn't have: {bad:?}"
+    );
 }

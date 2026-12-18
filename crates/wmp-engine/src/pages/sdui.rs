@@ -3,7 +3,9 @@
 //! the window exactly as a page a server sent. What is left here is what that crate does only inside its page
 //! renderer: numbering the focus order of a tree built by hand, and the desktop device profile.
 
-pub use witty_screens::{Action, Document, Focus, Layout, Meta, Node, PageInfo, Props, PropsExt, Viewport};
+pub use witty_screens::{
+    Action, Document, Focus, Layout, Meta, Node, PageInfo, Props, PropsExt, Viewport,
+};
 
 /// The version of SDUI the pages are written for: the one the window reads.
 pub const VERSION: u32 = witty_screens::VERSION;
@@ -42,7 +44,11 @@ pub fn stamp_focus(root: &mut Node) {
         n.focus = None;
         if witty_screens::focusable(n, in_hero) {
             s.order += 1;
-            n.focus = Some(Focus { order: s.order, group: group.to_string(), default: false });
+            n.focus = Some(Focus {
+                order: s.order,
+                group: group.to_string(),
+                default: false,
+            });
             if s.first == 0 {
                 s.first = s.order;
             }
@@ -50,7 +56,11 @@ pub fn stamp_focus(root: &mut Node) {
                 s.content = s.order;
             }
         }
-        let g = if is_group(n) { n.id.clone() } else { group.to_string() };
+        let g = if is_group(n) {
+            n.id.clone()
+        } else {
+            group.to_string()
+        };
         let hero = in_hero || n.component == "Hero";
         for c in &mut n.children {
             walk(c, &g, hero, in_dock, s);

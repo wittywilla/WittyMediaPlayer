@@ -31,28 +31,30 @@ impl Feed {
         let inbox: Arc<Mutex<Changes>> = Arc::default();
         let stop = Arc::new(AtomicBool::new(false));
         let (i, s) = (inbox.clone(), stop.clone());
-        let started = std::thread::Builder::new().name("wmp-bdj".into()).spawn(move || {
-            let mut since = 0;
-            while !s.load(Ordering::Acquire) {
-                let poll = bdj.poll(since, WAIT);
-                if poll.change == since && !poll.frame && !poll.gone {
-                    continue;
-                }
-                since = poll.change;
-                let gone = poll.gone;
-                let frame = if poll.frame { bdj.frame() } else { None };
-                if let Ok(mut inbox) = i.lock() {
-                    if frame.is_some() {
-                        inbox.frame = frame;
+        let started = std::thread::Builder::new()
+            .name("wmp-bdj".into())
+            .spawn(move || {
+                let mut since = 0;
+                while !s.load(Ordering::Acquire) {
+                    let poll = bdj.poll(since, WAIT);
+                    if poll.change == since && !poll.frame && !poll.gone {
+                        continue;
                     }
-                    inbox.polls.push(poll);
+                    since = poll.change;
+                    let gone = poll.gone;
+                    let frame = if poll.frame { bdj.frame() } else { None };
+                    if let Ok(mut inbox) = i.lock() {
+                        if frame.is_some() {
+                            inbox.frame = frame;
+                        }
+                        inbox.polls.push(poll);
+                    }
+                    waker.wake();
+                    if gone {
+                        break;
+                    }
                 }
-                waker.wake();
-                if gone {
-                    break;
-                }
-            }
-        });
+            });
         if let Err(why) = started {
             log::warn!("the Java menus can't be followed: {why}");
         }
@@ -61,7 +63,10 @@ impl Feed {
 
     /// What came since last time.
     pub fn take(&self) -> Changes {
-        self.inbox.lock().map(|mut c| std::mem::take(&mut *c)).unwrap_or_default()
+        self.inbox
+            .lock()
+            .map(|mut c| std::mem::take(&mut *c))
+            .unwrap_or_default()
     }
 }
 

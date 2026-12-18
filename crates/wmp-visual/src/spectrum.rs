@@ -97,7 +97,11 @@ mod tests {
             }
             let mut bands = [0.0f32; 28];
             spectrum_bands(&s, frames, 44100, &mut bands);
-            bands.iter().enumerate().fold((0, f32::MIN), |m, (i, &b)| if b > m.1 { (i, b) } else { m }).0
+            bands
+                .iter()
+                .enumerate()
+                .fold((0, f32::MIN), |m, (i, &b)| if b > m.1 { (i, b) } else { m })
+                .0
         };
         let (low, mid, high) = (strongest(200.0), strongest(1000.0), strongest(8000.0));
         assert!(low < mid && mid < high, "{low} {mid} {high}");
@@ -110,10 +114,14 @@ mod tests {
     #[test]
     fn the_transform_finds_a_tone_in_the_right_bin() {
         let n = 1024;
-        let mut re: Vec<f32> = (0..n).map(|i| (2.0 * PI * 37.0 * i as f64 / n as f64).sin() as f32).collect();
+        let mut re: Vec<f32> = (0..n)
+            .map(|i| (2.0 * PI * 37.0 * i as f64 / n as f64).sin() as f32)
+            .collect();
         let mut im = vec![0.0f32; n];
         fft(&mut re, &mut im);
-        let (at, best) = (0..n / 2).map(|i| (i, re[i].hypot(im[i]))).fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m });
+        let (at, best) = (0..n / 2)
+            .map(|i| (i, re[i].hypot(im[i])))
+            .fold((0, 0.0), |m, x| if x.1 > m.1 { x } else { m });
         assert_eq!(at, 37);
         assert!((best - 512.0).abs() < 1.0);
     }

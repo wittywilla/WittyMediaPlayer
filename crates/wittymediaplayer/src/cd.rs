@@ -18,7 +18,9 @@ use wmp_core::cd::{CdInfo, CdSheet, RipJob as NamedJob, say};
 use wmp_core::rip::{RipOptions, rip_format, rip_formats, rip_relative_path};
 use wmp_engine::cd as disc_cd;
 use wmp_engine::pages::{self, CD, CDTrack};
-use wmp_media::{CdPcmSource, CdRipper, RipEvent, RipJob, RipNotice, RipSource, RipTrackJob, TrackTags};
+use wmp_media::{
+    CdPcmSource, CdRipper, RipEvent, RipJob, RipNotice, RipSource, RipTrackJob, TrackTags,
+};
 
 use crate::app::{Player, Screen};
 use crate::sheets::{Dialog, TextFor};
@@ -71,11 +73,18 @@ impl CdScreen {
     }
 
     fn row_of(&self, number: i32) -> Option<usize> {
-        self.sheet.info.tracks.iter().position(|t| t.number == number)
+        self.sheet
+            .info
+            .tracks
+            .iter()
+            .position(|t| t.number == number)
     }
 
     fn mark(&mut self, number: u32, percent: i64, words: &str) {
-        if let Some(row) = self.row_of(number as i32).and_then(|i| self.rows.get_mut(i)) {
+        if let Some(row) = self
+            .row_of(number as i32)
+            .and_then(|i| self.rows.get_mut(i))
+        {
             row.percent = Some(percent);
             row.result = words.to_string();
         }
@@ -85,13 +94,19 @@ impl CdScreen {
 /// Where a copy goes unless the viewer chose: the Music folder, when there is one.
 fn music_folder() -> String {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
-    home.map(|h| Path::new(&h).join("Music")).filter(|m| m.is_dir()).map(|m| m.display().to_string()).unwrap_or_default()
+    home.map(|h| Path::new(&h).join("Music"))
+        .filter(|m| m.is_dir())
+        .map(|m| m.display().to_string())
+        .unwrap_or_default()
 }
 
 fn sentence(e: &disc_cd::CdError) -> String {
     let s = e.to_string();
     let mut chars = s.chars();
-    chars.next().map(|f| f.to_uppercase().collect::<String>() + chars.as_str() + ".").unwrap_or_default()
+    chars
+        .next()
+        .map(|f| f.to_uppercase().collect::<String>() + chars.as_str() + ".")
+        .unwrap_or_default()
 }
 
 // ---------------------------------------------------------------- reading the disc for the player and the copier
@@ -115,7 +130,8 @@ impl CdPcmSource for DiscPcm {
         if pos >= self.size {
             return Ok(0);
         }
-        disc_cd::read_stream(self.src.as_mut(), self.layout, buf, pos as i64 + HEADER).map_err(|e| io::Error::other(e.to_string()))
+        disc_cd::read_stream(self.src.as_mut(), self.layout, buf, pos as i64 + HEADER)
+            .map_err(|e| io::Error::other(e.to_string()))
     }
 }
 
@@ -140,13 +156,31 @@ impl EngineRip {
         let (tx, events) = mpsc::sync_channel(16);
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
-        std::thread::spawn(move || Self::read(&path, &numbers, disc_cd::Options { secure, offset }, &stop, &tx));
+        std::thread::spawn(move || {
+            Self::read(
+                &path,
+                &numbers,
+                disc_cd::Options { secure, offset },
+                &stop,
+                &tx,
+            )
+        });
         EngineRip { events, cancel }
     }
 
-    fn read(path: &str, numbers: &[i32], opt: disc_cd::Options, cancel: &AtomicBool, tx: &mpsc::SyncSender<RipEvent>) {
+    fn read(
+        path: &str,
+        numbers: &[i32],
+        opt: disc_cd::Options,
+        cancel: &AtomicBool,
+        tx: &mpsc::SyncSender<RipEvent>,
+    ) {
         let fail = |number: i32, code: &str, message: String| {
-            let _ = tx.send(RipEvent::Error { number: number as u32, code: code.into(), message });
+            let _ = tx.send(RipEvent::Error {
+                number: number as u32,
+                code: code.into(),
+                message,
+            });
         };
         let mut src = match disc_cd::open(path) {
             Ok(s) => s,
@@ -165,10 +199,16 @@ impl EngineRip {
                 let percent = (done * 100 / total.max(1)) as i64;
                 if percent != last {
                     last = percent;
-                    let _ = tx.send(RipEvent::Progress { number: n as u32, percent: percent as u32 });
+                    let _ = tx.send(RipEvent::Progress {
+                        number: n as u32,
+                        percent: percent as u32,
+                    });
                 }
             };
-            let mut pcm = |bytes: &[u8]| tx.send(RipEvent::Pcm(bytes.to_vec())).map_err(|_| io::Error::other("the copy was given up"));
+            let mut pcm = |bytes: &[u8]| {
+                tx.send(RipEvent::Pcm(bytes.to_vec()))
+                    .map_err(|_| io::Error::other("the copy was given up"))
+            };
             match disc_cd::rip_track(src.as_mut(), t, opt, cancel, Some(&mut progress), &mut pcm) {
                 Ok(rep) => {
                     let quality = rep.quality();
@@ -184,7 +224,9 @@ impl EngineRip {
                     }
                 }
                 // One bad track needn't cost the rest of the disc.
-                Err(disc_cd::CdError::NoRead) => fail(n, "unreadable", sentence(&disc_cd::CdError::NoRead)),
+                Err(disc_cd::CdError::NoRead) => {
+                    fail(n, "unreadable", sentence(&disc_cd::CdError::NoRead))
+                }
                 Err(disc_cd::CdError::Cancelled) => return fail(n, "cancelled", String::new()),
                 Err(e) => return fail(n, "failed", sentence(&e)),
             }
@@ -223,7 +265,11 @@ fn media_job(job: &NamedJob, cover: &[u8]) -> RipJob {
             .iter()
             .map(|t| RipTrackJob {
                 number: t.number.max(0) as u32,
-                path: Path::new(&job.folder).join(rip_relative_path(&job.name_template, &t.names, extension)),
+                path: Path::new(&job.folder).join(rip_relative_path(
+                    &job.name_template,
+                    &t.names,
+                    extension,
+                )),
                 tags: TrackTags {
                     title: t.tags.title.clone(),
                     artist: t.tags.artist.clone(),
@@ -251,7 +297,10 @@ fn media_job(job: &NamedJob, cover: &[u8]) -> RipJob {
 pub fn from_base64(text: &str) -> Option<Vec<u8>> {
     let mut out = Vec::with_capacity(text.len() / 4 * 3);
     let (mut bits, mut have) = (0u32, 0u32);
-    for c in text.bytes().filter(|c| !c.is_ascii_whitespace() && *c != b'=') {
+    for c in text
+        .bytes()
+        .filter(|c| !c.is_ascii_whitespace() && *c != b'=')
+    {
         let v = match c {
             b'A'..=b'Z' => c - b'A',
             b'a'..=b'z' => c - b'a' + 26,
@@ -284,11 +333,27 @@ impl Player {
         if info.tracks.is_empty() {
             self.status("");
             self.go_home();
-            self.show_message("", "This disc has no music on it that this player can read.");
+            self.show_message(
+                "",
+                "This disc has no music on it that this player can read.",
+            );
             return;
         }
-        let status = if info.warnings.is_empty() { say::tracks(info.tracks.len()) } else { info.warnings.join(" ") };
-        let label = if info.drive { format!("Audio CD in {}", info.path.chars().take(2).collect::<String>()) } else { Path::new(&info.path).file_name().map_or_else(|| info.path.clone(), |n| n.to_string_lossy().into_owned()) };
+        let status = if info.warnings.is_empty() {
+            say::tracks(info.tracks.len())
+        } else {
+            info.warnings.join(" ")
+        };
+        let label = if info.drive {
+            format!(
+                "Audio CD in {}",
+                info.path.chars().take(2).collect::<String>()
+            )
+        } else {
+            Path::new(&info.path)
+                .file_name()
+                .map_or_else(|| info.path.clone(), |n| n.to_string_lossy().into_owned())
+        };
         let opts = RipOptions::from_settings(&self.settings.cd, &music_folder());
         let rows = vec![Row::default(); info.tracks.len()];
         self.cd_generation += 1;
@@ -370,19 +435,37 @@ impl Player {
             artist: sheet.artist.clone(),
             year: sheet.year.clone(),
             tracks,
-            format: format.as_ref().map(|f| f.name.to_string()).unwrap_or_default(),
+            format: format
+                .as_ref()
+                .map(|f| f.name.to_string())
+                .unwrap_or_default(),
             formats: rip_formats().iter().map(|f| f.name.to_string()).collect(),
-            quality: format.as_ref().and_then(|f| f.qualities.iter().find(|q| q.id == cd.opts.quality)).map(|q| q.label.to_string()).unwrap_or_default(),
-            qualities: format.as_ref().map(|f| f.qualities.iter().map(|q| q.label.to_string()).collect()).unwrap_or_default(),
+            quality: format
+                .as_ref()
+                .and_then(|f| f.qualities.iter().find(|q| q.id == cd.opts.quality))
+                .map(|q| q.label.to_string())
+                .unwrap_or_default(),
+            qualities: format
+                .as_ref()
+                .map(|f| f.qualities.iter().map(|q| q.label.to_string()).collect())
+                .unwrap_or_default(),
             folder: cd.opts.folder.clone(),
             template: cd.opts.template.clone(),
             secure: cd.opts.secure && sheet.info.drive,
-            offset: if sheet.info.drive { i64::from(cd.opts.offset) } else { 0 },
+            offset: if sheet.info.drive {
+                i64::from(cd.opts.offset)
+            } else {
+                0
+            },
             busy: cd.busy(),
             percent: if cd.show_overall { cd.overall } else { 0 },
             status: cd.status.clone(),
             lookup: cd.lookup_note.clone(),
-            report: if cd.report { "A report of this copy is in the folder.".into() } else { String::new() },
+            report: if cd.report {
+                "A report of this copy is in the folder.".into()
+            } else {
+                String::new()
+            },
             image_dir: self.settings.image_dir.clone(),
             drive: sheet.info.drive,
             can_look_up: !cd.looking && !sheet.info.disc_id.is_empty() && !cd.busy(),
@@ -407,15 +490,33 @@ impl Player {
             }
             "app.cd.rename" => {
                 if let Some(r) = row {
-                    let (number, title) = (cd.sheet.info.tracks[r].number, cd.sheet.rows[r].title.clone());
-                    self.ask_text(format!("Name of track {number}"), "Name".into(), title, TextFor::CdTrack(number));
+                    let (number, title) = (
+                        cd.sheet.info.tracks[r].number,
+                        cd.sheet.rows[r].title.clone(),
+                    );
+                    self.ask_text(
+                        format!("Name of track {number}"),
+                        "Name".into(),
+                        title,
+                        TextFor::CdTrack(number),
+                    );
                 }
             }
             "app.cd.album" => {
                 let (field, title, label, value) = match item {
-                    "artist" => ("artist", "Change the artist", "Artist", cd.sheet.artist.clone()),
+                    "artist" => (
+                        "artist",
+                        "Change the artist",
+                        "Artist",
+                        cd.sheet.artist.clone(),
+                    ),
                     "year" => ("year", "Change the year", "Year", cd.sheet.year.clone()),
-                    _ => ("album", "Change the album's name", "Album", cd.sheet.album.clone()),
+                    _ => (
+                        "album",
+                        "Change the album's name",
+                        "Album",
+                        cd.sheet.album.clone(),
+                    ),
                 };
                 self.ask_text(title.into(), label.into(), value, TextFor::CdField(field));
             }
@@ -438,7 +539,12 @@ impl Player {
             }
             "app.cd.offset" => {
                 let value = cd.opts.offset.to_string();
-                self.ask_text("Drive offset".into(), "Samples (most drives: 0)".into(), value, TextFor::CdOffset);
+                self.ask_text(
+                    "Drive offset".into(),
+                    "Samples (most drives: 0)".into(),
+                    value,
+                    TextFor::CdOffset,
+                );
             }
             "app.cd.template" => {
                 let value = cd.opts.template.clone();
@@ -452,7 +558,9 @@ impl Player {
     /// What a name dialog was given.
     pub(crate) fn cd_text(&mut self, what: TextFor, text: &str) -> Result<(), String> {
         let text = text.trim();
-        let Some(cd) = &mut self.cd else { return Ok(()) };
+        let Some(cd) = &mut self.cd else {
+            return Ok(());
+        };
         match what {
             TextFor::CdTrack(number) => {
                 if let (false, Some(r)) = (text.is_empty(), cd.row_of(number)) {
@@ -489,9 +597,18 @@ impl Player {
 
     /// Sets how a copy is made, all at once (a test's way in; the page does it a choice at a time).
     #[allow(dead_code)]
-    pub fn cd_set_options(&mut self, format: &str, quality: &str, folder: &str, template: &str, secure: bool, offset: i32) {
+    pub fn cd_set_options(
+        &mut self,
+        format: &str,
+        quality: &str,
+        folder: &str,
+        template: &str,
+        secure: bool,
+        offset: i32,
+    ) {
         if let Some(cd) = &mut self.cd {
-            cd.opts.set(format, quality, folder, template, secure, offset);
+            cd.opts
+                .set(format, quality, folder, template, secure, offset);
         }
         self.pages.changed();
     }
@@ -507,7 +624,10 @@ impl Player {
 
     #[allow(dead_code)]
     pub fn cd_checked(&self) -> Vec<i32> {
-        self.cd.as_ref().map(|c| c.sheet.checked_tracks()).unwrap_or_default()
+        self.cd
+            .as_ref()
+            .map(|c| c.sheet.checked_tracks())
+            .unwrap_or_default()
     }
 
     #[allow(dead_code)]
@@ -549,7 +669,13 @@ impl Player {
         cd.current = index;
         let at = cd.sheet.info.start_of(index);
         cd.seek_target = Some((at, 0));
-        let (path, words) = (cd.sheet.info.path.clone(), format!("Track {}: {}", cd.sheet.info.tracks[index].number, cd.sheet.rows[index].title));
+        let (path, words) = (
+            cd.sheet.info.path.clone(),
+            format!(
+                "Track {}: {}",
+                cd.sheet.info.tracks[index].number, cd.sheet.rows[index].title
+            ),
+        );
         if cd.streaming && self.pb.has_media {
             self.pb.seek(at);
             self.pb.set_paused(false);
@@ -631,7 +757,10 @@ impl Player {
             }
         }
         if cd.seek_target.is_none() && position >= 0.0 {
-            let at = (0..cd.sheet.info.tracks.len()).rev().find(|i| position + 0.05 >= cd.sheet.info.start_of(*i)).unwrap_or(0);
+            let at = (0..cd.sheet.info.tracks.len())
+                .rev()
+                .find(|i| position + 0.05 >= cd.sheet.info.start_of(*i))
+                .unwrap_or(0);
             if at != cd.current {
                 cd.current = at;
                 self.pages.changed();
@@ -679,12 +808,20 @@ impl Player {
         cd.report = false;
         for (row, sheet_row) in cd.rows.iter_mut().zip(&cd.sheet.rows) {
             row.percent = None;
-            row.result = if sheet_row.checked { "Waiting".into() } else { String::new() };
+            row.result = if sheet_row.checked {
+                "Waiting".into()
+            } else {
+                String::new()
+            };
         }
         let numbers: Vec<i32> = job.tracks.iter().map(|t| t.number).collect();
         let source = EngineRip::start(job.source.clone(), numbers, job.secure, job.offset);
         let (work, generation) = (self.work.clone(), cd.generation);
-        cd.ripper.start(media_job(&job, &cd.cover), Box::new(source), move |notice| work.post(Done::Rip(generation, notice)));
+        cd.ripper.start(
+            media_job(&job, &cd.cover),
+            Box::new(source),
+            move |notice| work.post(Done::Rip(generation, notice)),
+        );
         let words = say::copying(job.tracks.len());
         self.save();
         self.cd_say(&words);
@@ -711,7 +848,11 @@ impl Player {
             RipNotice::TrackStarted(n) => cd.mark(n, 0, "Reading…"),
             RipNotice::TrackProgress { number, percent } => {
                 cd.mark(number, i64::from(percent), &format!("{percent}%"));
-                cd.overall = if cd.rip_total > 0 { (cd.rip_done as i64 * 100 + i64::from(percent)) / cd.rip_total as i64 } else { 0 };
+                cd.overall = if cd.rip_total > 0 {
+                    (cd.rip_done as i64 * 100 + i64::from(percent)) / cd.rip_total as i64
+                } else {
+                    0
+                };
             }
             RipNotice::TrackFinished(r) => {
                 cd.rip_done += 1;
@@ -720,21 +861,37 @@ impl Player {
                     row.result = if !r.ok {
                         "Not copied".into()
                     } else if r.unreadable == 0 {
-                        if r.verified { "Done, checked".into() } else { "Done".into() }
+                        if r.verified {
+                            "Done, checked".into()
+                        } else {
+                            "Done".into()
+                        }
                     } else {
                         format!("{} bad sectors", r.unreadable)
                     };
                 }
                 cd.results.push(r);
-                cd.overall = if cd.rip_total > 0 { cd.rip_done as i64 * 100 / cd.rip_total as i64 } else { 0 };
+                cd.overall = if cd.rip_total > 0 {
+                    cd.rip_done as i64 * 100 / cd.rip_total as i64
+                } else {
+                    0
+                };
             }
-            RipNotice::Finished { stopped, message, report_path } => {
+            RipNotice::Finished {
+                stopped,
+                message,
+                report_path,
+            } => {
                 cd.report = report_path.is_some();
                 cd.show_overall = false;
                 let good = cd.results.iter().filter(|r| r.ok).count();
                 for row in cd.rows.iter_mut().filter(|r| r.percent.is_some()) {
                     row.percent = None;
-                    row.result = if stopped { "Stopped".into() } else { String::new() };
+                    row.result = if stopped {
+                        "Stopped".into()
+                    } else {
+                        String::new()
+                    };
                 }
                 let words = if stopped {
                     say::stopped(good, cd.rip_total)
@@ -754,8 +911,16 @@ impl Player {
     /// Asks where to save the image, then makes it.
     fn cd_choose_image(&mut self) {
         let Some(cd) = &self.cd else { return };
-        let name = if cd.sheet.album.trim().is_empty() { "CD".to_string() } else { cd.sheet.album.trim().to_string() };
-        let dir = if self.settings.image_dir.is_empty() { cd.opts.folder.clone() } else { self.settings.image_dir.clone() };
+        let name = if cd.sheet.album.trim().is_empty() {
+            "CD".to_string()
+        } else {
+            cd.sheet.album.trim().to_string()
+        };
+        let dir = if self.settings.image_dir.is_empty() {
+            cd.opts.folder.clone()
+        } else {
+            self.settings.image_dir.clone()
+        };
         let suggested = wmp_core::rip::suggested_image_name(&name, "cue");
         if let Some(path) = crate::dialogs::save_cue(&dir, &suggested) {
             if let Some(dir) = path.parent() {
@@ -781,7 +946,11 @@ impl Player {
         cd.overall = 0;
         cd.show_overall = true;
         let (source, cue, secure) = (cd.sheet.info.path.clone(), cue.to_string(), cd.opts.secure);
-        let offset = if cd.sheet.info.drive { cd.opts.offset } else { 0 };
+        let offset = if cd.sheet.info.drive {
+            cd.opts.offset
+        } else {
+            0
+        };
         let (work, generation) = (self.work.clone(), cd.generation);
         std::thread::spawn(move || {
             let post = work.clone();
@@ -811,7 +980,10 @@ impl Player {
                 self.cd_say(&words);
             }
             "error" => {
-                let words = line["message"].as_str().unwrap_or("The image couldn't be made.").to_string();
+                let words = line["message"]
+                    .as_str()
+                    .unwrap_or("The image couldn't be made.")
+                    .to_string();
                 self.cd_say(&words);
             }
             "end" => {
@@ -850,9 +1022,19 @@ impl Player {
         };
         cd.looking = true;
         let info = &cd.sheet.info;
-        let args = ["--cd-lookup".to_string(), info.disc_id.clone(), info.toc.clone(), info.tracks.len().to_string()];
+        let args = [
+            "--cd-lookup".to_string(),
+            info.disc_id.clone(),
+            info.toc.clone(),
+            info.tracks.len().to_string(),
+        ];
         let (work, generation) = (self.work.clone(), cd.generation);
-        std::thread::spawn(move || work.post(Done::Lookup(generation, run_updater(&updater, &args, LOOKUP_LIMIT))));
+        std::thread::spawn(move || {
+            work.post(Done::Lookup(
+                generation,
+                run_updater(&updater, &args, LOOKUP_LIMIT),
+            ))
+        });
         self.cd_say(say::LOOKING_UP);
     }
 
@@ -863,7 +1045,12 @@ impl Player {
             return;
         }
         cd.looking = false;
-        let matches = answer.as_ref().ok().and_then(|v| v.get("matches")).and_then(Value::as_array).cloned();
+        let matches = answer
+            .as_ref()
+            .ok()
+            .and_then(|v| v.get("matches"))
+            .and_then(Value::as_array)
+            .cloned();
         match matches {
             None => self.cd_say(say::LOOKUP_UNREACHABLE),
             Some(m) if m.is_empty() => self.cd_say(say::LOOKUP_UNKNOWN),
@@ -872,13 +1059,29 @@ impl Player {
                 let options = m
                     .iter()
                     .map(|m| {
-                        let year: String = m["date"].as_str().unwrap_or_default().chars().take(4).collect();
-                        let country = m["country"].as_str().filter(|c| !c.is_empty()).map(|c| format!(", {c}")).unwrap_or_default();
-                        format!("{}, {} ({year}{country})", m["artist"].as_str().unwrap_or_default(), m["title"].as_str().unwrap_or_default())
+                        let year: String = m["date"]
+                            .as_str()
+                            .unwrap_or_default()
+                            .chars()
+                            .take(4)
+                            .collect();
+                        let country = m["country"]
+                            .as_str()
+                            .filter(|c| !c.is_empty())
+                            .map(|c| format!(", {c}"))
+                            .unwrap_or_default();
+                        format!(
+                            "{}, {} ({year}{country})",
+                            m["artist"].as_str().unwrap_or_default(),
+                            m["title"].as_str().unwrap_or_default()
+                        )
                     })
                     .collect();
                 self.cd_say("");
-                self.dialog = Some(Dialog::Release { options, matches: m });
+                self.dialog = Some(Dialog::Release {
+                    options,
+                    matches: m,
+                });
             }
         }
         self.pages.changed();
@@ -894,8 +1097,14 @@ impl Player {
         if let (Some(release), Some(updater)) = (release, self.updater.clone()) {
             let work = self.work.clone();
             std::thread::spawn(move || {
-                let answer = run_updater(&updater, &["--cd-cover".to_string(), release], LOOKUP_LIMIT)
-                    .and_then(|v| v["cover"].as_str().and_then(from_base64).ok_or_else(|| "There was no cover.".to_string()));
+                let answer =
+                    run_updater(&updater, &["--cd-cover".to_string(), release], LOOKUP_LIMIT)
+                        .and_then(|v| {
+                            v["cover"]
+                                .as_str()
+                                .and_then(from_base64)
+                                .ok_or_else(|| "There was no cover.".to_string())
+                        });
                 work.post(Done::Cover(generation, answer));
             });
         }
@@ -928,7 +1137,10 @@ mod tests {
     #[test]
     fn base64_is_read() {
         assert_eq!(from_base64("aGVsbG8="), Some(b"hello".to_vec()));
-        assert_eq!(from_base64("aGVs\nbG8gd29ybGQ"), Some(b"hello world".to_vec()));
+        assert_eq!(
+            from_base64("aGVs\nbG8gd29ybGQ"),
+            Some(b"hello world".to_vec())
+        );
         assert_eq!(from_base64("not*base64"), None);
     }
 }

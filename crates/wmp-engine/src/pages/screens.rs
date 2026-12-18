@@ -19,7 +19,11 @@ pub(super) fn base_name(p: &str) -> String {
     } else {
         t.rsplit('/').next().unwrap_or(t)
     };
-    if matches!(n, "." | "/" | "") { p.to_string() } else { n.to_string() }
+    if matches!(n, "." | "/" | "") {
+        p.to_string()
+    } else {
+        n.to_string()
+    }
 }
 
 /// Lexical clean of a `/` path, as the folder part of a path is written.
@@ -90,7 +94,11 @@ impl Builder {
         let mut kids = Vec::with_capacity(entries.len());
         for (id, label, icon) in entries {
             let v = if id == current { "primary" } else { "ghost" };
-            let to = if id == PAGE_START { "/".to_string() } else { format!("/page/{id}") };
+            let to = if id == PAGE_START {
+                "/".to_string()
+            } else {
+                format!("/page/{id}")
+            };
             let mut n = button(&format!("nav-{id}"), label, v, Some(navigate(&to)));
             set(&mut n, "icon", json!(icon));
             kids.push(n);
@@ -109,17 +117,44 @@ impl Builder {
     pub(super) fn start(&mut self) {
         self.page("WittyMediaPlayer", "play");
         self.add(text("brand", "WittyMediaPlayer", "display"));
-        self.add(caption("tagline", "Video, audio, DVDs and Blu-rays, on this computer."));
+        self.add(caption(
+            "tagline",
+            "Video, audio, DVDs and Blu-rays, on this computer.",
+        ));
         self.page_notice();
-        let mut open = button("open-file", "Open a file", "primary", Some(command("app.openFile", "", None)));
+        let mut open = button(
+            "open-file",
+            "Open a file",
+            "primary",
+            Some(command("app.openFile", "", None)),
+        );
         set(&mut open, "icon", json!("folder"));
-        let mut folder = button("open-folder", "Open a disc folder", "secondary", Some(command("app.openFolder", "", None)));
+        let mut folder = button(
+            "open-folder",
+            "Open a disc folder",
+            "secondary",
+            Some(command("app.openFolder", "", None)),
+        );
         set(&mut folder, "icon", json!("disc"));
         self.add(row("open", vec![open, folder]));
-        self.add(caption("drop", "Or drop a file, a disc image or a disc folder on this window."));
+        self.add(caption(
+            "drop",
+            "Or drop a file, a disc image or a disc folder on this window.",
+        ));
 
         if self.req.drives.is_empty() {
-            self.add(list("drives", "Disc drives", vec![item("no-drive", "No disc drive found", "", "", "disc", None)]));
+            self.add(list(
+                "drives",
+                "Disc drives",
+                vec![item(
+                    "no-drive",
+                    "No disc drive found",
+                    "",
+                    "",
+                    "disc",
+                    None,
+                )],
+            ));
         } else {
             let mut rows = Vec::new();
             for (i, d) in self.req.drives.iter().enumerate() {
@@ -129,9 +164,17 @@ impl Builder {
                     &format!("{id}-play"),
                     verb,
                     "secondary",
-                    Some(command("app.open", &d.path, Some(props(json!({ "path": d.path }))))),
+                    Some(command(
+                        "app.open",
+                        &d.path,
+                        Some(props(json!({ "path": d.path }))),
+                    )),
                 );
-                set(&mut play, "a11y", json!(format!("{verb} the disc in {}", d.name)));
+                set(
+                    &mut play,
+                    "a11y",
+                    json!(format!("{verb} the disc in {}", d.name)),
+                );
                 if !d.media {
                     play.action = None; // nothing to open: a button with no action is drawn disabled
                 }
@@ -141,9 +184,17 @@ impl Builder {
                         &format!("{id}-image"),
                         "Make image",
                         "ghost",
-                        Some(command("app.makeImage", &d.path, Some(props(json!({ "path": d.path }))))),
+                        Some(command(
+                            "app.makeImage",
+                            &d.path,
+                            Some(props(json!({ "path": d.path }))),
+                        )),
                     );
-                    set(&mut img, "a11y", json!(format!("Make a disc image from {}", d.name)));
+                    set(
+                        &mut img,
+                        "a11y",
+                        json!(format!("Make a disc image from {}", d.name)),
+                    );
                     kids.push(img);
                 }
                 rows.push(row(&format!("{id}-row"), kids));
@@ -152,30 +203,65 @@ impl Builder {
         }
 
         if self.st().recent.is_empty() {
-            self.add(list("recent", "Recent", vec![item("recent-none", "Nothing opened yet", "", "", "", None)]));
+            self.add(list(
+                "recent",
+                "Recent",
+                vec![item("recent-none", "Nothing opened yet", "", "", "", None)],
+            ));
         } else {
             let mut rows = Vec::new();
             for (i, r) in self.st().recent.iter().enumerate() {
                 let mut trailing = "";
-                let mut a = Some(command("app.open", &r.path, Some(props(json!({ "path": r.path })))));
+                let mut a = Some(command(
+                    "app.open",
+                    &r.path,
+                    Some(props(json!({ "path": r.path }))),
+                ));
                 if r.gone {
                     trailing = "not found";
                     a = None;
                 }
-                rows.push(item(&format!("recent-{i}"), &base_name(&r.path), &dir_name(&r.path), trailing, "video", a));
+                rows.push(item(
+                    &format!("recent-{i}"),
+                    &base_name(&r.path),
+                    &dir_name(&r.path),
+                    trailing,
+                    "video",
+                    a,
+                ));
             }
-            rows.push(button("recent-clear", "Clear this list", "ghost", Some(command("app.clearRecent", "", None))));
+            rows.push(button(
+                "recent-clear",
+                "Clear this list",
+                "ghost",
+                Some(command("app.clearRecent", "", None)),
+            ));
             self.add(list("recent", "Recent", rows));
         }
         if self.st().use_vlc {
-            self.add(notice("vlc-credit", "info", "Playing through VLC's libraries", VLC_CREDIT));
+            self.add(notice(
+                "vlc-credit",
+                "info",
+                "Playing through VLC's libraries",
+                VLC_CREDIT,
+            ));
         }
         let d = dock(
             "dock",
             &["select", "back", "options"],
             vec![
-                button("dock-settings", "Settings", "ghost", Some(navigate(&format!("/page/{PAGE_SETTINGS}")))),
-                button("dock-look", "Look", "ghost", Some(navigate(&format!("/page/{PAGE_LOOK}")))),
+                button(
+                    "dock-settings",
+                    "Settings",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_SETTINGS}"))),
+                ),
+                button(
+                    "dock-look",
+                    "Look",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_LOOK}"))),
+                ),
             ],
         );
         self.add(d);
@@ -217,7 +303,14 @@ impl Builder {
             self.add(list(
                 "vlc",
                 "VLC",
-                vec![item("vlc-folder", "VLC's folder", &folder, "Choose…", "folder", Some(command("app.vlc.folder", "", None)))],
+                vec![item(
+                    "vlc-folder",
+                    "VLC's folder",
+                    &folder,
+                    "Choose…",
+                    "folder",
+                    Some(command("app.vlc.folder", "", None)),
+                )],
             ));
             if !self.st().vlc_status.is_empty() {
                 let n = notice("vlc-status", "info", "", &self.st().vlc_status.clone());
@@ -249,11 +342,22 @@ impl Builder {
             ],
         ));
         if let Some(java) = self.st().java.clone() {
-            let folder = if java.folder.is_empty() { "Not chosen: look for Java on this computer".to_string() } else { java.folder.clone() };
+            let folder = if java.folder.is_empty() {
+                "Not chosen: look for Java on this computer".to_string()
+            } else {
+                java.folder.clone()
+            };
             self.add(list(
                 "java",
                 "Java, for Blu-ray menus that are programs",
-                vec![item("java-folder", "Java's folder", &folder, "Choose…", "folder", Some(command("app.java.folder", "", None)))],
+                vec![item(
+                    "java-folder",
+                    "Java's folder",
+                    &folder,
+                    "Choose…",
+                    "folder",
+                    Some(command("app.java.folder", "", None)),
+                )],
             ));
             if !java.status.is_empty() {
                 let n = notice("java-status", "info", "", &java.status);
@@ -276,12 +380,31 @@ impl Builder {
                 sub.push_str(". ");
                 sub.push_str(&m.note);
             }
-            rows.push(item(&format!("mod-{}", m.id), &m.name, &sub, &m.in_use, "plug", None));
+            rows.push(item(
+                &format!("mod-{}", m.id),
+                &m.name,
+                &sub,
+                &m.in_use,
+                "plug",
+                None,
+            ));
         }
         self.add(list("modules", "Built in", rows));
         let version = self.st().version.clone();
-        let player = match self.st().player_update.clone().filter(|u| !u.version.is_empty()) {
-            Some(u) => item("player", "WittyMediaPlayer", &format!("Version {} is ready. Get it from {}", u.version, u.url), &version, "refresh", None),
+        let player = match self
+            .st()
+            .player_update
+            .clone()
+            .filter(|u| !u.version.is_empty())
+        {
+            Some(u) => item(
+                "player",
+                "WittyMediaPlayer",
+                &format!("Version {} is ready. Get it from {}", u.version, u.url),
+                &version,
+                "refresh",
+                None,
+            ),
             None => item("player", "WittyMediaPlayer", "", &version, "refresh", None),
         };
         self.add(list("player-list", "Player", vec![player]));
@@ -289,7 +412,12 @@ impl Builder {
             let n = notice("modules-status", "info", "", &self.st().module_note.clone());
             self.add(n);
         }
-        let mut check = button("check", "Look for updates now", "primary", Some(command("app.modules.check", "", None)));
+        let mut check = button(
+            "check",
+            "Look for updates now",
+            "primary",
+            Some(command("app.modules.check", "", None)),
+        );
         set(&mut check, "icon", json!("refresh"));
         let at_start = self.st().check_modules;
         self.add(list(
@@ -301,7 +429,11 @@ impl Builder {
                 "",
                 on_off(at_start),
                 "refresh",
-                Some(command("app.modules.atStart", "", Some(props(json!({ "on": !at_start }))))),
+                Some(command(
+                    "app.modules.atStart",
+                    "",
+                    Some(props(json!({ "on": !at_start }))),
+                )),
             )],
         ));
         self.add(check);
@@ -314,7 +446,11 @@ impl Builder {
         if !self.st().first_run {
             self.nav(PAGE_LOOK);
         } else {
-            self.add(text("welcome", "Choose how WittyMediaPlayer looks", "pageTitle"));
+            self.add(text(
+                "welcome",
+                "Choose how WittyMediaPlayer looks",
+                "pageTitle",
+            ));
             self.add(caption("welcome-note", "You can change this any time in Settings, Look. Every theme here is one WittyMediaServer ships, and you can bring your own."));
         }
         self.page_notice();
@@ -334,7 +470,9 @@ impl Builder {
             let mut c = node(
                 "Card",
                 &format!("theme-{}", t.id),
-                props(json!({ "style": "square", "shape": "square", "title": t.name, "subtitle": sub, "itemId": t.id, "kind": "view", "icon": "palette" })),
+                props(
+                    json!({ "style": "square", "shape": "square", "title": t.name, "subtitle": sub, "itemId": t.id, "kind": "view", "icon": "palette" }),
+                ),
                 vec![],
             );
             if !t.desc.is_empty() {
@@ -352,17 +490,33 @@ impl Builder {
             let n = notice("theme-note", "info", "", &self.st().theme_note.clone());
             self.add(n);
         }
-        self.add(node("Grid", "themes", props(json!({ "title": "Themes", "cardStyle": "square", "cardSize": "m" })), cards));
+        self.add(node(
+            "Grid",
+            "themes",
+            props(json!({ "title": "Themes", "cardStyle": "square", "cardSize": "m" })),
+            cards,
+        ));
         if self.st().finishes {
             let finish = self.st().finish.clone();
             let opts = [
-                ("theme", "The theme's own", "Gloss, glass or bevel where the theme asks for it"),
+                (
+                    "theme",
+                    "The theme's own",
+                    "Gloss, glass or bevel where the theme asks for it",
+                ),
                 ("flat", "Flat", "No gloss, glass or bevel anywhere"),
             ];
             let mut rows = Vec::new();
             for (id, label, note) in opts {
                 let on = finish == id || (finish.is_empty() && id == "theme");
-                rows.push(item(&format!("finish-{id}"), label, note, sel_mark(on), "", Some(command("app.finish.set", id, None))));
+                rows.push(item(
+                    &format!("finish-{id}"),
+                    label,
+                    note,
+                    sel_mark(on),
+                    "",
+                    Some(command("app.finish.set", id, None)),
+                ));
             }
             self.add(list("finish", "Finish", rows));
         }
@@ -383,12 +537,22 @@ impl Builder {
         if !removals.is_empty() {
             self.add(list("imported", "Imported themes", removals));
         }
-        let mut imp = button("import", "Import a theme…", "secondary", Some(command("app.theme.import", "", None)));
+        let mut imp = button(
+            "import",
+            "Import a theme…",
+            "secondary",
+            Some(command("app.theme.import", "", None)),
+        );
         set(&mut imp, "icon", json!("plus"));
         self.add(row("tools", vec![imp]));
         self.add(caption("import-note", "A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."));
         if self.st().first_run {
-            let done = button("done", "Use this look", "primary", Some(command("app.firstRun.done", "", None)));
+            let done = button(
+                "done",
+                "Use this look",
+                "primary",
+                Some(command("app.firstRun.done", "", None)),
+            );
             self.add(row("first-run", vec![done]));
         }
         self.add(dock("dock", &["select", "back"], vec![]));
@@ -398,7 +562,11 @@ impl Builder {
         self.page("About", "info");
         self.nav(PAGE_CREDITS);
         let v = self.st().version.clone();
-        self.add(text("about-title", &format!("WittyMediaPlayer {v}"), "title"));
+        self.add(text(
+            "about-title",
+            &format!("WittyMediaPlayer {v}"),
+            "title",
+        ));
         self.add(para("about-what", "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."));
         self.add(para("about-built", "Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."));
         self.add(para("about-vlc", VLC_CREDIT));

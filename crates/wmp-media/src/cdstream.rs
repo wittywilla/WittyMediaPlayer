@@ -26,7 +26,9 @@ impl CdPcmSource for MemoryCd {
         self.0.len() as u64
     }
     fn read_at(&mut self, pos: u64, buf: &mut [u8]) -> io::Result<usize> {
-        let Some(rest) = self.0.get(pos as usize..) else { return Ok(0) };
+        let Some(rest) = self.0.get(pos as usize..) else {
+            return Ok(0);
+        };
         let n = rest.len().min(buf.len());
         buf[..n].copy_from_slice(&rest[..n]);
         Ok(n)
@@ -65,7 +67,12 @@ impl CdStream {
         h[34..36].copy_from_slice(&16u16.to_le_bytes());
         h[36..40].copy_from_slice(b"data");
         h[40..44].copy_from_slice(&data32.to_le_bytes());
-        Ok(CdStream { source, header: h, pos: 0, size: 44 + data32 as u64 })
+        Ok(CdStream {
+            source,
+            header: h,
+            pos: 0,
+            size: 44 + data32 as u64,
+        })
     }
 }
 
@@ -95,7 +102,10 @@ impl Seek for CdStream {
             SeekFrom::End(d) => self.size as i128 + d as i128,
         };
         if target < 0 {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "seek before the start"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "seek before the start",
+            ));
         }
         self.pos = target as u64;
         Ok(self.pos)

@@ -8,10 +8,10 @@
 //! sample inside any branch.
 
 use crate::effects::Effect;
+use naga::ShaderStage;
 use naga::back::wgsl;
 use naga::front::glsl;
 use naga::valid::{Capabilities, ValidationFlags, Validator};
-use naga::ShaderStage;
 
 const FRAME: &str = include_str!("../shaders/frame.glsl");
 const LIB: &str = include_str!("../shaders/lib.glsl");
@@ -49,7 +49,9 @@ layout(set = 0, binding = 5) uniform sampler wv_smp;
 
 fn section(name: &str) -> Result<String, ShaderError> {
     let mark = format!("//@ {name}\n");
-    let at = PASSES.find(&mark).ok_or_else(|| ShaderError::NoSection(name.into()))?;
+    let at = PASSES
+        .find(&mark)
+        .ok_or_else(|| ShaderError::NoSection(name.into()))?;
     let rest = &PASSES[at + mark.len()..];
     let end = rest.find("\n//@ ").unwrap_or(rest.len());
     Ok(format!("{}\n", &rest[..end]))
@@ -58,8 +60,17 @@ fn section(name: &str) -> Result<String, ShaderError> {
 /// Turns the combined samplers into a texture and the shared sampler, and reads with a level.
 fn split_samplers(src: &str) -> String {
     let mut s = src.to_string();
-    for (n, name) in [(1, "iAudio"), (2, "iPrev"), (2, "iA"), (3, "iB"), (4, "iGuard")] {
-        s = s.replace(&format!("WV_SAMPLER({n}) {name};"), &format!("layout(set = 0, binding = {n}) uniform texture2D {name};"));
+    for (n, name) in [
+        (1, "iAudio"),
+        (2, "iPrev"),
+        (2, "iA"),
+        (3, "iB"),
+        (4, "iGuard"),
+    ] {
+        s = s.replace(
+            &format!("WV_SAMPLER({n}) {name};"),
+            &format!("layout(set = 0, binding = {n}) uniform texture2D {name};"),
+        );
         s = s.replace(&format!("texture({name},"), &format!("WV_TEX({name},"));
     }
     s
@@ -70,40 +81,80 @@ fn lf(s: &str) -> String {
 }
 
 pub fn fullscreen_vert() -> Result<String, ShaderError> {
-    Ok(split_samplers(&format!("{HEADER}{}{}", lf(FRAME), section("fullscreen-vert")?)))
+    Ok(split_samplers(&format!(
+        "{HEADER}{}{}",
+        lf(FRAME),
+        section("fullscreen-vert")?
+    )))
 }
 
 pub fn guard_frag() -> Result<String, ShaderError> {
-    Ok(split_samplers(&format!("{HEADER}{}{}{}", lf(FRAME), section("composite")?, section("guard-frag")?)))
+    Ok(split_samplers(&format!(
+        "{HEADER}{}{}{}",
+        lf(FRAME),
+        section("composite")?,
+        section("guard-frag")?
+    )))
 }
 
 pub fn present_frag() -> Result<String, ShaderError> {
-    Ok(split_samplers(&format!("{HEADER}{}{}{}", lf(FRAME), section("composite")?, section("present-frag")?)))
+    Ok(split_samplers(&format!(
+        "{HEADER}{}{}{}",
+        lf(FRAME),
+        section("composite")?,
+        section("present-frag")?
+    )))
 }
 
 pub fn quad_frag() -> Result<String, ShaderError> {
-    Ok(split_samplers(&format!("{HEADER}{}", section("quad-frag")?)))
+    Ok(split_samplers(&format!(
+        "{HEADER}{}",
+        section("quad-frag")?
+    )))
 }
 
 /// An effect's fragment shader, from its own source.
 pub fn effect_frag(source: &str, feedback: bool) -> Result<String, ShaderError> {
-    let flags = if feedback { "#define WV_FEEDBACK 1\n" } else { "" };
-    Ok(split_samplers(&format!("{HEADER}{flags}{}{}{}{}\n{}", lf(FRAME), lf(LIB), section("effect-head")?, lf(source), section("effect-tail")?)))
+    let flags = if feedback {
+        "#define WV_FEEDBACK 1\n"
+    } else {
+        ""
+    };
+    Ok(split_samplers(&format!(
+        "{HEADER}{flags}{}{}{}{}\n{}",
+        lf(FRAME),
+        lf(LIB),
+        section("effect-head")?,
+        lf(source),
+        section("effect-tail")?
+    )))
 }
 
 /// The vertex shader of an effect that draws quads.
 pub fn quad_vert(source: &str) -> Result<String, ShaderError> {
-    Ok(split_samplers(&format!("{HEADER}#define WV_QUAD 1\n{}{}{}\n{}", lf(FRAME), lf(LIB), lf(source), section("quad-vert")?)))
+    Ok(split_samplers(&format!(
+        "{HEADER}#define WV_QUAD 1\n{}{}{}\n{}",
+        lf(FRAME),
+        lf(LIB),
+        lf(source),
+        section("quad-vert")?
+    )))
 }
 
 /// GLSL to validated WGSL. `what` names it in errors.
 pub fn to_wgsl(what: &str, glsl_source: &str, stage: ShaderStage) -> Result<String, ShaderError> {
-    let fail = |message: String| ShaderError::Compile { what: what.into(), message };
+    let fail = |message: String| ShaderError::Compile {
+        what: what.into(),
+        message,
+    };
     let module = glsl::Frontend::default()
         .parse(&glsl::Options::from(stage), glsl_source)
         .map_err(|e| fail(format!("{e:?}")))?;
-    let info = Validator::new(ValidationFlags::all(), Capabilities::all()).validate(&module).map_err(|e| fail(format!("{e:?}")))?;
-    wgsl::write_string(&module, &info, wgsl::WriterFlags::empty()).map_err(|e| fail(format!("{e:?}")))
+    let info = Validator::new(ValidationFlags::all(), Capabilities::all())
+        .validate(&module)
+        .map_err(|e| fail(format!("{e:?}")))?;
+    wgsl::write_string(&module, &info, wgsl::WriterFlags::empty())
+        .map_err(|e| fail(format!("{e:?}")))
 }
 
 /// Everything an effect needs, as WGSL: its fragment shader, and its vertex shader if it draws quads.
@@ -112,9 +163,26 @@ pub struct EffectWgsl {
     pub quad_vert: Option<String>,
 }
 
-pub fn effect_to_wgsl(id: &str, source: &str, feedback: bool, quads: bool) -> Result<EffectWgsl, ShaderError> {
-    let frag = to_wgsl(&format!("{id}.frag"), &effect_frag(source, feedback)?, ShaderStage::Fragment)?;
-    let quad_vert = if quads { Some(to_wgsl(&format!("{id}.quad.vert"), &quad_vert(source)?, ShaderStage::Vertex)?) } else { None };
+pub fn effect_to_wgsl(
+    id: &str,
+    source: &str,
+    feedback: bool,
+    quads: bool,
+) -> Result<EffectWgsl, ShaderError> {
+    let frag = to_wgsl(
+        &format!("{id}.frag"),
+        &effect_frag(source, feedback)?,
+        ShaderStage::Fragment,
+    )?;
+    let quad_vert = if quads {
+        Some(to_wgsl(
+            &format!("{id}.quad.vert"),
+            &quad_vert(source)?,
+            ShaderStage::Vertex,
+        )?)
+    } else {
+        None
+    };
     Ok(EffectWgsl { frag, quad_vert })
 }
 
@@ -169,7 +237,12 @@ mod tests {
 
     #[test]
     fn a_broken_effect_is_an_error_and_not_a_panic() {
-        let err = effect_to_wgsl("bad", "vec4 effect(vec2 uv) { return nonsense; }", false, false);
+        let err = effect_to_wgsl(
+            "bad",
+            "vec4 effect(vec2 uv) { return nonsense; }",
+            false,
+            false,
+        );
         assert!(err.is_err());
     }
 }

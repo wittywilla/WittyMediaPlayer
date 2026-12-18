@@ -21,20 +21,23 @@ use windows_sys::Win32::System::Diagnostics::ToolHelp::{
     CreateToolhelp32Snapshot, PROCESSENTRY32W, Process32FirstW, Process32NextW, TH32CS_SNAPPROCESS,
 };
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
-    PROCESS_SYNCHRONIZE, PROCESS_TERMINATE, QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
+    GetCurrentProcess, GetCurrentProcessId, OpenProcess, OpenProcessToken,
+    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, PROCESS_TERMINATE,
+    QueryFullProcessImageNameW, TerminateProcess, WaitForSingleObject,
 };
-use windows_sys::Win32::UI::WindowsAndMessaging::{EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GetWindowThreadProcessId, PostMessageW, WM_CLOSE,
+};
 use winreg::RegKey;
 use winreg::enums::{
-    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE, KEY_READ,
-    KEY_SET_VALUE, RegType,
+    HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, HKEY_USERS, KEY_ENUMERATE_SUB_KEYS, KEY_QUERY_VALUE,
+    KEY_READ, KEY_SET_VALUE, RegType,
 };
 
 use crate::paths::{base_of, clean};
 use crate::plan::System;
-use crate::system::run_program;
 use crate::registry::EXE_NAME;
+use crate::system::run_program;
 
 /// The registry and the running programs of this computer.
 pub struct RealSystem {
@@ -42,16 +45,24 @@ pub struct RealSystem {
 }
 
 pub fn new_system(user_sid: &str) -> RealSystem {
-    RealSystem { user_sid: user_sid.to_string() }
+    RealSystem {
+        user_sid: user_sid.to_string(),
+    }
 }
 
 fn wide(s: &str) -> Vec<u16> {
-    Path::new(s).as_os_str().encode_wide().chain(Some(0)).collect()
+    Path::new(s)
+        .as_os_str()
+        .encode_wide()
+        .chain(Some(0))
+        .collect()
 }
 
 fn from_wide(buf: &[u16]) -> String {
     let end = buf.iter().position(|&c| c == 0).unwrap_or(buf.len());
-    OsString::from_wide(&buf[..end]).to_string_lossy().into_owned()
+    OsString::from_wide(&buf[..end])
+        .to_string_lossy()
+        .into_owned()
 }
 
 /// A handle that is closed when it goes.
@@ -91,7 +102,9 @@ pub fn is_admin() -> bool {
 
 /// This account's security ID as text.
 pub fn current_user_sid() -> String {
-    let Some(tok) = own_token() else { return String::new() };
+    let Some(tok) = own_token() else {
+        return String::new();
+    };
     let mut need = 0u32;
     // SAFETY: asking for the size, with no buffer.
     unsafe { GetTokenInformation(tok.0, TokenUser, std::ptr::null_mut(), 0, &mut need) };
@@ -101,7 +114,8 @@ pub fn current_user_sid() -> String {
     // u64 elements keep the buffer aligned for a TOKEN_USER.
     let mut buf = vec![0u64; (need as usize).div_ceil(8)];
     // SAFETY: the buffer is at least `need` bytes.
-    let ok = unsafe { GetTokenInformation(tok.0, TokenUser, buf.as_mut_ptr().cast(), need, &mut need) };
+    let ok =
+        unsafe { GetTokenInformation(tok.0, TokenUser, buf.as_mut_ptr().cast(), need, &mut need) };
     if ok == 0 {
         return String::new();
     }
@@ -131,7 +145,10 @@ impl RealSystem {
         if hive == "HKLM" {
             (RegKey::predef(HKEY_LOCAL_MACHINE), key.to_string())
         } else if !self.user_sid.is_empty() {
-            (RegKey::predef(HKEY_USERS), format!(r"{}\{key}", self.user_sid))
+            (
+                RegKey::predef(HKEY_USERS),
+                format!(r"{}\{key}", self.user_sid),
+            )
         } else {
             (RegKey::predef(HKEY_CURRENT_USER), key.to_string())
         }
@@ -147,7 +164,13 @@ fn text_of(v: &winreg::RegValue) -> Option<String> {
     if !matches!(v.vtype, RegType::REG_SZ | RegType::REG_EXPAND_SZ) {
         return None;
     }
-    let units: Vec<u16> = v.bytes.as_chunks::<2>().0.iter().map(|c| u16::from_le_bytes(*c)).collect();
+    let units: Vec<u16> = v
+        .bytes
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|c| u16::from_le_bytes(*c))
+        .collect();
     Some(from_wide(&units))
 }
 
@@ -192,17 +215,26 @@ impl System for RealSystem {
     }
 
     fn reg_value_names(&self, hive: &str, key: &str) -> Vec<String> {
-        let Ok(k) = self.open(hive, key, KEY_QUERY_VALUE) else { return Vec::new() };
-        k.enum_values().map_while(Result::ok).map(|(name, _)| name).collect()
+        let Ok(k) = self.open(hive, key, KEY_QUERY_VALUE) else {
+            return Vec::new();
+        };
+        k.enum_values()
+            .map_while(Result::ok)
+            .map(|(name, _)| name)
+            .collect()
     }
 
     fn reg_subkeys(&self, hive: &str, key: &str) -> Vec<String> {
-        let Ok(k) = self.open(hive, key, KEY_ENUMERATE_SUB_KEYS) else { return Vec::new() };
+        let Ok(k) = self.open(hive, key, KEY_ENUMERATE_SUB_KEYS) else {
+            return Vec::new();
+        };
         k.enum_keys().map_while(Result::ok).collect()
     }
 
     fn reg_set_value(&self, hive: &str, key: &str, name: &str, value: &str) -> Result<(), String> {
-        let k = self.open(hive, key, KEY_SET_VALUE).map_err(|e| e.to_string())?;
+        let k = self
+            .open(hive, key, KEY_SET_VALUE)
+            .map_err(|e| e.to_string())?;
         k.set_value(name, &value).map_err(|e| e.to_string())
     }
 
@@ -276,7 +308,10 @@ fn running(dir: &str) -> Vec<u32> {
     let me = unsafe { GetCurrentProcessId() };
     let mut out = Vec::new();
     while more {
-        if e.th32ProcessID != me && e.th32ProcessID != 0 && image_path(e.th32ProcessID).starts_with(&prefix) {
+        if e.th32ProcessID != me
+            && e.th32ProcessID != 0
+            && image_path(e.th32ProcessID).starts_with(&prefix)
+        {
             out.push(e.th32ProcessID);
         }
         // SAFETY: as above.
@@ -333,7 +368,8 @@ pub mod dialog {
     use windows_sys::Win32::Foundation::{GENERIC_WRITE, INVALID_HANDLE_VALUE};
     use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_SHARE_WRITE, OPEN_EXISTING};
     use windows_sys::Win32::System::Console::{
-        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE, SetStdHandle,
+        ATTACH_PARENT_PROCESS, AttachConsole, GetStdHandle, STD_ERROR_HANDLE, STD_OUTPUT_HANDLE,
+        SetStdHandle,
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::{
         IDYES, MB_ICONINFORMATION, MB_ICONQUESTION, MB_OK, MB_SETFOREGROUND, MB_YESNO, MessageBoxW,
@@ -344,7 +380,14 @@ pub mod dialog {
     fn message_box(caption: &str, text: &str, flags: u32) -> i32 {
         let (t, c) = (wide(text), wide(caption));
         // SAFETY: both strings are zero-ended and live through the call.
-        unsafe { MessageBoxW(std::ptr::null_mut(), t.as_ptr(), c.as_ptr(), flags | MB_SETFOREGROUND) }
+        unsafe {
+            MessageBoxW(
+                std::ptr::null_mut(),
+                t.as_ptr(),
+                c.as_ptr(),
+                flags | MB_SETFOREGROUND,
+            )
+        }
     }
 
     pub fn show(caption: &str, text: &str) {

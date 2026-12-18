@@ -45,7 +45,8 @@ pub const CODE_NOT_VIDEO: &str = "notVideo";
 pub const CODE_AUDIO_CD: &str = "audioCD";
 pub const CODE_UNREADABLE: &str = "unreadable";
 pub const MSG_NO_MEDIA: &str = "There's no disc in the drive.";
-pub const MSG_DVD_PROTECTED: &str = "This DVD is copy-protected, and WittyMediaPlayer doesn't play or copy protected discs.";
+pub const MSG_DVD_PROTECTED: &str =
+    "This DVD is copy-protected, and WittyMediaPlayer doesn't play or copy protected discs.";
 
 /// A disc to read.
 pub trait Source {
@@ -67,9 +68,14 @@ impl FileSource {
         let file = std::fs::File::open(path)?;
         let md = file.metadata()?;
         if md.is_dir() {
-            return Err(io::Error::other("a folder has no sectors to copy; open it to play it instead"));
+            return Err(io::Error::other(
+                "a folder has no sectors to copy; open it to play it instead",
+            ));
         }
-        Ok(FileSource { file, size: md.len() })
+        Ok(FileSource {
+            file,
+            size: md.len(),
+        })
     }
 }
 
@@ -130,7 +136,10 @@ pub struct Refusal {
 
 impl Refusal {
     pub fn new(code: &str, message: &str) -> Refusal {
-        Refusal { code: code.into(), message: message.into() }
+        Refusal {
+            code: code.into(),
+            message: message.into(),
+        }
     }
     pub fn protected() -> Refusal {
         Refusal::new(CODE_PROTECTED, MSG_DVD_PROTECTED)
@@ -154,7 +163,9 @@ pub enum ImagingError {
     Format,
     #[error("the folder {0} doesn't exist")]
     NoFolder(String),
-    #[error("there isn't enough room: the disc needs {need} and the folder's drive has {free} free")]
+    #[error(
+        "there isn't enough room: the disc needs {need} and the folder's drive has {free} free"
+    )]
     NoRoom { need: String, free: String },
     #[error("the disc reports an unusable size ({0} bytes)")]
     BadSize(u64),
@@ -186,7 +197,14 @@ pub struct Options<'a> {
 
 impl<'a> Options<'a> {
     pub fn new(out: impl Into<PathBuf>) -> Options<'a> {
-        Options { out: out.into(), kind: String::new(), progress: None, every: Duration::ZERO, checks: None, cancel: None }
+        Options {
+            out: out.into(),
+            kind: String::new(),
+            progress: None,
+            every: Duration::ZERO,
+            checks: None,
+            cancel: None,
+        }
     }
 }
 
@@ -209,13 +227,20 @@ pub fn check_out(out: &Path, size: u64) -> Result<(), ImagingError> {
     if let Some(free) = free_space(dir)
         && free < size + (64 << 20)
     {
-        return Err(ImagingError::NoRoom { need: human_bytes(size), free: human_bytes(free) });
+        return Err(ImagingError::NoRoom {
+            need: human_bytes(size),
+            free: human_bytes(free),
+        });
     }
     Ok(())
 }
 
 fn human_bytes(n: u64) -> String {
-    if n >= 1 << 30 { format!("{:.1} GB", n as f64 / (1u64 << 30) as f64) } else { format!("{:.0} MB", n as f64 / (1u64 << 20) as f64) }
+    if n >= 1 << 30 {
+        format!("{:.1} GB", n as f64 / (1u64 << 30) as f64)
+    } else {
+        format!("{:.0} MB", n as f64 / (1u64 << 20) as f64)
+    }
 }
 
 /// Removes the partial file unless the copy finished.
@@ -240,7 +265,13 @@ fn stopped(cancel: Option<&AtomicBool>) -> bool {
 /// only when it has finished, so a stopped or refused copy leaves nothing a library would pick up.
 pub fn copy(src: &dyn Source, mut opt: Options<'_>) -> Result<Progress, ImagingError> {
     let total = src.size();
-    let mut res = Progress { event: "done".into(), total, path: opt.out.to_string_lossy().into_owned(), kind: opt.kind.clone(), ..Progress::default() };
+    let mut res = Progress {
+        event: "done".into(),
+        total,
+        path: opt.out.to_string_lossy().into_owned(),
+        kind: opt.kind.clone(),
+        ..Progress::default()
+    };
     if total == 0 || !total.is_multiple_of(SECTOR as u64) {
         return Err(ImagingError::BadSize(total));
     }
@@ -251,9 +282,19 @@ pub fn copy(src: &dyn Source, mut opt: Options<'_>) -> Result<Progress, ImagingE
         PathBuf::from(s)
     };
     // create_new: never write over a partial copy someone else may be making.
-    let mut part = Part { path: part_path.clone(), done: false };
-    let mut f = OpenOptions::new().write(true).create_new(true).open(&part_path)?;
-    let every = if opt.every.is_zero() { Duration::from_millis(500) } else { opt.every };
+    let mut part = Part {
+        path: part_path.clone(),
+        done: false,
+    };
+    let mut f = OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&part_path)?;
+    let every = if opt.every.is_zero() {
+        Duration::from_millis(500)
+    } else {
+        opt.every
+    };
     let mut buf = vec![0u8; CHUNK_SECTORS * SECTOR];
     let started = Instant::now();
     let mut last = Instant::now();
@@ -268,7 +309,11 @@ pub fn copy(src: &dyn Source, mut opt: Options<'_>) -> Result<Progress, ImagingE
         if res.bad_sectors > MAX_BAD {
             return Err(ImagingError::TooMuchBad(MAX_BAD));
         }
-        if opt.kind == KIND_DVD && buf[..n].chunks(SECTOR).any(|s| s.len() == SECTOR && pack_scrambled(s)) {
+        if opt.kind == KIND_DVD
+            && buf[..n]
+                .chunks(SECTOR)
+                .any(|s| s.len() == SECTOR && pack_scrambled(s))
+        {
             return Err(ImagingError::Refused(Refusal::protected()));
         }
         f.write_all(&buf[..n]).map_err(ImagingError::Write)?;
@@ -292,13 +337,20 @@ pub fn copy(src: &dyn Source, mut opt: Options<'_>) -> Result<Progress, ImagingE
     }
     std::fs::rename(&part_path, &opt.out)?;
     part.done = true;
-    res.verified = opt.checks.is_some_and(|c| verify(c, &opt.out, &opt.kind).is_ok());
+    res.verified = opt
+        .checks
+        .is_some_and(|c| verify(c, &opt.out, &opt.kind).is_ok());
     Ok(res)
 }
 
 /// Fills `buf` from the source. A chunk that won't read is retried, then read sector by sector; sectors that stay
 /// unreadable become zeros, counted so the viewer can be told the copy isn't perfect.
-fn read_chunk(src: &dyn Source, buf: &mut [u8], at: u64, cancel: Option<&AtomicBool>) -> Result<i64, ImagingError> {
+fn read_chunk(
+    src: &dyn Source,
+    buf: &mut [u8],
+    at: u64,
+    cancel: Option<&AtomicBool>,
+) -> Result<i64, ImagingError> {
     for _ in 0..=RETRIES {
         if stopped(cancel) {
             return Err(ImagingError::Cancelled);
@@ -327,10 +379,14 @@ fn read_chunk(src: &dyn Source, buf: &mut [u8], at: u64, cancel: Option<&AtomicB
 pub fn verify(checks: &dyn DiscChecks, path: &Path, kind: &str) -> Result<(), ImagingError> {
     let got = checks.classify(path)?;
     if !kind.is_empty() && got != kind {
-        return Err(ImagingError::Io(io::Error::other(format!("the image reads as {got}, not {kind}"))));
+        return Err(ImagingError::Io(io::Error::other(format!(
+            "the image reads as {got}, not {kind}"
+        ))));
     }
     if got == KIND_DVD || got == KIND_BLURAY {
-        checks.check_protected(path, &got, false).map_err(ImagingError::Refused)?;
+        checks
+            .check_protected(path, &got, false)
+            .map_err(ImagingError::Refused)?;
     }
     Ok(())
 }
@@ -380,7 +436,13 @@ mod tests {
 
     impl MemDisc {
         fn new(data: Vec<u8>) -> MemDisc {
-            MemDisc { data, bad: HashSet::new(), tries: Cell::new(0), slow: Duration::ZERO, log: RefCell::new(vec![]) }
+            MemDisc {
+                data,
+                bad: HashSet::new(),
+                tries: Cell::new(0),
+                slow: Duration::ZERO,
+                log: RefCell::new(vec![]),
+            }
         }
     }
 
@@ -446,11 +508,18 @@ mod tests {
         opt.every = Duration::from_nanos(1);
         opt.progress = Some(&mut cb);
         let res = copy(&src, opt).unwrap();
-        assert_eq!(std::fs::read(&out).unwrap(), data, "the copy differs from the disc");
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            data,
+            "the copy differs from the disc"
+        );
         assert_eq!(res.done, data.len() as u64);
         assert_eq!(res.bad_sectors, 0);
         assert!(reports > 0, "no progress reports");
-        assert!(!out.with_extension("iso.part").exists(), "the temporary file was left behind");
+        assert!(
+            !out.with_extension("iso.part").exists(),
+            "the temporary file was left behind"
+        );
     }
 
     // Was: engine/internal/imaging/imaging_test.go:TestScratchedSectorsBecomeZerosAndAreCounted
@@ -465,7 +534,11 @@ mod tests {
         assert_eq!(res.bad_sectors, 2);
         let mut want = data;
         want[70 * SECTOR..72 * SECTOR].fill(0);
-        assert_eq!(std::fs::read(&out).unwrap(), want, "everything readable should be there, and the rest zeros");
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            want,
+            "everything readable should be there, and the rest zeros"
+        );
         assert!(src.tries.get() > 3, "unreadable chunks are retried");
     }
 
@@ -478,7 +551,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let out = out_in(&dir, "disc.iso");
         let err = copy(&src, Options::new(&out)).unwrap_err();
-        assert!(err.to_string().contains("too much"), "copying a dead disc said {err}");
+        assert!(
+            err.to_string().contains("too much"),
+            "copying a dead disc said {err}"
+        );
         assert_nothing_left(&out);
     }
 
@@ -495,7 +571,10 @@ mod tests {
         let mut opt = Options::new(&out);
         opt.kind = KIND_DVD.into();
         let err = copy(&MemDisc::new(data), opt).unwrap_err();
-        assert!(matches!(&err, ImagingError::Refused(r) if r.code == CODE_PROTECTED), "copying a scrambled disc said {err}");
+        assert!(
+            matches!(&err, ImagingError::Refused(r) if r.code == CODE_PROTECTED),
+            "copying a scrambled disc said {err}"
+        );
         assert_nothing_left(&out);
     }
 
@@ -507,7 +586,11 @@ mod tests {
         std::fs::write(&out, "precious").unwrap();
         let err = copy(&MemDisc::new(patterned(10)), Options::new(&out)).unwrap_err();
         assert!(matches!(err, ImagingError::Exists), "said {err}");
-        assert_eq!(std::fs::read(&out).unwrap(), b"precious", "the existing file was changed");
+        assert_eq!(
+            std::fs::read(&out).unwrap(),
+            b"precious",
+            "the existing file was changed"
+        );
     }
 
     // Was: engine/internal/imaging/imaging_test.go:TestDestinationChecks
@@ -515,12 +598,21 @@ mod tests {
     fn destination_checks() {
         let dir = tempfile::tempdir().unwrap();
         let p = |n: &str| dir.path().join(n);
-        assert!(matches!(check_out(&p("disc.mkv"), 2048), Err(ImagingError::Format)));
-        assert!(check_out(&p("missing").join("disc.iso"), 2048).is_err(), "a missing folder was accepted");
+        assert!(matches!(
+            check_out(&p("disc.mkv"), 2048),
+            Err(ImagingError::Format)
+        ));
+        assert!(
+            check_out(&p("missing").join("disc.iso"), 2048).is_err(),
+            "a missing folder was accepted"
+        );
         assert!(check_out(&p("disc.ISO"), 2048).is_ok(), "a good name");
         if let Some(free) = free_space(dir.path()) {
             let err = check_out(&p("disc.iso"), free).unwrap_err();
-            assert!(err.to_string().contains("enough room"), "a disc bigger than the free space: {err}");
+            assert!(
+                err.to_string().contains("enough room"),
+                "a disc bigger than the free space: {err}"
+            );
         }
     }
 
@@ -543,7 +635,12 @@ mod tests {
         fn classify(&self, path: &Path) -> io::Result<String> {
             std::fs::metadata(path)?;
             let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase());
-            Ok(if matches!(ext.as_deref(), Some("iso" | "img")) { KIND_DATA } else { KIND_FILE }.into())
+            Ok(if matches!(ext.as_deref(), Some("iso" | "img")) {
+                KIND_DATA
+            } else {
+                KIND_FILE
+            }
+            .into())
         }
         fn check_protected(&self, _: &Path, _: &str, _: bool) -> Result<(), Refusal> {
             Ok(())
@@ -555,8 +652,12 @@ mod tests {
     // Was: engine/internal/imaging/imaging_test.go:TestRealImageRoundTrip
     #[test]
     fn real_image_round_trip() {
-        let Some(path) = std::env::var_os("WITTY_TEST_DVD") else { return };
-        let Ok(src) = FileSource::open(Path::new(&path)) else { return };
+        let Some(path) = std::env::var_os("WITTY_TEST_DVD") else {
+            return;
+        };
+        let Ok(src) = FileSource::open(Path::new(&path)) else {
+            return;
+        };
         let dir = tempfile::tempdir().unwrap();
         let out = out_in(&dir, "copy.iso");
         let mut opt = Options::new(&out);
@@ -578,12 +679,23 @@ mod tests {
         opt.checks = Some(&Fake);
         let res = copy(&FileSource::open(&input).unwrap(), opt).unwrap();
         assert!(res.verified);
-        assert!(FileSource::open(dir.path()).is_err(), "a folder has no sectors");
+        assert!(
+            FileSource::open(dir.path()).is_err(),
+            "a folder has no sectors"
+        );
     }
 
     #[test]
     fn progress_leaves_out_what_is_empty() {
-        let p = Progress { event: "done".into(), done: 4, total: 4, ..Progress::default() };
-        assert_eq!(serde_json::to_string(&p).unwrap(), r#"{"event":"done","done":4,"total":4}"#);
+        let p = Progress {
+            event: "done".into(),
+            done: 4,
+            total: 4,
+            ..Progress::default()
+        };
+        assert_eq!(
+            serde_json::to_string(&p).unwrap(),
+            r#"{"event":"done","done":4,"total":4}"#
+        );
     }
 }

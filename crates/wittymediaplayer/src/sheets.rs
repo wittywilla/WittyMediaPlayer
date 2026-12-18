@@ -10,8 +10,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use serde_json::{Value, json};
-use witty_shell::{Event, Key as Pressed, NamedKey};
 use witty_scene::Scene;
+use witty_shell::{Event, Key as Pressed, NamedKey};
 use wmp_core::keys::Key;
 use wmp_engine::imaging;
 
@@ -53,14 +53,27 @@ pub struct ImageDialog {
 }
 
 pub enum Dialog {
-    Text { title: String, label: String, value: String, note: String, then: TextFor },
+    Text {
+        title: String,
+        label: String,
+        value: String,
+        note: String,
+        then: TextFor,
+    },
     /// Which release a disc is, when a lookup found several.
-    Release { options: Vec<String>, matches: Vec<Value> },
+    Release {
+        options: Vec<String>,
+        matches: Vec<Value>,
+    },
     Image(ImageDialog),
 }
 
 fn size_text(bytes: f64) -> String {
-    if bytes >= 1024.0 * 1024.0 * 1024.0 { format!("{:.1} GB", bytes / (1024.0 * 1024.0 * 1024.0)) } else { format!("{:.0} MB", bytes / (1024.0 * 1024.0)) }
+    if bytes >= 1024.0 * 1024.0 * 1024.0 {
+        format!("{:.1} GB", bytes / (1024.0 * 1024.0 * 1024.0))
+    } else {
+        format!("{:.0} MB", bytes / (1024.0 * 1024.0))
+    }
 }
 
 impl Player {
@@ -68,7 +81,13 @@ impl Player {
     pub(crate) fn ask_text(&mut self, title: String, label: String, value: String, then: TextFor) {
         self.menu_close();
         self.say_aloud(&format!("{title}. {label}"));
-        self.dialog = Some(Dialog::Text { title, label, value, note: String::new(), then });
+        self.dialog = Some(Dialog::Text {
+            title,
+            label,
+            value,
+            note: String::new(),
+            then,
+        });
     }
 
     #[allow(dead_code)]
@@ -98,25 +117,81 @@ impl Player {
         let Some(dialog) = &self.dialog else { return };
         chrome::inert(scene);
         match dialog {
-            Dialog::Text { title, label, value, note, .. } => {
-                let buttons = [SheetButton { label: "Cancel", name: SHEET_CANCEL, primary: false, enabled: true }, SheetButton { label: "OK", name: SHEET_OK, primary: true, enabled: true }];
-                chrome::sheet(ui, scene, &Sheet { title, field: Some((label, value)), status: note, buttons: &buttons, ..Sheet::default() });
-            }
-            Dialog::Release { options, .. } => {
-                let choices: Vec<(String, bool)> = options.iter().map(|o| (o.clone(), false)).collect();
-                let buttons = [SheetButton { label: "Cancel", name: SHEET_CANCEL, primary: false, enabled: true }];
+            Dialog::Text {
+                title,
+                label,
+                value,
+                note,
+                ..
+            } => {
+                let buttons = [
+                    SheetButton {
+                        label: "Cancel",
+                        name: SHEET_CANCEL,
+                        primary: false,
+                        enabled: true,
+                    },
+                    SheetButton {
+                        label: "OK",
+                        name: SHEET_OK,
+                        primary: true,
+                        enabled: true,
+                    },
+                ];
                 chrome::sheet(
                     ui,
                     scene,
-                    &Sheet { title: "Which release is this?", body: "MusicBrainz knows this disc by several releases:", choices: &choices, buttons: &buttons, ..Sheet::default() },
+                    &Sheet {
+                        title,
+                        field: Some((label, value)),
+                        status: note,
+                        buttons: &buttons,
+                        ..Sheet::default()
+                    },
+                );
+            }
+            Dialog::Release { options, .. } => {
+                let choices: Vec<(String, bool)> =
+                    options.iter().map(|o| (o.clone(), false)).collect();
+                let buttons = [SheetButton {
+                    label: "Cancel",
+                    name: SHEET_CANCEL,
+                    primary: false,
+                    enabled: true,
+                }];
+                chrome::sheet(
+                    ui,
+                    scene,
+                    &Sheet {
+                        title: "Which release is this?",
+                        body: "MusicBrainz knows this disc by several releases:",
+                        choices: &choices,
+                        buttons: &buttons,
+                        ..Sheet::default()
+                    },
                 );
             }
             Dialog::Image(d) => {
-                let choices: Vec<(String, bool)> = d.sources.iter().enumerate().map(|(i, s)| (s.name.clone(), i == d.picked)).collect();
+                let choices: Vec<(String, bool)> = d
+                    .sources
+                    .iter()
+                    .enumerate()
+                    .map(|(i, s)| (s.name.clone(), i == d.picked))
+                    .collect();
                 let running = d.running.is_some();
                 let buttons = [
-                    SheetButton { label: if running { "Stop" } else { "Close" }, name: SHEET_CANCEL, primary: false, enabled: true },
-                    SheetButton { label: "Choose where to save…", name: SHEET_CHOOSE, primary: true, enabled: !d.sources.is_empty() && !running },
+                    SheetButton {
+                        label: if running { "Stop" } else { "Close" },
+                        name: SHEET_CANCEL,
+                        primary: false,
+                        enabled: true,
+                    },
+                    SheetButton {
+                        label: "Choose where to save…",
+                        name: SHEET_CHOOSE,
+                        primary: true,
+                        enabled: !d.sources.is_empty() && !running,
+                    },
                 ];
                 chrome::sheet(
                     ui,
@@ -160,7 +235,9 @@ impl Player {
     }
 
     pub(crate) fn dialog_accept(&mut self) {
-        let Some(Dialog::Text { value, then, .. }) = &self.dialog else { return };
+        let Some(Dialog::Text { value, then, .. }) = &self.dialog else {
+            return;
+        };
         let (value, then) = (value.clone(), *then);
         match self.cd_text(then, &value) {
             Ok(()) => self.dialog = None,
@@ -208,11 +285,17 @@ impl Player {
                 self.dialog_cancel();
                 Some(true)
             }
-            Event::Key { key: Pressed::Named(NamedKey::Escape), .. } => {
+            Event::Key {
+                key: Pressed::Named(NamedKey::Escape),
+                ..
+            } => {
                 self.dialog_cancel();
                 Some(true)
             }
-            Event::Key { key: Pressed::Named(NamedKey::Enter), .. } if editing => {
+            Event::Key {
+                key: Pressed::Named(NamedKey::Enter),
+                ..
+            } if editing => {
                 self.dialog_accept();
                 Some(true)
             }
@@ -251,31 +334,68 @@ impl Player {
             .drives
             .iter()
             .filter(|d| d.media && !d.audio)
-            .map(|d| ImageSource { path: d.path.clone(), name: format!("{} ({})", d.name, d.label), label: d.label.clone() })
+            .map(|d| ImageSource {
+                path: d.path.clone(),
+                name: format!("{} ({})", d.name, d.label),
+                label: d.label.clone(),
+            })
             .collect();
         let mut picked = 0;
         // What is open: a disc folder, or a drive. A disc that is already an image file needs no copying.
         if let Some(path) = source.filter(|p| !p.is_empty()) {
-            let image = Path::new(path).extension().is_some_and(|e| e.eq_ignore_ascii_case("iso") || e.eq_ignore_ascii_case("img"));
-            match sources.iter().position(|s| path.to_lowercase().starts_with(&s.path.to_lowercase())) {
+            let image = Path::new(path)
+                .extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case("iso") || e.eq_ignore_ascii_case("img"));
+            match sources
+                .iter()
+                .position(|s| path.to_lowercase().starts_with(&s.path.to_lowercase()))
+            {
                 Some(i) => picked = i,
                 None if !image && Path::new(path).exists() => {
-                    let name = Path::new(path).file_name().map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
-                    sources.insert(0, ImageSource { path: path.to_string(), name: name.clone(), label: name });
+                    let name = Path::new(path)
+                        .file_name()
+                        .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+                    sources.insert(
+                        0,
+                        ImageSource {
+                            path: path.to_string(),
+                            name: name.clone(),
+                            label: name,
+                        },
+                    );
                 }
                 None => {}
             }
         }
-        let status = if sources.is_empty() { "There's no disc to copy. Put one in a drive and open this again.".to_string() } else { String::new() };
+        let status = if sources.is_empty() {
+            "There's no disc to copy. Put one in a drive and open this again.".to_string()
+        } else {
+            String::new()
+        };
         self.say_aloud("Make a disc image");
-        self.dialog = Some(Dialog::Image(ImageDialog { sources, picked, status, progress: None, running: None, out: String::new() }));
+        self.dialog = Some(Dialog::Image(ImageDialog {
+            sources,
+            picked,
+            status,
+            progress: None,
+            running: None,
+            out: String::new(),
+        }));
     }
 
     fn image_choose(&mut self) {
-        let Some(Dialog::Image(d)) = &self.dialog else { return };
-        let Some(source) = d.sources.get(d.picked) else { return };
+        let Some(Dialog::Image(d)) = &self.dialog else {
+            return;
+        };
+        let Some(source) = d.sources.get(d.picked) else {
+            return;
+        };
         let name = wmp_core::rip::suggested_image_name(&source.label, "iso");
-        let dir = [&self.settings.image_dir, &self.settings.last_dir].into_iter().find(|d| !d.is_empty()).cloned().unwrap_or_default();
+        let dir = [&self.settings.image_dir, &self.settings.last_dir]
+            .into_iter()
+            .find(|d| !d.is_empty())
+            .cloned()
+            .unwrap_or_default();
         if let Some(out) = crate::dialogs::save_image(&dir, &name) {
             self.image_start(&out.display().to_string());
         }
@@ -283,8 +403,12 @@ impl Player {
 
     /// Copies the chosen disc to `out` on a worker thread.
     pub fn image_start(&mut self, out: &str) {
-        let Some(Dialog::Image(d)) = &mut self.dialog else { return };
-        let Some(source) = d.sources.get(d.picked).cloned() else { return };
+        let Some(Dialog::Image(d)) = &mut self.dialog else {
+            return;
+        };
+        let Some(source) = d.sources.get(d.picked).cloned() else {
+            return;
+        };
         if d.running.is_some() {
             return;
         }
@@ -301,7 +425,11 @@ impl Player {
             self.settings.image_dir = dir.display().to_string();
             self.save();
         }
-        let (work, engines, out) = (self.work.clone(), self.engine.engines().clone(), out.to_string());
+        let (work, engines, out) = (
+            self.work.clone(),
+            self.engine.engines().clone(),
+            out.to_string(),
+        );
         std::thread::spawn(move || {
             let post = work.clone();
             let mut lines = Lines::new(move |line| post.post(Done::Image(line)));
@@ -312,15 +440,27 @@ impl Player {
 
     /// One line of the copy's progress.
     pub(crate) fn image_line(&mut self, line: &Value) {
-        let Some(Dialog::Image(d)) = &mut self.dialog else { return };
+        let Some(Dialog::Image(d)) = &mut self.dialog else {
+            return;
+        };
         match line["event"].as_str().unwrap_or_default() {
             "progress" => {
-                let (done, total) = (line["done"].as_f64().unwrap_or(0.0), line["total"].as_f64().unwrap_or(0.0));
-                d.progress = Some(if total > 0.0 { (done / total) as f32 } else { 0.0 });
+                let (done, total) = (
+                    line["done"].as_f64().unwrap_or(0.0),
+                    line["total"].as_f64().unwrap_or(0.0),
+                );
+                d.progress = Some(if total > 0.0 {
+                    (done / total) as f32
+                } else {
+                    0.0
+                });
                 let mut text = format!("{} of {}", size_text(done), size_text(total));
                 let speed = line["bytesPerSec"].as_f64().unwrap_or(0.0);
                 if speed > 0.0 {
-                    text.push_str(&format!(", about {} minutes left", (((total - done) / speed / 60.0) + 0.5).max(1.0) as i64));
+                    text.push_str(&format!(
+                        ", about {} minutes left",
+                        (((total - done) / speed / 60.0) + 0.5).max(1.0) as i64
+                    ));
                 }
                 let bad = line["badSectors"].as_i64().unwrap_or(0);
                 if bad > 0 {
@@ -344,7 +484,10 @@ impl Player {
             }
             "error" => {
                 d.progress = None;
-                d.status = line["message"].as_str().unwrap_or("The image couldn't be made.").to_string();
+                d.status = line["message"]
+                    .as_str()
+                    .unwrap_or("The image couldn't be made.")
+                    .to_string();
             }
             "end" => d.running = None,
             _ => {}

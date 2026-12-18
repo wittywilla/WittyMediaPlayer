@@ -33,7 +33,10 @@ impl Guarded {
 fn panic_text(p: Box<dyn Any + Send>) -> String {
     match p.downcast::<String>() {
         Ok(s) => *s,
-        Err(p) => p.downcast_ref::<&str>().map(|s| (*s).to_string()).unwrap_or_else(|| "a panic".to_string()),
+        Err(p) => p
+            .downcast_ref::<&str>()
+            .map(|s| (*s).to_string())
+            .unwrap_or_else(|| "a panic".to_string()),
     }
 }
 
@@ -42,13 +45,18 @@ fn panic_text(p: Box<dyn Any + Send>) -> String {
 /// A panic in `f` comes back as [`Guarded::Panicked`]. When `limit` passes the worker is left to finish on its
 /// own (a thread can't be stopped from outside) and the call is [`Guarded::TimedOut`]; whatever `f` was given
 /// should be treated as lost.
-pub fn call<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + 'static) -> Result<T, Guarded> {
+pub fn call<T: Send + 'static>(
+    limit: Duration,
+    f: impl FnOnce() -> T + Send + 'static,
+) -> Result<T, Guarded> {
     let (tx, rx) = mpsc::sync_channel(1);
-    let spawned = thread::Builder::new().name("wmp-disc".into()).spawn(move || {
-        let r = catch_unwind(AssertUnwindSafe(f));
-        // The caller may have given up: nobody to tell.
-        let _ = tx.send(r);
-    });
+    let spawned = thread::Builder::new()
+        .name("wmp-disc".into())
+        .spawn(move || {
+            let r = catch_unwind(AssertUnwindSafe(f));
+            // The caller may have given up: nobody to tell.
+            let _ = tx.send(r);
+        });
     if let Err(e) = spawned {
         return Err(Guarded::Panicked(format!("no thread to run on: {e}")));
     }
@@ -56,7 +64,9 @@ pub fn call<T: Send + 'static>(limit: Duration, f: impl FnOnce() -> T + Send + '
         Ok(Ok(v)) => Ok(v),
         Ok(Err(p)) => Err(Guarded::Panicked(panic_text(p))),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(Guarded::TimedOut),
-        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Guarded::Panicked("the worker ended without an answer".into())),
+        Err(mpsc::RecvTimeoutError::Disconnected) => Err(Guarded::Panicked(
+            "the worker ended without an answer".into(),
+        )),
     }
 }
 
@@ -71,9 +81,13 @@ mod tests {
 
     #[test]
     fn a_panic_is_caught_and_named() {
-        let r = call(Duration::from_secs(5), || -> u8 { panic!("bad sector table") });
+        let r = call(Duration::from_secs(5), || -> u8 {
+            panic!("bad sector table")
+        });
         assert_eq!(r, Err(Guarded::Panicked("bad sector table".into())));
-        let r = call(Duration::from_secs(5), || -> u8 { panic!("{}", String::from("formatted")) });
+        let r = call(Duration::from_secs(5), || -> u8 {
+            panic!("{}", String::from("formatted"))
+        });
         assert_eq!(r, Err(Guarded::Panicked("formatted".into())));
         // The next call still works: one panic doesn't poison the guard.
         assert_eq!(call(Duration::from_secs(5), || 1), Ok(1));
@@ -92,6 +106,10 @@ mod tests {
     #[test]
     fn the_viewer_is_told_in_plain_words() {
         assert!(Guarded::TimedOut.plain().contains("may be damaged"));
-        assert!(Guarded::Panicked(String::new()).plain().contains("may be damaged"));
+        assert!(
+            Guarded::Panicked(String::new())
+                .plain()
+                .contains("may be damaged")
+        );
     }
 }

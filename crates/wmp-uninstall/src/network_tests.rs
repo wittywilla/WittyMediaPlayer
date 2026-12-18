@@ -25,16 +25,16 @@ fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
 /// The crates that mean network code.
 fn network_crates() -> Vec<String> {
     [
-                ["ur", "eq"].concat(),
-                ["req", "west"].concat(),
-                ["hy", "per"].concat(),
-                ["rus", "tls"].concat(),
-                ["native", "-", "tls"].concat(),
-                ["cu", "rl"].concat(),
-                ["sur", "f"].concat(),
-                ["is", "ahc"].concat(),
-                ["tun", "stenite"].concat(),
-                ["so", "cket2"].concat(),
+        ["ur", "eq"].concat(),
+        ["req", "west"].concat(),
+        ["hy", "per"].concat(),
+        ["rus", "tls"].concat(),
+        ["native", "-", "tls"].concat(),
+        ["cu", "rl"].concat(),
+        ["sur", "f"].concat(),
+        ["is", "ahc"].concat(),
+        ["tun", "stenite"].concat(),
+        ["so", "cket2"].concat(),
     ]
     .into_iter()
     .collect::<std::collections::BTreeSet<_>>()
@@ -59,7 +59,11 @@ fn the_uninstaller_has_no_network_code() {
     for f in files {
         let text = fs::read_to_string(&f).unwrap().to_lowercase();
         for w in &words {
-            assert!(!text.contains(&w.to_lowercase()), "{} brings in {w}", f.display());
+            assert!(
+                !text.contains(&w.to_lowercase()),
+                "{} brings in {w}",
+                f.display()
+            );
         }
     }
 }
@@ -71,11 +75,16 @@ fn the_uninstaller_depends_on_no_network_crate() {
     let banned = network_crates();
     for line in manifest.lines() {
         let name = line.trim().split(['=', ' ', '.']).next().unwrap_or("");
-        assert!(!banned.iter().any(|b| b == name), "Cargo.toml depends on {name}");
+        assert!(
+            !banned.iter().any(|b| b == name),
+            "Cargo.toml depends on {name}"
+        );
     }
     // And what those bring in, as the lock file has them.
     let lock = crate_dir().join("../../Cargo.lock");
-    let Ok(text) = fs::read_to_string(lock) else { return };
+    let Ok(text) = fs::read_to_string(lock) else {
+        return;
+    };
     let mut deps: std::collections::HashMap<String, Vec<String>> = Default::default();
     let (mut name, mut in_deps) = (String::new(), false);
     for line in text.lines() {

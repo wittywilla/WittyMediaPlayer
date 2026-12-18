@@ -15,7 +15,9 @@ use libloading::Library;
 use std::ffi::{CStr, CString, c_char, c_float, c_int, c_uint, c_void};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicI32, AtomicI64, AtomicU32, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicI64, AtomicPtr, AtomicU32, AtomicU64, AtomicUsize, Ordering,
+};
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::Duration;
 
@@ -25,10 +27,16 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 /// What VLC may read a file as: never its disc modules, which can use libdvdcss. A file that's really a disc image
 /// with the wrong name just won't open.
-pub const FILE_DEMUXERS: &str = ":demux=mkv,mp4,avi,ps,ts,ogg,flac,wav,asf,mpgv,mpga,es,aiff,caf,avformat,none";
+pub const FILE_DEMUXERS: &str =
+    ":demux=mkv,mp4,avi,ps,ts,ogg,flac,wav,asf,mpgv,mpga,es,aiff,caf,avformat,none";
 
 /// The disc modules VLC must never be allowed to load.
-pub const FORBIDDEN_MODULES: &[&str] = &["libdvdnav_plugin", "libdvdread_plugin", "liblibbluray_plugin", "libdvdcss"];
+pub const FORBIDDEN_MODULES: &[&str] = &[
+    "libdvdnav_plugin",
+    "libdvdread_plugin",
+    "liblibbluray_plugin",
+    "libdvdcss",
+];
 
 /// A stretch of a disc title's timeline, for turning a byte place into a time.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -60,7 +68,12 @@ pub fn time_at(segments: &[Segment], fraction: f64) -> f64 {
     let mut at = (fraction.clamp(0.0, 1.0) * total as f64) as i64;
     for (i, g) in segments.iter().enumerate() {
         if at < g.bytes || i + 1 == segments.len() {
-            return g.start_sec + if g.bytes > 0 { at as f64 / g.bytes as f64 } else { 0.0 } * g.duration_sec;
+            return g.start_sec
+                + if g.bytes > 0 {
+                    at as f64 / g.bytes as f64
+                } else {
+                    0.0
+                } * g.duration_sec;
         }
         at -= g.bytes;
     }
@@ -76,7 +89,11 @@ pub fn fraction_at(segments: &[Segment], sec: f64) -> f64 {
     let mut before = 0i64;
     for (i, g) in segments.iter().enumerate() {
         if sec < g.start_sec + g.duration_sec || i + 1 == segments.len() {
-            let inside = if g.duration_sec > 0.0 { ((sec - g.start_sec) / g.duration_sec).clamp(0.0, 1.0) } else { 0.0 };
+            let inside = if g.duration_sec > 0.0 {
+                ((sec - g.start_sec) / g.duration_sec).clamp(0.0, 1.0)
+            } else {
+                0.0
+            };
             return (before as f64 + inside * g.bytes as f64) / total as f64;
         }
         before += g.bytes;
@@ -119,7 +136,13 @@ pub fn detect_folder() -> Option<PathBuf> {
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {
-        for d in ["/usr/lib/x86_64-linux-gnu", "/usr/lib/aarch64-linux-gnu", "/usr/lib64", "/usr/lib", "/usr/local/lib"] {
+        for d in [
+            "/usr/lib/x86_64-linux-gnu",
+            "/usr/lib/aarch64-linux-gnu",
+            "/usr/lib64",
+            "/usr/lib",
+            "/usr/local/lib",
+        ] {
             places.push(PathBuf::from(d));
         }
     }
@@ -133,7 +156,14 @@ type CloseCb = unsafe extern "C" fn(*mut c_void);
 type LockCb = unsafe extern "C" fn(*mut c_void, *mut *mut c_void) -> *mut c_void;
 type UnlockCb = unsafe extern "C" fn(*mut c_void, *mut c_void, *const *mut c_void);
 type DisplayCb = unsafe extern "C" fn(*mut c_void, *mut c_void);
-type FormatCb = unsafe extern "C" fn(*mut *mut c_void, *mut c_char, *mut c_uint, *mut c_uint, *mut c_uint, *mut c_uint) -> c_uint;
+type FormatCb = unsafe extern "C" fn(
+    *mut *mut c_void,
+    *mut c_char,
+    *mut c_uint,
+    *mut c_uint,
+    *mut c_uint,
+    *mut c_uint,
+) -> c_uint;
 type CleanupCb = unsafe extern "C" fn(*mut c_void);
 
 #[repr(C)]
@@ -150,7 +180,14 @@ struct Api {
     new: unsafe extern "C" fn(c_int, *const *const c_char) -> *mut c_void,
     release: unsafe extern "C" fn(*mut c_void),
     get_version: unsafe extern "C" fn() -> *const c_char,
-    media_new_callbacks: unsafe extern "C" fn(*mut c_void, OpenCb, ReadCb, SeekCb, CloseCb, *mut c_void) -> *mut c_void,
+    media_new_callbacks: unsafe extern "C" fn(
+        *mut c_void,
+        OpenCb,
+        ReadCb,
+        SeekCb,
+        CloseCb,
+        *mut c_void,
+    ) -> *mut c_void,
     media_add_option: unsafe extern "C" fn(*mut c_void, *const c_char),
     media_release: unsafe extern "C" fn(*mut c_void),
     player_new_from_media: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
@@ -165,7 +202,8 @@ struct Api {
     player_set_position: unsafe extern "C" fn(*mut c_void, c_float),
     video_get_size: unsafe extern "C" fn(*mut c_void, c_uint, *mut c_uint, *mut c_uint) -> c_int,
     player_get_state: unsafe extern "C" fn(*mut c_void) -> c_int,
-    video_set_callbacks: unsafe extern "C" fn(*mut c_void, LockCb, UnlockCb, DisplayCb, *mut c_void),
+    video_set_callbacks:
+        unsafe extern "C" fn(*mut c_void, LockCb, UnlockCb, DisplayCb, *mut c_void),
     video_set_format_callbacks: unsafe extern "C" fn(*mut c_void, FormatCb, CleanupCb),
     audio_set_volume: unsafe extern "C" fn(*mut c_void, c_int) -> c_int,
     audio_get_track_description: unsafe extern "C" fn(*mut c_void) -> *mut TrackDesc,
@@ -197,7 +235,11 @@ fn load_api(folder: &Path) -> Result<(Api, String), String> {
         let lib = Library::new(folder.join(LIB_NAME));
         match (core, lib) {
             (Ok(c), Ok(l)) => (c, l),
-            _ => return Err("VLC's libraries couldn't be loaded. A 64-bit VLC 3 is needed.".to_string()),
+            _ => {
+                return Err(
+                    "VLC's libraries couldn't be loaded. A 64-bit VLC 3 is needed.".to_string(),
+                );
+            }
         }
     };
     macro_rules! get {
@@ -242,10 +284,14 @@ fn load_api(folder: &Path) -> Result<(Api, String), String> {
         _lib: lib,
     };
     // SAFETY: a static NUL-terminated string.
-    let v = unsafe { CStr::from_ptr((api.get_version)()) }.to_string_lossy().into_owned();
+    let v = unsafe { CStr::from_ptr((api.get_version)()) }
+        .to_string_lossy()
+        .into_owned();
     let short = v.split(' ').next().unwrap_or("").to_string();
     if !v.starts_with("3.") {
-        return Err(format!("This is VLC {short}. WittyMediaPlayer works with VLC 3."));
+        return Err(format!(
+            "This is VLC {short}. WittyMediaPlayer works with VLC 3."
+        ));
     }
     Ok((api, short))
 }
@@ -265,7 +311,11 @@ pub struct VlcOptions {
 /// What to play: a file, or any bytes (a disc's extents). VLC only ever sees our reader.
 pub enum VlcInput {
     File(PathBuf),
-    Stream { io: Box<dyn ByteSource>, size: u64, container: Option<String> },
+    Stream {
+        io: Box<dyn ByteSource>,
+        size: u64,
+        container: Option<String>,
+    },
 }
 
 struct Out {
@@ -342,13 +392,24 @@ unsafe extern "C" fn on_seek(data: *mut c_void, off: u64) -> c_int {
     // SAFETY: as above.
     unsafe {
         let s = &*(data as *const Session);
-        if std::io::Seek::seek(&mut **lock(&s.reader), SeekFrom::Start(off)).is_ok() { 0 } else { -1 }
+        if std::io::Seek::seek(&mut **lock(&s.reader), SeekFrom::Start(off)).is_ok() {
+            0
+        } else {
+            -1
+        }
     }
 }
 unsafe extern "C" fn on_close(_: *mut c_void) {}
 
 /// Pictures as RGBA, so the window draws them as it draws everything else.
-unsafe extern "C" fn on_format(opaque: *mut *mut c_void, chroma: *mut c_char, w: *mut c_uint, h: *mut c_uint, pitches: *mut c_uint, lines: *mut c_uint) -> c_uint {
+unsafe extern "C" fn on_format(
+    opaque: *mut *mut c_void,
+    chroma: *mut c_char,
+    w: *mut c_uint,
+    h: *mut c_uint,
+    pitches: *mut c_uint,
+    lines: *mut c_uint,
+) -> c_uint {
     // SAFETY: VLC passes valid out pointers (one pitch/lines entry for a packed format) and our Session via opaque.
     unsafe {
         let s = &*(*opaque as *const Session);
@@ -379,11 +440,18 @@ unsafe extern "C" fn on_display(opaque: *mut c_void, _: *mut c_void) {
         return;
     }
     // VLC's buffers can be taller than the picture in them: keep what is visible.
-    let (bw, bh) = (s.width.load(Ordering::Acquire) as u32, s.height.load(Ordering::Acquire) as u32);
+    let (bw, bh) = (
+        s.width.load(Ordering::Acquire) as u32,
+        s.height.load(Ordering::Acquire) as u32,
+    );
     let (mut vw, mut vh): (c_uint, c_uint) = (0, 0);
     // SAFETY: a live player handle and two valid out pointers.
     let ok = unsafe { (s.api.video_get_size)(s.player(), 0, &mut vw, &mut vh) } == 0;
-    let (w, h) = if ok && vw > 0 && vh > 0 && vw <= bw && vh <= bh { (vw, vh) } else { (bw, bh) };
+    let (w, h) = if ok && vw > 0 && vh > 0 && vw <= bw && vh <= bh {
+        (vw, vh)
+    } else {
+        (bw, bh)
+    };
     let mut pixels = Vec::with_capacity(w as usize * h as usize * 4);
     {
         let buf = lock(&s.buffer);
@@ -396,7 +464,13 @@ unsafe extern "C" fn on_display(opaque: *mut c_void, _: *mut c_void) {
         px[3] = 255;
     }
     let serial = s.out.serial.fetch_add(1, Ordering::AcqRel) + 1;
-    *lock(&s.out.frame) = Some(Arc::new(VideoFrame { width: w, height: h, pixels, serial, pts: 0.0 }));
+    *lock(&s.out.frame) = Some(Arc::new(VideoFrame {
+        width: w,
+        height: h,
+        pixels,
+        serial,
+        pts: 0.0,
+    }));
     s.frames_shown.fetch_add(1, Ordering::Relaxed);
     if let Some(h) = lock(&s.out.handler).clone() {
         h(Event::Frame);
@@ -429,10 +503,20 @@ impl VlcPlayback {
     /// Loads the libraries from a folder. Says why not, in plain words, on failure.
     pub fn load(folder: &Path, options: &VlcOptions) -> Result<VlcPlayback, String> {
         let (api, version) = load_api(folder)?;
-        let mut args: Vec<CString> = ["--intf=dummy", "--no-video-title-show", "--no-stats", "--no-lua", "--no-metadata-network-access", "--no-sub-autodetect-file", "--no-playlist-autostart", "--no-snapshot-preview", "--quiet"]
-            .iter()
-            .map(|a| CString::new(*a).unwrap_or_default())
-            .collect();
+        let mut args: Vec<CString> = [
+            "--intf=dummy",
+            "--no-video-title-show",
+            "--no-stats",
+            "--no-lua",
+            "--no-metadata-network-access",
+            "--no-sub-autodetect-file",
+            "--no-playlist-autostart",
+            "--no-snapshot-preview",
+            "--quiet",
+        ]
+        .iter()
+        .map(|a| CString::new(*a).unwrap_or_default())
+        .collect();
         // VLC on macOS has no such option (it picks VideoToolbox by itself) and refuses to start if given it.
         #[cfg(not(target_os = "macos"))]
         args.push(c"--avcodec-hw=any".to_owned());
@@ -441,7 +525,10 @@ impl VlcPlayback {
         }
         // VLC finds its plugins through this variable. Set once, when the viewer turns VLC on, before VLC has any thread
         // of its own to read the environment.
-        if let Some(p) = [folder.join("plugins"), folder.join("..").join("plugins")].into_iter().find(|p| p.is_dir()) {
+        if let Some(p) = [folder.join("plugins"), folder.join("..").join("plugins")]
+            .into_iter()
+            .find(|p| p.is_dir())
+        {
             // SAFETY: see above; nothing else in this crate reads or writes the environment.
             unsafe { std::env::set_var("VLC_PLUGIN_PATH", p) };
         }
@@ -456,7 +543,11 @@ impl VlcPlayback {
             instance,
             version,
             session: Mutex::new(None),
-            out: Arc::new(Out { handler: Mutex::new(None), frame: Mutex::new(None), serial: AtomicU64::new(0) }),
+            out: Arc::new(Out {
+                handler: Mutex::new(None),
+                frame: Mutex::new(None),
+                serial: AtomicU64::new(0),
+            }),
             volume: Mutex::new(1.0),
             muted: options.muted,
             paused: AtomicBool::new(false),
@@ -483,16 +574,26 @@ impl VlcPlayback {
     }
 
     /// Starts playing a stream at a byte place (0..1 of it): a disc's title begins at its sync point.
-    pub fn open_at(&self, input: VlcInput, container: Option<&str>, start_fraction: f32) -> Result<(), String> {
+    pub fn open_at(
+        &self,
+        input: VlcInput,
+        container: Option<&str>,
+        start_fraction: f32,
+    ) -> Result<(), String> {
         self.stop();
         *lock(&self.out.frame) = None;
         let (reader, size, demux): (Box<dyn ByteSource>, u64, String) = match input {
             VlcInput::File(path) => {
-                let f = std::fs::File::open(&path).map_err(|_| "This file can't be found.".to_string())?;
+                let f = std::fs::File::open(&path)
+                    .map_err(|_| "This file can't be found.".to_string())?;
                 let size = f.metadata().map(|m| m.len()).unwrap_or(0);
                 (Box::new(f), size, FILE_DEMUXERS.to_string())
             }
-            VlcInput::Stream { io, size, container: c } => {
+            VlcInput::Stream {
+                io,
+                size,
+                container: c,
+            } => {
                 let c = c.or_else(|| container.map(str::to_string));
                 let d = match c.as_deref() {
                     Some("mpegts") => ":demux=ts",
@@ -523,7 +624,14 @@ impl VlcPlayback {
         // writes below are exclusive); the callbacks' opaque is the session itself, which outlives the player because
         // Session::drop releases the player first.
         unsafe {
-            let media = (self.api.media_new_callbacks)(self.instance, on_open, on_read, on_seek, on_close, opaque);
+            let media = (self.api.media_new_callbacks)(
+                self.instance,
+                on_open,
+                on_read,
+                on_seek,
+                on_close,
+                opaque,
+            );
             if media.is_null() {
                 return Err("VLC's libraries couldn't open this.".to_string());
             }
@@ -554,7 +662,9 @@ impl VlcPlayback {
 
     /// Stops; the libraries' own stop runs on a thread of its own so a stuck source can't hold up the window.
     pub fn stop(&self) {
-        let Some(s) = lock(&self.session).take() else { return };
+        let Some(s) = lock(&self.session).take() else {
+            return;
+        };
         s.stopping.store(true, Ordering::Release);
         self.retiring.fetch_add(1, Ordering::AcqRel);
         let count = self.retiring.clone();
@@ -632,22 +742,33 @@ impl VlcPlayback {
 
     pub fn position(&self) -> f64 {
         // SAFETY: live player handle.
-        self.session().map_or(0.0, |s| (unsafe { (self.api.player_get_time)(s.player()) } as f64 / 1000.0).max(0.0))
+        self.session().map_or(0.0, |s| {
+            (unsafe { (self.api.player_get_time)(s.player()) } as f64 / 1000.0).max(0.0)
+        })
     }
 
     /// A byte place in a disc stream as a time on its timeline.
     pub fn position_on(&self, segments: &[Segment]) -> f64 {
         // SAFETY: live player handle.
-        self.session().map_or(0.0, |s| time_at(segments, f64::from(unsafe { (self.api.player_get_position)(s.player()) })))
+        self.session().map_or(0.0, |s| {
+            time_at(
+                segments,
+                f64::from(unsafe { (self.api.player_get_position)(s.player()) }),
+            )
+        })
     }
 
     pub fn duration(&self) -> f64 {
         // SAFETY: live player handle.
-        self.session().map_or(0.0, |s| (unsafe { (self.api.player_get_length)(s.player()) } as f64 / 1000.0).max(0.0))
+        self.session().map_or(0.0, |s| {
+            (unsafe { (self.api.player_get_length)(s.player()) } as f64 / 1000.0).max(0.0)
+        })
     }
 
     pub fn is_audio_only(&self) -> bool {
-        self.session().is_some_and(|s| s.playing_ticks.load(Ordering::Relaxed) > 15 && !s.has_video.load(Ordering::Acquire))
+        self.session().is_some_and(|s| {
+            s.playing_ticks.load(Ordering::Relaxed) > 15 && !s.has_video.load(Ordering::Acquire)
+        })
     }
 
     fn describe(&self, list: *mut TrackDesc) -> Vec<TrackInfo> {
@@ -658,8 +779,16 @@ impl VlcPlayback {
             while !d.is_null() {
                 if (*d).id >= 0 {
                     // VLC's own "disable" entry (id -1) is left out: the window has an Off of its own.
-                    let title = if (*d).name.is_null() { String::new() } else { CStr::from_ptr((*d).name).to_string_lossy().into_owned() };
-                    out.push(TrackInfo { index: (*d).id, title, ..Default::default() });
+                    let title = if (*d).name.is_null() {
+                        String::new()
+                    } else {
+                        CStr::from_ptr((*d).name).to_string_lossy().into_owned()
+                    };
+                    out.push(TrackInfo {
+                        index: (*d).id,
+                        title,
+                        ..Default::default()
+                    });
                 }
                 d = (*d).next;
             }
@@ -672,22 +801,28 @@ impl VlcPlayback {
 
     pub fn audio_tracks(&self) -> Vec<TrackInfo> {
         // SAFETY: live player handle.
-        self.session().map(|s| self.describe(unsafe { (self.api.audio_get_track_description)(s.player()) })).unwrap_or_default()
+        self.session()
+            .map(|s| self.describe(unsafe { (self.api.audio_get_track_description)(s.player()) }))
+            .unwrap_or_default()
     }
 
     pub fn subtitle_tracks(&self) -> Vec<TrackInfo> {
         // SAFETY: live player handle.
-        self.session().map(|s| self.describe(unsafe { (self.api.video_get_spu_description)(s.player()) })).unwrap_or_default()
+        self.session()
+            .map(|s| self.describe(unsafe { (self.api.video_get_spu_description)(s.player()) }))
+            .unwrap_or_default()
     }
 
     pub fn current_audio_track(&self) -> i32 {
         // SAFETY: live player handle.
-        self.session().map_or(-1, |s| unsafe { (self.api.audio_get_track)(s.player()) })
+        self.session()
+            .map_or(-1, |s| unsafe { (self.api.audio_get_track)(s.player()) })
     }
 
     pub fn current_subtitle_track(&self) -> i32 {
         // SAFETY: live player handle.
-        self.session().map_or(-1, |s| unsafe { (self.api.video_get_spu)(s.player()) })
+        self.session()
+            .map_or(-1, |s| unsafe { (self.api.video_get_spu)(s.player()) })
     }
 
     pub fn stats(&self) -> PlayerStats {
@@ -764,7 +899,9 @@ fn poll(api: Arc<Api>, s: Arc<Session>, out: Arc<Out>, start_paused: bool) {
             emit(Event::Ended);
         } else if state == STATE_ERROR && !sent_ended {
             sent_ended = true;
-            emit(Event::Failed("VLC's libraries couldn't play this.".to_string()));
+            emit(Event::Failed(
+                "VLC's libraries couldn't play this.".to_string(),
+            ));
         }
         if sent_ended {
             // Keep watching only for a seek back from the end.

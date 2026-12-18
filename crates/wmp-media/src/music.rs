@@ -4,10 +4,10 @@
 
 use crate::audiooutput::AudioOutput;
 use crate::player::{ALLOWED_PROTOCOLS, MEDIA_FORMATS, MediaSource, open_options};
-use ffmpeg_next as ffm;
 use ffm::format::context::StreamIo;
 use ffm::software::resampling;
 use ffm::{ChannelLayout, codec, format, frame, media};
+use ffmpeg_next as ffm;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -29,14 +29,22 @@ impl Music {
         audio.clear_music(generation);
         let stop = Arc::new(AtomicBool::new(false));
         let (a, s) = (audio.clone(), stop.clone());
-        let thread = std::thread::Builder::new().name("wmp-music".into()).spawn(move || run(&a, source, looping, generation, &s)).ok();
-        Music { audio, stop, thread: Mutex::new(thread) }
+        let thread = std::thread::Builder::new()
+            .name("wmp-music".into())
+            .spawn(move || run(&a, source, looping, generation, &s))
+            .ok();
+        Music {
+            audio,
+            stop,
+            thread: Mutex::new(thread),
+        }
     }
 
     /// Stops it and takes what it queued out of the output.
     pub fn stop(&self) {
         self.stop.store(true, Ordering::Release);
-        self.audio.clear_music(GENERATION.fetch_add(1, Ordering::AcqRel) + 1);
+        self.audio
+            .clear_music(GENERATION.fetch_add(1, Ordering::AcqRel) + 1);
         self.audio.wake();
         if let Some(t) = self.thread.lock().unwrap_or_else(|e| e.into_inner()).take() {
             let _ = t.join();
@@ -50,21 +58,40 @@ impl Drop for Music {
     }
 }
 
-fn run(audio: &Arc<AudioOutput>, source: MediaSource, looping: bool, generation: u64, stop: &Arc<AtomicBool>) {
+fn run(
+    audio: &Arc<AudioOutput>,
+    source: MediaSource,
+    looping: bool,
+    generation: u64,
+    stop: &Arc<AtomicBool>,
+) {
     let flag = stop.clone();
     let interrupt = move || flag.load(Ordering::Acquire);
     let input = match source {
-        MediaSource::File(path) => format::input_with_interrupt_and_dictionary(&path, interrupt, open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS)).ok(),
-        MediaSource::Stream { io, name } => StreamIo::from_read_seek(io)
+        MediaSource::File(path) => format::input_with_interrupt_and_dictionary(
+            &path,
+            interrupt,
+            open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS),
+        )
+        .ok(),
+        MediaSource::Stream { io, name } => StreamIo::from_read_seek(io).ok().and_then(|io| {
+            format::input_from_stream_with_interrupt(
+                io,
+                Some(&name),
+                Some(open_options(MEDIA_FORMATS, "none")),
+                interrupt,
+            )
             .ok()
-            .and_then(|io| format::input_from_stream_with_interrupt(io, Some(&name), Some(open_options(MEDIA_FORMATS, "none")), interrupt).ok()),
+        }),
         MediaSource::Cd(_) => None,
     };
     let Some(mut input) = input else {
         log::debug!("the music could not be opened");
         return;
     };
-    let Some(index) = input.streams().best(media::Type::Audio).map(|s| s.index()) else { return };
+    let Some(index) = input.streams().best(media::Type::Audio).map(|s| s.index()) else {
+        return;
+    };
     let Some(mut dec) = input
         .stream(index)
         .and_then(|s| codec::Context::from_parameters(s.parameters()).ok())
@@ -89,19 +116,34 @@ fn run(audio: &Arc<AudioOutput>, source: MediaSource, looping: bool, generation:
                 if f.channel_layout().is_empty() {
                     f.set_channel_layout(ChannelLayout::default(f.channels() as i32));
                 }
-                if swr.as_ref().is_none_or(|(_, fmt, rate, ch)| *fmt != f.format() || *rate != f.rate() || *ch != f.channels()) {
-                    match resampling::Context::get(f.format(), f.channel_layout(), f.rate(), format::Sample::I16(format::sample::Type::Packed), ChannelLayout::STEREO, out_rate) {
+                if swr.as_ref().is_none_or(|(_, fmt, rate, ch)| {
+                    *fmt != f.format() || *rate != f.rate() || *ch != f.channels()
+                }) {
+                    match resampling::Context::get(
+                        f.format(),
+                        f.channel_layout(),
+                        f.rate(),
+                        format::Sample::I16(format::sample::Type::Packed),
+                        ChannelLayout::STEREO,
+                        out_rate,
+                    ) {
                         Ok(ctx) => swr = Some((ctx, f.format(), f.rate(), f.channels())),
                         Err(_) => continue,
                     }
                 }
-                let Some((ctx, ..)) = swr.as_mut() else { continue };
+                let Some((ctx, ..)) = swr.as_mut() else {
+                    continue;
+                };
                 let mut out = frame::Audio::empty();
                 if ctx.run(&f, &mut out).is_err() || out.samples() == 0 {
                     continue;
                 }
                 samples.clear();
-                samples.extend(out.data(0)[..out.samples() * 4].chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
+                samples.extend(
+                    out.data(0)[..out.samples() * 4]
+                        .chunks_exact(2)
+                        .map(|b| i16::from_le_bytes([b[0], b[1]])),
+                );
                 played_any = true;
                 if !audio.write_music(&samples, generation, stop) {
                     return;

@@ -2,12 +2,8 @@
 //! WittyMediaPlayer: plays files, DVDs, Blu-rays and audio CDs, with no server.
 
 mod app;
-mod cd;
-mod remote;
-mod sheets;
-mod updates;
-mod work;
 mod bdj;
+mod cd;
 mod chrome;
 mod cli;
 mod dialogs;
@@ -17,7 +13,11 @@ mod keys;
 mod look;
 mod pages;
 mod playback;
+mod remote;
+mod sheets;
 mod thumbs;
+mod updates;
+mod work;
 
 #[cfg(test)]
 mod tests;
@@ -29,7 +29,9 @@ fn main() {
     }
     let path = args.into_iter().next();
     let options = app::window_options(&wmp_core::settings::Settings::load_default());
-    if let Err(why) = witty_shell::run("WittyMediaPlayer", options, move |waker| Box::new(app::Player::new(waker, path))) {
+    if let Err(why) = witty_shell::run("WittyMediaPlayer", options, move |waker| {
+        Box::new(app::Player::new(waker, path))
+    }) {
         eprintln!("WittyMediaPlayer couldn't open its window: {why}");
         std::process::exit(1);
     }

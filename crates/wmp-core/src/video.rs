@@ -5,10 +5,18 @@ use crate::theme::Rect;
 
 /// `0:00`, `1:05`, `1:02:05`. Negative and not-a-number times are 0:00.
 pub fn format_time(seconds: f64) -> String {
-    let seconds = if seconds.is_nan() || seconds < 0.0 { 0.0 } else { seconds };
+    let seconds = if seconds.is_nan() || seconds < 0.0 {
+        0.0
+    } else {
+        seconds
+    };
     let s = seconds as i64;
     let (h, m, r) = (s / 3600, (s % 3600) / 60, s % 60);
-    if h > 0 { format!("{h}:{m:02}:{r:02}") } else { format!("{m}:{r:02}") }
+    if h > 0 {
+        format!("{h}:{m:02}:{r:02}")
+    } else {
+        format!("{m}:{r:02}")
+    }
 }
 
 /// The largest rectangle of this shape (width over height) that fits in `area`, centred.
@@ -21,7 +29,12 @@ pub fn fit(aspect: f64, area: Rect) -> Rect {
         h = area.h;
         w = h * aspect;
     }
-    Rect::new(area.x + (area.w - w) / 2.0, area.y + (area.h - h) / 2.0, w, h)
+    Rect::new(
+        area.x + (area.w - w) / 2.0,
+        area.y + (area.h - h) / 2.0,
+        w,
+        h,
+    )
 }
 
 /// Which colour system a picture says it uses.
@@ -49,7 +62,12 @@ pub struct FrameColor {
 pub struct Mat4(pub [[f32; 4]; 4]);
 
 impl Mat4 {
-    pub const IDENTITY: Mat4 = Mat4([[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0], [0.0, 0.0, 0.0, 1.0]]);
+    pub const IDENTITY: Mat4 = Mat4([
+        [1.0, 0.0, 0.0, 0.0],
+        [0.0, 1.0, 0.0, 0.0],
+        [0.0, 0.0, 1.0, 0.0],
+        [0.0, 0.0, 0.0, 1.0],
+    ]);
 
     /// Row `r`, column `c`.
     pub fn at(&self, r: usize, c: usize) -> f32 {
@@ -83,7 +101,11 @@ pub fn color_matrix(f: FrameColor) -> Mat4 {
         ColorSpace::Bt2020 => (0.2627, 0.0593),
         ColorSpace::Bt709 => (0.2126, 0.0722),
         ColorSpace::Unspecified => {
-            if f.height < 720 { (0.299, 0.114) } else { (0.2126, 0.0722) }
+            if f.height < 720 {
+                (0.299, 0.114)
+            } else {
+                (0.2126, 0.0722)
+            }
         }
     };
     let kg = 1.0 - kr - kb;
@@ -99,7 +121,12 @@ pub fn color_matrix(f: FrameColor) -> Mat4 {
     let f = |x: f64| x as f32;
     Mat4([
         [f(y_scale), 0.0, f(rv), f(-y_scale * y_off - rv * c_off)],
-        [f(y_scale), f(gu), f(gv), f(-y_scale * y_off - (gu + gv) * c_off)],
+        [
+            f(y_scale),
+            f(gu),
+            f(gv),
+            f(-y_scale * y_off - (gu + gv) * c_off),
+        ],
         [f(y_scale), f(bu), 0.0, f(-y_scale * y_off - bu * c_off)],
         [0.0, 0.0, 0.0, 1.0],
     ])
@@ -146,7 +173,10 @@ mod tests {
     // Was: tests/tst_core.cpp:colorMatrixForSD
     #[test]
     fn color_matrix_for_sd() {
-        let mut f = FrameColor { height: 480, ..Default::default() };
+        let mut f = FrameColor {
+            height: 480,
+            ..Default::default()
+        };
         // An unmarked DVD picture: BT.601's red uses more V than BT.709's.
         let sd = color_matrix(f).at(0, 2);
         f.height = 1080;
@@ -159,7 +189,10 @@ mod tests {
     // Was: tests/tst_core.cpp:colorMatrixRangeBlackAndWhite
     #[test]
     fn color_matrix_range_black_and_white() {
-        let mut f = FrameColor { height: 1080, ..Default::default() };
+        let mut f = FrameColor {
+            height: 1080,
+            ..Default::default()
+        };
         let m = color_matrix(f);
         let black = m.map([16.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 1.0]);
         let white = m.map([235.0 / 255.0, 128.0 / 255.0, 128.0 / 255.0, 1.0]);

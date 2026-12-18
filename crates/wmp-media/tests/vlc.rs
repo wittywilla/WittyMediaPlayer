@@ -6,15 +6,17 @@ mod common;
 use common::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use wmp_media::vlc::{self, Segment, VlcInput, VlcOptions, VlcPlayback};
 use wmp_media::Event;
+use wmp_media::vlc::{self, Segment, VlcInput, VlcOptions, VlcPlayback};
 
 // Was: tests/tst_core.cpp:vlcFolderIsChecked
 // A wrong VLC folder says so, and nothing loads.
 #[test]
 fn vlc_folder_is_checked() {
     let dir = tempfile::tempdir().unwrap();
-    let why = VlcPlayback::load(dir.path(), &VlcOptions { muted: true }).err().expect("must refuse");
+    let why = VlcPlayback::load(dir.path(), &VlcOptions { muted: true })
+        .err()
+        .expect("must refuse");
     assert!(why.contains("aren't in that folder"), "{why}");
     assert!(vlc::check_folder(std::path::Path::new("")).is_err());
 }
@@ -28,8 +30,18 @@ fn vlc_ids_and_times() {
     assert_eq!(vlc::disc_stream_id("mpeg", 0x21), 0xbd21);
     assert_eq!(vlc::disc_stream_id("mpegts", 0x1100), 0x1100);
     let segs = [
-        Segment { bytes: 100, start_sec: 0.0, duration_sec: 10.0, base_pts: -1 },
-        Segment { bytes: 300, start_sec: 10.0, duration_sec: 20.0, base_pts: -1 },
+        Segment {
+            bytes: 100,
+            start_sec: 0.0,
+            duration_sec: 10.0,
+            base_pts: -1,
+        },
+        Segment {
+            bytes: 300,
+            start_sec: 10.0,
+            duration_sec: 20.0,
+            base_pts: -1,
+        },
     ];
     assert_eq!(vlc::time_at(&segs, 0.0), 0.0);
     assert_eq!(vlc::time_at(&segs, 0.125), 5.0);
@@ -47,7 +59,8 @@ fn vlc_plays_a_clip() {
     let dir = tempfile::tempdir().unwrap();
     let clip = dir.path().join("clip.mkv");
     make_clip(&clip, 5);
-    let v = VlcPlayback::load(&folder, &VlcOptions { muted: true }).unwrap_or_else(|e| panic!("{e}"));
+    let v =
+        VlcPlayback::load(&folder, &VlcOptions { muted: true }).unwrap_or_else(|e| panic!("{e}"));
     assert!(v.version().starts_with("3."), "{}", v.version());
     v.set_volume(0.0);
     let frames = Arc::new(AtomicUsize::new(0));
@@ -69,7 +82,11 @@ fn vlc_plays_a_clip() {
     assert_eq!(last.pixels.len(), 320 * 240 * 4);
     assert!(wait_until(5000, || v.position() > 0.5));
     assert!((v.duration() - 5.0).abs() < 0.5, "{}", v.duration());
-    assert!(wait_until(3000, || v.audio_tracks().len() == 2), "{:?}", v.audio_tracks());
+    assert!(
+        wait_until(3000, || v.audio_tracks().len() == 2),
+        "{:?}",
+        v.audio_tracks()
+    );
     v.seek(4.0);
     assert!(wait_until(8000, || ended.load(Ordering::Relaxed) >= 1));
     // Back to the built-in playback for the next thing opened: the window opens the other player; this one lets go.
@@ -81,7 +98,11 @@ fn vlc_plays_a_clip() {
 // A disc image with an innocent name can't reach VLC's disc modules.
 #[test]
 fn vlc_cant_read_a_disc_module() {
-    assert!(!vlc::FILE_DEMUXERS.contains("dvd") && !vlc::FILE_DEMUXERS.contains("bluray") && !vlc::FILE_DEMUXERS.contains("access"));
+    assert!(
+        !vlc::FILE_DEMUXERS.contains("dvd")
+            && !vlc::FILE_DEMUXERS.contains("bluray")
+            && !vlc::FILE_DEMUXERS.contains("access")
+    );
     let (Some(folder), Ok(iso)) = (vlc::detect_folder(), std::env::var("WITTY_TEST_DVD")) else {
         println!("skipped: needs a VLC on this computer and WITTY_TEST_DVD");
         return;
@@ -123,15 +144,33 @@ fn vlc_plays_a_disc_stream_from_extents() {
     let len = std::fs::metadata(&ts).unwrap().len();
     let half = len / 2 / 188 * 188;
     let extents = vec![
-        Extent { file: 0, offset: 0, length: half },
-        Extent { file: 0, offset: half, length: len - half },
-        Extent { file: 0, offset: len + 100_000, length: 40_000 },
+        Extent {
+            file: 0,
+            offset: 0,
+            length: half,
+        },
+        Extent {
+            file: 0,
+            offset: half,
+            length: len - half,
+        },
+        Extent {
+            file: 0,
+            offset: len + 100_000,
+            length: 40_000,
+        },
     ];
     let reader = ExtentReader::new(vec![ts.clone()], extents);
     let bad = reader.bad_handle();
     let size = reader.size();
-    let segments = [Segment { bytes: size as i64, start_sec: 0.0, duration_sec: 6.0, base_pts: -1 }];
-    let v = VlcPlayback::load(&folder, &VlcOptions { muted: true }).unwrap_or_else(|e| panic!("{e}"));
+    let segments = [Segment {
+        bytes: size as i64,
+        start_sec: 0.0,
+        duration_sec: 6.0,
+        base_pts: -1,
+    }];
+    let v =
+        VlcPlayback::load(&folder, &VlcOptions { muted: true }).unwrap_or_else(|e| panic!("{e}"));
     v.set_volume(0.0);
     let frames = Arc::new(AtomicUsize::new(0));
     let f = frames.clone();
@@ -140,21 +179,52 @@ fn vlc_plays_a_disc_stream_from_extents() {
             f.fetch_add(1, Ordering::Relaxed);
         }
     });
-    v.open_at(VlcInput::Stream { io: Box::new(reader), size, container: Some("mpegts".into()) }, None, 0.3).unwrap();
-    assert!(wait_until(10000, || frames.load(Ordering::Relaxed) > 5), "pictures arrive");
+    v.open_at(
+        VlcInput::Stream {
+            io: Box::new(reader),
+            size,
+            container: Some("mpegts".into()),
+        },
+        None,
+        0.3,
+    )
+    .unwrap();
+    assert!(
+        wait_until(10000, || frames.load(Ordering::Relaxed) > 5),
+        "pictures arrive"
+    );
     let at = v.position_on(&segments);
-    assert!(at > 1.0, "it began a good way in, on the segment's own timeline: {at}");
+    assert!(
+        at > 1.0,
+        "it began a good way in, on the segment's own timeline: {at}"
+    );
     v.seek_fraction(0.0);
-    assert!(wait_until(5000, || v.position_on(&segments) < at), "seeking by byte place moves the disc time");
-    assert!(wait_until(15000, || bad.load(Ordering::Relaxed) > 0), "the stretch that won't read is counted");
+    assert!(
+        wait_until(5000, || v.position_on(&segments) < at),
+        "seeking by byte place moves the disc time"
+    );
+    assert!(
+        wait_until(15000, || bad.load(Ordering::Relaxed) > 0),
+        "the stretch that won't read is counted"
+    );
     v.stop();
 }
 
 #[test]
 fn vlc_times_have_byte_places() {
     let segs = [
-        Segment { bytes: 100, start_sec: 0.0, duration_sec: 10.0, base_pts: -1 },
-        Segment { bytes: 300, start_sec: 10.0, duration_sec: 20.0, base_pts: -1 },
+        Segment {
+            bytes: 100,
+            start_sec: 0.0,
+            duration_sec: 10.0,
+            base_pts: -1,
+        },
+        Segment {
+            bytes: 300,
+            start_sec: 10.0,
+            duration_sec: 20.0,
+            base_pts: -1,
+        },
     ];
     for f in [0.0, 0.125, 0.25, 0.6, 1.0] {
         let back = vlc::fraction_at(&segs, vlc::time_at(&segs, f));

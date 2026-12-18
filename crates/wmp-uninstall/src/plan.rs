@@ -146,7 +146,10 @@ impl UninstallResult {
             }
             if it.kind == "shortcut" {
                 shortcuts += 1;
-            } else if it.name.starts_with("HKCU") || it.name.starts_with("HKLM") || it.name.contains("registry entries") {
+            } else if it.name.starts_with("HKCU")
+                || it.name.starts_with("HKLM")
+                || it.name.contains("registry entries")
+            {
                 registry += 1;
             } else {
                 lines.push(format!("  {}: {}", it.kind, it.name));
@@ -156,7 +159,9 @@ impl UninstallResult {
             lines.push(format!("  {}", count(shortcuts, "shortcut")));
         }
         if registry > 0 {
-            lines.push("  its entries in the registry, and the file types it was set to open".into());
+            lines.push(
+                "  its entries in the registry, and the file types it was set to open".into(),
+            );
         }
         if !lines.is_empty() {
             b.push_str("Removed:\n");
@@ -180,7 +185,11 @@ impl UninstallResult {
 }
 
 fn count(n: usize, what: &str) -> String {
-    if n == 1 { format!("1 {what}") } else { format!("{n} {what}s") }
+    if n == 1 {
+        format!("1 {what}")
+    } else {
+        format!("{n} {what}s")
+    }
 }
 
 /// What changes a machine other than through its files. Tests use a fake.
@@ -236,7 +245,10 @@ impl Plan {
         if self.kept.iter().any(|k| k.name == name) {
             return;
         }
-        self.kept.push(Note { name: name.into(), reason: reason.into() });
+        self.kept.push(Note {
+            name: name.into(),
+            reason: reason.into(),
+        });
     }
 
     /// Says a folder hasn't been looked through yet.
@@ -246,7 +258,10 @@ impl Plan {
 
     /// The part of a plan a person's answers cover.
     pub fn select(&self, o: Options) -> Vec<&Item> {
-        self.items.iter().filter(|it| it.group != Group::Data || o.remove_data).collect()
+        self.items
+            .iter()
+            .filter(|it| it.group != Group::Data || o.remove_data)
+            .collect()
     }
 
     /// Says some of what these answers cover can't be removed by a normal account.
@@ -256,18 +271,28 @@ impl Plan {
 
     /// The size of everything in a group.
     pub fn bytes(&self, g: Group) -> u64 {
-        self.items.iter().filter(|it| it.group == g).map(|it| it.bytes).sum()
+        self.items
+            .iter()
+            .filter(|it| it.group == g)
+            .map(|it| it.bytes)
+            .sum()
     }
 
     /// Says the group has something in it.
     pub fn has(&self, g: Group) -> bool {
-        self.items.iter().any(|it| it.group == g && it.step != Step::EmptyFolders)
+        self.items
+            .iter()
+            .any(|it| it.group == g && it.step != Step::EmptyFolders)
     }
 
     /// What a plan covers, in plain words, for asking.
     pub fn describe(&self, g: Group) -> String {
         let mut b = String::new();
-        for it in self.items.iter().filter(|it| it.group == g && it.step != Step::EmptyFolders) {
+        for it in self
+            .items
+            .iter()
+            .filter(|it| it.group == g && it.step != Step::EmptyFolders)
+        {
             let _ = write!(b, "  {}: {}", it.kind, it.name);
             if it.bytes > 0 {
                 let _ = write!(b, " ({})", size(it.bytes));
@@ -281,11 +306,17 @@ impl Plan {
 /// Removes what the answers cover. One thing failing doesn't stop the rest, and what the data
 /// question didn't cover is reported as kept.
 pub fn execute(pl: &Plan, o: Options) -> UninstallResult {
-    let mut r = UninstallResult { kept: pl.kept.clone(), ..Default::default() };
+    let mut r = UninstallResult {
+        kept: pl.kept.clone(),
+        ..Default::default()
+    };
     for it in &pl.items {
         if it.group == Group::Data && !o.remove_data {
             if it.step != Step::EmptyFolders {
-                r.kept.push(Note { name: it.name.clone(), reason: "you chose to keep it".into() });
+                r.kept.push(Note {
+                    name: it.name.clone(),
+                    reason: "you chose to keep it".into(),
+                });
             }
             continue;
         }
@@ -296,7 +327,10 @@ pub fn execute(pl: &Plan, o: Options) -> UninstallResult {
             continue;
         }
         if let Err(error) = (it.remove)() {
-            r.failed.push(Failure { item: it.clone(), error });
+            r.failed.push(Failure {
+                item: it.clone(),
+                error,
+            });
             continue;
         }
         if it.step != Step::EmptyFolders {
@@ -352,11 +386,29 @@ pub(crate) fn empty_folder_item(path: &str, g: Group, admin: bool) -> Item {
             Err(e) if !paths::is_not_found(&e) && !paths::not_empty(&p1) => Err(e.to_string()),
             _ => Ok(()),
         }),
-        gone: Some(Rc::new(move || !paths::exists(&p2) || paths::not_empty(&p2))),
+        gone: Some(Rc::new(move || {
+            !paths::exists(&p2) || paths::not_empty(&p2)
+        })),
     }
 }
 
 /// A plain item with no `gone` check.
-pub(crate) fn new_item(kind: &str, name: &str, g: Group, admin: bool, step: Step, remove: RemoveFn) -> Item {
-    Item { kind: kind.into(), name: name.into(), group: g, bytes: 0, admin, step, remove, gone: None }
+pub(crate) fn new_item(
+    kind: &str,
+    name: &str,
+    g: Group,
+    admin: bool,
+    step: Step,
+    remove: RemoveFn,
+) -> Item {
+    Item {
+        kind: kind.into(),
+        name: name.into(),
+        group: g,
+        bytes: 0,
+        admin,
+        step,
+        remove,
+        gone: None,
+    }
 }

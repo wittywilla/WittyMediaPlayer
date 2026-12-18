@@ -22,7 +22,9 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use sdui::{ACT_COMMAND, ACT_NAVIGATE, Action, Document, Layout, Meta, Node, PageInfo, Props, Viewport};
+use sdui::{
+    ACT_COMMAND, ACT_NAVIGATE, Action, Document, Layout, Meta, Node, PageInfo, Props, Viewport,
+};
 
 pub use cd::{CD, CDTrack};
 pub use disc::{Choice, Disc, Guide, format_time};
@@ -248,7 +250,13 @@ pub struct Drive {
 
 impl From<&crate::drives::Drive> for Drive {
     fn from(d: &crate::drives::Drive) -> Drive {
-        Drive { path: d.path.clone(), name: d.name.clone(), label: d.label.clone(), media: d.media, audio: d.audio }
+        Drive {
+            path: d.path.clone(),
+            name: d.name.clone(),
+            label: d.label.clone(),
+            media: d.media,
+            audio: d.audio,
+        }
     }
 }
 
@@ -342,8 +350,17 @@ struct Builder {
 
 impl Builder {
     fn new(req: &Request) -> Builder {
-        let viewport = (req.width > 0).then_some(Viewport { width: req.width, height: req.height });
-        Builder { req: req.clone(), title: String::new(), icon: String::new(), layout: sdui::desktop_layout(viewport), kids: Vec::new() }
+        let viewport = (req.width > 0).then_some(Viewport {
+            width: req.width,
+            height: req.height,
+        });
+        Builder {
+            req: req.clone(),
+            title: String::new(),
+            icon: String::new(),
+            layout: sdui::desktop_layout(viewport),
+            kids: Vec::new(),
+        }
     }
 
     fn st(&self) -> &State {
@@ -371,40 +388,77 @@ impl Builder {
         let id = self.req.page.clone();
         Document {
             version: sdui::VERSION,
-            page: PageInfo { route: format!("/page/{id}"), id, kind: "custom".into(), title: self.title, icon: self.icon, ..PageInfo::default() },
+            page: PageInfo {
+                route: format!("/page/{id}"),
+                id,
+                kind: "custom".into(),
+                title: self.title,
+                icon: self.icon,
+                ..PageInfo::default()
+            },
             layout: Some(self.layout),
             root,
-            meta: Meta { source: "builtin".into(), ..Meta::default() },
+            meta: Meta {
+                source: "builtin".into(),
+                ..Meta::default()
+            },
             ..Document::default()
         }
     }
 }
 
 fn node(kind: &str, id: &str, p: Props, children: Vec<Node>) -> Node {
-    Node { component: kind.into(), id: clean_id(id), props: p, children, ..Node::default() }
+    Node {
+        component: kind.into(),
+        id: clean_id(id),
+        props: p,
+        children,
+        ..Node::default()
+    }
 }
 
 /// Keeps to the characters a node id may have, and at most 128 of them.
 fn clean_id(s: &str) -> String {
     let mut out: String = s
         .chars()
-        .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-' | '~') { c } else { '~' })
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || matches!(c, '_' | '.' | ':' | '-' | '~') {
+                c
+            } else {
+                '~'
+            }
+        })
         .collect();
     out.truncate(128);
     out
 }
 
 fn navigate(to: &str) -> Action {
-    Action { kind: ACT_NAVIGATE.into(), to: to.into(), ..Action::default() }
+    Action {
+        kind: ACT_NAVIGATE.into(),
+        to: to.into(),
+        ..Action::default()
+    }
 }
 
 /// An app command: `op` is one of [`ACTIONS`].
 fn command(op: &str, item: &str, params: Option<Props>) -> Action {
-    Action { kind: ACT_COMMAND.into(), op: op.into(), item: item.into(), params: params.unwrap_or_default(), ..Action::default() }
+    Action {
+        kind: ACT_COMMAND.into(),
+        op: op.into(),
+        item: item.into(),
+        params: params.unwrap_or_default(),
+        ..Action::default()
+    }
 }
 
 fn text(id: &str, s: &str, role: &str) -> Node {
-    node("Text", id, props(json!({ "text": s, "role": role })), vec![])
+    node(
+        "Text",
+        id,
+        props(json!({ "text": s, "role": role })),
+        vec![],
+    )
 }
 
 fn para(id: &str, s: &str) -> Node {
@@ -424,13 +478,23 @@ fn notice(id: &str, tone: &str, title: &str, body: &str) -> Node {
 }
 
 fn button(id: &str, label: &str, variant: &str, a: Option<Action>) -> Node {
-    let mut n = node("Button", id, props(json!({ "label": label, "variant": variant })), vec![]);
+    let mut n = node(
+        "Button",
+        id,
+        props(json!({ "label": label, "variant": variant })),
+        vec![],
+    );
     n.action = a;
     n
 }
 
 fn row(id: &str, kids: Vec<Node>) -> Node {
-    node("Stack", id, props(json!({ "direction": "row", "gap": "s", "wrap": true })), kids)
+    node(
+        "Stack",
+        id,
+        props(json!({ "direction": "row", "gap": "s", "wrap": true })),
+        kids,
+    )
 }
 
 fn list(id: &str, title: &str, kids: Vec<Node>) -> Node {
@@ -442,9 +506,20 @@ fn list(id: &str, title: &str, kids: Vec<Node>) -> Node {
 }
 
 /// A ListItem that does something when chosen. No action makes a plain row.
-fn item(id: &str, title: &str, subtitle: &str, trailing: &str, icon: &str, a: Option<Action>) -> Node {
+fn item(
+    id: &str,
+    title: &str,
+    subtitle: &str,
+    trailing: &str,
+    icon: &str,
+    a: Option<Action>,
+) -> Node {
     let mut p = props(json!({ "title": title }));
-    for (k, v) in [("subtitle", subtitle), ("trailing", trailing), ("icon", icon)] {
+    for (k, v) in [
+        ("subtitle", subtitle),
+        ("trailing", trailing),
+        ("icon", icon),
+    ] {
         if !v.is_empty() {
             p.insert(k.into(), json!(v));
         }
@@ -456,8 +531,18 @@ fn item(id: &str, title: &str, subtitle: &str, trailing: &str, icon: &str, a: Op
 
 /// The Dock every page ends with: its buttons and its key legend.
 fn dock(id: &str, actions: &[&str], mut buttons: Vec<Node>) -> Node {
-    buttons.push(node("KeyLegend", &format!("{id}-keys"), props(json!({ "actions": actions })), vec![]));
-    node("Dock", id, props(json!({ "title": "Options", "legend": true })), buttons)
+    buttons.push(node(
+        "KeyLegend",
+        &format!("{id}-keys"),
+        props(json!({ "actions": actions })),
+        vec![],
+    ));
+    node(
+        "Dock",
+        id,
+        props(json!({ "title": "Options", "legend": true })),
+        buttons,
+    )
 }
 
 fn set(n: &mut Node, key: &str, v: Value) {

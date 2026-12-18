@@ -15,8 +15,21 @@ pub const TOKENS_JSON: &str = include_str!("../themes/tokens.json");
 
 /// The fifteen built-in themes, in the order they are offered: the server's.
 pub const BUILTIN_IDS: [&str; 15] = [
-    "default", "midnight", "cinema", "evergreen", "oled", "light", "paper", "contrast", "aeroday", "aeroaurora", "aeromeadow",
-    "aerosunset", "cable", "satellite", "teletext",
+    "default",
+    "midnight",
+    "cinema",
+    "evergreen",
+    "oled",
+    "light",
+    "paper",
+    "contrast",
+    "aeroday",
+    "aeroaurora",
+    "aeromeadow",
+    "aerosunset",
+    "cable",
+    "satellite",
+    "teletext",
 ];
 
 /// The theme file of a built-in theme.
@@ -121,12 +134,21 @@ impl Finish {
             return None;
         }
         let g = &self.gloss_stops;
-        Some(GlossGradient { top: g[0], body: g[1], horizon: g[g.len().min(3) - 1], foot: g[g.len() - 1] })
+        Some(GlossGradient {
+            top: g[0],
+            body: g[1],
+            horizon: g[g.len().min(3) - 1],
+            foot: g[g.len() - 1],
+        })
     }
 
     /// What is drawn when the viewer asks for a flat look: nothing.
     pub fn when_flat(flat: bool, finish: &Finish) -> Finish {
-        if flat { Finish::default() } else { finish.clone() }
+        if flat {
+            Finish::default()
+        } else {
+            finish.clone()
+        }
     }
 }
 
@@ -134,11 +156,28 @@ impl Finish {
 #[derive(Clone, Debug, PartialEq)]
 pub enum SceneLayer {
     /// A linear gradient across the whole area; `angle` is CSS's (180 is top to bottom).
-    Gradient { angle: f64, stops: Vec<GradientStop> },
+    Gradient {
+        angle: f64,
+        stops: Vec<GradientStop>,
+    },
     /// A soft ellipse centred at `x`,`y` (percent of the area), `w` and `h` percent of its size.
-    Radial { x: f64, y: f64, w: f64, h: f64, color: Rgba, fade: f64 },
+    Radial {
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        color: Rgba,
+        fade: f64,
+    },
     /// A circle or a hill. `size` is a percent of the area's width.
-    Shape { kind: ShapeKind, x: f64, y: f64, size: Option<f64>, color: Rgba, stops: Vec<GradientStop> },
+    Shape {
+        kind: ShapeKind,
+        x: f64,
+        y: f64,
+        size: Option<f64>,
+        color: Rgba,
+        stops: Vec<GradientStop>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -193,7 +232,10 @@ pub fn gradient_line(angle_degrees: f64, r: Rect) -> ((f64, f64), (f64, f64)) {
 
 /// Where a scene circle goes: centre and radius.
 pub fn circle_geometry(r: Rect, x: f64, y: f64, size: f64) -> ((f64, f64), f64) {
-    ((r.x + r.w * x / 100.0, r.y + r.h * y / 100.0), r.w * size / 100.0 / 2.0)
+    (
+        (r.x + r.w * x / 100.0, r.y + r.h * y / 100.0),
+        r.w * size / 100.0 / 2.0,
+    )
 }
 
 /// A scene hill: a curve from `left` to `right` along the bottom edge, bulging up to `peak_y` (the
@@ -212,7 +254,14 @@ pub fn hill_geometry(r: Rect, x: f64, size: f64) -> HillGeometry {
     let cx = r.x + r.w * x / 100.0;
     let w = r.w * size / 100.0 * 1.6;
     let h = r.h * 0.22;
-    HillGeometry { left: cx - w / 2.0, right: cx + w / 2.0, base_y: r.bottom(), control_x: cx, control_y: r.bottom() - h * 2.0, gradient_top: r.bottom() - h }
+    HillGeometry {
+        left: cx - w / 2.0,
+        right: cx + w / 2.0,
+        base_y: r.bottom(),
+        control_x: cx,
+        control_y: r.bottom() - h * 2.0,
+        gradient_top: r.bottom() - h,
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -264,7 +313,11 @@ pub struct Theme {
 impl Theme {
     /// Windows draws the title bar from the colour scheme, so a dark theme asks for a dark one.
     pub fn color_scheme(&self) -> ColorScheme {
-        if self.bg.luminance() < 0.18 { ColorScheme::Dark } else { ColorScheme::Light }
+        if self.bg.luminance() < 0.18 {
+            ColorScheme::Dark
+        } else {
+            ColorScheme::Light
+        }
     }
 
     /// The finish to draw: none when the viewer chose a flat look.
@@ -330,7 +383,11 @@ fn to_hsv(c: Rgba) -> (i32, i32, i32) {
     if h < 0.0 {
         h += 360.0;
     }
-    (h.round() as i32 % 360, (s * 255.0).round() as i32, (v * 255.0).round() as i32)
+    (
+        h.round() as i32 % 360,
+        (s * 255.0).round() as i32,
+        (v * 255.0).round() as i32,
+    )
 }
 
 fn from_hsv(h: i32, s: i32, v: i32, a: u8) -> Rgba {
@@ -394,7 +451,9 @@ fn json_str<'a>(o: &'a Value, key: &str) -> Option<&'a str> {
 
 /// Theme files write translucent colours as #rrggbbaa; only the opaque part is used for the named ones.
 fn hex_color(colors: &Value, key: &str, fallback: Rgba) -> Rgba {
-    let Some(v) = json_str(colors, key) else { return fallback };
+    let Some(v) = json_str(colors, key) else {
+        return fallback;
+    };
     if v.len() != 7 && v.len() != 9 {
         return fallback;
     }
@@ -427,12 +486,19 @@ fn finish_of(id: &str, o: &Value) -> Finish {
             f.glass_edge = c;
         }
         if let Some(a) = fin.get("gloss").and_then(Value::as_array) {
-            f.gloss_stops = a.iter().filter_map(|v| v.as_str().and_then(css_color)).collect();
+            f.gloss_stops = a
+                .iter()
+                .filter_map(|v| v.as_str().and_then(css_color))
+                .collect();
         }
     }
     if fin.is_some_and(|m| m.as_object().is_some_and(|m| !m.is_empty())) {
         f.glass = Amount::Full;
-        f.gloss = if f.gloss_stops.len() >= 2 { Amount::Full } else { Amount::None };
+        f.gloss = if f.gloss_stops.len() >= 2 {
+            Amount::Full
+        } else {
+            Amount::None
+        };
         f.bevel = Amount::Subtle;
     }
     match id {
@@ -441,7 +507,11 @@ fn finish_of(id: &str, o: &Value) -> Finish {
         _ => {}
     }
     if let Some(look) = o.get("look") {
-        for (key, slot) in [("glass", &mut f.glass), ("gloss", &mut f.gloss), ("bevel", &mut f.bevel)] {
+        for (key, slot) in [
+            ("glass", &mut f.glass),
+            ("gloss", &mut f.gloss),
+            ("bevel", &mut f.bevel),
+        ] {
             if let Some(a) = json_str(look, key).and_then(Amount::parse) {
                 *slot = a;
             }
@@ -455,8 +525,11 @@ fn stops_of(v: Option<&Value>) -> Vec<GradientStop> {
         .map(|a| {
             a.iter()
                 .map(|s| GradientStop {
-                    at: (s.get("at").and_then(Value::as_f64).unwrap_or(0.0) / 100.0).clamp(0.0, 1.0),
-                    color: json_str(s, "color").and_then(css_color).unwrap_or(Rgba::TRANSPARENT),
+                    at: (s.get("at").and_then(Value::as_f64).unwrap_or(0.0) / 100.0)
+                        .clamp(0.0, 1.0),
+                    color: json_str(s, "color")
+                        .and_then(css_color)
+                        .unwrap_or(Rgba::TRANSPARENT),
                 })
                 .collect()
         })
@@ -464,35 +537,46 @@ fn stops_of(v: Option<&Value>) -> Vec<GradientStop> {
 }
 
 fn scene_of(o: &Value) -> Vec<SceneLayer> {
-    let Some(layers) = o.get("scene").and_then(|s| s.get("layers")).and_then(Value::as_array) else { return Vec::new() };
+    let Some(layers) = o
+        .get("scene")
+        .and_then(|s| s.get("layers"))
+        .and_then(Value::as_array)
+    else {
+        return Vec::new();
+    };
     let num = |l: &Value, k: &str, d: f64| l.get(k).and_then(Value::as_f64).unwrap_or(d);
     layers
         .iter()
-        .filter_map(|l| {
-            match json_str(l, "type").unwrap_or("") {
-                "gradient" => Some(SceneLayer::Gradient { angle: num(l, "angle", 180.0), stops: stops_of(l.get("stops")) }),
-                "radial" => Some(SceneLayer::Radial {
-                    x: num(l, "x", 0.0),
-                    y: num(l, "y", 0.0),
-                    w: num(l, "w", 50.0),
-                    h: num(l, "h", 50.0),
-                    color: json_str(l, "color").and_then(css_color).unwrap_or(Rgba::new(255, 255, 255, 80)),
-                    fade: num(l, "fade", 100.0),
-                }),
-                "shape" => Some(SceneLayer::Shape {
-                    kind: match json_str(l, "kind").unwrap_or("") {
-                        "circle" => ShapeKind::Circle,
-                        "hill" => ShapeKind::Hill,
-                        _ => ShapeKind::Other,
-                    },
-                    x: num(l, "x", 0.0),
-                    y: num(l, "y", 0.0),
-                    size: l.get("size").and_then(Value::as_f64),
-                    color: json_str(l, "color").and_then(css_color).unwrap_or(Rgba::new(255, 255, 255, 60)),
-                    stops: stops_of(l.get("stops")),
-                }),
-                _ => None,
-            }
+        .filter_map(|l| match json_str(l, "type").unwrap_or("") {
+            "gradient" => Some(SceneLayer::Gradient {
+                angle: num(l, "angle", 180.0),
+                stops: stops_of(l.get("stops")),
+            }),
+            "radial" => Some(SceneLayer::Radial {
+                x: num(l, "x", 0.0),
+                y: num(l, "y", 0.0),
+                w: num(l, "w", 50.0),
+                h: num(l, "h", 50.0),
+                color: json_str(l, "color")
+                    .and_then(css_color)
+                    .unwrap_or(Rgba::new(255, 255, 255, 80)),
+                fade: num(l, "fade", 100.0),
+            }),
+            "shape" => Some(SceneLayer::Shape {
+                kind: match json_str(l, "kind").unwrap_or("") {
+                    "circle" => ShapeKind::Circle,
+                    "hill" => ShapeKind::Hill,
+                    _ => ShapeKind::Other,
+                },
+                x: num(l, "x", 0.0),
+                y: num(l, "y", 0.0),
+                size: l.get("size").and_then(Value::as_f64),
+                color: json_str(l, "color")
+                    .and_then(css_color)
+                    .unwrap_or(Rgba::new(255, 255, 255, 60)),
+                stops: stops_of(l.get("stops")),
+            }),
+            _ => None,
         })
         .collect()
 }
@@ -579,7 +663,8 @@ pub fn settings_dir() -> PathBuf {
         .filter(|d| !d.is_empty())
         .map(PathBuf::from)
         .or_else(|| dirs::home_dir().map(|h| h.join(".config")));
-    base.unwrap_or_else(std::env::temp_dir).join("WittyMediaPlayer")
+    base.unwrap_or_else(std::env::temp_dir)
+        .join("WittyMediaPlayer")
 }
 
 /// The built-in themes and the ones the viewer imported, which live in a folder of their own, beside the
@@ -591,7 +676,9 @@ pub struct Themes {
 
 impl Themes {
     pub fn new(import_dir: impl Into<PathBuf>) -> Themes {
-        Themes { import_dir: import_dir.into() }
+        Themes {
+            import_dir: import_dir.into(),
+        }
     }
 
     /// Imported themes in `<settings folder>/themes`.
@@ -613,8 +700,11 @@ impl Themes {
         let mut out = Vec::new();
         if let Ok(rd) = std::fs::read_dir(&self.import_dir) {
             for e in rd.flatten() {
-                let Ok(name) = e.file_name().into_string() else { continue };
-                if e.path().is_dir() && e.path().join("theme.json").is_file() && !is_builtin(&name) {
+                let Ok(name) = e.file_name().into_string() else {
+                    continue;
+                };
+                if e.path().is_dir() && e.path().join("theme.json").is_file() && !is_builtin(&name)
+                {
                     out.push(name);
                 }
             }

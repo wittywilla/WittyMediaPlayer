@@ -30,10 +30,10 @@ pub mod spectrum;
 pub mod tap;
 pub mod visualizer;
 
-pub use analysis::{AudioFrame, Analyzer, FFT_SIZE};
+pub use analysis::{Analyzer, AudioFrame, FFT_SIZE};
 pub use controls::{ControlKey, Controls};
 pub use effects::{Budget, Cycle, EffectInfo, Palettes, Settings};
-pub use limiter::{FlashLimiter, GuardLimits, GUARD, GUARD_CALM};
+pub use limiter::{FlashLimiter, GUARD, GUARD_CALM, GuardLimits};
 pub use spectrum::spectrum_bands;
 pub use tap::{FnSource, SampleSource, SampleTap};
 pub use visualizer::{Frame, VisualError, Visualizer};

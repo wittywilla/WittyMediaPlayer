@@ -1,9 +1,9 @@
 //! Test media, made here with the FFmpeg library itself: a tone and colour bars. Never real media.
 #![allow(dead_code, unsafe_code)]
 
-use ffmpeg_next as ffm;
 use ffm::format::{self, Pixel, Sample, sample::Type as SampleType};
 use ffm::{ChannelLayout, Dictionary, Rational, codec, encoder, frame, media};
+use ffmpeg_next as ffm;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -43,9 +43,11 @@ pub fn cd_tone(sectors: usize) -> Vec<u8> {
 /// A 1x1 PNG, as a stand-in for cover art.
 pub fn small_png() -> Vec<u8> {
     vec![
-        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00,
-        0x00, 0x00, 0x1F, 0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D,
-        0xB4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x48, 0x44,
+        0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01, 0x08, 0x06, 0x00, 0x00, 0x00, 0x1F,
+        0x15, 0xC4, 0x89, 0x00, 0x00, 0x00, 0x0D, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9C, 0x63, 0x00,
+        0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x0D, 0x0A, 0x2D, 0xB4, 0x00, 0x00, 0x00, 0x00, 0x49,
+        0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
     ]
 }
 
@@ -100,7 +102,10 @@ pub fn make_clip(path: &Path, seconds: u32) {
 
     // video
     let vcodec = encoder::find(codec::Id::MPEG4).expect("mpeg4 encoder");
-    let mut venc = codec::context::Context::new_with_codec(vcodec).encoder().video().unwrap();
+    let mut venc = codec::context::Context::new_with_codec(vcodec)
+        .encoder()
+        .video()
+        .unwrap();
     venc.set_width(WIDTH);
     venc.set_height(HEIGHT);
     venc.set_format(Pixel::YUV420P);
@@ -123,7 +128,10 @@ pub fn make_clip(path: &Path, seconds: u32) {
     let mut aidx = Vec::new();
     let mut aencs = Vec::new();
     for lang in ["eng", "fra"] {
-        let mut e = codec::context::Context::new_with_codec(acodec).encoder().audio().unwrap();
+        let mut e = codec::context::Context::new_with_codec(acodec)
+            .encoder()
+            .audio()
+            .unwrap();
         e.set_rate(48000);
         e.set_format(Sample::I16(SampleType::Packed));
         e.set_channel_layout(ChannelLayout::STEREO);
@@ -146,7 +154,9 @@ pub fn make_clip(path: &Path, seconds: u32) {
         let mut params = codec::Parameters::new();
         params.set_medium(media::Type::Subtitle);
         params.set_id(codec::Id::SUBRIP);
-        let mut st = out.add_stream(encoder::find(codec::Id::SUBRIP).unwrap_or(vcodec)).unwrap();
+        let mut st = out
+            .add_stream(encoder::find(codec::Id::SUBRIP).unwrap_or(vcodec))
+            .unwrap();
         st.set_parameters(params);
         let mut md = Dictionary::new();
         md.set("language", "eng");
@@ -158,7 +168,9 @@ pub fn make_clip(path: &Path, seconds: u32) {
     md.set("title", "A Test Clip");
     out.set_metadata(md);
     out.write_header().expect("header");
-    let tbs: Vec<Rational> = (0..out.nb_streams() as usize).map(|i| out.stream(i).unwrap().time_base()).collect();
+    let tbs: Vec<Rational> = (0..out.nb_streams() as usize)
+        .map(|i| out.stream(i).unwrap().time_base())
+        .collect();
 
     // the subtitle: from 0.5 s for 4 s
     let mut pkt = codec::packet::Packet::copy(b"Hello from the file");
@@ -218,7 +230,10 @@ pub fn make_ts(path: &Path, seconds: u32) {
     let mut out = format::output_as(path, "mpegts").expect("output");
     let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
     let vcodec = encoder::find(codec::Id::MPEG2VIDEO).expect("mpeg2 encoder");
-    let mut venc = codec::context::Context::new_with_codec(vcodec).encoder().video().unwrap();
+    let mut venc = codec::context::Context::new_with_codec(vcodec)
+        .encoder()
+        .video()
+        .unwrap();
     venc.set_width(WIDTH);
     venc.set_height(HEIGHT);
     venc.set_format(Pixel::YUV420P);
@@ -262,12 +277,22 @@ pub fn make_ts(path: &Path, seconds: u32) {
 pub fn decode_pcm(path: &Path) -> Vec<u8> {
     init();
     let mut input = format::input(&path).expect("open");
-    let idx = input.streams().best(media::Type::Audio).expect("audio").index();
+    let idx = input
+        .streams()
+        .best(media::Type::Audio)
+        .expect("audio")
+        .index();
     let params = input.stream(idx).unwrap().parameters();
-    let mut dec = codec::context::Context::from_parameters(params).unwrap().decoder().audio().unwrap();
+    let mut dec = codec::context::Context::from_parameters(params)
+        .unwrap()
+        .decoder()
+        .audio()
+        .unwrap();
     let mut swr: Option<ffm::software::resampling::Context> = None;
     let mut out = Vec::new();
-    let take = |dec: &mut ffm::decoder::Audio, swr: &mut Option<ffm::software::resampling::Context>, out: &mut Vec<u8>| {
+    let take = |dec: &mut ffm::decoder::Audio,
+                swr: &mut Option<ffm::software::resampling::Context>,
+                out: &mut Vec<u8>| {
         let mut f = frame::Audio::empty();
         while dec.receive_frame(&mut f).is_ok() {
             if f.channel_layout().is_empty() {
@@ -275,7 +300,15 @@ pub fn decode_pcm(path: &Path) -> Vec<u8> {
             }
             if swr.is_none() {
                 let layout = f.channel_layout();
-                *swr = ffm::software::resampling::Context::get(f.format(), layout, f.rate(), Sample::I16(SampleType::Packed), ChannelLayout::STEREO, 44100).ok();
+                *swr = ffm::software::resampling::Context::get(
+                    f.format(),
+                    layout,
+                    f.rate(),
+                    Sample::I16(SampleType::Packed),
+                    ChannelLayout::STEREO,
+                    44100,
+                )
+                .ok();
             }
             let mut o = frame::Audio::empty();
             if swr.as_mut().unwrap().run(&f, &mut o).is_ok() {
@@ -315,14 +348,21 @@ pub fn describe(path: &Path) -> Described {
         for (k, v) in st.metadata().iter() {
             tags.push_str(&format!("{k}={v}\n"));
         }
-        if st.disposition().contains(format::stream::Disposition::ATTACHED_PIC) {
+        if st
+            .disposition()
+            .contains(format::stream::Disposition::ATTACHED_PIC)
+        {
             has_picture = true;
         }
     }
     let start = unsafe { (*input.as_ptr()).start_time };
     Described {
         duration: input.duration() as f64 / 1e6,
-        start: if start == ffm::ffi::AV_NOPTS_VALUE { 0.0 } else { start as f64 / 1e6 },
+        start: if start == ffm::ffi::AV_NOPTS_VALUE {
+            0.0
+        } else {
+            start as f64 / 1e6
+        },
         tags,
         has_picture,
     }
@@ -339,5 +379,9 @@ pub fn likeness(a: &[u8], b: &[u8]) -> f64 {
         aa += x * x;
         bb += y * y;
     }
-    if aa == 0.0 || bb == 0.0 { 0.0 } else { ab / (aa.sqrt() * bb.sqrt()) }
+    if aa == 0.0 || bb == 0.0 {
+        0.0
+    } else {
+        ab / (aa.sqrt() * bb.sqrt())
+    }
 }

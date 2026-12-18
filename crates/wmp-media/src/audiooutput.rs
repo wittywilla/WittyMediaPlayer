@@ -38,7 +38,14 @@ struct TapRing {
 
 impl SampleTap {
     fn new() -> SampleTap {
-        SampleTap { enabled: AtomicBool::new(false), inner: Mutex::new(TapRing { buf: vec![0; TAP_FRAMES * 2], total: 0, last_push: None }) }
+        SampleTap {
+            enabled: AtomicBool::new(false),
+            inner: Mutex::new(TapRing {
+                buf: vec![0; TAP_FRAMES * 2],
+                total: 0,
+                last_push: None,
+            }),
+        }
     }
 
     pub fn set_enabled(&self, on: bool) {
@@ -54,7 +61,9 @@ impl SampleTap {
             return;
         }
         // A device callback never waits for a reader.
-        let Ok(mut r) = self.inner.try_lock() else { return };
+        let Ok(mut r) = self.inner.try_lock() else {
+            return;
+        };
         for f in stereo.chunks_exact(2) {
             let at = (r.total % TAP_FRAMES as u64) as usize * 2;
             r.buf[at] = f[0];
@@ -70,7 +79,9 @@ impl SampleTap {
         let frames = frames.min(TAP_FRAMES).min(out.len() / 2);
         let out = &mut out[..frames * 2];
         let r = lock(&self.inner);
-        let live = r.last_push.is_some_and(|t| t.elapsed() < Duration::from_millis(150));
+        let live = r
+            .last_push
+            .is_some_and(|t| t.elapsed() < Duration::from_millis(150));
         if !live {
             out.fill(0);
             return;
@@ -142,7 +153,8 @@ impl Shared {
     fn mix_music(r: &mut Ring, out: &mut [i16], vol: f32) {
         let n = out.len().min(r.music.len()) & !1;
         for (o, m) in out[..n].iter_mut().zip(r.music.drain(..n)) {
-            *o = (i32::from(*o) + (f32::from(m) * vol) as i32).clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+            *o = (i32::from(*o) + (f32::from(m) * vol) as i32)
+                .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
         }
     }
 
@@ -258,7 +270,11 @@ impl AudioOutput {
             device: AtomicBool::new(device),
             tap: SampleTap::new(),
         });
-        Arc::new(AudioOutput { shared, stop_thread: Mutex::new(None), thread: Mutex::new(None) })
+        Arc::new(AudioOutput {
+            shared,
+            stop_thread: Mutex::new(None),
+            thread: Mutex::new(None),
+        })
     }
 
     /// Output through the system's default audio device. Says why not when there is none.
@@ -273,7 +289,11 @@ impl AudioOutput {
     }
 
     #[cfg(feature = "device")]
-    pub(crate) fn attach(&self, stop: std::sync::mpsc::Sender<()>, thread: std::thread::JoinHandle<()>) {
+    pub(crate) fn attach(
+        &self,
+        stop: std::sync::mpsc::Sender<()>,
+        thread: std::thread::JoinHandle<()>,
+    ) {
         *lock(&self.stop_thread) = Some(stop);
         *lock(&self.thread) = Some(thread);
     }
@@ -296,30 +316,34 @@ impl AudioOutput {
         let shared = self.shared.clone();
         let (tx, rx) = std::sync::mpsc::channel::<()>();
         *lock(&self.stop_thread) = Some(tx);
-        let h = std::thread::Builder::new().name("wmp-null-sink".into()).spawn(move || {
-            let step = (shared.rate as usize / 100) * CHANNELS;
-            let mut buf = vec![0i16; step];
-            loop {
-                {
-                    // Idle costs nothing: wait until there is something to play.
-                    let mut r = lock(&shared.ring);
-                    while (r.paused || (r.samples.is_empty() && r.music.is_empty())) && !shared.stopped.load(Ordering::Acquire) {
-                        if r.moving {
-                            r.moving = false;
+        let h = std::thread::Builder::new()
+            .name("wmp-null-sink".into())
+            .spawn(move || {
+                let step = (shared.rate as usize / 100) * CHANNELS;
+                let mut buf = vec![0i16; step];
+                loop {
+                    {
+                        // Idle costs nothing: wait until there is something to play.
+                        let mut r = lock(&shared.ring);
+                        while (r.paused || (r.samples.is_empty() && r.music.is_empty()))
+                            && !shared.stopped.load(Ordering::Acquire)
+                        {
+                            if r.moving {
+                                r.moving = false;
+                            }
+                            r = shared.data.wait(r).unwrap_or_else(|e| e.into_inner());
                         }
-                        r = shared.data.wait(r).unwrap_or_else(|e| e.into_inner());
                     }
+                    if shared.stopped.load(Ordering::Acquire) {
+                        return;
+                    }
+                    match rx.recv_timeout(NULL_TICK) {
+                        Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
+                        _ => return,
+                    }
+                    shared.pull(&mut buf);
                 }
-                if shared.stopped.load(Ordering::Acquire) {
-                    return;
-                }
-                match rx.recv_timeout(NULL_TICK) {
-                    Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
-                    _ => return,
-                }
-                shared.pull(&mut buf);
-            }
-        });
+            });
         *lock(&self.thread) = h.ok();
     }
 
@@ -335,21 +359,34 @@ impl AudioOutput {
         let mut r = lock(&self.shared.ring);
         let mut at = 0;
         while at < stereo.len() {
-            if self.shared.stopped.load(Ordering::Acquire) || abort.load(Ordering::Acquire) || r.generation != generation {
+            if self.shared.stopped.load(Ordering::Acquire)
+                || abort.load(Ordering::Acquire)
+                || r.generation != generation
+            {
                 return false;
             }
             let room = cap.saturating_sub(r.samples.len()) & !1;
             if room == 0 {
-                r = self.shared.room.wait_timeout(r, Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner()).0;
+                r = self
+                    .shared
+                    .room
+                    .wait_timeout(r, Duration::from_millis(50))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
                 continue;
             }
             let n = room.min(stereo.len() - at);
             let frame_at = r.written;
-            r.marks.push_back(Mark { at: frame_at, pts: pts + (at / CHANNELS) as f64 / self.shared.rate as f64 });
+            r.marks.push_back(Mark {
+                at: frame_at,
+                pts: pts + (at / CHANNELS) as f64 / self.shared.rate as f64,
+            });
             r.samples.extend(&stereo[at..at + n]);
             r.written += (n / CHANNELS) as u64;
             at += n;
-            self.shared.frames_written.fetch_add((n / CHANNELS) as i64, Ordering::Relaxed);
+            self.shared
+                .frames_written
+                .fetch_add((n / CHANNELS) as i64, Ordering::Relaxed);
             self.shared.data.notify_all();
         }
         true
@@ -362,12 +399,20 @@ impl AudioOutput {
         let mut r = lock(&self.shared.ring);
         let mut at = 0;
         while at < stereo.len() {
-            if self.shared.stopped.load(Ordering::Acquire) || abort.load(Ordering::Acquire) || r.music_generation != generation {
+            if self.shared.stopped.load(Ordering::Acquire)
+                || abort.load(Ordering::Acquire)
+                || r.music_generation != generation
+            {
                 return false;
             }
             let room = cap.saturating_sub(r.music.len()) & !1;
             if room == 0 {
-                r = self.shared.room.wait_timeout(r, Duration::from_millis(50)).unwrap_or_else(|e| e.into_inner()).0;
+                r = self
+                    .shared
+                    .room
+                    .wait_timeout(r, Duration::from_millis(50))
+                    .unwrap_or_else(|e| e.into_inner())
+                    .0;
                 continue;
             }
             let n = room.min(stereo.len() - at);
@@ -426,7 +471,9 @@ impl AudioOutput {
 
     /// 0.0 to 1.0 (more is allowed, and clips).
     pub fn set_volume(&self, v: f64) {
-        self.shared.volume.store((v.max(0.0) as f32).to_bits(), Ordering::Relaxed);
+        self.shared
+            .volume
+            .store((v.max(0.0) as f32).to_bits(), Ordering::Relaxed);
     }
 
     /// Ends the output; every waiting write returns false.
@@ -466,10 +513,18 @@ impl AudioOutput {
     pub fn wait_drained(&self, generation: u64, abort: &AtomicBool) {
         let mut r = lock(&self.shared.ring);
         while !r.samples.is_empty() {
-            if self.shared.stopped.load(Ordering::Acquire) || abort.load(Ordering::Acquire) || r.generation != generation {
+            if self.shared.stopped.load(Ordering::Acquire)
+                || abort.load(Ordering::Acquire)
+                || r.generation != generation
+            {
                 return;
             }
-            r = self.shared.room.wait_timeout(r, Duration::from_millis(100)).unwrap_or_else(|e| e.into_inner()).0;
+            r = self
+                .shared
+                .room
+                .wait_timeout(r, Duration::from_millis(100))
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
     }
 
@@ -517,7 +572,10 @@ pub struct PullHandle(Arc<Shared>);
 impl PullHandle {
     /// Fills `out` with interleaved stereo; `latency` is how far ahead of the speaker this buffer is.
     pub fn pull(&self, out: &mut [i16], latency: Duration) {
-        self.0.latency_us.store(latency.as_micros().min(u32::MAX as u128) as u32, Ordering::Relaxed);
+        self.0.latency_us.store(
+            latency.as_micros().min(u32::MAX as u128) as u32,
+            Ordering::Relaxed,
+        );
         self.0.pull(out);
     }
 }

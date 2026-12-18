@@ -31,11 +31,34 @@ fn themes_are_readable() {
         assert!(contrast_ratio(t.control_line, t.bg2) >= 3.0, "{id}");
         assert!(contrast_ratio(t.focus, t.bg2) >= 3.0, "{id}");
         assert!(t.id == *id && !t.imported);
-        for c in [t.bg, t.bg2, t.bg3, t.bg4, t.fg, t.fg2, t.fg3, t.accent, t.accent_hover, t.accent_fg, t.accent_text, t.danger, t.ok, t.warn, t.control_line, t.focus] {
+        for c in [
+            t.bg,
+            t.bg2,
+            t.bg3,
+            t.bg4,
+            t.fg,
+            t.fg2,
+            t.fg3,
+            t.accent,
+            t.accent_hover,
+            t.accent_fg,
+            t.accent_text,
+            t.danger,
+            t.ok,
+            t.warn,
+            t.control_line,
+            t.focus,
+        ] {
             assert!(c.is_opaque(), "{id}");
         }
-        assert!(t.palette.contains_key("border") && t.palette.contains_key("scrim"), "{id}");
-        assert!(t.radius_button > 0 && t.radius_dialog > 0 && t.shape.contains_key("dialog"), "{id}");
+        assert!(
+            t.palette.contains_key("border") && t.palette.contains_key("scrim"),
+            "{id}"
+        );
+        assert!(
+            t.radius_button > 0 && t.radius_dialog > 0 && t.shape.contains_key("dialog"),
+            "{id}"
+        );
     }
 }
 
@@ -44,10 +67,16 @@ fn themes_are_readable() {
 // WittyMediaServer, named by WMP_TEST_REPO.
 #[test]
 fn themes_match_the_project() {
-    let Some(repo) = std::env::var_os("WMP_TEST_REPO") else { return };
+    let Some(repo) = std::env::var_os("WMP_TEST_REPO") else {
+        return;
+    };
     for id in Themes::ids() {
-        let theirs = std::path::Path::new(&repo).join("themes").join(id).join("theme.json");
-        let theirs: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(&theirs).unwrap()).unwrap();
+        let theirs = std::path::Path::new(&repo)
+            .join("themes")
+            .join(id)
+            .join("theme.json");
+        let theirs: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&theirs).unwrap()).unwrap();
         let mine: serde_json::Value = serde_json::from_str(builtin_json(id).unwrap()).unwrap();
         assert_eq!(mine["colors"], theirs["colors"], "{id}");
     }
@@ -79,7 +108,13 @@ fn themes_carry_their_finish() {
     assert!(b.light.luminance() > b.dark.luminance());
     // The scene's layers read: gradient, radial, circles and a hill.
     assert!(matches!(aero.scene[0], SceneLayer::Gradient { angle, .. } if angle == 180.0));
-    assert!(aero.scene.iter().any(|l| matches!(l, SceneLayer::Shape { kind: ShapeKind::Hill, .. })));
+    assert!(aero.scene.iter().any(|l| matches!(
+        l,
+        SceneLayer::Shape {
+            kind: ShapeKind::Hill,
+            ..
+        }
+    )));
     assert_eq!(BUILTIN_IDS.len(), 15);
     let tokens: serde_json::Value = serde_json::from_str(TOKENS_JSON).unwrap();
     assert!(tokens.get("shape").is_some());
@@ -92,16 +127,29 @@ fn themes_carry_their_finish() {
 #[test]
 fn qt_lighter_and_darker() {
     // Qt: QColor(0x40,0x40,0x40).lighter(150) is 0x60; darker(200) halves the value.
-    assert_eq!(lighter(Rgba::rgb(0x40, 0x40, 0x40), 150), Rgba::rgb(0x60, 0x60, 0x60));
-    assert_eq!(darker(Rgba::rgb(0x80, 0x80, 0x80), 200), Rgba::rgb(0x40, 0x40, 0x40));
+    assert_eq!(
+        lighter(Rgba::rgb(0x40, 0x40, 0x40), 150),
+        Rgba::rgb(0x60, 0x60, 0x60)
+    );
+    assert_eq!(
+        darker(Rgba::rgb(0x80, 0x80, 0x80), 200),
+        Rgba::rgb(0x40, 0x40, 0x40)
+    );
     // Past white it spills into saturation.
-    assert_eq!(lighter(Rgba::rgb(255, 255, 255), 150), Rgba::rgb(255, 255, 255));
+    assert_eq!(
+        lighter(Rgba::rgb(255, 255, 255), 150),
+        Rgba::rgb(255, 255, 255)
+    );
 }
 
 fn make_zip(path: &std::path::Path, files: &[(&str, &[u8])]) {
     let mut z = zip::ZipWriter::new(std::fs::File::create(path).unwrap());
     for (name, data) in files {
-        z.start_file(*name, SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+        z.start_file(
+            *name,
+            SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated),
+        )
+        .unwrap();
         z.write_all(data).unwrap();
     }
     z.finish().unwrap();
@@ -122,7 +170,10 @@ fn theme_import_follows_the_servers_rules() {
     };
     let with = |extra: &str| format!("{css}{extra}");
 
-    let ok = themes.import_zip(&zip("plum.zip", &[("theme.json", json), ("theme.css", css.as_bytes())]));
+    let ok = themes.import_zip(&zip(
+        "plum.zip",
+        &[("theme.json", json), ("theme.css", css.as_bytes())],
+    ));
     assert!(ok.ok, "{}", ok.error);
     assert_eq!(ok.id, "plum");
     assert_eq!(ok.name, "Plum");
@@ -134,23 +185,98 @@ fn theme_import_follows_the_servers_rules() {
     assert_eq!(themes.all_ids()[0], "plum"); // imported themes are offered first
 
     // Anything but variables and fonts is refused, naming the rule.
-    let bad = themes.import_zip(&zip("rules.zip", &[("theme.json", json), ("theme.css", with(".sidebar { display: none; }").as_bytes())]));
+    let bad = themes.import_zip(&zip(
+        "rules.zip",
+        &[
+            ("theme.json", json),
+            ("theme.css", with(".sidebar { display: none; }").as_bytes()),
+        ],
+    ));
     assert!(!bad.ok);
     assert!(bad.error.contains(".sidebar"), "{}", bad.error);
-    let bad = themes.import_zip(&zip("media.zip", &[("theme.json", json), ("theme.css", with("@media (min-width: 1px) { :root { --x: 1 } }").as_bytes())]));
+    let bad = themes.import_zip(&zip(
+        "media.zip",
+        &[
+            ("theme.json", json),
+            (
+                "theme.css",
+                with("@media (min-width: 1px) { :root { --x: 1 } }").as_bytes(),
+            ),
+        ],
+    ));
     assert!(!bad.ok);
     // A font may only be a file in the ZIP.
-    let bad = themes.import_zip(&zip("font.zip", &[("theme.json", json), ("theme.css", with("@font-face { font-family: X; src: url(https://example.org/x.woff2); }").as_bytes())]));
+    let bad = themes.import_zip(&zip(
+        "font.zip",
+        &[
+            ("theme.json", json),
+            (
+                "theme.css",
+                with("@font-face { font-family: X; src: url(https://example.org/x.woff2); }")
+                    .as_bytes(),
+            ),
+        ],
+    ));
     assert!(!bad.ok);
-    let bad = themes.import_zip(&zip("climb.zip", &[("theme.json", json), ("theme.css", with("@font-face { font-family: X; src: url(../x.woff2); }").as_bytes())]));
+    let bad = themes.import_zip(&zip(
+        "climb.zip",
+        &[
+            ("theme.json", json),
+            (
+                "theme.css",
+                with("@font-face { font-family: X; src: url(../x.woff2); }").as_bytes(),
+            ),
+        ],
+    ));
     assert!(!bad.ok);
     // The reserved word, the built-in ids, unreadable text, a folder inside the ZIP and a missing file.
-    assert!(!themes.import_zip(&zip("b.zip", &[("theme.json", br#"{"id":"plum","builtin":true}"#), ("theme.css", css.as_bytes())])).ok);
-    assert!(!themes.import_zip(&zip("id.zip", &[("theme.json", br#"{"id":"default"}"#), ("theme.css", css.as_bytes())])).ok);
+    assert!(
+        !themes
+            .import_zip(&zip(
+                "b.zip",
+                &[
+                    ("theme.json", br#"{"id":"plum","builtin":true}"#),
+                    ("theme.css", css.as_bytes())
+                ]
+            ))
+            .ok
+    );
+    assert!(
+        !themes
+            .import_zip(&zip(
+                "id.zip",
+                &[
+                    ("theme.json", br#"{"id":"default"}"#),
+                    ("theme.css", css.as_bytes())
+                ]
+            ))
+            .ok
+    );
     let faint = css.replace("--fg: #f4e9f7", "--fg: #2a1a30");
-    assert!(!themes.import_zip(&zip("faint.zip", &[("theme.json", json), ("theme.css", faint.as_bytes())])).ok);
-    assert!(!themes.import_zip(&zip("deep.zip", &[("folder/theme.json", json), ("folder/theme.css", css.as_bytes())])).ok);
-    assert!(!themes.import_zip(&zip("one.zip", &[("theme.json", json)])).ok);
+    assert!(
+        !themes
+            .import_zip(&zip(
+                "faint.zip",
+                &[("theme.json", json), ("theme.css", faint.as_bytes())]
+            ))
+            .ok
+    );
+    assert!(
+        !themes
+            .import_zip(&zip(
+                "deep.zip",
+                &[
+                    ("folder/theme.json", json),
+                    ("folder/theme.css", css.as_bytes())
+                ]
+            ))
+            .ok
+    );
+    assert!(
+        !themes
+            .import_zip(&zip("one.zip", &[("theme.json", json)]))
+            .ok
+    );
     assert!(!themes.import_zip(&d.path().join("nothing.zip")).ok);
     // A refused import leaves the earlier one alone.
     assert!(themes.imported_ids().contains(&"plum".to_string()));
@@ -168,7 +294,14 @@ fn theme_import_edges() {
         @font-face { font-family: Fancy; src: url('fonts/fancy.woff2'); }\n/* a comment */";
     // No id in theme.json: the file's name, lower-cased, is the id.
     let p = d.path().join("My-Theme.zip");
-    make_zip(&p, &[("theme.json", br#"{"name":"Mine","scheme":"dark"}"#), ("theme.css", css.as_bytes()), ("fonts/fancy.woff2", b"wOF2")]);
+    make_zip(
+        &p,
+        &[
+            ("theme.json", br#"{"name":"Mine","scheme":"dark"}"#),
+            ("theme.css", css.as_bytes()),
+            ("fonts/fancy.woff2", b"wOF2"),
+        ],
+    );
     let r = themes.import_zip(&p);
     assert!(r.ok, "{}", r.error);
     assert_eq!(r.id, "my-theme");
@@ -181,12 +314,27 @@ fn theme_import_edges() {
     assert_eq!(t.focus, t.accent_text);
     // A font the ZIP doesn't hold is noted, and the colours still apply.
     let p2 = d.path().join("nofont.zip");
-    make_zip(&p2, &[("theme.json", br#"{"name":"N"}"#), ("theme.css", css.as_bytes())]);
+    make_zip(
+        &p2,
+        &[
+            ("theme.json", br#"{"name":"N"}"#),
+            ("theme.css", css.as_bytes()),
+        ],
+    );
     let r2 = themes.import_zip(&p2);
-    assert!(r2.ok && r2.notes.len() == 1 && r2.fonts.is_empty(), "{r2:?}");
+    assert!(
+        r2.ok && r2.notes.len() == 1 && r2.fonts.is_empty(),
+        "{r2:?}"
+    );
     // A name with a space is no id.
     let p3 = d.path().join("My Theme.zip");
-    make_zip(&p3, &[("theme.json", br#"{"name":"N"}"#), ("theme.css", css.as_bytes())]);
+    make_zip(
+        &p3,
+        &[
+            ("theme.json", br#"{"name":"N"}"#),
+            ("theme.css", css.as_bytes()),
+        ],
+    );
     assert!(!themes.import_zip(&p3).ok);
     // A file that is no ZIP.
     let junk = d.path().join("junk.zip");
@@ -200,7 +348,17 @@ fn theme_import_edges() {
 // The player's ten earlier themes became the server's fifteen: nobody is left without one.
 #[test]
 fn old_themes_move_to_the_closest() {
-    for old in ["dark", "dark-blue", "dark-teal", "dark-green", "dark-gold", "dark-orange", "dark-red", "dark-pink", "dark-purple"] {
+    for old in [
+        "dark",
+        "dark-blue",
+        "dark-teal",
+        "dark-green",
+        "dark-gold",
+        "dark-orange",
+        "dark-red",
+        "dark-pink",
+        "dark-purple",
+    ] {
         assert!(Themes::ids().contains(&migrate(old).as_str()), "{old}");
     }
     assert_eq!(migrate("oled"), "oled");
@@ -227,7 +385,10 @@ fn icons_show_when_disabled() {
         assert!(icons::disabled_differs(&t), "{id}");
         assert_ne!(t.icon_color(true), t.icon_color(false));
         // Fainter against the background than the enabled colour.
-        assert!(contrast_ratio(t.icon_color(false), t.bg) < contrast_ratio(t.icon_color(true), t.bg), "{id}");
+        assert!(
+            contrast_ratio(t.icon_color(false), t.bg) < contrast_ratio(t.icon_color(true), t.bg),
+            "{id}"
+        );
     }
 }
 
@@ -238,7 +399,11 @@ fn frame_follows_the_theme() {
     let (_d, themes) = store();
     for id in Themes::ids() {
         let t = themes.load(id);
-        let want = if t.scheme == "light" { ColorScheme::Light } else { ColorScheme::Dark };
+        let want = if t.scheme == "light" {
+            ColorScheme::Light
+        } else {
+            ColorScheme::Dark
+        };
         assert_eq!(t.color_scheme(), want, "{id}");
     }
 }

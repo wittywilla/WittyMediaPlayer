@@ -39,11 +39,24 @@ pub fn run(args: &[String]) -> Option<i32> {
                 1
             }
         },
-        ("--image", 3) => imaging::run_image_with(&args[1], &args[2], &stop_on_ctrl_c(), &Engines::builtin(), &mut out),
+        ("--image", 3) => imaging::run_image_with(
+            &args[1],
+            &args[2],
+            &stop_on_ctrl_c(),
+            &Engines::builtin(),
+            &mut out,
+        ),
         ("--cd-image", 3..=5) => {
             let secure = args.get(3).is_none_or(|m| m != "burst");
             let offset = args.get(4).and_then(|o| o.parse().ok()).unwrap_or(0);
-            cd::run_cd_image_with(&args[1], &args[2], secure, offset, &stop_on_ctrl_c(), &mut out)
+            cd::run_cd_image_with(
+                &args[1],
+                &args[2],
+                secure,
+                offset,
+                &stop_on_ctrl_c(),
+                &mut out,
+            )
         }
         ("--cd-rip", 2..) => cd::run_cd_rip_with(&args[1..], &stop_on_ctrl_c(), &mut out),
         ("--cd-stream", 2) => cd::run_cd_stream(&args[1], &mut io::stdin().lock(), &mut out),
@@ -86,8 +99,16 @@ mod tests {
         assert_eq!(run(&args(&[])), None, "no arguments opens the window");
         assert_eq!(run(&args(&["film.mkv"])), None, "a path opens the window");
         assert_eq!(run(&args(&["--version"])), Some(0));
-        assert_eq!(run(&args(&["--image", "only-one"])), Some(2), "--image takes two paths");
-        assert_eq!(run(&args(&["--helper"])), Some(2), "there is no helper any more");
+        assert_eq!(
+            run(&args(&["--image", "only-one"])),
+            Some(2),
+            "--image takes two paths"
+        );
+        assert_eq!(
+            run(&args(&["--helper"])),
+            Some(2),
+            "there is no helper any more"
+        );
         assert_eq!(run(&args(&["--watch-stdin", "--image", "a", "b"])), Some(2));
     }
 
@@ -95,7 +116,11 @@ mod tests {
     fn an_image_of_something_missing_says_so() {
         let dir = tempfile::tempdir().unwrap();
         let out = dir.path().join("copy.iso");
-        let code = run(&args(&["--image", dir.path().join("nothing").to_str().unwrap(), out.to_str().unwrap()]));
+        let code = run(&args(&[
+            "--image",
+            dir.path().join("nothing").to_str().unwrap(),
+            out.to_str().unwrap(),
+        ]));
         assert_eq!(code, Some(1));
         assert!(!out.exists(), "nothing is left behind");
     }

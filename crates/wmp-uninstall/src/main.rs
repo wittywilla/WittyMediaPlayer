@@ -22,8 +22,8 @@ use std::process::exit;
 
 use wmp_uninstall::dialog::{attach_console, confirm, show};
 use wmp_uninstall::{
-    Args, Group, USAGE, current_user_sid, dry_run, execute, here, make_plan, parse_args, remove_self_later, report_path,
-    shorten, size, start_worker, wait_for_process, write_report,
+    Args, Group, USAGE, current_user_sid, dry_run, execute, here, make_plan, parse_args,
+    remove_self_later, report_path, shorten, size, start_worker, wait_for_process, write_report,
 };
 
 const TITLE: &str = "Uninstall WittyMediaPlayer";
@@ -36,7 +36,12 @@ fn main() {
         Err(err) => {
             eprintln!("{err}");
             // The arguments weren't read, so ask nothing and show the problem unless /S was given.
-            if !argv.iter().any(|v| matches!(v.trim_start_matches(['-', '/']).to_lowercase().as_str(), "s" | "yes")) {
+            if !argv.iter().any(|v| {
+                matches!(
+                    v.trim_start_matches(['-', '/']).to_lowercase().as_str(),
+                    "s" | "yes"
+                )
+            }) {
                 show(TITLE, &format!("{err}\n\n{USAGE}"));
             }
             exit(2);
@@ -79,7 +84,10 @@ fn ask(e: &wmp_uninstall::Env, mut a: Args) -> i32 {
     let pl = make_plan(e);
     if pl.items.is_empty() {
         if !a.yes {
-            show(TITLE, "Nothing of WittyMediaPlayer was found on this computer.");
+            show(
+                TITLE,
+                "Nothing of WittyMediaPlayer was found on this computer.",
+            );
         }
         return 0;
     }
@@ -118,7 +126,10 @@ fn ask(e: &wmp_uninstall::Env, mut a: Args) -> i32 {
     if let Err(err) = start_worker(&a.flags(), elevate) {
         if !a.yes {
             if elevate {
-                show(TITLE, "WittyMediaPlayer wasn't removed. It needs an administrator's permission, and that wasn't given.");
+                show(
+                    TITLE,
+                    "WittyMediaPlayer wasn't removed. It needs an administrator's permission, and that wasn't given.",
+                );
             } else {
                 show(TITLE, &format!("WittyMediaPlayer wasn't removed.\n\n{err}"));
             }

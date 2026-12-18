@@ -25,7 +25,10 @@ pub enum Done {
     /// The updater's answer to a cover.
     Cover(u64, Result<Vec<u8>, String>),
     /// The updater's answer to a look for a newer player. `asked`: the viewer pressed the button.
-    Update { asked: bool, answer: Result<Value, String> },
+    Update {
+        asked: bool,
+        answer: Result<Value, String>,
+    },
     /// One line of the disc image dialog's copy.
     Image(Value),
 }
@@ -39,7 +42,10 @@ pub struct Work {
 
 impl Work {
     pub fn new(waker: Waker) -> Work {
-        Work { inbox: Arc::default(), waker }
+        Work {
+            inbox: Arc::default(),
+            waker,
+        }
     }
 
     /// Leaves something for the window.
@@ -52,19 +58,32 @@ impl Work {
 
     /// Everything left since last time.
     pub fn take(&self) -> Vec<Done> {
-        self.inbox.lock().map(|mut inbox| std::mem::take(&mut *inbox)).unwrap_or_default()
+        self.inbox
+            .lock()
+            .map(|mut inbox| std::mem::take(&mut *inbox))
+            .unwrap_or_default()
     }
 }
 
 /// The updater's file name.
-pub const UPDATER: &str = if cfg!(windows) { "wittymediaplayer-updater.exe" } else { "wittymediaplayer-updater" };
+pub const UPDATER: &str = if cfg!(windows) {
+    "wittymediaplayer-updater.exe"
+} else {
+    "wittymediaplayer-updater"
+};
 
 /// Where the updater is: in a `bin` folder beside the program (Windows, and Linux's `usr/bin/bin`), in the app's
 /// `Helpers` folder (macOS), or beside the program itself (a build). `None` when it isn't anywhere.
 pub fn find_updater() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let dir = exe.parent()?;
-    [dir.join("bin").join(UPDATER), dir.join("../Helpers").join(UPDATER), dir.join(UPDATER)].into_iter().find(|p| p.is_file())
+    [
+        dir.join("bin").join(UPDATER),
+        dir.join("../Helpers").join(UPDATER),
+        dir.join(UPDATER),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
 }
 
 /// Runs the updater (or whatever stands in for it) with these arguments and reads the one line of JSON it answers
@@ -78,7 +97,10 @@ pub fn run_updater(path: &Path, args: &[String], limit: Duration) -> Result<Valu
         .stderr(Stdio::null())
         .spawn()
         .map_err(|e| format!("The updater program wouldn't start: {e}."))?;
-    let mut out = child.stdout.take().ok_or("The updater program has no answer to give.")?;
+    let mut out = child
+        .stdout
+        .take()
+        .ok_or("The updater program has no answer to give.")?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = out.by_ref().take(8 << 20).read_to_end(&mut bytes);
@@ -99,8 +121,13 @@ pub fn run_updater(path: &Path, args: &[String], limit: Duration) -> Result<Valu
     }
     let bytes = reader.join().unwrap_or_default();
     let text = String::from_utf8_lossy(&bytes);
-    let line = text.lines().rev().find(|l| !l.trim().is_empty()).ok_or("The updater program said nothing.")?;
-    let value: Value = serde_json::from_str(line).map_err(|_| "The updater program's answer couldn't be read.".to_string())?;
+    let line = text
+        .lines()
+        .rev()
+        .find(|l| !l.trim().is_empty())
+        .ok_or("The updater program said nothing.")?;
+    let value: Value = serde_json::from_str(line)
+        .map_err(|_| "The updater program's answer couldn't be read.".to_string())?;
     match value.get("error").and_then(Value::as_str) {
         Some(why) => Err(why.to_string()),
         None => Ok(value),
@@ -116,7 +143,10 @@ pub struct Lines<F: FnMut(Value)> {
 
 impl<F: FnMut(Value)> Lines<F> {
     pub fn new(each: F) -> Lines<F> {
-        Lines { pending: Vec::new(), each }
+        Lines {
+            pending: Vec::new(),
+            each,
+        }
     }
 }
 
@@ -147,7 +177,8 @@ mod tests {
         {
             let mut w = Lines::new(|v| got.push(v));
             w.write_all(b"{\"event\":\"prog").unwrap();
-            w.write_all(b"ress\"}\n{\"event\":\"done\"}\nnot json\n").unwrap();
+            w.write_all(b"ress\"}\n{\"event\":\"done\"}\nnot json\n")
+                .unwrap();
         }
         assert_eq!(got.len(), 2);
         assert_eq!(got[1]["event"], "done");
@@ -167,13 +198,31 @@ mod tests {
     fn the_updaters_answer_is_read_and_its_troubles_are_words() {
         let dir = tempfile::tempdir().unwrap();
         let ok = script(dir.path(), "echo '{\"latest\":\"1.2.3\",\"newer\":true}'");
-        assert_eq!(run_updater(&ok, &[], Duration::from_secs(5)).unwrap()["latest"], "1.2.3");
+        assert_eq!(
+            run_updater(&ok, &[], Duration::from_secs(5)).unwrap()["latest"],
+            "1.2.3"
+        );
         let bad = script(dir.path(), "echo '{\"error\":\"no network\"}'");
-        assert_eq!(run_updater(&bad, &[], Duration::from_secs(5)).unwrap_err(), "no network");
+        assert_eq!(
+            run_updater(&bad, &[], Duration::from_secs(5)).unwrap_err(),
+            "no network"
+        );
         let silent = script(dir.path(), "exit 0");
-        assert!(run_updater(&silent, &[], Duration::from_secs(5)).unwrap_err().contains("said nothing"));
+        assert!(
+            run_updater(&silent, &[], Duration::from_secs(5))
+                .unwrap_err()
+                .contains("said nothing")
+        );
         let slow = script(dir.path(), "sleep 5");
-        assert!(run_updater(&slow, &[], Duration::from_millis(200)).unwrap_err().contains("too long"));
-        assert!(run_updater(&dir.path().join("nothing"), &[], Duration::from_secs(1)).unwrap_err().contains("wouldn't start"));
+        assert!(
+            run_updater(&slow, &[], Duration::from_millis(200))
+                .unwrap_err()
+                .contains("too long")
+        );
+        assert!(
+            run_updater(&dir.path().join("nothing"), &[], Duration::from_secs(1))
+                .unwrap_err()
+                .contains("wouldn't start")
+        );
     }
 }

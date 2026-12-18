@@ -22,7 +22,11 @@ pub struct DiscPick {
 
 impl DiscPick {
     pub fn new(id: &str, title: i32, label: &str) -> DiscPick {
-        DiscPick { id: id.into(), title, label: label.into() }
+        DiscPick {
+            id: id.into(),
+            title,
+            label: label.into(),
+        }
     }
 
     pub fn valid(&self) -> bool {
@@ -32,11 +36,16 @@ impl DiscPick {
 
 /// Whether a fingerprint is one the helper makes: 32 lower-case hexadecimal digits.
 pub fn valid_fingerprint(fp: &str) -> bool {
-    fp.len() == 32 && fp.bytes().all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
+    fp.len() == 32
+        && fp
+            .bytes()
+            .all(|c| c.is_ascii_digit() || (b'a'..=b'f').contains(&c))
 }
 
 fn now() -> i64 {
-    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 fn clip(s: &str, n: usize) -> String {
@@ -49,7 +58,11 @@ pub fn load(settings: &Settings, fingerprint: &str) -> DiscPick {
         return DiscPick::default();
     }
     match settings.disc_film.get(fingerprint) {
-        Some(e) => DiscPick { id: clip(&e.id, MAX_ID), title: e.title.max(0), label: clip(&e.label, MAX_LABEL) },
+        Some(e) => DiscPick {
+            id: clip(&e.id, MAX_ID),
+            title: e.title.max(0),
+            label: clip(&e.label, MAX_LABEL),
+        },
         None => DiscPick::default(),
     }
 }
@@ -65,11 +78,20 @@ pub fn save_at(settings: &mut Settings, fingerprint: &str, pick: &DiscPick, when
     }
     settings.disc_film.insert(
         fingerprint.to_string(),
-        DiscFilmEntry { id: clip(&pick.id, MAX_ID), title: pick.title, label: clip(&pick.label, MAX_LABEL), when },
+        DiscFilmEntry {
+            id: clip(&pick.id, MAX_ID),
+            title: pick.title,
+            label: clip(&pick.label, MAX_LABEL),
+            when,
+        },
     );
     // A viewer with a library of discs keeps the newest choices.
     if settings.disc_film.len() > MAX_DISCS {
-        let mut by_age: Vec<(i64, String)> = settings.disc_film.iter().map(|(k, v)| (v.when, k.clone())).collect();
+        let mut by_age: Vec<(i64, String)> = settings
+            .disc_film
+            .iter()
+            .map(|(k, v)| (v.when, k.clone()))
+            .collect();
         by_age.sort();
         let excess = by_age.len() - MAX_DISCS;
         for (_, k) in by_age.into_iter().take(excess) {
@@ -96,10 +118,18 @@ mod tests {
         assert!(!load(&s, fp).valid());
         save(&mut s, fp, &DiscPick::new("cut:3", 3, "Title 3"));
         let p = load(&s, fp);
-        assert_eq!((p.id.as_str(), p.title, p.label.as_str()), ("cut:3", 3, "Title 3"));
+        assert_eq!(
+            (p.id.as_str(), p.title, p.label.as_str()),
+            ("cut:3", 3, "Title 3")
+        );
         // A name that isn't a fingerprint is never a settings key.
         let long = format!("{fp}0");
-        for bad in ["", "../x", "0123456789ABCDEF0123456789ABCDEF", long.as_str()] {
+        for bad in [
+            "",
+            "../x",
+            "0123456789ABCDEF0123456789ABCDEF",
+            long.as_str(),
+        ] {
             assert!(!valid_fingerprint(bad));
             save(&mut s, bad, &p);
             assert!(!load(&s, bad).valid());
@@ -109,7 +139,12 @@ mod tests {
         assert!(!load(&s, fp).valid());
         // A library of discs keeps the newest choices.
         for i in 0..=MAX_DISCS {
-            save_at(&mut s, &format!("{i:032x}"), &DiscPick::new("", 1, "Title 1"), i as i64);
+            save_at(
+                &mut s,
+                &format!("{i:032x}"),
+                &DiscPick::new("", 1, "Title 1"),
+                i as i64,
+            );
         }
         assert_eq!(s.disc_film.len(), MAX_DISCS);
         assert!(!s.disc_film.contains_key(&format!("{:032x}", 0)));
@@ -120,7 +155,11 @@ mod tests {
     fn long_labels_are_cut() {
         let mut s = Settings::default();
         let fp = "f".repeat(32);
-        save(&mut s, &fp, &DiscPick::new(&"i".repeat(200), 2, &"l".repeat(200)));
+        save(
+            &mut s,
+            &fp,
+            &DiscPick::new(&"i".repeat(200), 2, &"l".repeat(200)),
+        );
         let p = load(&s, &fp);
         assert_eq!((p.id.len(), p.label.len()), (64, 80));
     }

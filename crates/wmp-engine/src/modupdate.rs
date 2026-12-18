@@ -75,24 +75,40 @@ impl Platform {
 
     /// `windows-amd64`, as release files name it (a 32-bit ARM Linux build is `linux-armv7`).
     pub fn label(&self) -> String {
-        let arch = if self.os == "linux" && self.arch == "arm" { "armv7" } else { self.arch };
+        let arch = if self.os == "linux" && self.arch == "arm" {
+            "armv7"
+        } else {
+            self.arch
+        };
         format!("{}-{arch}", self.os)
     }
 }
 
 /// The keys that may sign a release.
 pub fn default_keys() -> Vec<VerifyingKey> {
-    let raw = base64::engine::general_purpose::STANDARD.decode(RELEASE_KEY).unwrap_or_default();
-    <[u8; 32]>::try_from(raw.as_slice()).ok().and_then(|b| VerifyingKey::from_bytes(&b).ok()).into_iter().collect()
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(RELEASE_KEY)
+        .unwrap_or_default();
+    <[u8; 32]>::try_from(raw.as_slice())
+        .ok()
+        .and_then(|b| VerifyingKey::from_bytes(&b).ok())
+        .into_iter()
+        .collect()
 }
 
 /// Checks a signature against the exact bytes of a checksum list.
 pub fn verify_sums(sums: &[u8], sig: &[u8], keys: &[VerifyingKey]) -> Result<(), Error> {
     let bad = || Error::new("its signature is not valid");
     let text = std::str::from_utf8(sig).map_err(|_| bad())?;
-    let raw = base64::engine::general_purpose::STANDARD.decode(text.trim()).map_err(|_| bad())?;
+    let raw = base64::engine::general_purpose::STANDARD
+        .decode(text.trim())
+        .map_err(|_| bad())?;
     let sig = Signature::from_slice(&raw).map_err(|_| bad())?;
-    if keys.iter().any(|k| k.verify_strict(sums, &sig).is_ok()) { Ok(()) } else { Err(bad()) }
+    if keys.iter().any(|k| k.verify_strict(sums, &sig).is_ok()) {
+        Ok(())
+    } else {
+        Err(bad())
+    }
 }
 
 /// Reads a checksum list into name and lowercase hex digest.
@@ -106,7 +122,10 @@ pub fn parse_sums(b: &[u8]) -> Result<BTreeMap<String, String>, Error> {
         }
         let bytes = line.as_bytes();
         // <64 hex digits> <space> <space or *> <name>
-        let ok = bytes.len() > 66 && bytes[..64].iter().all(u8::is_ascii_hexdigit) && bytes[64] == b' ' && matches!(bytes[65], b' ' | b'*');
+        let ok = bytes.len() > 66
+            && bytes[..64].iter().all(u8::is_ascii_hexdigit)
+            && bytes[64] == b' '
+            && matches!(bytes[65], b' ' | b'*');
         if !ok {
             return Err(Error::new("its checksum list is unreadable"));
         }
@@ -120,10 +139,12 @@ pub fn parse_sums(b: &[u8]) -> Result<BTreeMap<String, String>, Error> {
 
 /// The SHA-256 of some bytes, as hex.
 pub fn sum(b: &[u8]) -> String {
-    Sha256::digest(b).iter().fold(String::with_capacity(64), |mut s, x| {
-        let _ = write!(s, "{x:02x}");
-        s
-    })
+    Sha256::digest(b)
+        .iter()
+        .fold(String::with_capacity(64), |mut s, x| {
+            let _ = write!(s, "{x:02x}");
+            s
+        })
 }
 
 /// How the updater program gets bytes. The one implementation that touches a network is in `wmp-updater`;
@@ -160,7 +181,9 @@ pub fn parse_releases(b: &[u8]) -> Result<Vec<GhRelease>, Error> {
 
 /// Whether an address is one releases come from: HTTPS, and GitHub.
 pub fn allowed(raw: &str) -> bool {
-    let Some(rest) = raw.strip_prefix("https://") else { return false };
+    let Some(rest) = raw.strip_prefix("https://") else {
+        return false;
+    };
     let authority = rest.split(['/', '?', '#']).next().unwrap_or("");
     if authority.is_empty() || authority.contains(['@', '\\', ' ']) {
         return false;
@@ -190,7 +213,12 @@ impl Channel {
     /// Any other suffix counts as alpha, the least steady channel that releases.
     pub fn of(version: &str) -> Channel {
         let v = version.strip_prefix('v').unwrap_or(version);
-        match v.split_once('-').map(|(_, pre)| pre.split(['.', '+']).next().unwrap_or("").to_ascii_lowercase()) {
+        match v.split_once('-').map(|(_, pre)| {
+            pre.split(['.', '+'])
+                .next()
+                .unwrap_or("")
+                .to_ascii_lowercase()
+        }) {
             None => Channel::Stable,
             Some(pre) if pre == "beta" || pre == "rc" => Channel::Beta,
             Some(pre) if pre == "nightly" => Channel::Nightly,
@@ -232,7 +260,10 @@ pub fn version_of(tag: &str) -> Option<&str> {
 
 /// The signed list of a release's checksums; its signature adds `.sig`.
 pub fn sums_name(ver: &str) -> String {
-    format!("wittymediaplayer-{}-SHA256SUMS.txt", ver.strip_prefix('v').unwrap_or(ver))
+    format!(
+        "wittymediaplayer-{}-SHA256SUMS.txt",
+        ver.strip_prefix('v').unwrap_or(ver)
+    )
 }
 
 /// What a check found.
@@ -264,7 +295,14 @@ pub struct Checker<F: Fetch> {
 impl<F: Fetch> Checker<F> {
     /// A checker for GitHub, over HTTPS only, with the project's key.
     pub fn new(fetch: F) -> Self {
-        Checker { fetch, keys: default_keys(), platform: Platform::current(), api: GITHUB_API.into(), any_host: false, channel: None }
+        Checker {
+            fetch,
+            keys: default_keys(),
+            platform: Platform::current(),
+            api: GITHUB_API.into(),
+            any_host: false,
+            channel: None,
+        }
     }
 
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
@@ -299,8 +337,20 @@ impl<F: Fetch> Checker<F> {
     /// Looks for the newest release that is newer than `current` and fits. A newer one that doesn't fit is
     /// reported in the note, so the reason can be seen.
     pub fn check(&self, current: &str) -> Found {
-        let mut out = Found { current: current.into(), latest: current.into(), newer: false, url: String::new(), note: String::new() };
-        let all = match self.get(&format!("{}/repos/{REPO}/releases?per_page=50", self.api), MAX_LIST).and_then(|b| parse_releases(&b)) {
+        let mut out = Found {
+            current: current.into(),
+            latest: current.into(),
+            newer: false,
+            url: String::new(),
+            note: String::new(),
+        };
+        let all = match self
+            .get(
+                &format!("{}/repos/{REPO}/releases?per_page=50", self.api),
+                MAX_LIST,
+            )
+            .and_then(|b| parse_releases(&b))
+        {
             Ok(a) => a,
             Err(e) => {
                 out.note = format!("Couldn't look for updates: {e}");
@@ -313,7 +363,11 @@ impl<F: Fetch> Checker<F> {
             .filter_map(|g| version_of(&g.tag).map(|v| (v, g)))
             // Only the player's own channel or a steadier one. GitHub's pre-release mark never reaches a stable player.
             .filter(|(v, g)| {
-                let of = if g.prerelease { Channel::of(v).min(Channel::Beta) } else { Channel::of(v) };
+                let of = if g.prerelease {
+                    Channel::of(v).min(Channel::Beta)
+                } else {
+                    Channel::of(v)
+                };
                 !g.draft && compare(v, current) == Ordering::Greater && channel.takes(of)
             })
             .collect();
@@ -327,7 +381,9 @@ impl<F: Fetch> Checker<F> {
                     out.note.clear();
                     return out;
                 }
-                Err(e) if out.note.is_empty() => out.note = format!("Version {v} can't be used: {e}."),
+                Err(e) if out.note.is_empty() => {
+                    out.note = format!("Version {v} can't be used: {e}.")
+                }
                 Err(_) => {}
             }
         }

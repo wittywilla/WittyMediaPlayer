@@ -32,12 +32,20 @@ impl Timeline {
     }
 
     fn base(seg: &TimeSegment, first: f64, index: usize) -> Option<f64> {
-        if seg.base_pts >= 0 { Some(seg.base_pts as f64 / 90_000.0) } else if index == 0 { Some(first) } else { None }
+        if seg.base_pts >= 0 {
+            Some(seg.base_pts as f64 / 90_000.0)
+        } else if index == 0 {
+            Some(first)
+        } else {
+            None
+        }
     }
 
     /// The disc's time for a stream time. `first` is the stream's first timestamp in seconds.
     pub fn disc_time(&self, stream_sec: f64, first: f64) -> f64 {
-        let Some(head) = self.segments.first() else { return stream_sec };
+        let Some(head) = self.segments.first() else {
+            return stream_sec;
+        };
         let at = stream_sec + first;
         let mut found = None;
         for (i, g) in self.segments.iter().enumerate() {
@@ -57,7 +65,11 @@ impl Timeline {
         if self.segments.is_empty() {
             return disc_sec;
         }
-        let k = self.segments.iter().rposition(|g| g.start_sec <= disc_sec).unwrap_or(0);
+        let k = self
+            .segments
+            .iter()
+            .rposition(|g| g.start_sec <= disc_sec)
+            .unwrap_or(0);
         let g = &self.segments[k];
         match Self::base(g, first, k) {
             Some(b) => b + (disc_sec - g.start_sec) - first,
@@ -71,7 +83,11 @@ mod tests {
     use super::*;
 
     fn seg(start: f64, dur: f64, base: i64) -> TimeSegment {
-        TimeSegment { start_sec: start, duration_sec: dur, base_pts: base }
+        TimeSegment {
+            start_sec: start,
+            duration_sec: dur,
+            base_pts: base,
+        }
     }
 
     #[test]
@@ -89,7 +105,10 @@ mod tests {
         assert!((t.disc_time(4.0, 10.0) - 4.0).abs() < 1e-9);
         // The second's timestamps are 5..25 s, which is the first stretch's 10 s mark and on... they overlap the
         // first's span only past 10 s, so a timestamp of 20 s (stream time 10) is in the first stretch's slack-free end.
-        assert!((t.disc_time(-5.0, 10.0) - 10.0).abs() < 1e-9, "5 s stamp is the second stretch's start");
+        assert!(
+            (t.disc_time(-5.0, 10.0) - 10.0).abs() < 1e-9,
+            "5 s stamp is the second stretch's start"
+        );
         // And back.
         assert!((t.stream_time(10.0, 10.0) - -5.0).abs() < 1e-9);
         assert!((t.stream_time(4.0, 10.0) - 4.0).abs() < 1e-9);

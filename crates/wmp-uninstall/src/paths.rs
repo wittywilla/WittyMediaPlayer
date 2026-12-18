@@ -20,7 +20,8 @@ pub fn clean(p: &str) -> String {
             }
             Component::CurDir => {}
             Component::ParentDir => {
-                let last_is_name = matches!(out.components().next_back(), Some(Component::Normal(_)));
+                let last_is_name =
+                    matches!(out.components().next_back(), Some(Component::Normal(_)));
                 if last_is_name {
                     out.pop();
                 } else if !rooted {
@@ -49,16 +50,25 @@ pub fn join(parts: &[&str]) -> String {
 
 /// The folder a path is in ("." when it has none), as `filepath.Dir` has it.
 pub fn dir_of(p: &str) -> String {
-    clean(&Path::new(p).parent().map_or_else(|| ".".to_string(), |d| {
-        let s = d.to_string_lossy();
-        if s.is_empty() { ".".into() } else { s.into_owned() }
-    }))
+    clean(&Path::new(p).parent().map_or_else(
+        || ".".to_string(),
+        |d| {
+            let s = d.to_string_lossy();
+            if s.is_empty() {
+                ".".into()
+            } else {
+                s.into_owned()
+            }
+        },
+    ))
 }
 
 /// The last part of a path.
 #[cfg(any(windows, test))]
 pub fn base_of(p: &str) -> String {
-    Path::new(p).file_name().map_or_else(String::new, |n| n.to_string_lossy().into_owned())
+    Path::new(p)
+        .file_name()
+        .map_or_else(String::new, |n| n.to_string_lossy().into_owned())
 }
 
 /// `a/b` as the system writes it.
@@ -78,7 +88,11 @@ pub fn to_slash(p: &str) -> String {
 /// Says a slash path stays inside the folder it's relative to: it isn't rooted, has no drive,
 /// and never climbs out with `..`.
 pub fn is_local(slash_path: &str) -> bool {
-    if slash_path.is_empty() || slash_path.starts_with('/') || slash_path.contains('\\') || slash_path.contains(':') {
+    if slash_path.is_empty()
+        || slash_path.starts_with('/')
+        || slash_path.contains('\\')
+        || slash_path.contains(':')
+    {
         return false;
     }
     let mut depth = 0i32;
@@ -119,7 +133,10 @@ pub fn read_dir_sorted(p: &str) -> io::Result<Vec<(String, fs::FileType)>> {
     let mut out = Vec::new();
     for ent in fs::read_dir(p)? {
         let ent = ent?;
-        out.push((ent.file_name().to_string_lossy().into_owned(), ent.file_type()?));
+        out.push((
+            ent.file_name().to_string_lossy().into_owned(),
+            ent.file_type()?,
+        ));
     }
     out.sort_by(|a, b| a.0.cmp(&b.0));
     Ok(out)
@@ -128,7 +145,9 @@ pub fn read_dir_sorted(p: &str) -> io::Result<Vec<(String, fs::FileType)>> {
 /// Calls `each` for every file under a folder that isn't a folder, links included and not
 /// followed.
 pub fn walk_files(dir: &str, each: &mut dyn FnMut(&str)) {
-    let Ok(entries) = read_dir_sorted(dir) else { return };
+    let Ok(entries) = read_dir_sorted(dir) else {
+        return;
+    };
     for (name, kind) in entries {
         let p = join(&[dir, &name]);
         if kind.is_dir() {
@@ -142,7 +161,9 @@ pub fn walk_files(dir: &str, each: &mut dyn FnMut(&str)) {
 /// The bytes in the regular files under a path.
 pub fn size_of(p: &str) -> u64 {
     let mut n = 0;
-    let Ok(meta) = fs::symlink_metadata(p) else { return 0 };
+    let Ok(meta) = fs::symlink_metadata(p) else {
+        return 0;
+    };
     if meta.is_file() {
         return meta.len();
     }

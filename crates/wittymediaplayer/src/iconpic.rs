@@ -6,7 +6,14 @@ use wmp_core::icons::{GRID, Icon, STROKE, Shape, shapes};
 
 /// A picture's name in [`Pictures`].
 pub fn url(icon: Icon, side: u32, colour: [u8; 4]) -> String {
-    format!("icon:{}:{side}:{:02x}{:02x}{:02x}{:02x}", icon.name(), colour[0], colour[1], colour[2], colour[3])
+    format!(
+        "icon:{}:{side}:{:02x}{:02x}{:02x}{:02x}",
+        icon.name(),
+        colour[0],
+        colour[1],
+        colour[2],
+        colour[3]
+    )
 }
 
 /// Makes the picture if it isn't there yet, and says where it is.
@@ -43,17 +50,62 @@ fn pieces(icon: Icon) -> Vec<Piece> {
     shapes(icon)
         .into_iter()
         .map(|shape| match shape {
-            Shape::Polygon { points, fill, stroke } => Piece { points, closed: true, fill, stroke },
-            Shape::RoundRect { x, y, w, h, fill, stroke, .. } => {
-                Piece { points: vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)], closed: true, fill, stroke }
-            }
-            Shape::Line { x1, y1, x2, y2 } => Piece { points: vec![(x1, y1), (x2, y2)], closed: false, fill: false, stroke: true },
-            Shape::Arc { x, y, w, h, start, span } => {
-                Piece { points: arc_points(x, y, w, h, start, span), closed: false, fill: false, stroke: true }
-            }
-            Shape::Ellipse { cx, cy, rx, ry, fill, stroke } => {
-                Piece { points: arc_points(cx - rx, cy - ry, rx * 2.0, ry * 2.0, 0.0, 360.0), closed: true, fill, stroke }
-            }
+            Shape::Polygon {
+                points,
+                fill,
+                stroke,
+            } => Piece {
+                points,
+                closed: true,
+                fill,
+                stroke,
+            },
+            Shape::RoundRect {
+                x,
+                y,
+                w,
+                h,
+                fill,
+                stroke,
+                ..
+            } => Piece {
+                points: vec![(x, y), (x + w, y), (x + w, y + h), (x, y + h)],
+                closed: true,
+                fill,
+                stroke,
+            },
+            Shape::Line { x1, y1, x2, y2 } => Piece {
+                points: vec![(x1, y1), (x2, y2)],
+                closed: false,
+                fill: false,
+                stroke: true,
+            },
+            Shape::Arc {
+                x,
+                y,
+                w,
+                h,
+                start,
+                span,
+            } => Piece {
+                points: arc_points(x, y, w, h, start, span),
+                closed: false,
+                fill: false,
+                stroke: true,
+            },
+            Shape::Ellipse {
+                cx,
+                cy,
+                rx,
+                ry,
+                fill,
+                stroke,
+            } => Piece {
+                points: arc_points(cx - rx, cy - ry, rx * 2.0, ry * 2.0, 0.0, 360.0),
+                closed: true,
+                fill,
+                stroke,
+            },
         })
         .collect()
 }
@@ -61,7 +113,11 @@ fn pieces(icon: Icon) -> Vec<Piece> {
 fn distance_to(p: (f32, f32), a: (f32, f32), b: (f32, f32)) -> f32 {
     let (dx, dy) = (b.0 - a.0, b.1 - a.1);
     let len2 = dx * dx + dy * dy;
-    let t = if len2 == 0.0 { 0.0 } else { (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0) };
+    let t = if len2 == 0.0 {
+        0.0
+    } else {
+        (((p.0 - a.0) * dx + (p.1 - a.1) * dy) / len2).clamp(0.0, 1.0)
+    };
     ((p.0 - (a.0 + t * dx)).powi(2) + (p.1 - (a.1 + t * dy)).powi(2)).sqrt()
 }
 
@@ -109,7 +165,11 @@ pub fn raster(icon: Icon, side: u32, colour: [u8; 4]) -> Vec<u8> {
             // Four samples a pixel, so edges of fills are soft too.
             let mut sum = 0.0;
             for (sx, sy) in [(0.25, 0.25), (0.75, 0.25), (0.25, 0.75), (0.75, 0.75)] {
-                sum += coverage(&pieces, ((x as f32 + sx) * pixel, (y as f32 + sy) * pixel), pixel);
+                sum += coverage(
+                    &pieces,
+                    ((x as f32 + sx) * pixel, (y as f32 + sy) * pixel),
+                    pixel,
+                );
             }
             let alpha = (sum / 4.0 * f32::from(colour[3])).round() as u8;
             let at = ((y * side + x) * 4) as usize;
@@ -128,7 +188,10 @@ mod tests {
         for icon in Icon::ALL {
             let pixels = raster(icon, 48, [255, 255, 255, 255]);
             let lit = pixels.chunks(4).filter(|p| p[3] > 128).count();
-            assert!(lit > 20 && lit < 48 * 48 - 200, "{icon:?} lit {lit} of 2304");
+            assert!(
+                lit > 20 && lit < 48 * 48 - 200,
+                "{icon:?} lit {lit} of 2304"
+            );
         }
     }
 

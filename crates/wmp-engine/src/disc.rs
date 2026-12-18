@@ -84,20 +84,31 @@ pub const MODULE_BLURAY: &str = "wittyblurayplayer";
 
 /// Which module plays a kind of disc.
 pub fn module_for(kind: Kind) -> &'static str {
-    if kind == Kind::Bluray { MODULE_BLURAY } else { MODULE_DVD }
+    if kind == Kind::Bluray {
+        MODULE_BLURAY
+    } else {
+        MODULE_DVD
+    }
 }
 
 /// Whether a path names a disc image by its extension.
 fn is_image_path(p: &Path) -> bool {
-    p.file_name().and_then(|n| n.to_str()).is_some_and(fs::is_image_name)
+    p.file_name()
+        .and_then(|n| n.to_str())
+        .is_some_and(fs::is_image_name)
 }
 
 /// Whether a folder has an entry called `name` (a path with `/` between parts), ignoring case.
 fn folder_has(dir: &Path, name: &str) -> bool {
     let mut cur = dir.to_path_buf();
     for part in name.split('/') {
-        let Ok(rd) = std::fs::read_dir(&cur) else { return false };
-        let Some(hit) = rd.flatten().find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part)) else {
+        let Ok(rd) = std::fs::read_dir(&cur) else {
+            return false;
+        };
+        let Some(hit) = rd
+            .flatten()
+            .find(|e| e.file_name().to_string_lossy().eq_ignore_ascii_case(part))
+        else {
             return false;
         };
         cur = hit.path();
@@ -114,12 +125,18 @@ pub fn classify(path: impl AsRef<Path>) -> io::Result<Kind> {
     let p = path.as_ref();
     let meta = std::fs::metadata(p)?;
     if meta.is_dir() {
-        let base = p.file_name().and_then(|n| n.to_str()).unwrap_or("").to_ascii_uppercase();
+        let base = p
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("")
+            .to_ascii_uppercase();
         if base == "VIDEO_TS" || folder_has(p, "VIDEO_TS") {
             return Ok(Kind::Dvd);
         }
         if matches!(base.as_str(), "BDMV" | "BDAV")
-            || ["BDMV", "BDAV", "AVCHD", "PRIVATE/AVCHD"].iter().any(|n| folder_has(p, n))
+            || ["BDMV", "BDAV", "AVCHD", "PRIVATE/AVCHD"]
+                .iter()
+                .any(|n| folder_has(p, n))
         {
             return Ok(Kind::Bluray);
         }
@@ -160,7 +177,11 @@ pub fn fingerprint(info: &Info) -> String {
     }
     let mut b = format!("wmp-disc-1\0{}\0", info.kind);
     for t in &info.titles {
-        let d = if t.duration.is_finite() && t.duration >= 0.0 { t.duration } else { 0.0 };
+        let d = if t.duration.is_finite() && t.duration >= 0.0 {
+            t.duration
+        } else {
+            0.0
+        };
         let _ = write!(b, "{}:{}:{}\0", t.n, d.round() as i64, t.chapters);
     }
     let sum = Sha256::digest(b.as_bytes());
@@ -270,7 +291,12 @@ pub trait DiscEngine: Send + Sync {
     fn module(&self) -> ModuleInfo;
     /// Opens a disc. `drive` says it is read straight from a disc drive, where a read failure means something
     /// different than in a file. A scrambled or encrypted disc is refused with [`DiscError::is_protected`].
-    fn open(&self, fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError>;
+    fn open(
+        &self,
+        fs: Box<dyn DiscFs>,
+        drive: bool,
+        prefs: Prefs,
+    ) -> Result<Box<dyn DiscSession>, DiscError>;
     /// Refuses a disc that carries copy protection without starting a session (what imaging asks first).
     fn check_protected(&self, fs: Box<dyn DiscFs>, drive: bool) -> Result<(), DiscError>;
     /// Says where Java is, for an engine whose discs have menus that are Java programs (`None`: nowhere, so such a
@@ -313,7 +339,9 @@ impl Engines {
 
     /// The engines the player is built with: WittyDVD and WittyBluray.
     pub fn builtin() -> Engines {
-        Engines::new().with(Arc::new(Dvd)).with(Arc::new(Bluray::new()))
+        Engines::new()
+            .with(Arc::new(Dvd))
+            .with(Arc::new(Bluray::new()))
     }
 
     /// Adds an engine, for the kind it says it plays.
@@ -345,17 +373,35 @@ impl Engines {
 
     /// Each engine's module, DVD first.
     pub fn modules(&self) -> Vec<ModuleInfo> {
-        [&self.dvd, &self.bluray].into_iter().flatten().map(|e| e.module()).collect()
+        [&self.dvd, &self.bluray]
+            .into_iter()
+            .flatten()
+            .map(|e| e.module())
+            .collect()
     }
 
     /// Opens a disc of a known kind with its built-in engine. `drive` says it is read straight from a drive.
     /// Anything that isn't a DVD or Blu-ray is refused as not video.
-    pub fn open(&self, path: impl AsRef<Path>, kind: Kind, drive: bool, prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError> {
+    pub fn open(
+        &self,
+        path: impl AsRef<Path>,
+        kind: Kind,
+        drive: bool,
+        prefs: Prefs,
+    ) -> Result<Box<dyn DiscSession>, DiscError> {
         let engine = match kind {
             Kind::Dvd | Kind::Bluray => self.get(kind).ok_or_else(|| {
-                DiscError::refuse(session::CODE_UNREADABLE, &format!("This player was built without its {kind} engine."))
+                DiscError::refuse(
+                    session::CODE_UNREADABLE,
+                    &format!("This player was built without its {kind} engine."),
+                )
             })?,
-            Kind::File | Kind::Data => return Err(DiscError::refuse(session::CODE_NOT_VIDEO, session::MSG_NOT_VIDEO)),
+            Kind::File | Kind::Data => {
+                return Err(DiscError::refuse(
+                    session::CODE_NOT_VIDEO,
+                    session::MSG_NOT_VIDEO,
+                ));
+            }
         };
         let fs = open_fs(path.as_ref())?;
         engine.open(fs, drive, prefs)
@@ -363,7 +409,12 @@ impl Engines {
 
     /// Refuses a disc of a known kind that carries copy protection, without starting a session. It always uses the
     /// built-in engines, so what it says doesn't rest on anything downloaded.
-    pub fn check_protected(&self, path: impl AsRef<Path>, kind: Kind, drive: bool) -> Result<(), DiscError> {
+    pub fn check_protected(
+        &self,
+        path: impl AsRef<Path>,
+        kind: Kind,
+        drive: bool,
+    ) -> Result<(), DiscError> {
         match self.get(kind) {
             Some(e) => {
                 let fs = open_fs(path.as_ref())?;
@@ -375,7 +426,12 @@ impl Engines {
 }
 
 fn open_fs(path: &Path) -> Result<Box<dyn DiscFs>, DiscError> {
-    fs::open_path(path).map_err(|e| DiscError::refuse(session::CODE_UNREADABLE, &format!("This disc couldn't be read: {e}")))
+    fs::open_path(path).map_err(|e| {
+        DiscError::refuse(
+            session::CODE_UNREADABLE,
+            &format!("This disc couldn't be read: {e}"),
+        )
+    })
 }
 
 /// The checks a disc image copy makes before it starts, answered by the built-in engines.
@@ -384,11 +440,24 @@ impl crate::imaging::DiscChecks for Engines {
         classify(path).map(|k| k.as_str().to_string())
     }
 
-    fn check_protected(&self, path: &Path, kind: &str, drive: bool) -> Result<(), crate::imaging::Refusal> {
-        let Some(kind) = Kind::parse(kind) else { return Ok(()) };
+    fn check_protected(
+        &self,
+        path: &Path,
+        kind: &str,
+        drive: bool,
+    ) -> Result<(), crate::imaging::Refusal> {
+        let Some(kind) = Kind::parse(kind) else {
+            return Ok(());
+        };
         Engines::check_protected(self, path, kind, drive).map_err(|e| match e {
-            DiscError::Refused(r) => crate::imaging::Refusal { code: r.code, message: r.message },
-            DiscError::Failed(m) => crate::imaging::Refusal { code: crate::imaging::CODE_UNREADABLE.into(), message: m },
+            DiscError::Refused(r) => crate::imaging::Refusal {
+                code: r.code,
+                message: r.message,
+            },
+            DiscError::Failed(m) => crate::imaging::Refusal {
+                code: crate::imaging::CODE_UNREADABLE.into(),
+                message: m,
+            },
         })
     }
 }

@@ -64,7 +64,11 @@ pub fn ass_text(line: &str) -> String {
             _ => {}
         }
     }
-    out.replace("\\N", "\n").replace("\\n", "\n").replace("\\h", " ").trim().to_string()
+    out.replace("\\N", "\n")
+        .replace("\\n", "\n")
+        .replace("\\h", " ")
+        .trim()
+        .to_string()
 }
 
 #[cfg(test)]
@@ -73,7 +77,10 @@ mod tests {
 
     #[test]
     fn strips_ass_markup() {
-        assert_eq!(ass_text("0,0,Default,,0,0,0,,{\\i1}Hello\\Nthere{\\i0}"), "Hello\nthere");
+        assert_eq!(
+            ass_text("0,0,Default,,0,0,0,,{\\i1}Hello\\Nthere{\\i0}"),
+            "Hello\nthere"
+        );
         assert_eq!(ass_text("just words"), "just words");
     }
 }

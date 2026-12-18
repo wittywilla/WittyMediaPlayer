@@ -67,7 +67,11 @@ fn iso_with(dir: &str, file: &str) -> Vec<u8> {
     term[6] = 1;
     img.extend(pvd);
     img.extend(term);
-    img.extend(sector(&[record(&[0], 18, 2048, true), record(&[1], 18, 2048, true), record(dir.as_bytes(), 19, 2048, true)]));
+    img.extend(sector(&[
+        record(&[0], 18, 2048, true),
+        record(&[1], 18, 2048, true),
+        record(dir.as_bytes(), 19, 2048, true),
+    ]));
     img.extend(sector(&[
         record(&[0], 19, 2048, true),
         record(&[1], 18, 2048, true),
@@ -88,16 +92,33 @@ fn classify_plain_files() {
     assert_eq!(classify(&file).unwrap(), Kind::File, "a plain file");
     assert_eq!(classify(dir.path()).unwrap(), Kind::Data, "an empty folder");
     fs::create_dir(dir.path().join("VIDEO_TS")).unwrap();
-    assert_eq!(classify(dir.path()).unwrap(), Kind::Dvd, "a folder with VIDEO_TS");
-    assert_eq!(classify(dir.path().join("VIDEO_TS")).unwrap(), Kind::Dvd, "VIDEO_TS itself");
+    assert_eq!(
+        classify(dir.path()).unwrap(),
+        Kind::Dvd,
+        "a folder with VIDEO_TS"
+    );
+    assert_eq!(
+        classify(dir.path().join("VIDEO_TS")).unwrap(),
+        Kind::Dvd,
+        "VIDEO_TS itself"
+    );
     // A junk file named like an image isn't a crash, just not a video disc.
     let junk = dir.path().join("junk.iso");
     fs::write(&junk, vec![0u8; 4096]).unwrap();
     assert_eq!(classify(&junk).unwrap(), Kind::Data, "a junk image");
     let engines = Engines::new().with(FakeDisc::dvd().engine());
-    let err = engines.open(&junk, Kind::Data, false, Prefs::default()).err().expect("a junk image doesn't open");
-    assert!(err.to_string().contains("isn't a DVD or Blu-ray"), "opening a junk image says {err}");
-    assert!(classify(dir.path().join("missing.iso")).is_err(), "nothing there is an error the caller words");
+    let err = engines
+        .open(&junk, Kind::Data, false, Prefs::default())
+        .err()
+        .expect("a junk image doesn't open");
+    assert!(
+        err.to_string().contains("isn't a DVD or Blu-ray"),
+        "opening a junk image says {err}"
+    );
+    assert!(
+        classify(dir.path().join("missing.iso")).is_err(),
+        "nothing there is an error the caller words"
+    );
 }
 
 #[test]
@@ -112,7 +133,11 @@ fn classify_finds_blu_ray_folders_in_each_spelling() {
     assert_eq!(classify(dir.path()).unwrap(), Kind::Dvd, "lower case");
     let bdmv = tempfile::tempdir().unwrap();
     fs::create_dir_all(bdmv.path().join("BDMV")).unwrap();
-    assert_eq!(classify(bdmv.path().join("BDMV")).unwrap(), Kind::Bluray, "BDMV itself");
+    assert_eq!(
+        classify(bdmv.path().join("BDMV")).unwrap(),
+        Kind::Bluray,
+        "BDMV itself"
+    );
 }
 
 #[test]
@@ -120,20 +145,34 @@ fn classify_reads_an_image_by_its_file_structure() {
     let dir = tempfile::tempdir().unwrap();
     let dvd = dir.path().join("film.iso");
     fs::write(&dvd, iso_with("VIDEO_TS", "VIDEO_TS.IFO")).unwrap();
-    assert_eq!(classify(&dvd).unwrap(), Kind::Dvd, "an image holding VIDEO_TS");
+    assert_eq!(
+        classify(&dvd).unwrap(),
+        Kind::Dvd,
+        "an image holding VIDEO_TS"
+    );
     let bd = dir.path().join("film.ISO");
     fs::write(&bd, iso_with("BDMV", "index.bdmv")).unwrap();
-    assert_eq!(classify(&bd).unwrap(), Kind::Bluray, "an image holding BDMV");
+    assert_eq!(
+        classify(&bd).unwrap(),
+        Kind::Bluray,
+        "an image holding BDMV"
+    );
     let data = dir.path().join("files.img");
     fs::write(&data, iso_with("DOCS", "README.TXT")).unwrap();
-    assert_eq!(classify(&data).unwrap(), Kind::Data, "an image with no video structure");
+    assert_eq!(
+        classify(&data).unwrap(),
+        Kind::Data,
+        "an image with no video structure"
+    );
 }
 
 // Was: engine/internal/disc/disc_test.go:TestRealDVD
 #[test]
 #[ignore = "needs a real disc named by WITTY_TEST_DVD and the WittyDVD engine, which is plugged in by the player"]
 fn real_dvd() {
-    let Ok(path) = std::env::var("WITTY_TEST_DVD") else { return };
+    let Ok(path) = std::env::var("WITTY_TEST_DVD") else {
+        return;
+    };
     assert_eq!(classify(&path).unwrap(), Kind::Dvd);
 }
 
@@ -141,7 +180,9 @@ fn real_dvd() {
 #[test]
 #[ignore = "needs a real disc named by WITTY_TEST_BD and the WittyBluray engine, which is plugged in by the player"]
 fn real_bluray() {
-    let Ok(path) = std::env::var("WITTY_TEST_BD") else { return };
+    let Ok(path) = std::env::var("WITTY_TEST_BD") else {
+        return;
+    };
     assert_eq!(classify(&path).unwrap(), Kind::Bluray);
 }
 
@@ -152,11 +193,24 @@ fn scrambled_dvd_refused() {
     let dir = tempfile::tempdir().unwrap();
     dvd_skeleton(dir.path());
     let engines = Engines::new().with(FakeDisc::dvd().engine());
-    assert!(engines.open(dir.path(), Kind::Dvd, false, Prefs::default()).is_ok(), "the skeleton alone plays");
+    assert!(
+        engines
+            .open(dir.path(), Kind::Dvd, false, Prefs::default())
+            .is_ok(),
+        "the skeleton alone plays"
+    );
     touch(&dir.path().join("VIDEO_TS/SCRAMBLED"));
-    let err = engines.open(dir.path(), Kind::Dvd, false, Prefs::default()).err().expect("a scrambled disc opened");
-    assert!(err.is_protected() && err.to_string() == session::MSG_DVD_PROTECTED, "a scrambled disc opened with: {err}");
-    let err = engines.check_protected(dir.path(), Kind::Dvd, false).expect_err("the imaging check said nothing");
+    let err = engines
+        .open(dir.path(), Kind::Dvd, false, Prefs::default())
+        .err()
+        .expect("a scrambled disc opened");
+    assert!(
+        err.is_protected() && err.to_string() == session::MSG_DVD_PROTECTED,
+        "a scrambled disc opened with: {err}"
+    );
+    let err = engines
+        .check_protected(dir.path(), Kind::Dvd, false)
+        .expect_err("the imaging check said nothing");
     assert!(err.is_protected(), "the imaging check said: {err}");
 }
 
@@ -168,16 +222,30 @@ fn encrypted_bluray_refused() {
     bluray_skeleton(dir.path());
     touch(&dir.path().join("BDMV/ENCRYPTED"));
     let engines = Engines::new().with(FakeDisc::bluray().engine());
-    let err = engines.open(dir.path(), Kind::Bluray, false, Prefs::default()).err().expect("an encrypted disc opened");
-    assert!(err.is_protected() && err.to_string() == session::MSG_BLURAY_PROTECTED, "an encrypted disc opened with: {err}");
-    assert!(engines.check_protected(dir.path(), Kind::Bluray, false).unwrap_err().is_protected());
+    let err = engines
+        .open(dir.path(), Kind::Bluray, false, Prefs::default())
+        .err()
+        .expect("an encrypted disc opened");
+    assert!(
+        err.is_protected() && err.to_string() == session::MSG_BLURAY_PROTECTED,
+        "an encrypted disc opened with: {err}"
+    );
+    assert!(
+        engines
+            .check_protected(dir.path(), Kind::Bluray, false)
+            .unwrap_err()
+            .is_protected()
+    );
 }
 
 #[test]
 fn nothing_here_ever_unlocks_a_disc() {
     // The refusal says so in plain words, and no engine call or option exists that would skip it.
     for m in [session::MSG_DVD_PROTECTED, session::MSG_BLURAY_PROTECTED] {
-        assert!(m.contains("copy-protected") && m.contains("unlocks copy protection"), "{m}");
+        assert!(
+            m.contains("copy-protected") && m.contains("unlocks copy protection"),
+            "{m}"
+        );
     }
 }
 
@@ -186,7 +254,12 @@ fn nothing_here_ever_unlocks_a_disc() {
 // Was: engine/internal/disc/disc_test.go:TestFingerprint
 #[test]
 fn fingerprint_follows_the_index() {
-    let t = |n, duration, chapters, main| TitleInfo { n, duration, chapters, main };
+    let t = |n, duration, chapters, main| TitleInfo {
+        n,
+        duration,
+        chapters,
+        main,
+    };
     let info = Info {
         kind: "dvd".into(),
         label: "DISC".into(),
@@ -202,36 +275,98 @@ fn fingerprint_follows_the_index() {
         titles: vec![t(1, 5399.9, 20, false), t(2, 60.0, 1, true)],
         ..info.clone()
     };
-    assert_eq!(fingerprint(&same), fp, "the engine's pick changed the fingerprint");
+    assert_eq!(
+        fingerprint(&same),
+        fp,
+        "the engine's pick changed the fingerprint"
+    );
     let others = [
-        ("length", Info { titles: vec![t(1, 5402.0, 20, false), t(2, 60.0, 1, false)], ..info.clone() }),
-        ("kind", Info { kind: "bluray".into(), ..info.clone() }),
-        ("chapters", Info { titles: vec![t(1, 5400.0, 21, false), t(2, 60.0, 1, false)], ..info.clone() }),
-        ("titles", Info { titles: info.titles[..1].to_vec(), ..info.clone() }),
+        (
+            "length",
+            Info {
+                titles: vec![t(1, 5402.0, 20, false), t(2, 60.0, 1, false)],
+                ..info.clone()
+            },
+        ),
+        (
+            "kind",
+            Info {
+                kind: "bluray".into(),
+                ..info.clone()
+            },
+        ),
+        (
+            "chapters",
+            Info {
+                titles: vec![t(1, 5400.0, 21, false), t(2, 60.0, 1, false)],
+                ..info.clone()
+            },
+        ),
+        (
+            "titles",
+            Info {
+                titles: info.titles[..1].to_vec(),
+                ..info.clone()
+            },
+        ),
     ];
     for (name, other) in &others {
-        assert_ne!(&fingerprint(other), &fp, "a different {name} has the same fingerprint");
+        assert_ne!(
+            &fingerprint(other),
+            &fp,
+            "a different {name} has the same fingerprint"
+        );
     }
-    assert_eq!(fingerprint(&Info { kind: "dvd".into(), ..Info::default() }), "", "a disc with no titles has a fingerprint");
+    assert_eq!(
+        fingerprint(&Info {
+            kind: "dvd".into(),
+            ..Info::default()
+        }),
+        "",
+        "a disc with no titles has a fingerprint"
+    );
 }
 
 #[test]
 fn fingerprint_ignores_lengths_that_are_not_numbers() {
-    let t = |d| TitleInfo { n: 1, duration: d, chapters: 1, main: false };
-    let a = Info { kind: "dvd".into(), titles: vec![t(f64::NAN)], ..Info::default() };
-    let b = Info { kind: "dvd".into(), titles: vec![t(-4.0)], ..Info::default() };
-    let c = Info { kind: "dvd".into(), titles: vec![t(0.0)], ..Info::default() };
+    let t = |d| TitleInfo {
+        n: 1,
+        duration: d,
+        chapters: 1,
+        main: false,
+    };
+    let a = Info {
+        kind: "dvd".into(),
+        titles: vec![t(f64::NAN)],
+        ..Info::default()
+    };
+    let b = Info {
+        kind: "dvd".into(),
+        titles: vec![t(-4.0)],
+        ..Info::default()
+    };
+    let c = Info {
+        kind: "dvd".into(),
+        titles: vec![t(0.0)],
+        ..Info::default()
+    };
     assert_eq!(fingerprint(&a), fingerprint(&c));
     assert_eq!(fingerprint(&b), fingerprint(&c));
 }
 
 #[test]
 fn an_engine_error_keeps_its_refusal() {
-    let boxed: session::BoxError = Box::new(RefusalError::new(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED));
+    let boxed: session::BoxError = Box::new(RefusalError::new(
+        session::CODE_PROTECTED,
+        session::MSG_DVD_PROTECTED,
+    ));
     assert!(DiscError::from(boxed).is_protected());
     let boxed: session::BoxError = "disk on fire".into();
     let e = DiscError::from(boxed);
-    assert_eq!(e.plain(), "This part of the disc could not be read: disk on fire");
+    assert_eq!(
+        e.plain(),
+        "This part of the disc could not be read: disk on fire"
+    );
 }
 
 #[test]
@@ -239,7 +374,9 @@ fn a_fake_session_gives_its_guide() {
     let engines = Engines::new().with(FakeDisc::dvd().engine());
     let dir = tempfile::tempdir().unwrap();
     dvd_skeleton(dir.path());
-    let mut s = engines.open(dir.path(), Kind::Dvd, false, Prefs::default()).unwrap();
+    let mut s = engines
+        .open(dir.path(), Kind::Dvd, false, Prefs::default())
+        .unwrap();
     let g = s.guide().unwrap();
     assert_eq!(g.feature.unwrap().title, 1);
 }
@@ -252,11 +389,18 @@ fn built_in_dvd_opens_a_synthetic_disc() {
     let engines = Engines::builtin();
     assert_eq!(engines.modules()[0].name, "WittyDVD");
     assert_eq!(classify(dir.path()).unwrap(), Kind::Dvd);
-    engines.check_protected(dir.path(), Kind::Dvd, false).expect("a plain synthetic disc isn't protected");
-    let mut open = engines.open(dir.path(), Kind::Dvd, false, Prefs::default()).expect("opens");
+    engines
+        .check_protected(dir.path(), Kind::Dvd, false)
+        .expect("a plain synthetic disc isn't protected");
+    let mut open = engines
+        .open(dir.path(), Kind::Dvd, false, Prefs::default())
+        .expect("opens");
     let guide = open.guide().expect("guide");
     assert_eq!(guide.kind, "dvd");
-    assert!(guide.feature.is_some(), "the synthetic film is found: {guide:?}");
+    assert!(
+        guide.feature.is_some(),
+        "the synthetic film is found: {guide:?}"
+    );
 }
 
 // New: the built-in WittyBluray refuses an AACS disc before reading it, and both engines are listed.
@@ -272,8 +416,13 @@ fn built_in_bluray_refuses_aacs() {
     let names: Vec<String> = engines.modules().into_iter().map(|m| m.name).collect();
     assert_eq!(names, ["WittyDVD", "WittyBluray"]);
     assert_eq!(classify(dir.path()).unwrap(), Kind::Bluray);
-    let err = engines.check_protected(dir.path(), Kind::Bluray, false).unwrap_err();
+    let err = engines
+        .check_protected(dir.path(), Kind::Bluray, false)
+        .unwrap_err();
     assert!(err.is_protected(), "{err:?}");
-    let err = engines.open(dir.path(), Kind::Bluray, false, Prefs::default()).err().expect("refused");
+    let err = engines
+        .open(dir.path(), Kind::Bluray, false, Prefs::default())
+        .err()
+        .expect("refused");
     assert!(err.is_protected(), "{err:?}");
 }

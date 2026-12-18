@@ -38,7 +38,13 @@ impl Look {
             .or_else(|| builtin_json("default").and_then(|text| PageTheme::from_json(text).ok()))
             .unwrap_or_else(PageTheme::sample);
         let scene = witty_page::app_theme(&page);
-        Look { themes, theme, page, scene, flat }
+        Look {
+            themes,
+            theme,
+            page,
+            scene,
+            flat,
+        }
     }
 
     pub fn themes(&self) -> &Themes {
@@ -65,7 +71,11 @@ mod tests {
     use super::*;
 
     fn look(id: &str, flat: bool) -> Look {
-        Look::load(Themes::new(std::env::temp_dir().join("wmp-no-such-themes")), id, flat)
+        Look::load(
+            Themes::new(std::env::temp_dir().join("wmp-no-such-themes")),
+            id,
+            flat,
+        )
     }
 
     #[test]
@@ -74,13 +84,19 @@ mod tests {
             let look = look(id, false);
             assert_eq!(look.theme.id, *id);
             assert_ne!(look.scene.background.0[3], 0, "{id} has a background");
-            assert_ne!(look.scene.text, look.scene.background, "{id}: text is readable");
+            assert_ne!(
+                look.scene.text, look.scene.background,
+                "{id}: text is readable"
+            );
         }
     }
 
     #[test]
     fn flat_turns_the_finish_off_for_the_window() {
-        let glossy = Themes::ids().iter().map(|id| look(id, false)).find(|l| l.theme.finish.any());
+        let glossy = Themes::ids()
+            .iter()
+            .map(|id| look(id, false))
+            .find(|l| l.theme.finish.any());
         let glossy = glossy.expect("some built-in theme has a finish");
         assert!(glossy.finish().any());
         let mut flat = look(&glossy.theme.id, true);

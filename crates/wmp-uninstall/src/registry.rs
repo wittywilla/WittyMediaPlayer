@@ -12,8 +12,10 @@ use crate::plan::{Env, Group, Plan, Step, System, new_item};
 use crate::windows::APP_NAME;
 
 /// The entry in Installed apps, with `ProductCode` in it.
-pub const UNINSTALL_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall\WittyMediaPlayer";
-pub(crate) const APP_PATHS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths\WittyMediaPlayer.exe";
+pub const UNINSTALL_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Uninstall\WittyMediaPlayer";
+pub(crate) const APP_PATHS_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\App Paths\WittyMediaPlayer.exe";
 pub const PUBLISHER_KEY: &str = r"Software\WittyWilla";
 pub(crate) const PRODUCT_KEY: &str = r"Software\WittyWilla\WittyMediaPlayer";
 /// Where Qt keeps settings in the registry. The player uses an INI file and doesn't write here,
@@ -22,14 +24,18 @@ pub(crate) const QT_NATIVE_KEY: &str = r"Software\WittyMediaPlayer";
 pub(crate) const REGISTERED_APPS: &str = r"Software\RegisteredApplications";
 pub(crate) const CLASSES_KEY: &str = r"Software\Classes";
 pub(crate) const APPLICATIONS_KEY: &str = r"Software\Classes\Applications\WittyMediaPlayer.exe";
-pub(crate) const SHELL_FOLDERS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
+pub(crate) const SHELL_FOLDERS_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders";
 pub(crate) const APP_PATHS_PARENT: &str = r"Software\Microsoft\Windows\CurrentVersion\App Paths";
 pub(crate) const UNINSTALL_PARENT: &str = r"Software\Microsoft\Windows\CurrentVersion\Uninstall";
 pub(crate) const APPLICATIONS: &str = r"Software\Classes\Applications";
 // What Windows itself notes about programs, for this account only.
-pub(crate) const FILE_EXTS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts";
-pub(crate) const TOASTS_KEY: &str = r"Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts";
-pub(crate) const MUI_CACHE_KEY: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
+pub(crate) const FILE_EXTS_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\FileExts";
+pub(crate) const TOASTS_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\ApplicationAssociationToasts";
+pub(crate) const MUI_CACHE_KEY: &str =
+    r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
 pub const EXE_NAME: &str = "WittyMediaPlayer.exe";
 
 /// What the installer can offer to open, by the type it registers. Each must be something the
@@ -40,25 +46,37 @@ pub const FILE_TYPES: &[(&str, &[&str])] = &[
     (
         "WittyMediaPlayer.Video",
         &[
-            ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mts", ".mpg", ".mpeg", ".vob", ".wmv",
-            ".flv", ".ogv", ".3gp",
+            ".mkv", ".mp4", ".m4v", ".mov", ".avi", ".webm", ".ts", ".m2ts", ".mts", ".mpg",
+            ".mpeg", ".vob", ".wmv", ".flv", ".ogv", ".3gp",
         ],
     ),
     (
         "WittyMediaPlayer.Music",
-        &[".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".ac3", ".dts"],
+        &[
+            ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".ac3",
+            ".dts",
+        ],
     ),
-    ("WittyMediaPlayer.Disc", &[".iso", ".img", ".cue", ".toc", ".ccd", ".nrg", ".chd"]),
+    (
+        "WittyMediaPlayer.Disc",
+        &[".iso", ".img", ".cue", ".toc", ".ccd", ".nrg", ".chd"],
+    ),
 ];
 
 /// The extensions of one type, when it's one of ours.
 pub fn extensions_of(prog_id: &str) -> Option<&'static [&'static str]> {
-    FILE_TYPES.iter().find(|(id, _)| *id == prog_id).map(|(_, e)| *e)
+    FILE_TYPES
+        .iter()
+        .find(|(id, _)| *id == prog_id)
+        .map(|(_, e)| *e)
 }
 
 /// Every type in one list.
 pub fn all_exts() -> Vec<&'static str> {
-    FILE_TYPES.iter().flat_map(|(_, l)| l.iter().copied()).collect()
+    FILE_TYPES
+        .iter()
+        .flat_map(|(_, l)| l.iter().copied())
+        .collect()
 }
 
 type Undo = Box<dyn Fn() -> Result<(), String>>;
@@ -75,7 +93,15 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
             add_key(e, pl, kind, hive, key, Group::Program, admin);
         }
         for (prog_id, _) in FILE_TYPES {
-            add_key(e, pl, "file type", hive, &format!(r"{CLASSES_KEY}\{prog_id}"), Group::Program, admin);
+            add_key(
+                e,
+                pl,
+                "file type",
+                hive,
+                &format!(r"{CLASSES_KEY}\{prog_id}"),
+                Group::Program,
+                admin,
+            );
         }
         add_key(e, pl, "settings", hive, QT_NATIVE_KEY, Group::Data, admin);
         if e.sys.reg_value(hive, REGISTERED_APPS, APP_NAME).is_some() {
@@ -88,7 +114,9 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
                 Step::Files,
                 Rc::new(move || s1.reg_delete_value(hive, REGISTERED_APPS, APP_NAME)),
             );
-            it.gone = Some(Rc::new(move || s2.reg_value(hive, REGISTERED_APPS, APP_NAME).is_none()));
+            it.gone = Some(Rc::new(move || {
+                s2.reg_value(hive, REGISTERED_APPS, APP_NAME).is_none()
+            }));
             pl.add(it);
         }
         if has_open_with(e, hive) {
@@ -108,7 +136,12 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
         if e.sys.reg_key_exists(hive, PRODUCT_KEY) || e.sys.reg_key_exists(hive, UNINSTALL_KEY) {
             let mut keys = vec![PUBLISHER_KEY];
             if hive == "HKCU" {
-                keys.extend([REGISTERED_APPS, APPLICATIONS, APP_PATHS_PARENT, UNINSTALL_PARENT]);
+                keys.extend([
+                    REGISTERED_APPS,
+                    APPLICATIONS,
+                    APP_PATHS_PARENT,
+                    UNINSTALL_PARENT,
+                ]);
             }
             for key in keys {
                 let s = e.sys.clone();
@@ -148,7 +181,15 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
 }
 
 /// Adds a key that's entirely ours, if it's there.
-fn add_key(e: &Env, pl: &mut Plan, kind: &str, hive: &'static str, key: &str, g: Group, admin: bool) {
+fn add_key(
+    e: &Env,
+    pl: &mut Plan,
+    kind: &str,
+    hive: &'static str,
+    key: &str,
+    g: Group,
+    admin: bool,
+) {
     if !e.sys.reg_key_exists(hive, key) {
         return;
     }
@@ -168,7 +209,15 @@ fn add_key(e: &Env, pl: &mut Plan, kind: &str, hive: &'static str, key: &str, g:
 
 fn has_open_with(e: &Env, hive: &str) -> bool {
     FILE_TYPES.iter().any(|(prog_id, exts)| {
-        exts.iter().any(|ext| e.sys.reg_value(hive, &format!(r"{CLASSES_KEY}\{ext}\OpenWithProgids"), prog_id).is_some())
+        exts.iter().any(|ext| {
+            e.sys
+                .reg_value(
+                    hive,
+                    &format!(r"{CLASSES_KEY}\{ext}\OpenWithProgids"),
+                    prog_id,
+                )
+                .is_some()
+        })
     })
 }
 
@@ -191,13 +240,20 @@ fn remove_open_with(sys: &dyn System, hive: &str) -> Result<(), String> {
             }
         }
     }
-    if errs.is_empty() { Ok(()) } else { Err(errs.join("\n")) }
+    if errs.is_empty() {
+        Ok(())
+    } else {
+        Err(errs.join("\n"))
+    }
 }
 
 /// Removes a key that has nothing in it. A default value counts as something. Only what's in the
 /// plan's own list of names is ever asked about.
 pub(crate) fn prune_key(sys: &dyn System, hive: &str, key: &str) -> Result<(), String> {
-    if !sys.reg_key_exists(hive, key) || !sys.reg_value_names(hive, key).is_empty() || !sys.reg_subkeys(hive, key).is_empty() {
+    if !sys.reg_key_exists(hive, key)
+        || !sys.reg_value_names(hive, key).is_empty()
+        || !sys.reg_subkeys(hive, key).is_empty()
+    {
         return Ok(());
     }
     sys.reg_delete_tree(hive, key)
@@ -225,7 +281,8 @@ pub(crate) fn program_folders(e: &Env) -> Vec<String> {
 
 /// Says a progid, as Windows writes it, is this program's.
 fn ours(prog_id: &str) -> bool {
-    extensions_of(prog_id).is_some() || prog_id.eq_ignore_ascii_case(&format!(r"Applications\{EXE_NAME}"))
+    extensions_of(prog_id).is_some()
+        || prog_id.eq_ignore_ascii_case(&format!(r"Applications\{EXE_NAME}"))
 }
 
 /// Finds what File Explorer wrote about this program once people used it: its place in Open with
@@ -249,7 +306,10 @@ fn find_windows_notes(e: &Env, folders: &[String]) -> Vec<Undo> {
         }
         // A default that points at a program that's gone only makes Windows ask, but it's ours.
         let choice = format!(r"{base}\UserChoice");
-        if sys.reg_value(HIVE, &choice, "ProgId").is_some_and(|id| ours(&id)) {
+        if sys
+            .reg_value(HIVE, &choice, "ProgId")
+            .is_some_and(|id| ours(&id))
+        {
             let s = sys.clone();
             out.push(Box::new(move || s.reg_delete_tree(HIVE, &choice)));
         }
@@ -258,7 +318,9 @@ fn find_windows_notes(e: &Env, folders: &[String]) -> Vec<Undo> {
             let v = sys.reg_value(HIVE, &list_key, &letter).unwrap_or_default();
             if v.eq_ignore_ascii_case(EXE_NAME) {
                 let (s, k) = (sys.clone(), list_key.clone());
-                out.push(Box::new(move || remove_from_mru(s.as_ref(), HIVE, &k, &letter)));
+                out.push(Box::new(move || {
+                    remove_from_mru(s.as_ref(), HIVE, &k, &letter)
+                }));
             }
         }
     }
@@ -271,7 +333,10 @@ fn find_windows_notes(e: &Env, folders: &[String]) -> Vec<Undo> {
     }
     for name in sys.reg_value_names(HIVE, MUI_CACHE_KEY) {
         let lower = name.to_lowercase();
-        if folders.iter().any(|d| lower.starts_with(&format!("{}\\", d.to_lowercase()))) {
+        if folders
+            .iter()
+            .any(|d| lower.starts_with(&format!("{}\\", d.to_lowercase())))
+        {
             del_value(&mut out, MUI_CACHE_KEY, &name);
         }
     }
@@ -282,6 +347,8 @@ fn find_windows_notes(e: &Env, folders: &[String]) -> Vec<Undo> {
 /// the letters go in.
 fn remove_from_mru(sys: &dyn System, hive: &str, key: &str, letter: &str) -> Result<(), String> {
     sys.reg_delete_value(hive, key, letter)?;
-    let Some(order) = sys.reg_value(hive, key, "MRUList") else { return Ok(()) };
+    let Some(order) = sys.reg_value(hive, key, "MRUList") else {
+        return Ok(());
+    };
     sys.reg_set_value(hive, key, "MRUList", &order.replace(letter, ""))
 }

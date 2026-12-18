@@ -133,7 +133,9 @@ impl ExtentReader {
 
     /// Reads from one extent. `None` when the range won't read.
     fn read_once(&mut self, buf: &mut [u8]) -> Option<usize> {
-        let Some((k, within)) = self.locate(self.pos) else { return Some(0) };
+        let Some((k, within)) = self.locate(self.pos) else {
+            return Some(0);
+        };
         let e = self.extents[k];
         if e.offset == ZEROS {
             let take = (buf.len() as u64).min(e.length - within) as usize;
@@ -187,15 +189,18 @@ impl ByteSource for ExtentReader {
             // It won't read. Hand the demuxer zeros up to the next block and go on: both kinds of
             // stream resynchronise by themselves.
             if let Some((k, _)) = self.locate(self.pos)
-                && self.file_gone(self.extents[k].file) {
-                    self.failed_in_a_row += 1;
-                    if self.failed_in_a_row >= GIVE_UP_AFTER {
-                        self.lost.store(true, Ordering::SeqCst);
-                        return Err(Stopped);
-                    }
+                && self.file_gone(self.extents[k].file)
+            {
+                self.failed_in_a_row += 1;
+                if self.failed_in_a_row >= GIVE_UP_AFTER {
+                    self.lost.store(true, Ordering::SeqCst);
+                    return Err(Stopped);
                 }
+            }
             let next = (self.pos / SKIP_BYTES + 1) * SKIP_BYTES;
-            let fill = (next - self.pos).min(buf.len() as u64).min(self.total - self.pos) as usize;
+            let fill = (next - self.pos)
+                .min(buf.len() as u64)
+                .min(self.total - self.pos) as usize;
             if fill == 0 {
                 return Ok(0);
             }
@@ -231,7 +236,8 @@ impl ByteSource for ExtentReader {
 
 impl Read for ExtentReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        ByteSource::read(self, buf).map_err(|_| io::Error::new(io::ErrorKind::Interrupted, "the read was stopped"))
+        ByteSource::read(self, buf)
+            .map_err(|_| io::Error::new(io::ErrorKind::Interrupted, "the read was stopped"))
     }
 }
 
@@ -252,7 +258,11 @@ mod tests {
     use super::*;
 
     fn ex(file: usize, offset: u64, length: u64) -> Extent {
-        Extent { file, offset, length }
+        Extent {
+            file,
+            offset,
+            length,
+        }
     }
 
     // Was: tests/tst_core.cpp:extentReaderJoinsRanges

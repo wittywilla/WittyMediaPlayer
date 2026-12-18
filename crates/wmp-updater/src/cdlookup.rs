@@ -4,13 +4,20 @@
 
 use serde::{Deserialize, Serialize};
 
-pub const USER_AGENT: &str = "WittyMediaPlayer/0.1 ( https://github.com/wittywilla/WittyMediaPlayer )";
+pub const USER_AGENT: &str =
+    "WittyMediaPlayer/0.1 ( https://github.com/wittywilla/WittyMediaPlayer )";
 pub const BASE: &str = "https://musicbrainz.org/ws/2";
 pub const COVER_BASE: &str = "https://coverartarchive.org";
 
 /// Gets an address: its status and the body, at most `limit` bytes of it.
 pub trait Http {
-    fn get(&self, url: &str, accept: &str, user_agent: &str, limit: u64) -> Result<(u16, Vec<u8>), String>;
+    fn get(
+        &self,
+        url: &str,
+        accept: &str,
+        user_agent: &str,
+        limit: u64,
+    ) -> Result<(u16, Vec<u8>), String>;
 }
 
 /// What can go wrong.
@@ -62,7 +69,9 @@ struct Credit {
 }
 
 fn credit_text(c: &[Credit]) -> String {
-    c.iter().map(|c| format!("{}{}", c.name, c.joinphrase)).collect()
+    c.iter()
+        .map(|c| format!("{}{}", c.name, c.joinphrase))
+        .collect()
 }
 
 #[derive(Deserialize, Default)]
@@ -119,11 +128,20 @@ struct Body {
 /// `xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx`, lowercase hex.
 fn is_release_id(s: &str) -> bool {
     let b = s.as_bytes();
-    b.len() == 36 && b.iter().enumerate().all(|(i, &c)| if matches!(i, 8 | 13 | 18 | 23) { c == b'-' } else { c.is_ascii_digit() || (b'a'..=b'f').contains(&c) })
+    b.len() == 36
+        && b.iter().enumerate().all(|(i, &c)| {
+            if matches!(i, 8 | 13 | 18 | 23) {
+                c == b'-'
+            } else {
+                c.is_ascii_digit() || (b'a'..=b'f').contains(&c)
+            }
+        })
 }
 
 fn is_disc_id(s: &str) -> bool {
-    (1..=64).contains(&s.len()) && s.bytes().all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
+    (1..=64).contains(&s.len())
+        && s.bytes()
+            .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'.' | b'_' | b'-'))
 }
 
 fn is_toc(s: &str) -> bool {
@@ -135,8 +153,15 @@ impl Release {
         if !is_release_id(&self.id) {
             return None;
         }
-        let exact_at = self.media.iter().position(|m| m.discs.iter().any(|d| d.id == disc_id));
-        let pick = exact_at.or_else(|| self.media.iter().position(|m| m.track_count == tracks as i64 || m.tracks.len() == tracks))?;
+        let exact_at = self
+            .media
+            .iter()
+            .position(|m| m.discs.iter().any(|d| d.id == disc_id));
+        let pick = exact_at.or_else(|| {
+            self.media
+                .iter()
+                .position(|m| m.track_count == tracks as i64 || m.tracks.len() == tracks)
+        })?;
         let med = &self.media[pick];
         let album = credit_text(&self.artist_credit);
         let mut m = Matched {
@@ -156,7 +181,15 @@ impl Release {
         }
         for t in &med.tracks {
             let artist = credit_text(&t.artist_credit);
-            m.tracks.push(TrackName { number: t.position, title: t.title.clone(), artist: if artist == album { String::new() } else { artist } });
+            m.tracks.push(TrackName {
+                number: t.position,
+                title: t.title.clone(),
+                artist: if artist == album {
+                    String::new()
+                } else {
+                    artist
+                },
+            });
         }
         Some(m)
     }
@@ -167,28 +200,48 @@ pub fn lookup_url(base: &str, disc_id: &str, toc: &str) -> Result<String, Error>
     if !is_disc_id(disc_id) || !is_toc(toc) {
         return Err(Error::Invalid("that isn't a disc's table of contents"));
     }
-    Ok(format!("{base}/discid/{disc_id}?cdstubs=no&fmt=json&inc=artist-credits+recordings&toc={toc}"))
+    Ok(format!(
+        "{base}/discid/{disc_id}?cdstubs=no&fmt=json&inc=artist-credits+recordings&toc={toc}"
+    ))
 }
 
 /// Reads an answer to a lookup: exact matches first, with covers before none, at most 25. An empty list
 /// means nobody knows the disc yet.
-pub fn parse_lookup(status: u16, body: &[u8], disc_id: &str, tracks: usize) -> Result<Vec<Matched>, Error> {
+pub fn parse_lookup(
+    status: u16,
+    body: &[u8],
+    disc_id: &str,
+    tracks: usize,
+) -> Result<Vec<Matched>, Error> {
     match status {
         200 => {}
         404 => return Ok(Vec::new()),
         s => return Err(Error::Busy(format!("it answered {s}"))),
     }
-    let body: Body = serde_json::from_slice(body).map_err(|_| Error::Busy("its answer can't be read".into()))?;
-    let mut out: Vec<Matched> = body.releases.iter().filter_map(|r| r.matched(disc_id, tracks)).collect();
+    let body: Body =
+        serde_json::from_slice(body).map_err(|_| Error::Busy("its answer can't be read".into()))?;
+    let mut out: Vec<Matched> = body
+        .releases
+        .iter()
+        .filter_map(|r| r.matched(disc_id, tracks))
+        .collect();
     out.sort_by_key(|m| (if m.exact { 0 } else { 2 }) + i32::from(!m.has_cover)); // stable
     out.truncate(25);
     Ok(out)
 }
 
 /// Finds the releases a disc could be.
-pub fn lookup(http: &dyn Http, base: &str, disc_id: &str, toc: &str, tracks: usize) -> Result<Vec<Matched>, Error> {
+pub fn lookup(
+    http: &dyn Http,
+    base: &str,
+    disc_id: &str,
+    toc: &str,
+    tracks: usize,
+) -> Result<Vec<Matched>, Error> {
     let url = lookup_url(base, disc_id, toc)?;
-    let (status, body) = http.get(&url, "application/json", USER_AGENT, 8 << 20).map_err(Error::Busy)?;
+    let (status, body) = http
+        .get(&url, "application/json", USER_AGENT, 8 << 20)
+        .map_err(Error::Busy)?;
     parse_lookup(status, &body, disc_id, tracks)
 }
 
@@ -197,7 +250,14 @@ pub fn cover(http: &dyn Http, base: &str, release_id: &str) -> Result<Vec<u8>, E
     if !is_release_id(release_id) {
         return Err(Error::Invalid("that isn't a release"));
     }
-    let (status, body) = http.get(&format!("{base}/release/{release_id}/front-500"), "image/*", USER_AGENT, 16 << 20).map_err(Error::Busy)?;
+    let (status, body) = http
+        .get(
+            &format!("{base}/release/{release_id}/front-500"),
+            "image/*",
+            USER_AGENT,
+            16 << 20,
+        )
+        .map_err(Error::Busy)?;
     if status != 200 {
         return Err(Error::NoCover("this release has no cover to fetch"));
     }
@@ -232,13 +292,26 @@ mod tests {
 
     impl Fake {
         fn new(status: u16, body: &[u8]) -> Fake {
-            Fake { status, body: body.to_vec(), asked: RefCell::new(Vec::new()) }
+            Fake {
+                status,
+                body: body.to_vec(),
+                asked: RefCell::new(Vec::new()),
+            }
         }
     }
 
     impl Http for Fake {
-        fn get(&self, url: &str, _accept: &str, user_agent: &str, _limit: u64) -> Result<(u16, Vec<u8>), String> {
-            assert!(user_agent.starts_with("WittyMediaPlayer/"), "agent {user_agent:?}");
+        fn get(
+            &self,
+            url: &str,
+            _accept: &str,
+            user_agent: &str,
+            _limit: u64,
+        ) -> Result<(u16, Vec<u8>), String> {
+            assert!(
+                user_agent.starts_with("WittyMediaPlayer/"),
+                "agent {user_agent:?}"
+            );
             self.asked.borrow_mut().push(url.to_string());
             Ok((self.status, self.body.clone()))
         }
@@ -251,11 +324,29 @@ mod tests {
         let got = lookup(&f, "", "abc_-.", "1+2+1000+150+500", 2).unwrap();
         // What's sent is the disc's numbers and what to include, and nothing else.
         let asked = f.asked.borrow()[0].clone();
-        assert!(asked.starts_with("/discid/abc_-.?") && asked.ends_with("&toc=1+2+1000+150+500"), "asked {asked}");
+        assert!(
+            asked.starts_with("/discid/abc_-.?") && asked.ends_with("&toc=1+2+1000+150+500"),
+            "asked {asked}"
+        );
         assert_eq!(got.len(), 2, "{got:?}");
         let m = &got[0];
-        assert!(m.title == "The One" && m.exact && m.artist == "First & Second" && m.disc == 2 && m.discs == 2 && m.date == "2001-05-01", "{m:?}");
-        assert!(m.tracks.len() == 2 && m.tracks[0].artist.is_empty() && m.tracks[1].artist == "Guest Singer" && m.tracks[1].title == "Guest", "{:?}", m.tracks);
+        assert!(
+            m.title == "The One"
+                && m.exact
+                && m.artist == "First & Second"
+                && m.disc == 2
+                && m.discs == 2
+                && m.date == "2001-05-01",
+            "{m:?}"
+        );
+        assert!(
+            m.tracks.len() == 2
+                && m.tracks[0].artist.is_empty()
+                && m.tracks[1].artist == "Guest Singer"
+                && m.tracks[1].title == "Guest",
+            "{:?}",
+            m.tracks
+        );
         assert!(!got[1].exact && got[1].has_cover, "{:?}", got[1]);
     }
 
@@ -264,8 +355,14 @@ mod tests {
     fn unknown_disc_and_trouble() {
         let got = lookup(&Fake::new(404, b""), "", "abc", "1", 2).unwrap();
         assert!(got.is_empty());
-        assert!(matches!(lookup(&Fake::new(503, b""), "", "abc", "1", 2), Err(Error::Busy(_))));
-        assert!(matches!(lookup(&Fake::new(200, b"<html>"), "", "abc", "1", 2), Err(Error::Busy(_))));
+        assert!(matches!(
+            lookup(&Fake::new(503, b""), "", "abc", "1", 2),
+            Err(Error::Busy(_))
+        ));
+        assert!(matches!(
+            lookup(&Fake::new(200, b"<html>"), "", "abc", "1", 2),
+            Err(Error::Busy(_))
+        ));
     }
 
     // Was: engine/internal/cdlookup/cdlookup_test.go:TestInputsAreChecked
@@ -273,8 +370,17 @@ mod tests {
     #[test]
     fn inputs_are_checked() {
         let f = Fake::new(200, b"{}");
-        for (id, toc) in [("../secret", "1"), ("abc", "1&x=y"), ("abc", "C:/music"), ("", "1"), ("abc", "")] {
-            assert!(lookup(&f, "", id, toc, 2).is_err(), "{id:?} {toc:?} went out");
+        for (id, toc) in [
+            ("../secret", "1"),
+            ("abc", "1&x=y"),
+            ("abc", "C:/music"),
+            ("", "1"),
+            ("abc", ""),
+        ] {
+            assert!(
+                lookup(&f, "", id, toc, 2).is_err(),
+                "{id:?} {toc:?} went out"
+            );
         }
         assert!(cover(&f, "", "../../etc").is_err(), "that isn't a release");
         assert!(f.asked.borrow().is_empty());
@@ -286,10 +392,20 @@ mod tests {
         struct One;
         impl Http for One {
             fn get(&self, url: &str, _: &str, _: &str, _: u64) -> Result<(u16, Vec<u8>), String> {
-                if url == "/release/11111111-1111-1111-1111-111111111111/front-500" { Ok((200, b"jpeg".to_vec())) } else { Ok((404, Vec::new())) }
+                if url == "/release/11111111-1111-1111-1111-111111111111/front-500" {
+                    Ok((200, b"jpeg".to_vec()))
+                } else {
+                    Ok((404, Vec::new()))
+                }
             }
         }
-        assert_eq!(cover(&One, "", "11111111-1111-1111-1111-111111111111").unwrap(), b"jpeg");
-        assert!(cover(&One, "", "22222222-2222-2222-2222-222222222222").is_err(), "no cover there");
+        assert_eq!(
+            cover(&One, "", "11111111-1111-1111-1111-111111111111").unwrap(),
+            b"jpeg"
+        );
+        assert!(
+            cover(&One, "", "22222222-2222-2222-2222-222222222222").is_err(),
+            "no cover there"
+        );
     }
 }

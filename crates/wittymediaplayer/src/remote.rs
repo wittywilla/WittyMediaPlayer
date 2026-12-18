@@ -68,7 +68,10 @@ impl Player {
     pub(crate) fn remote_state(&self) -> RemoteState {
         let page = self.remote.as_ref().map_or(0, |r| r.pages.remote.page);
         let (kind, angles) = match (&self.disc, self.screen) {
-            (Some(d), _) => (d.kind.as_str().to_string(), self.disc_menu_state().map_or(1, |m| i64::from(m.angles))),
+            (Some(d), _) => (
+                d.kind.as_str().to_string(),
+                self.disc_menu_state().map_or(1, |m| i64::from(m.angles)),
+            ),
             (None, Screen::Cd) => ("cd".to_string(), 1),
             _ => ("video".to_string(), 1),
         };
@@ -84,18 +87,35 @@ impl Player {
         let (width, height) = scene.size;
         chrome::inert(scene);
         let w = (width - 40.0).clamp(280.0, 600.0);
-        let panel = Rect::new((width - w) / 2.0, 40.0, w, (height - 80.0).clamp(200.0, 640.0));
+        let panel = Rect::new(
+            (width - w) / 2.0,
+            40.0,
+            w,
+            (height - 80.0).clamp(200.0, 640.0),
+        );
         let space = self.space_of((panel.w, panel.h));
         let theme = self.look.scene.clone();
         let finish = self.look.finish();
         {
-            let ui = Ui { theme: &theme, finish: &finish, text: &mut *text };
+            let ui = Ui {
+                theme: &theme,
+                finish: &finish,
+                text: &mut *text,
+            };
             chrome::panel(&ui, scene, panel, "WittyRemote");
         }
-        let Player { engine, settings, look, remote, .. } = self;
+        let Player {
+            engine,
+            settings,
+            look,
+            remote,
+            ..
+        } = self;
         let Some(remote) = remote else { return };
         remote.pages.remote = state;
-        let inner = remote.pages.scene(engine, settings, look, &space, None, text);
+        let inner = remote
+            .pages
+            .scene(engine, settings, look, &space, None, text);
         merge(scene, inner, panel.x, panel.y);
     }
 

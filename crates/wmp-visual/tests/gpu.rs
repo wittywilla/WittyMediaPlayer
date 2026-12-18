@@ -3,11 +3,11 @@
 //! Nothing here plays sound: the "music" is numbers handed to the analysis.
 
 #![allow(clippy::chunks_exact_to_as_chunks)]
-use wmp_visual::analysis::{Analyzer, FFT_SIZE};
-use wmp_visual::effects::{builtin_infos, parse_effect, Palettes, builtin_palettes};
-use wmp_visual::gpu::{headless_device, DrawInput, GpuRenderer};
-use wmp_visual::limiter::{flash_metric, worst_flashes_per_second, GUARD, GUARD_CALM};
 use wmp_visual::Visualizer;
+use wmp_visual::analysis::{Analyzer, FFT_SIZE};
+use wmp_visual::effects::{Palettes, builtin_infos, builtin_palettes, parse_effect};
+use wmp_visual::gpu::{DrawInput, GpuRenderer, headless_device};
+use wmp_visual::limiter::{GUARD, GUARD_CALM, flash_metric, worst_flashes_per_second};
 
 fn song(t: f64) -> (f32, f32) {
     let two = std::f64::consts::TAU;
@@ -31,7 +31,14 @@ fn bench(size: (u32, u32)) -> Option<Bench> {
     eprintln!("graphics: {name}");
     let mut r = GpuRenderer::new(device, queue).expect("shared passes build");
     r.set_size(size.0, size.1);
-    Some(Bench { r, analyzer: Analyzer::new(), palettes: Palettes::new(builtin_palettes(), 4), l: vec![0.0; FFT_SIZE], rr: vec![0.0; FFT_SIZE], t: 0.0 })
+    Some(Bench {
+        r,
+        analyzer: Analyzer::new(),
+        palettes: Palettes::new(builtin_palettes(), 4),
+        l: vec![0.0; FFT_SIZE],
+        rr: vec![0.0; FFT_SIZE],
+        t: 0.0,
+    })
 }
 
 impl Bench {
@@ -70,7 +77,11 @@ impl Bench {
 fn mean_luma(px: &[u8]) -> f64 {
     let mut sum = 0.0;
     for p in px.chunks_exact(4) {
-        sum += flash_metric(p[0] as f32 / 255.0, p[1] as f32 / 255.0, p[2] as f32 / 255.0) as f64;
+        sum += flash_metric(
+            p[0] as f32 / 255.0,
+            p[1] as f32 / 255.0,
+            p[2] as f32 / 255.0,
+        ) as f64;
     }
     sum / (px.len() / 4) as f64
 }
@@ -78,10 +89,13 @@ fn mean_luma(px: &[u8]) -> f64 {
 // Was: WittyVisualizer qt/tests/tst_visualizer.cpp:everyEffectDrawsAndLooksDifferent
 #[test]
 fn every_effect_draws_and_looks_different() {
-    let Some(mut b) = bench((96, 54)) else { return eprintln!("no graphics API here: skipped") };
+    let Some(mut b) = bench((96, 54)) else {
+        return eprintln!("no graphics API here: skipped");
+    };
     let mut shots: Vec<(String, Vec<u8>)> = vec![];
     for e in builtin_infos() {
-        b.r.prepare_builtin(&e.id).unwrap_or_else(|err| panic!("{}: {err}", e.id));
+        b.r.prepare_builtin(&e.id)
+            .unwrap_or_else(|err| panic!("{}: {err}", e.id));
         let mut last = vec![];
         // Long enough for the guard to let the picture come up.
         for _ in 0..240 {
@@ -95,7 +109,11 @@ fn every_effect_draws_and_looks_different() {
     }
     for i in 0..shots.len() {
         for j in i + 1..shots.len() {
-            assert_ne!(shots[i].1, shots[j].1, "{} and {} look the same", shots[i].0, shots[j].0);
+            assert_ne!(
+                shots[i].1, shots[j].1,
+                "{} and {} look the same",
+                shots[i].0, shots[j].0
+            );
         }
     }
 }
@@ -103,7 +121,9 @@ fn every_effect_draws_and_looks_different() {
 // Was: tst_visualizer.cpp:transitionsBlend
 #[test]
 fn transitions_blend() {
-    let Some(mut b) = bench((64, 36)) else { return eprintln!("no graphics API here: skipped") };
+    let Some(mut b) = bench((64, 36)) else {
+        return eprintln!("no graphics API here: skipped");
+    };
     b.r.prepare_builtin("skyline").unwrap();
     b.r.prepare_builtin("molten").unwrap();
     for _ in 0..200 {
@@ -120,7 +140,9 @@ fn transitions_blend() {
 // Was: tst_visualizer.cpp:strobeCannotGetThrough
 #[test]
 fn strobe_cannot_get_through() {
-    let Some(mut b) = bench((64, 36)) else { return eprintln!("no graphics API here: skipped") };
+    let Some(mut b) = bench((64, 36)) else {
+        return eprintln!("no graphics API here: skipped");
+    };
     let source = include_str!("strobe.glsl");
     let info = parse_effect(source).expect("test effect reads");
     b.r.prepare(&info, source).expect("strobe compiles");
@@ -142,7 +164,9 @@ fn strobe_cannot_get_through() {
 
 #[test]
 fn the_visualizer_draws_and_reads_back_on_the_card() {
-    let Some((device, queue, _)) = headless_device() else { return eprintln!("no graphics API here: skipped") };
+    let Some((device, queue, _)) = headless_device() else {
+        return eprintln!("no graphics API here: skipped");
+    };
     let mut v = Visualizer::new(device, queue).unwrap();
     v.set_size(1280, 720);
     let tap = v.tap();
@@ -150,14 +174,24 @@ fn the_visualizer_draws_and_reads_back_on_the_card() {
     v.set_running(true);
     let mut at = 0usize;
     for _ in 0..30 {
-        let chunk: Vec<i16> = (at..at + 800).flat_map(|i| { let x = ((i as f64 * 0.05).sin() * 12000.0) as i16; [x, x] }).collect();
+        let chunk: Vec<i16> = (at..at + 800)
+            .flat_map(|i| {
+                let x = ((i as f64 * 0.05).sin() * 12000.0) as i16;
+                [x, x]
+            })
+            .collect();
         at += 800;
         tap.write(&chunk);
         assert!(v.step_dt(1.0 / 60.0).unwrap());
     }
     assert!(v.uses_gpu());
     let f = v.frame().expect("a picture");
-    assert!(f.width <= 960 && f.height <= 540, "modest: {}x{}", f.width, f.height);
+    assert!(
+        f.width <= 960 && f.height <= 540,
+        "modest: {}x{}",
+        f.width,
+        f.height
+    );
     assert_eq!(f.pixels.len(), (f.width * f.height * 4) as usize);
     assert!(v.texture().is_some());
     // Changing effects blends and settles.

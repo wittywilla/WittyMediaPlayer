@@ -41,7 +41,12 @@ fn sources(root: &Path, ends: &[&str]) -> Vec<String> {
                     walk(&p, root, ends, out);
                 }
             } else if ends.iter().any(|e| name.ends_with(e)) {
-                out.push(p.strip_prefix(root).unwrap().to_string_lossy().replace('\\', "/"));
+                out.push(
+                    p.strip_prefix(root)
+                        .unwrap()
+                        .to_string_lossy()
+                        .replace('\\', "/"),
+                );
             }
         }
     }
@@ -59,15 +64,27 @@ fn the_player_writes_only_where_the_uninstaller_looks() {
     let settings = root.join("crates/wmp-core/src/settings.rs");
     if settings.exists() {
         let text = read(&settings);
-        assert!(text.contains(r#"FILE_NAME: &str = "settings.json""#), "the settings file moved, and the uninstaller still looks for the old one");
-        assert!(text.contains(r#"with_extension("json.tmp")"#), "the copy written while saving is named differently now");
+        assert!(
+            text.contains(r#"FILE_NAME: &str = "settings.json""#),
+            "the settings file moved, and the uninstaller still looks for the old one"
+        );
+        assert!(
+            text.contains(r#"with_extension("json.tmp")"#),
+            "the copy written while saving is named differently now"
+        );
     }
     let themes = root.join("crates/wmp-core/src/theme.rs");
     if themes.exists() {
-        assert!(read(&themes).contains(r#"settings_dir().join("themes")"#), "imported themes moved");
+        assert!(
+            read(&themes).contains(r#"settings_dir().join("themes")"#),
+            "imported themes moved"
+        );
     }
     for want in ["settings.json", "settings.json.tmp", "themes"] {
-        assert!(SETTINGS_ENTRIES.iter().any(|(n, _)| *n == want), "{want} is off the list");
+        assert!(
+            SETTINGS_ENTRIES.iter().any(|(n, _)| *n == want),
+            "{want} is off the list"
+        );
     }
 }
 
@@ -84,25 +101,38 @@ fn the_helpers_write_only_where_the_uninstaller_looks() {
     ]);
     let calls = Regex::new(r"\benv::temp_dir\b|\bdirs::\w+\(|\btempfile::").unwrap();
     for f in sources(&crates, &[".rs"]) {
-        if f.starts_with("wmp-uninstall/") || f.contains("/tests/") || f.contains("_tests.rs") || f.ends_with("/tests.rs") || f.contains("/benches/") {
+        if f.starts_with("wmp-uninstall/")
+            || f.contains("/tests/")
+            || f.contains("_tests.rs")
+            || f.ends_with("/tests.rs")
+            || f.contains("/benches/")
+        {
             continue;
         }
         let text = read(&crates.join(&f));
         // What a file's tests do isn't the program's.
         let code = text.split("#[cfg(test)]").next().unwrap_or("");
         if let Some(m) = calls.find(code) {
-            assert!(known.contains_key(f.as_str()), "{f} calls {}: tell the uninstaller about that place", m.as_str());
+            assert!(
+                known.contains_key(f.as_str()),
+                "{f} calls {}: tell the uninstaller about that place",
+                m.as_str()
+            );
         }
     }
     assert_eq!(APP_NAME, "WittyMediaPlayer");
-    assert!(LOCAL_ENTRIES.iter().any(|(n, _)| *n == "modules"), "an older version's modules aren't cleared");
+    assert!(
+        LOCAL_ENTRIES.iter().any(|(n, _)| *n == "modules"),
+        "an older version's modules aren't cleared"
+    );
 }
 
 /// Reads what the installer's source writes to the registry, with its lists unrolled: the
 /// values as (key, name), and every key.
 fn wxs_registry(path: &Path) -> (Vec<(String, String)>, Vec<String>) {
     let text = expand_wxs(&read(path));
-    let doc = roxmltree::Document::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let doc =
+        roxmltree::Document::parse(&text).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
     let mut values = Vec::new();
     let mut keys = Vec::new();
     for node in doc.descendants().filter(|n| n.is_element()) {
@@ -111,7 +141,11 @@ fn wxs_registry(path: &Path) -> (Vec<(String, String)>, Vec<String>) {
             "RegistryKey" => keys.push(attr("Key")),
             "RegistryValue" => {
                 // The nearest enclosing key, then this value's own Key beneath it.
-                let parent = node.ancestors().skip(1).find(|a| a.tag_name().name() == "RegistryKey").and_then(|a| a.attribute("Key"));
+                let parent = node
+                    .ancestors()
+                    .skip(1)
+                    .find(|a| a.tag_name().name() == "RegistryKey")
+                    .and_then(|a| a.attribute("Key"));
                 let own = attr("Key");
                 let key = match (parent, own.is_empty()) {
                     (Some(p), true) => p.to_string(),
@@ -128,19 +162,30 @@ fn wxs_registry(path: &Path) -> (Vec<(String, String)>, Vec<String>) {
 
 fn wxs_defines(text: &str) -> HashMap<String, String> {
     let re = Regex::new(r#"<\?define\s+(\w+)\s*=\s*"?([^"?]*?)"?\s*\?>"#).unwrap();
-    re.captures_iter(text).map(|m| (m[1].to_string(), m[2].to_string())).collect()
+    re.captures_iter(text)
+        .map(|m| (m[1].to_string(), m[2].to_string()))
+        .collect()
 }
 
 fn expand_wxs(text: &str) -> String {
     let defs = wxs_defines(text);
-    let foreach = Regex::new(r"(?s)<\?foreach\s+(\w+)\s+in\s+\$\(var\.(\w+)\)\s*\?>(.*?)<\?endforeach\s*\?>").unwrap();
+    let foreach =
+        Regex::new(r"(?s)<\?foreach\s+(\w+)\s+in\s+\$\(var\.(\w+)\)\s*\?>(.*?)<\?endforeach\s*\?>")
+            .unwrap();
     let text = foreach.replace_all(text, |m: &regex::Captures| {
-        let list = defs.get(&m[2]).unwrap_or_else(|| panic!("a list isn't defined: {}", &m[2]));
-        list.split(';').map(|v| m[3].replace(&format!("$(var.{})", &m[1]), v)).collect::<String>()
+        let list = defs
+            .get(&m[2])
+            .unwrap_or_else(|| panic!("a list isn't defined: {}", &m[2]));
+        list.split(';')
+            .map(|v| m[3].replace(&format!("$(var.{})", &m[1]), v))
+            .collect::<String>()
     });
     let define = Regex::new(r#"<\?define\s+(\w+)\s*=\s*"?([^"?]*?)"?\s*\?>"#).unwrap();
     let text = define.replace_all(&text, "");
-    Regex::new(r"<\?(if|endif|else)[^?]*\?>").unwrap().replace_all(&text, "").into_owned()
+    Regex::new(r"<\?(if|endif|else)[^?]*\?>")
+        .unwrap()
+        .replace_all(&text, "")
+        .into_owned()
 }
 
 // Was: stale_test.go:TestEverythingTheInstallerWritesIsRemoved
@@ -153,31 +198,59 @@ fn everything_the_installer_writes_is_removed() {
         return;
     }
     let (values, keys) = wxs_registry(&wxs);
-    assert!(values.len() >= 40, "that's not much of an installer: {} registry values", values.len());
+    assert!(
+        values.len() >= 40,
+        "that's not much of an installer: {} registry values",
+        values.len()
+    );
     for hive in ["HKCU", "HKLM"] {
         let m = Machine::new();
         // Windows has these whether or not the player is installed.
         m.sys.set(hive, REGISTERED_APPS, "SomeOtherPlayer", "x");
-        m.sys.set(hive, &format!(r"{CLASSES_KEY}\.mkv\OpenWithProgids"), "SomeOtherPlayer.mkv", "");
+        m.sys.set(
+            hive,
+            &format!(r"{CLASSES_KEY}\.mkv\OpenWithProgids"),
+            "SomeOtherPlayer.mkv",
+            "",
+        );
         for k in &keys {
             m.sys.set_key(hive, k);
         }
         for (k, n) in &values {
             m.sys.set(hive, k, n, "x");
         }
-        m.sys.set(hive, UNINSTALL_KEY, "ProductCode", "{11111111-2222-3333-4444-555555555555}");
+        m.sys.set(
+            hive,
+            UNINSTALL_KEY,
+            "ProductCode",
+            "{11111111-2222-3333-4444-555555555555}",
+        );
         // It's the worst case: Windows Installer failed, and this has to find everything itself.
-        m.sys.answer("msiexec.exe /x", || Err("exit status 1603".into()));
+        m.sys
+            .answer("msiexec.exe /x", || Err("exit status 1603".into()));
         execute(&make_plan(&m.env), Options { remove_data: true });
         for (k, n) in &values {
-            assert!(!m.sys.has_value(hive, k, n), "{hive}\\{k}\\{n} is left in the registry");
+            assert!(
+                !m.sys.has_value(hive, k, n),
+                "{hive}\\{k}\\{n} is left in the registry"
+            );
         }
         for key in m.sys.keys.borrow().iter() {
-            assert!(!key.to_lowercase().contains("witty"), "{key} is left in the registry");
+            assert!(
+                !key.to_lowercase().contains("witty"),
+                "{key} is left in the registry"
+            );
         }
-        assert!(m.sys.has_value(hive, REGISTERED_APPS, "SomeOtherPlayer"), "another program's Default apps entry went too");
         assert!(
-            m.sys.has_value(hive, &format!(r"{CLASSES_KEY}\.mkv\OpenWithProgids"), "SomeOtherPlayer.mkv"),
+            m.sys.has_value(hive, REGISTERED_APPS, "SomeOtherPlayer"),
+            "another program's Default apps entry went too"
+        );
+        assert!(
+            m.sys.has_value(
+                hive,
+                &format!(r"{CLASSES_KEY}\.mkv\OpenWithProgids"),
+                "SomeOtherPlayer.mkv"
+            ),
             "another program's Open with entry went too"
         );
     }
@@ -193,26 +266,43 @@ fn file_types_agree() {
         return;
     }
     let defs = wxs_defines(&read(&wxs));
-    for (prog_id, want) in
-        [("WittyMediaPlayer.Video", "VideoTypes"), ("WittyMediaPlayer.Music", "MusicTypes"), ("WittyMediaPlayer.Disc", "DiscTypes")]
-    {
+    for (prog_id, want) in [
+        ("WittyMediaPlayer.Video", "VideoTypes"),
+        ("WittyMediaPlayer.Music", "MusicTypes"),
+        ("WittyMediaPlayer.Disc", "DiscTypes"),
+    ] {
         let installer: BTreeSet<&str> = defs[want].split(';').collect();
         let ours: BTreeSet<&str> = extensions_of(prog_id).unwrap().iter().copied().collect();
-        assert_eq!(installer, ours, "{prog_id}: the installer and the uninstaller differ");
+        assert_eq!(
+            installer, ours,
+            "{prog_id}: the installer and the uninstaller differ"
+        );
     }
     let window = root.join("src/ui/mainwindow.cpp");
     if !window.exists() {
         return; // the Qt window is gone
     }
     let text = read(&window);
-    let m = Regex::new(r"Media and disc images \(([^)]*)\)").unwrap().captures(&text).expect("File, Open's list isn't where it was");
-    let opens: BTreeSet<&str> = m[1].split_whitespace().map(|f| f.trim_start_matches('*')).collect();
+    let m = Regex::new(r"Media and disc images \(([^)]*)\)")
+        .unwrap()
+        .captures(&text)
+        .expect("File, Open's list isn't where it was");
+    let opens: BTreeSet<&str> = m[1]
+        .split_whitespace()
+        .map(|f| f.trim_start_matches('*'))
+        .collect();
     let offered: BTreeSet<&str> = all_exts().into_iter().collect();
     for ext in &offered {
-        assert!(opens.contains(ext), "the installer offers {ext}, which File, Open doesn't take");
+        assert!(
+            opens.contains(ext),
+            "the installer offers {ext}, which File, Open doesn't take"
+        );
     }
     for ext in &opens {
         // .bin: see FILE_TYPES
-        assert!(offered.contains(ext) || *ext == ".bin", "File, Open takes {ext}, and the installer doesn't offer it");
+        assert!(
+            offered.contains(ext) || *ext == ".bin",
+            "File, Open takes {ext}, and the installer doesn't offer it"
+        );
     }
 }

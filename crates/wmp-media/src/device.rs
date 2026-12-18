@@ -8,7 +8,11 @@ use std::sync::Arc;
 use std::sync::mpsc;
 use std::time::Duration;
 
-fn build<T: SizedSample + FromSample<i16> + Send + 'static>(device: &cpal::Device, config: &cpal::StreamConfig, pull: PullHandle) -> Result<cpal::Stream, String> {
+fn build<T: SizedSample + FromSample<i16> + Send + 'static>(
+    device: &cpal::Device,
+    config: &cpal::StreamConfig,
+    pull: PullHandle,
+) -> Result<cpal::Stream, String> {
     let channels = config.channels as usize;
     let mut scratch: Vec<i16> = Vec::new();
     device
@@ -18,7 +22,10 @@ fn build<T: SizedSample + FromSample<i16> + Send + 'static>(device: &cpal::Devic
                 let frames = data.len() / channels.max(1);
                 scratch.resize(frames * 2, 0);
                 let ts = info.timestamp();
-                let latency = ts.playback.duration_since(&ts.callback).unwrap_or(Duration::ZERO);
+                let latency = ts
+                    .playback
+                    .duration_since(&ts.callback)
+                    .unwrap_or(Duration::ZERO);
                 pull.pull(&mut scratch, latency);
                 for (i, out) in data.chunks_exact_mut(channels).enumerate() {
                     let (l, r) = (scratch[i * 2], scratch[i * 2 + 1]);
@@ -82,7 +89,9 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    let rate = rate_rx.recv().map_err(|_| "The sound device didn't answer.".to_string())??;
+    let rate = rate_rx
+        .recv()
+        .map_err(|_| "The sound device didn't answer.".to_string())??;
     let out = AudioOutput::new_device_output(rate);
     let _ = pull_tx.send(out.pull_handle());
     out.attach(stop_tx, thread);

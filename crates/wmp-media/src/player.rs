@@ -8,12 +8,12 @@
 use crate::audiooutput::AudioOutput;
 use crate::cdstream::{CdPcmSource, CdStream};
 use crate::ff;
-use crate::timeline::Timeline;
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
-use ffmpeg_next as ffm;
+use crate::timeline::Timeline;
 use ffm::format::context::{Input, StreamIo};
 use ffm::software::{resampling, scaling};
 use ffm::{ChannelLayout, Dictionary, Rational, codec, format, frame, media};
+use ffmpeg_next as ffm;
 use std::collections::VecDeque;
 use std::io::{Read, Seek};
 use std::path::PathBuf;
@@ -52,7 +52,10 @@ pub enum MediaSource {
     /// An audio CD, a drive or an image, read as one stream.
     Cd(CdOpener),
     /// Bytes from anywhere (a disc's extents joined). `name` helps FFmpeg recognise the format, e.g. "title.vob".
-    Stream { io: Box<dyn ByteSource>, name: String },
+    Stream {
+        io: Box<dyn ByteSource>,
+        name: String,
+    },
 }
 
 /// How to play it.
@@ -70,7 +73,12 @@ pub struct OpenOptions {
 
 impl Default for OpenOptions {
     fn default() -> Self {
-        OpenOptions { hardware: std::env::var_os("WMP_NO_HWDEC").is_none(), start_sec: 0.0, timeline: Timeline::default(), sub_palette: Vec::new() }
+        OpenOptions {
+            hardware: std::env::var_os("WMP_NO_HWDEC").is_none(),
+            start_sec: 0.0,
+            timeline: Timeline::default(),
+            sub_palette: Vec::new(),
+        }
     }
 }
 
@@ -157,7 +165,11 @@ impl Signal {
     fn wait(&self, seen: &mut u64, dur: Duration) {
         let mut g = lock(&self.n);
         if *g == *seen {
-            g = self.cv.wait_timeout(g, dur).unwrap_or_else(|e| e.into_inner()).0;
+            g = self
+                .cv
+                .wait_timeout(g, dur)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
         }
         *seen = *g;
     }
@@ -193,7 +205,11 @@ struct PacketQueue {
 
 impl PacketQueue {
     fn new(demux: Arc<Signal>) -> Self {
-        PacketQueue { inner: Mutex::new(QInner::default()), cv: Condvar::new(), demux }
+        PacketQueue {
+            inner: Mutex::new(QInner::default()),
+            cv: Condvar::new(),
+            demux,
+        }
     }
     fn push(&self, it: Item) {
         let mut q = lock(&self.inner);
@@ -329,12 +345,16 @@ struct Shared {
 impl Shared {
     /// The disc's time for a time in the stream.
     fn disc_time(&self, stream_sec: f64) -> f64 {
-        self.opts.timeline.disc_time(stream_sec, self.first_sec.load())
+        self.opts
+            .timeline
+            .disc_time(stream_sec, self.first_sec.load())
     }
 
     /// The stream's time for a time on the disc.
     fn stream_time(&self, disc_sec: f64) -> f64 {
-        self.opts.timeline.stream_time(disc_sec, self.first_sec.load())
+        self.opts
+            .timeline
+            .stream_time(disc_sec, self.first_sec.load())
     }
 
     fn fail(&self, message: &str) {
@@ -371,7 +391,10 @@ impl Shared {
     }
     /// The time the picture should be at now: the sound being heard, or the wall clock.
     fn clock(&self) -> f64 {
-        if self.a_index.load(Ordering::Acquire) >= 0 && !self.audio_done.load(Ordering::Acquire) && self.audio_started.load(Ordering::Acquire) {
+        if self.a_index.load(Ordering::Acquire) >= 0
+            && !self.audio_done.load(Ordering::Acquire)
+            && self.audio_started.load(Ordering::Acquire)
+        {
             let a = self.audio.position_sec();
             if a >= 0.0 {
                 return a;
@@ -429,8 +452,10 @@ impl Shared {
         self.audio_started.store(false, Ordering::Release);
         self.drop_video_until.store(target);
         self.drop_audio_until.store(target);
-        self.video_done.store(self.v_index.load(Ordering::Acquire) < 0, Ordering::Release);
-        self.audio_done.store(self.a_index.load(Ordering::Acquire) < 0, Ordering::Release);
+        self.video_done
+            .store(self.v_index.load(Ordering::Acquire) < 0, Ordering::Release);
+        self.audio_done
+            .store(self.a_index.load(Ordering::Acquire) < 0, Ordering::Release);
         self.ended_sent.store(false, Ordering::Release);
         self.eof.store(false, Ordering::Release);
         self.set_wall(target);
@@ -472,52 +497,89 @@ pub(crate) fn open_options(formats: &str, protocols: &str) -> Dictionary<'static
     d
 }
 
-fn open_input(sh: &Arc<Shared>, src: MediaSource) -> Result<(Input, Option<PathBuf>, bool), String> {
+fn open_input(
+    sh: &Arc<Shared>,
+    src: MediaSource,
+) -> Result<(Input, Option<PathBuf>, bool), String> {
     let stop = sh.clone();
     let interrupt = move || stop.stop.load(Ordering::Acquire);
     match src {
         MediaSource::File(path) => {
-            let r = format::input_with_interrupt_and_dictionary(&path, interrupt, open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS));
+            let r = format::input_with_interrupt_and_dictionary(
+                &path,
+                interrupt,
+                open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS),
+            );
             match r {
                 Ok(i) => Ok((i, Some(path), false)),
                 Err(e) => {
                     log::debug!("open {}: {e}", path.display());
-                    Err(if path.exists() { "WittyMediaPlayer can't read this kind of file.".to_string() } else { "This file can't be found.".to_string() })
+                    Err(if path.exists() {
+                        "WittyMediaPlayer can't read this kind of file.".to_string()
+                    } else {
+                        "This file can't be found.".to_string()
+                    })
                 }
             }
         }
         MediaSource::Cd(opener) => {
             let source = opener()?;
             let stream = CdStream::new(source)?;
-            let io = StreamIo::from_read_seek(stream).map_err(|_| "This CD couldn't be read.".to_string())?;
-            format::input_from_stream_with_interrupt(io, Some("cd.wav"), Some(open_options("wav", "none")), interrupt)
-                .map(|i| (i, None, true))
-                .map_err(|_| "This CD couldn't be read.".to_string())
+            let io = StreamIo::from_read_seek(stream)
+                .map_err(|_| "This CD couldn't be read.".to_string())?;
+            format::input_from_stream_with_interrupt(
+                io,
+                Some("cd.wav"),
+                Some(open_options("wav", "none")),
+                interrupt,
+            )
+            .map(|i| (i, None, true))
+            .map_err(|_| "This CD couldn't be read.".to_string())
         }
         MediaSource::Stream { io, name } => {
-            let io = StreamIo::from_read_seek(io).map_err(|_| "This part of the disc couldn't be read.".to_string())?;
-            format::input_from_stream_with_interrupt(io, Some(&name), Some(open_options(MEDIA_FORMATS, "none")), interrupt)
-                .map(|i| (i, None, false))
-                .map_err(|_| "This part of the disc couldn't be read.".to_string())
+            let io = StreamIo::from_read_seek(io)
+                .map_err(|_| "This part of the disc couldn't be read.".to_string())?;
+            format::input_from_stream_with_interrupt(
+                io,
+                Some(&name),
+                Some(open_options(MEDIA_FORMATS, "none")),
+                interrupt,
+            )
+            .map(|i| (i, None, false))
+            .map_err(|_| "This part of the disc couldn't be read.".to_string())
         }
     }
 }
 
-fn open_decoder(st: &format::stream::Stream<'_>, hw: Option<&Arc<ff::HwDevice>>, video: bool) -> Option<(codec::Context, bool)> {
+fn open_decoder(
+    st: &format::stream::Stream<'_>,
+    hw: Option<&Arc<ff::HwDevice>>,
+    video: bool,
+) -> Option<(codec::Context, bool)> {
     let mut ctx = codec::Context::from_parameters(st.parameters()).ok()?;
     let mut used_hw = false;
     if video {
-        let threads = std::thread::available_parallelism().map(|n| n.get()).unwrap_or(2).min(8);
+        let threads = std::thread::available_parallelism()
+            .map(|n| n.get())
+            .unwrap_or(2)
+            .min(8);
         if let (Some(dev), true) = (hw, ff::hw_worth_it(ctx.id())) {
             ff::use_hw(&mut ctx, dev);
             used_hw = true;
         }
-        ctx.set_threading(codec::threading::Config { kind: codec::threading::Type::Frame, count: if used_hw { 1 } else { threads }, ..Default::default() });
+        ctx.set_threading(codec::threading::Config {
+            kind: codec::threading::Type::Frame,
+            count: if used_hw { 1 } else { threads },
+            ..Default::default()
+        });
     }
     Some((ctx, used_hw))
 }
 
-fn open_video(st: &format::stream::Stream<'_>, hw: Option<&Arc<ff::HwDevice>>) -> Option<(ffm::decoder::Video, bool)> {
+fn open_video(
+    st: &format::stream::Stream<'_>,
+    hw: Option<&Arc<ff::HwDevice>>,
+) -> Option<(ffm::decoder::Video, bool)> {
     for use_hw in [true, false] {
         let (ctx, used) = open_decoder(st, if use_hw { hw } else { None }, true)?;
         if used != use_hw && use_hw {
@@ -537,10 +599,16 @@ fn open_audio(st: &format::stream::Stream<'_>) -> Option<AudioDec> {
     let (ctx, _) = open_decoder(st, None, false)?;
     let mut dec = ctx.decoder();
     dec.set_packet_time_base(st.time_base());
-    Some(AudioDec { dec: dec.audio().ok()?, tb: st.time_base() })
+    Some(AudioDec {
+        dec: dec.audio().ok()?,
+        tb: st.time_base(),
+    })
 }
 
-fn open_subtitle(st: &format::stream::Stream<'_>, palette: &[u32]) -> Option<(ffm::decoder::Subtitle, Rational)> {
+fn open_subtitle(
+    st: &format::stream::Stream<'_>,
+    palette: &[u32],
+) -> Option<(ffm::decoder::Subtitle, Rational)> {
     let (mut ctx, _) = open_decoder(st, None, false)?;
     ff::set_dvd_palette(&mut ctx, palette);
     let mut dec = ctx.decoder();
@@ -553,8 +621,21 @@ fn codec_name(id: codec::Id) -> String {
 }
 
 /// Builds a cue from a decoded subtitle. `frame` is the picture's size, for bitmap placement.
-fn cue_from(sub: &codec::subtitle::Subtitle, start: f64, end: f64, frame: (u32, u32), id: u64) -> Option<SubtitleCue> {
-    let mut cue = SubtitleCue { start: start + sub.start() as f64 / 1000.0, end, text: String::new(), image: None, forced: false, id };
+fn cue_from(
+    sub: &codec::subtitle::Subtitle,
+    start: f64,
+    end: f64,
+    frame: (u32, u32),
+    id: u64,
+) -> Option<SubtitleCue> {
+    let mut cue = SubtitleCue {
+        start: start + sub.start() as f64 / 1000.0,
+        end,
+        text: String::new(),
+        image: None,
+        forced: false,
+        id,
+    };
     for (r, forced) in ff::subtitle_rects(sub) {
         cue.forced |= forced;
         match r {
@@ -570,12 +651,19 @@ fn cue_from(sub: &codec::subtitle::Subtitle, start: f64, end: f64, frame: (u32, 
                 }
                 cue.text.push_str(&t);
             }
-            ff::SubRect::Bitmap { x, y, w, h, rgba, .. } if frame.0 > 0 && frame.1 > 0 => {
+            ff::SubRect::Bitmap {
+                x, y, w, h, rgba, ..
+            } if frame.0 > 0 && frame.1 > 0 => {
                 cue.image = Some(SubtitleImage {
                     width: w,
                     height: h,
                     rgba: Arc::new(rgba),
-                    rect: [x as f32 / frame.0 as f32, y as f32 / frame.1 as f32, w as f32 / frame.0 as f32, h as f32 / frame.1 as f32],
+                    rect: [
+                        x as f32 / frame.0 as f32,
+                        y as f32 / frame.1 as f32,
+                        w as f32 / frame.0 as f32,
+                        h as f32 / frame.1 as f32,
+                    ],
                 });
             }
             ff::SubRect::Bitmap { .. } => {}
@@ -584,7 +672,11 @@ fn cue_from(sub: &codec::subtitle::Subtitle, start: f64, end: f64, frame: (u32, 
     (cue.image.is_some() || !cue.text.is_empty()).then_some(cue)
 }
 
-fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice>>) -> Result<Opened, String> {
+fn open_session(
+    sh: &Arc<Shared>,
+    src: MediaSource,
+    hw: Option<&Arc<ff::HwDevice>>,
+) -> Result<Opened, String> {
     let (input, path, is_cd) = open_input(sh, src)?;
     let mut input = input;
     let mut sidecars = Vec::new();
@@ -593,18 +685,34 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
     let mut embedded_subs: Vec<TrackInfo> = Vec::new();
     if let (Some(p), false) = (&path, is_cd) {
         for side in wmp_core::subtitles::find_sidecars(p) {
-            sub_tracks.push(TrackInfo { index: sidecars.len() as i32, external: true, language: side.language, title: side.title, ..Default::default() });
+            sub_tracks.push(TrackInfo {
+                index: sidecars.len() as i32,
+                external: true,
+                language: side.language,
+                title: side.title,
+                ..Default::default()
+            });
             sidecars.push(
                 side.cues
                     .iter()
-                    .map(|c| SubtitleCue { start: c.start, end: c.end, text: c.text.clone(), image: None, forced: false, id: sh.next_cue.fetch_add(1, Ordering::Relaxed) })
+                    .map(|c| SubtitleCue {
+                        start: c.start,
+                        end: c.end,
+                        text: c.text.clone(),
+                        image: None,
+                        forced: false,
+                        id: sh.next_cue.fetch_add(1, Ordering::Relaxed),
+                    })
                     .collect(),
             );
         }
     }
     let mut cover = None;
     for st in input.streams() {
-        if st.disposition().contains(format::stream::Disposition::ATTACHED_PIC) {
+        if st
+            .disposition()
+            .contains(format::stream::Disposition::ATTACHED_PIC)
+        {
             cover = ff::attached_pic(&input, st.index()).map(CoverArt);
             continue;
         }
@@ -615,8 +723,12 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
             language: tag(&md, "language"),
             title: tag(&md, "title"),
             codec: codec_name(params.id()),
-            is_default: st.disposition().contains(format::stream::Disposition::DEFAULT),
-            forced: st.disposition().contains(format::stream::Disposition::FORCED),
+            is_default: st
+                .disposition()
+                .contains(format::stream::Disposition::DEFAULT),
+            forced: st
+                .disposition()
+                .contains(format::stream::Disposition::FORCED),
             ..Default::default()
         };
         match params.medium() {
@@ -632,12 +744,27 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
     let sub_tracks = embedded_subs;
 
     // The stream the file itself prefers, and no more decoders than needed.
-    let attached: Vec<usize> = input.streams().filter(|s| s.disposition().contains(format::stream::Disposition::ATTACHED_PIC)).map(|s| s.index()).collect();
-    let mut v_index = input.streams().best(media::Type::Video).map(|s| s.index() as i32).unwrap_or(-1);
+    let attached: Vec<usize> = input
+        .streams()
+        .filter(|s| {
+            s.disposition()
+                .contains(format::stream::Disposition::ATTACHED_PIC)
+        })
+        .map(|s| s.index())
+        .collect();
+    let mut v_index = input
+        .streams()
+        .best(media::Type::Video)
+        .map(|s| s.index() as i32)
+        .unwrap_or(-1);
     if attached.contains(&(v_index.max(0) as usize)) && v_index >= 0 {
         v_index = -1;
     }
-    let mut a_index = input.streams().best(media::Type::Audio).map(|s| s.index() as i32).unwrap_or(-1);
+    let mut a_index = input
+        .streams()
+        .best(media::Type::Audio)
+        .map(|s| s.index() as i32)
+        .unwrap_or(-1);
     let n = input.streams().count();
     for i in 0..n {
         if i as i32 != v_index && i as i32 != a_index {
@@ -645,16 +772,27 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
         }
     }
     if v_index < 0 && a_index < 0 {
-        return Err("This file has no picture or sound that WittyMediaPlayer can play.".to_string());
+        return Err(
+            "This file has no picture or sound that WittyMediaPlayer can play.".to_string(),
+        );
     }
     let (need_video, need_audio) = (v_index >= 0, a_index >= 0);
     let mut vdec = None;
     let mut hw_used = false;
     if v_index >= 0 {
-        match input.stream(v_index as usize).and_then(|s| open_video(&s, hw)) {
+        match input
+            .stream(v_index as usize)
+            .and_then(|s| open_video(&s, hw))
+        {
             Some((d, used)) => {
                 hw_used = used;
-                vdec = Some((d, input.stream(v_index as usize).map(|s| s.time_base()).unwrap_or(Rational(1, 90000))));
+                vdec = Some((
+                    d,
+                    input
+                        .stream(v_index as usize)
+                        .map(|s| s.time_base())
+                        .unwrap_or(Rational(1, 90000)),
+                ));
             }
             None => v_index = -1,
         }
@@ -667,9 +805,18 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
         }
     }
     if v_index < 0 && a_index < 0 {
-        return Err(if need_video || need_audio { "This file uses a format WittyMediaPlayer can't decode." } else { "This file has nothing to play." }.to_string());
+        return Err(if need_video || need_audio {
+            "This file uses a format WittyMediaPlayer can't decode."
+        } else {
+            "This file has nothing to play."
+        }
+        .to_string());
     }
-    let duration = if input.duration() > 0 { input.duration() as f64 / f64::from(ffm::ffi::AV_TIME_BASE) } else { 0.0 };
+    let duration = if input.duration() > 0 {
+        input.duration() as f64 / f64::from(ffm::ffi::AV_TIME_BASE)
+    } else {
+        0.0
+    };
     sh.duration.store(duration);
     let start_us = ff::start_time_us(&input);
     sh.first_sec.store(start_us as f64 / 1e6);
@@ -681,7 +828,9 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
     if let Some(t) = sub_tracks.iter().find(|t| t.forced && !t.external) {
         current_sub = t.index;
         ff::set_discard(&mut input, t.index as usize, false);
-        sdec = input.stream(t.index as usize).and_then(|s| open_subtitle(&s, &sh.opts.sub_palette));
+        sdec = input
+            .stream(t.index as usize)
+            .and_then(|s| open_subtitle(&s, &sh.opts.sub_palette));
         if sdec.is_some() {
             s_index = t.index;
         }
@@ -703,11 +852,25 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource, hw: Option<&Arc<ff::HwDevice
             info.stats.audio_codec = a.dec.id().name().to_string();
         }
     }
-    Ok(Opened { input, vdec, adec, sdec, v_index, a_index, s_index, start_us, sidecars })
+    Ok(Opened {
+        input,
+        vdec,
+        adec,
+        sdec,
+        v_index,
+        a_index,
+        s_index,
+        start_us,
+        sidecars,
+    })
 }
 
 fn unsafe_channels(st: &format::stream::Stream<'_>) -> u32 {
-    codec::Context::from_parameters(st.parameters()).ok().and_then(|c| c.decoder().audio().ok()).map(|a| a.channels() as u32).unwrap_or(0)
+    codec::Context::from_parameters(st.parameters())
+        .ok()
+        .and_then(|c| c.decoder().audio().ok())
+        .map(|a| a.channels() as u32)
+        .unwrap_or(0)
 }
 
 // ------------------------------------------------------------------ the demux thread
@@ -732,7 +895,12 @@ impl Demux {
     fn handle_requests(&mut self) {
         let (seek, restart, audio, sub) = {
             let mut r = lock(&self.sh.req);
-            (r.seek.take(), std::mem::take(&mut r.restart), r.audio.take(), r.sub.take())
+            (
+                r.seek.take(),
+                std::mem::take(&mut r.restart),
+                r.audio.take(),
+                r.sub.take(),
+            )
         };
         let mut seek = seek;
         if let Some((i, ext)) = sub {
@@ -759,7 +927,14 @@ impl Demux {
     fn switch_audio(&mut self, index: i32) {
         let mut next = None;
         if index >= 0 {
-            let Some(d) = self.input.stream(index as usize).filter(|s| s.parameters().medium() == media::Type::Audio).and_then(|s| open_audio(&s)) else { return };
+            let Some(d) = self
+                .input
+                .stream(index as usize)
+                .filter(|s| s.parameters().medium() == media::Type::Audio)
+                .and_then(|s| open_audio(&s))
+            else {
+                return;
+            };
             next = Some(d);
         }
         if self.a_index >= 0 {
@@ -797,7 +972,12 @@ impl Demux {
         }
         if !external && index >= 0 {
             ff::set_discard(&mut self.input, index as usize, false);
-            if let Some(d) = self.input.stream(index as usize).filter(|s| s.parameters().medium() == media::Type::Subtitle).and_then(|s| open_subtitle(&s, &self.sh.opts.sub_palette)) {
+            if let Some(d) = self
+                .input
+                .stream(index as usize)
+                .filter(|s| s.parameters().medium() == media::Type::Subtitle)
+                .and_then(|s| open_subtitle(&s, &self.sh.opts.sub_palette))
+            {
                 self.sdec = Some(d);
                 self.s_index = index;
                 // Back a little: this stream's lines were being skipped until now.
@@ -813,12 +993,17 @@ impl Demux {
     }
 
     fn decode_subtitle(&mut self, pkt: &codec::packet::Packet) {
-        let Some((dec, tb)) = self.sdec.as_mut() else { return };
+        let Some((dec, tb)) = self.sdec.as_mut() else {
+            return;
+        };
         let mut sub = codec::subtitle::Subtitle::new();
         if !dec.decode(pkt, &mut sub).unwrap_or(false) {
             return;
         }
-        let mut start = pkt.pts().map(|p| ff::seconds(p, *tb)).unwrap_or_else(|| self.sh.position.load());
+        let mut start = pkt
+            .pts()
+            .map(|p| ff::seconds(p, *tb))
+            .unwrap_or_else(|| self.sh.position.load());
         start -= self.start_us as f64 / 1e6;
         let end_ms = sub.end();
         let end = if end_ms != u32::MAX && end_ms > 0 {
@@ -832,7 +1017,13 @@ impl Demux {
             let i = lock(&self.sh.info);
             (i.stats.width, i.stats.height)
         };
-        let cue = cue_from(&sub, start, end, (w, h), self.sh.next_cue.fetch_add(1, Ordering::Relaxed));
+        let cue = cue_from(
+            &sub,
+            start,
+            end,
+            (w, h),
+            self.sh.next_cue.fetch_add(1, Ordering::Relaxed),
+        );
         let mut cues = lock(&self.sh.cues);
         // A new picture replaces the one before; an empty one only clears it.
         for c in cues.iter_mut() {
@@ -871,12 +1062,20 @@ impl Demux {
         if let Some((v, tb)) = vdec {
             let s = sh.clone();
             let start_us = self.start_us;
-            children.push(std::thread::Builder::new().name("wmp-video".into()).spawn(move || video_loop(s, v, tb, start_us)));
+            children.push(
+                std::thread::Builder::new()
+                    .name("wmp-video".into())
+                    .spawn(move || video_loop(s, v, tb, start_us)),
+            );
         }
         {
             let s = sh.clone();
             let start_us = self.start_us;
-            children.push(std::thread::Builder::new().name("wmp-audio".into()).spawn(move || audio_loop(s, adec, start_us)));
+            children.push(
+                std::thread::Builder::new()
+                    .name("wmp-audio".into())
+                    .spawn(move || audio_loop(s, adec, start_us)),
+            );
         }
 
         let mut seen = sh.demux.seen();
@@ -886,7 +1085,8 @@ impl Demux {
             // stall itself.
             let (vb, ab) = (sh.vq.bytes(), sh.aq.bytes());
             if vb > MAX_VIDEO_QUEUE || ab > MAX_AUDIO_QUEUE {
-                let other_dry = (self.v_index >= 0 && sh.vq.is_empty()) || (self.a_index >= 0 && sh.aq.is_empty());
+                let other_dry = (self.v_index >= 0 && sh.vq.is_empty())
+                    || (self.a_index >= 0 && sh.aq.is_empty());
                 if !other_dry || vb > 3 * MAX_VIDEO_QUEUE || ab > 3 * MAX_AUDIO_QUEUE {
                     sh.demux.wait(&mut seen, Duration::from_millis(500));
                     continue;
@@ -939,7 +1139,11 @@ impl Demux {
 }
 
 fn demux_main(sh: Arc<Shared>, src: MediaSource) {
-    let hw = if sh.opts.hardware { ff::HwDevice::create().map(Arc::new) } else { None };
+    let hw = if sh.opts.hardware {
+        ff::HwDevice::create().map(Arc::new)
+    } else {
+        None
+    };
     let opened = match open_session(&sh, src, hw.as_ref()) {
         Ok(o) => o,
         Err(m) => {
@@ -949,8 +1153,27 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
             return;
         }
     };
-    let Opened { input, vdec, adec, sdec, v_index, a_index, s_index, start_us, sidecars } = opened;
-    let d = Demux { sh, input, start_us, v_index, a_index, s_index, sdec, sidecars };
+    let Opened {
+        input,
+        vdec,
+        adec,
+        sdec,
+        v_index,
+        a_index,
+        s_index,
+        start_us,
+        sidecars,
+    } = opened;
+    let d = Demux {
+        sh,
+        input,
+        start_us,
+        v_index,
+        a_index,
+        s_index,
+        sdec,
+        sidecars,
+    };
     d.run(vdec, adec);
 }
 
@@ -1045,7 +1268,9 @@ impl Presenter {
             return;
         }
         let started = Instant::now();
-        let Some(vf) = self.convert(&f, t) else { return };
+        let Some(vf) = self.convert(&f, t) else {
+            return;
+        };
         self.convert_secs = self.convert_secs * 0.8 + started.elapsed().as_secs_f64() * 0.2;
         if t >= 0.0 {
             sh.position.store(t);
@@ -1073,8 +1298,21 @@ impl Presenter {
         if w == 0 || h == 0 {
             return None;
         }
-        if self.scaler.as_ref().is_none_or(|(_, sf, sw, shh)| *sf != fmt || *sw != w || *shh != h) {
-            let mut ctx = scaling::Context::get(fmt, w, h, format::Pixel::RGBA, w, h, scaling::Flags::FAST_BILINEAR).ok()?;
+        if self
+            .scaler
+            .as_ref()
+            .is_none_or(|(_, sf, sw, shh)| *sf != fmt || *sw != w || *shh != h)
+        {
+            let mut ctx = scaling::Context::get(
+                fmt,
+                w,
+                h,
+                format::Pixel::RGBA,
+                w,
+                h,
+                scaling::Flags::FAST_BILINEAR,
+            )
+            .ok()?;
             ff::set_colorspace(&mut ctx, src);
             self.scaler = Some((ctx, fmt, w, h));
             self.out = frame::Video::new(format::Pixel::RGBA, w, h);
@@ -1100,12 +1338,27 @@ impl Presenter {
             px[3] = 255;
         }
         let serial = self.sh.out.serial.fetch_add(1, Ordering::AcqRel) + 1;
-        Some(VideoFrame { width: w, height: h, pixels, serial, pts: t })
+        Some(VideoFrame {
+            width: w,
+            height: h,
+            pixels,
+            serial,
+            pts: t,
+        })
     }
 }
 
 fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start_us: i64) {
-    let mut p = Presenter { sh: sh.clone(), tb, start_us, scaler: None, out: frame::Video::empty(), spare: None, convert_secs: 0.003, was_late: false };
+    let mut p = Presenter {
+        sh: sh.clone(),
+        tb,
+        start_us,
+        scaler: None,
+        out: frame::Video::empty(),
+        spare: None,
+        convert_secs: 0.003,
+        was_late: false,
+    };
     let receive = |p: &mut Presenter, dec: &mut ffm::decoder::Video| {
         loop {
             if p.sh.stop.load(Ordering::Acquire) {
@@ -1180,7 +1433,9 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                 // Let what's queued play out before calling it done.
                 let generation = sh.audio_gen.load(Ordering::Acquire);
                 sh.audio.wait_drained(generation, &sh.stop);
-                if sh.audio_gen.load(Ordering::Acquire) == generation && !sh.stop.load(Ordering::Acquire) {
+                if sh.audio_gen.load(Ordering::Acquire) == generation
+                    && !sh.stop.load(Ordering::Acquire)
+                {
                     let last = sh.audio.position_sec();
                     if last >= 0.0 {
                         sh.set_wall(last);
@@ -1201,7 +1456,11 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                         Some(ts) => ff::seconds(ts, c.tb) - start_us as f64 / 1e6,
                         None => next_pts,
                     };
-                    let dur = if f.rate() > 0 { f.samples() as f64 / f64::from(f.rate()) } else { 0.0 };
+                    let dur = if f.rate() > 0 {
+                        f.samples() as f64 / f64::from(f.rate())
+                    } else {
+                        0.0
+                    };
                     if t >= 0.0 {
                         next_pts = t + dur;
                     }
@@ -1218,9 +1477,25 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                         f.set_channel_layout(ChannelLayout::default(f.channels() as i32));
                     }
                     let layout = f.channel_layout();
-                    if swr.as_ref().is_none_or(|s| s.fmt != f.format() || s.rate != f.rate() || s.channels != f.channels()) {
-                        match resampling::Context::get(f.format(), layout, f.rate(), format::Sample::I16(format::sample::Type::Packed), ChannelLayout::STEREO, out_rate) {
-                            Ok(ctx) => swr = Some(Resampler { ctx, fmt: f.format(), rate: f.rate(), channels: f.channels() }),
+                    if swr.as_ref().is_none_or(|s| {
+                        s.fmt != f.format() || s.rate != f.rate() || s.channels != f.channels()
+                    }) {
+                        match resampling::Context::get(
+                            f.format(),
+                            layout,
+                            f.rate(),
+                            format::Sample::I16(format::sample::Type::Packed),
+                            ChannelLayout::STEREO,
+                            out_rate,
+                        ) {
+                            Ok(ctx) => {
+                                swr = Some(Resampler {
+                                    ctx,
+                                    fmt: f.format(),
+                                    rate: f.rate(),
+                                    channels: f.channels(),
+                                })
+                            }
                             Err(_) => continue,
                         }
                     }
@@ -1231,7 +1506,11 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     }
                     let bytes = &out.data(0)[..out.samples() * 4];
                     samples.clear();
-                    samples.extend(bytes.chunks_exact(2).map(|b| i16::from_le_bytes([b[0], b[1]])));
+                    samples.extend(
+                        bytes
+                            .chunks_exact(2)
+                            .map(|b| i16::from_le_bytes([b[0], b[1]])),
+                    );
                     sh.audio_started.store(true, Ordering::Release);
                     if !sh.audio.write(&samples, t.max(0.0), generation, &sh.stop) {
                         break;
@@ -1261,7 +1540,11 @@ impl Player {
         crate::init();
         Player {
             audio,
-            out: Arc::new(Outputs { handler: Mutex::new(None), frame: Mutex::new(None), serial: AtomicU64::new(0) }),
+            out: Arc::new(Outputs {
+                handler: Mutex::new(None),
+                frame: Mutex::new(None),
+                serial: AtomicU64::new(0),
+            }),
             session: Mutex::new(None),
             generation: AtomicU64::new(0),
             paused: AtomicBool::new(false),
@@ -1347,8 +1630,16 @@ impl Player {
             seek_gen: AtomicU64::new(generation),
             v_index: AtomicI32::new(-1),
             a_index: AtomicI32::new(-1),
-            wall: Mutex::new(Wall { base: -1.0, at: Instant::now(), paused }),
-            info: Mutex::new(Info { current_audio: -1, current_sub: -1, ..Default::default() }),
+            wall: Mutex::new(Wall {
+                base: -1.0,
+                at: Instant::now(),
+                paused,
+            }),
+            info: Mutex::new(Info {
+                current_audio: -1,
+                current_sub: -1,
+                ..Default::default()
+            }),
             cues: Mutex::new(VecDeque::new()),
             next_cue: AtomicU64::new(1),
             frames_decoded: AtomicI64::new(0),
@@ -1357,7 +1648,10 @@ impl Player {
             thread: Mutex::new(None),
         });
         let s2 = sh.clone();
-        match std::thread::Builder::new().name("wmp-demux".into()).spawn(move || demux_main(s2, source)) {
+        match std::thread::Builder::new()
+            .name("wmp-demux".into())
+            .spawn(move || demux_main(s2, source))
+        {
             Ok(h) => *lock(&sh.thread) = Some(h),
             Err(_) => sh.fail("WittyMediaPlayer couldn't start playing."),
         }
@@ -1401,7 +1695,11 @@ impl Player {
         let Some(s) = self.session() else { return };
         let d = s.duration.load();
         let sec = s.stream_time(sec);
-        let sec = if d > 0.0 { sec.clamp(0.0, d) } else { sec.max(0.0) };
+        let sec = if d > 0.0 {
+            sec.clamp(0.0, d)
+        } else {
+            sec.max(0.0)
+        };
         lock(&s.req).seek = Some(sec);
         s.demux.notify();
     }
@@ -1449,11 +1747,15 @@ impl Player {
     }
 
     pub fn audio_tracks(&self) -> Vec<TrackInfo> {
-        self.session().map(|s| lock(&s.info).audio_tracks.clone()).unwrap_or_default()
+        self.session()
+            .map(|s| lock(&s.info).audio_tracks.clone())
+            .unwrap_or_default()
     }
 
     pub fn subtitle_tracks(&self) -> Vec<TrackInfo> {
-        self.session().map(|s| lock(&s.info).sub_tracks.clone()).unwrap_or_default()
+        self.session()
+            .map(|s| lock(&s.info).sub_tracks.clone())
+            .unwrap_or_default()
     }
 
     pub fn current_audio_track(&self) -> i32 {
@@ -1465,7 +1767,8 @@ impl Player {
     }
 
     pub fn current_subtitle_external(&self) -> bool {
-        self.session().is_some_and(|s| lock(&s.info).current_sub_external)
+        self.session()
+            .is_some_and(|s| lock(&s.info).current_sub_external)
     }
 
     /// Where playback is, in seconds.
@@ -1482,7 +1785,13 @@ impl Player {
         if s.opened.load(Ordering::Acquire) && s.audio_only_now() {
             let a = s.clock();
             let d = s.duration.load();
-            return if a < 0.0 { 0.0 } else if d > 0.0 { a.min(d) } else { a };
+            return if a < 0.0 {
+                0.0
+            } else if d > 0.0 {
+                a.min(d)
+            } else {
+                a
+            };
         }
         s.position.load()
     }
@@ -1496,7 +1805,9 @@ impl Player {
     }
 
     pub fn title(&self) -> String {
-        self.session().map(|s| lock(&s.info).title.clone()).unwrap_or_default()
+        self.session()
+            .map(|s| lock(&s.info).title.clone())
+            .unwrap_or_default()
     }
 
     pub fn cover_art(&self) -> Option<CoverArt> {
@@ -1504,7 +1815,9 @@ impl Player {
     }
 
     pub fn status(&self) -> Status {
-        let Some(s) = self.session() else { return Status::Idle };
+        let Some(s) = self.session() else {
+            return Status::Idle;
+        };
         if let Some(m) = lock(&s.failed).clone() {
             return Status::Failed(m);
         }
@@ -1514,7 +1827,11 @@ impl Player {
         if s.ended_sent.load(Ordering::Acquire) {
             return Status::Ended;
         }
-        if self.paused() { Status::Paused } else { Status::Playing }
+        if self.paused() {
+            Status::Paused
+        } else {
+            Status::Playing
+        }
     }
 
     pub fn stats(&self) -> PlayerStats {
@@ -1537,9 +1854,15 @@ impl Player {
 
     /// Cues to show at this moment (only a disc's forced ones when `forced_only`).
     pub fn active_cues(&self, forced_only: bool) -> Vec<SubtitleCue> {
-        let Some(s) = self.session() else { return Vec::new() };
+        let Some(s) = self.session() else {
+            return Vec::new();
+        };
         let now = self.stream_position();
-        lock(&s.cues).iter().filter(|c| c.start <= now && c.end > now && (!forced_only || c.forced)).cloned().collect()
+        lock(&s.cues)
+            .iter()
+            .filter(|c| c.start <= now && c.end > now && (!forced_only || c.forced))
+            .cloned()
+            .collect()
     }
 }
 

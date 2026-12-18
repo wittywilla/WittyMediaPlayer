@@ -35,7 +35,10 @@ pub struct Reply {
 
 impl Reply {
     fn json(v: Value) -> Reply {
-        Reply { json: v, blob: None }
+        Reply {
+            json: v,
+            blob: None,
+        }
     }
 
     fn empty() -> Reply {
@@ -56,12 +59,18 @@ pub struct CallError {
 impl CallError {
     /// An error with no code.
     pub fn plain(message: impl Into<String>) -> CallError {
-        CallError { code: String::new(), message: message.into() }
+        CallError {
+            code: String::new(),
+            message: message.into(),
+        }
     }
 
     /// A refusal.
     pub fn coded(code: &str, message: impl Into<String>) -> CallError {
-        CallError { code: code.into(), message: message.into() }
+        CallError {
+            code: code.into(),
+            message: message.into(),
+        }
     }
 }
 
@@ -76,7 +85,10 @@ impl std::error::Error for CallError {}
 impl From<DiscError> for CallError {
     fn from(e: DiscError) -> CallError {
         match e {
-            DiscError::Refused(r) => CallError { code: r.code, message: r.message },
+            DiscError::Refused(r) => CallError {
+                code: r.code,
+                message: r.message,
+            },
             DiscError::Failed(m) => CallError::plain(m),
         }
     }
@@ -102,7 +114,13 @@ impl Modules for BuiltinModules {
     fn statuses(&self) -> Vec<pages::Module> {
         self.0
             .iter()
-            .map(|m| pages::Module { id: m.id.clone(), name: m.name.clone(), in_use: m.version.clone(), builtin: true, ..pages::Module::default() })
+            .map(|m| pages::Module {
+                id: m.id.clone(),
+                name: m.name.clone(),
+                in_use: m.version.clone(),
+                builtin: true,
+                ..pages::Module::default()
+            })
             .collect()
     }
 }
@@ -177,10 +195,15 @@ impl AudioCd for SystemAudioCd {
             return Ok(None);
         }
         match crate::cd::open(path) {
-            Ok(source) => serde_json::to_value(source.info()).map(Some).map_err(|e| CallError::plain(e.to_string())),
+            Ok(source) => serde_json::to_value(source.info())
+                .map(Some)
+                .map_err(|e| CallError::plain(e.to_string())),
             // A name that only might be a CD isn't one when it won't open as one; the rest of `open` looks at it.
             Err(_) if !drive && !image => Ok(None),
-            Err(e) => Err(CallError::plain(format!("{}.", crate::imaging::capitalize(&e.to_string())))),
+            Err(e) => Err(CallError::plain(format!(
+                "{}.",
+                crate::imaging::capitalize(&e.to_string())
+            ))),
         }
     }
 }
@@ -218,7 +241,13 @@ impl Config {
     pub fn new(version: &str, engines: Engines) -> Config {
         Config {
             version: version.into(),
-            modules: Box::new(BuiltinModules(engines.modules().into_iter().chain([crate::cd::module()]).collect())),
+            modules: Box::new(BuiltinModules(
+                engines
+                    .modules()
+                    .into_iter()
+                    .chain([crate::cd::module()])
+                    .collect(),
+            )),
             engines,
             drives: Box::new(SystemDrives),
             audio_cd: Box::new(SystemAudioCd),
@@ -249,7 +278,10 @@ impl Engine {
     pub fn handle(&mut self, method: &str, params: &Value) -> Result<Reply, CallError> {
         match method {
             "open" => {
-                let path = params.get("path").and_then(Value::as_str).ok_or_else(|| CallError::plain("open needs a path"))?;
+                let path = params
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CallError::plain("open needs a path"))?;
                 let prefs = params.get("prefs").cloned().unwrap_or(Value::Null);
                 self.open(path, &prefs)
             }
@@ -276,7 +308,11 @@ impl Engine {
         if kind == Kind::File {
             return Ok(Reply::json(json!({ "kind": "file" })));
         }
-        let prefs: Prefs = if prefs.is_null() { Prefs::default() } else { serde_json::from_value(prefs.clone()).map_err(|e| CallError::plain(e.to_string()))? };
+        let prefs: Prefs = if prefs.is_null() {
+            Prefs::default()
+        } else {
+            serde_json::from_value(prefs.clone()).map_err(|e| CallError::plain(e.to_string()))?
+        };
         self.open_disc(path, kind, drive, prefs)
     }
 
@@ -289,7 +325,8 @@ impl Engine {
     /// The document for one of the window's non-playback screens ([`pages`]). The window sends the page and what it
     /// keeps; the drives and the disc modules are read here.
     pub fn pages(&self, params: &Value) -> Result<Value, CallError> {
-        let mut req: pages::Request = serde_json::from_value(params.clone()).map_err(|e| CallError::plain(e.to_string()))?;
+        let mut req: pages::Request =
+            serde_json::from_value(params.clone()).map_err(|e| CallError::plain(e.to_string()))?;
         req.modules = self.cfg.modules.statuses();
         if req.page == pages::PAGE_START
             && let Ok(list) = self.cfg.drives.list()
@@ -350,31 +387,53 @@ impl Engine {
         if d.is_drive(&path) {
             drive = true;
             if !d.has_media(&path) {
-                return Err(DiscError::refuse(session::CODE_NO_MEDIA, session::MSG_NO_MEDIA).into());
+                return Err(
+                    DiscError::refuse(session::CODE_NO_MEDIA, session::MSG_NO_MEDIA).into(),
+                );
             }
         }
         let kind = match disc::classify(&path) {
             Ok(k) => k,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(DiscError::refuse(session::CODE_UNREADABLE, "This can't be found. It may have been moved, or the disc taken out.").into());
+                return Err(DiscError::refuse(
+                    session::CODE_UNREADABLE,
+                    "This can't be found. It may have been moved, or the disc taken out.",
+                )
+                .into());
             }
             Err(e) => return Err(CallError::plain(e.to_string())),
         };
         if kind == Kind::Data {
             if drive && d.is_audio_cd(&path) {
-                return Err(DiscError::refuse(session::CODE_AUDIO_CD, session::MSG_AUDIO_CD).into());
+                return Err(
+                    DiscError::refuse(session::CODE_AUDIO_CD, session::MSG_AUDIO_CD).into(),
+                );
             }
             return Err(DiscError::refuse(session::CODE_NOT_VIDEO, session::MSG_NOT_VIDEO).into());
         }
-        if kind == Kind::Dvd && drive && d.is_drive_root(&path) && d.protection(&path) == crate::drives::PROTECTION_CSS {
-            return Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED).into());
+        if kind == Kind::Dvd
+            && drive
+            && d.is_drive_root(&path)
+            && d.protection(&path) == crate::drives::PROTECTION_CSS
+        {
+            return Err(
+                DiscError::refuse(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED).into(),
+            );
         }
         Ok((path, kind, drive))
     }
 
-    fn open_disc(&mut self, path: String, kind: Kind, drive: bool, prefs: Prefs) -> Result<Reply, CallError> {
+    fn open_disc(
+        &mut self,
+        path: String,
+        kind: Kind,
+        drive: bool,
+        prefs: Prefs,
+    ) -> Result<Reply, CallError> {
         let engines = self.cfg.engines.clone();
-        let opened = guard::call(self.cfg.open_limit, move || engines.open(path, kind, drive, prefs))??;
+        let opened = guard::call(self.cfg.open_limit, move || {
+            engines.open(path, kind, drive, prefs)
+        })??;
         let session = Arc::new(Mutex::new(opened));
         // The info, the first screen and the engine's guide come in one guarded call: a disc that can't be read
         // for its guide is no disc to leave open.
@@ -394,8 +453,14 @@ impl Engine {
         if !fp.is_empty() {
             out.insert("fingerprint".into(), json!(fp));
         }
-        out.insert("info".into(), serde_json::to_value(&info).map_err(|e| CallError::plain(e.to_string()))?);
-        out.insert("presentation".into(), serde_json::to_value(&presentation).map_err(|e| CallError::plain(e.to_string()))?);
+        out.insert(
+            "info".into(),
+            serde_json::to_value(&info).map_err(|e| CallError::plain(e.to_string()))?,
+        );
+        out.insert(
+            "presentation".into(),
+            serde_json::to_value(&presentation).map_err(|e| CallError::plain(e.to_string()))?,
+        );
         // An engine from before the guide refuses it; the disc plays all the same, and the window shows no chooser.
         if let Ok(g) = guide
             && let Ok(v) = serde_json::to_value(&g)
@@ -411,10 +476,14 @@ impl Engine {
     /// Answers a call about the open disc: `action`, `title`, `locate`, `art`, `sound`, `subs`, `subpic`, `guide`,
     /// `choose`.
     pub fn call(&mut self, method: &str, params: &Value) -> Result<Reply, CallError> {
-        let Some(session) = self.session.clone() else { return Err(CallError::plain("no disc is open")) };
+        let Some(session) = self.session.clone() else {
+            return Err(CallError::plain("no disc is open"));
+        };
         let op = Op::parse(method, params)?;
         let out = guard::call(self.cfg.call_limit, move || {
-            let mut s = session.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut s = session
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
             op.run(&mut **s)
         });
         match out {
@@ -439,24 +508,43 @@ fn missing(what: &str) -> CallError {
 }
 
 fn json_of<T: serde::Serialize>(v: &T) -> Result<Reply, CallError> {
-    serde_json::to_value(v).map(Reply::json).map_err(|e| CallError::plain(e.to_string()))
+    serde_json::to_value(v)
+        .map(Reply::json)
+        .map_err(|e| CallError::plain(e.to_string()))
 }
 
 /// One call about the open disc, its parameters read.
 enum Op {
     Action(session::Action),
-    Title { ttn: i64, chapter: i64 },
+    Title {
+        ttn: i64,
+        chapter: i64,
+    },
     Locate(f64),
-    Art { art: i64, kind: String, n: i64, frame: i64 },
+    Art {
+        art: i64,
+        kind: String,
+        n: i64,
+        frame: i64,
+    },
     Sound(i64),
-    Subs { ttn: i64, stream: i64, from: f64, to: f64 },
+    Subs {
+        ttn: i64,
+        stream: i64,
+        from: f64,
+        to: f64,
+    },
     SubPic(String),
     Guide,
     Choose(String),
 }
 
 fn arg<T: for<'de> Deserialize<'de>>(params: &Value) -> Result<T, CallError> {
-    let v = if params.is_null() { json!({}) } else { params.clone() };
+    let v = if params.is_null() {
+        json!({})
+    } else {
+        params.clone()
+    };
     serde_json::from_value(v).map_err(|e| CallError::plain(e.to_string()))
 }
 
@@ -487,17 +575,30 @@ impl Op {
             "action" => Op::Action(arg(p)?),
             "title" => {
                 let i: In = arg(p)?;
-                Op::Title { ttn: i.ttn, chapter: i.chapter }
+                Op::Title {
+                    ttn: i.ttn,
+                    chapter: i.chapter,
+                }
             }
             "locate" => Op::Locate(arg::<In>(p)?.sec),
             "art" => {
                 let i: In = arg(p)?;
-                Op::Art { art: i.art, kind: i.kind, n: i.n, frame: i.frame }
+                Op::Art {
+                    art: i.art,
+                    kind: i.kind,
+                    n: i.n,
+                    frame: i.frame,
+                }
             }
             "sound" => Op::Sound(arg::<In>(p)?.id),
             "subs" => {
                 let i: In = arg(p)?;
-                Op::Subs { ttn: i.ttn, stream: i.stream, from: i.from, to: i.to }
+                Op::Subs {
+                    ttn: i.ttn,
+                    stream: i.stream,
+                    from: i.from,
+                    to: i.to,
+                }
             }
             "subpic" => Op::SubPic(arg::<In>(p)?.key),
             "guide" => Op::Guide,
@@ -509,20 +610,51 @@ impl Op {
     fn run(self, s: &mut dyn DiscSession) -> Result<Reply, CallError> {
         match self {
             Op::Action(a) => json_of(&s.contract().do_action(a)),
-            Op::Title { ttn, chapter } => json_of(&s.contract().start(&Start::Title { ttn, chapter })),
+            Op::Title { ttn, chapter } => {
+                json_of(&s.contract().start(&Start::Title { ttn, chapter }))
+            }
             Op::Locate(sec) => json_of(&s.contract().locate(sec).map_err(DiscError::from)?),
-            Op::Art { art, kind, n, frame } => {
-                let b = s.contract().art(art, &kind, n, frame).ok_or_else(|| missing("picture"))?;
-                Ok(Reply { json: json!({}), blob: Some(b) })
+            Op::Art {
+                art,
+                kind,
+                n,
+                frame,
+            } => {
+                let b = s
+                    .contract()
+                    .art(art, &kind, n, frame)
+                    .ok_or_else(|| missing("picture"))?;
+                Ok(Reply {
+                    json: json!({}),
+                    blob: Some(b),
+                })
             }
             Op::Sound(id) => {
                 let b = s.contract().sound(id).ok_or_else(|| missing("sound"))?;
-                Ok(Reply { json: json!({}), blob: Some(b) })
+                Ok(Reply {
+                    json: json!({}),
+                    blob: Some(b),
+                })
             }
-            Op::Subs { ttn, stream, from, to } => json_of(&s.contract().subtitles(ttn, stream, from, to).map_err(DiscError::from)?),
+            Op::Subs {
+                ttn,
+                stream,
+                from,
+                to,
+            } => json_of(
+                &s.contract()
+                    .subtitles(ttn, stream, from, to)
+                    .map_err(DiscError::from)?,
+            ),
             Op::SubPic(key) => {
-                let b = s.contract().sub_pic(&key).ok_or_else(|| missing("picture"))?;
-                Ok(Reply { json: json!({}), blob: Some(b) })
+                let b = s
+                    .contract()
+                    .sub_pic(&key)
+                    .ok_or_else(|| missing("picture"))?;
+                Ok(Reply {
+                    json: json!({}),
+                    blob: Some(b),
+                })
             }
             Op::Guide => json_of(&s.guide()?),
             Op::Choose(id) => json_of(&s.choose(&id)?),

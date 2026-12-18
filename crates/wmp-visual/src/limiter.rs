@@ -22,9 +22,15 @@ pub struct GuardLimits {
 }
 
 /// The usual limits.
-pub const GUARD: GuardLimits = GuardLimits { dead_band: 0.04, rise: 0.15 };
+pub const GUARD: GuardLimits = GuardLimits {
+    dead_band: 0.04,
+    rise: 0.15,
+};
 /// Calm mode's, tighter.
-pub const GUARD_CALM: GuardLimits = GuardLimits { dead_band: 0.02, rise: 0.05 };
+pub const GUARD_CALM: GuardLimits = GuardLimits {
+    dead_band: 0.02,
+    rise: 0.05,
+};
 
 /// A colour's light as the rule counts it, from screen values 0 to 1, with saturated red
 /// counted the way the guideline counts it.
@@ -34,7 +40,11 @@ pub fn flash_metric(r: f32, g: f32, b: f32) -> f32 {
     let lb = b.max(0.0).powf(2.2);
     let lum = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
     let sum = lr + lg + lb;
-    let red = if sum > 0.0 && lr / sum >= 0.8 { (lr - lg - lb) * 1.6 } else { 0.0 };
+    let red = if sum > 0.0 && lr / sum >= 0.8 {
+        (lr - lg - lb) * 1.6
+    } else {
+        0.0
+    };
     lum.max(red)
 }
 
@@ -47,14 +57,21 @@ pub struct FlashGuard {
 
 impl FlashGuard {
     pub fn new(limits: GuardLimits) -> Self {
-        FlashGuard { memory: 0.0, limits }
+        FlashGuard {
+            memory: 0.0,
+            limits,
+        }
     }
 
     /// Takes this frame's brightness and gives what to multiply its light by.
     pub fn step(&mut self, metric: f32, dt: f32) -> f32 {
         self.memory = metric.min(self.memory + self.limits.rise * dt);
         let allowed = self.memory + self.limits.dead_band;
-        if metric > allowed { allowed / metric } else { 1.0 }
+        if metric > allowed {
+            allowed / metric
+        } else {
+            1.0
+        }
     }
 }
 
@@ -112,7 +129,11 @@ pub struct FlashLimiter {
 
 impl FlashLimiter {
     pub fn new(dead_band: f32, rise: f32) -> Self {
-        FlashLimiter { dead_band, rise, memory: vec![0.0; TILES_X * TILES_Y] }
+        FlashLimiter {
+            dead_band,
+            rise,
+            memory: vec![0.0; TILES_X * TILES_Y],
+        }
     }
 
     pub fn with_limits(limits: GuardLimits) -> Self {
@@ -134,7 +155,11 @@ impl FlashLimiter {
         let (lr, lg, lb) = (t[r as usize], t[g as usize], t[b as usize]);
         let light = 0.2126 * lr + 0.7152 * lg + 0.0722 * lb;
         let sum = lr + lg + lb;
-        let red = if sum > 0.0 && lr / sum >= 0.8 { (lr - lg - lb) * 1.6 } else { 0.0 };
+        let red = if sum > 0.0 && lr / sum >= 0.8 {
+            (lr - lg - lb) * 1.6
+        } else {
+            0.0
+        };
         light.max(red)
     }
 
@@ -169,7 +194,11 @@ impl FlashLimiter {
                 *memory = light.min(*memory + self.rise * dt as f32);
                 let allowed = *memory + self.dead_band;
                 // The sum was of light, the picture is in screen values.
-                scales[ty][tx] = if light <= allowed { 256 } else { (((allowed / light) as f64).powf(1.0 / 2.2) * 256.0) as i32 };
+                scales[ty][tx] = if light <= allowed {
+                    256
+                } else {
+                    (((allowed / light) as f64).powf(1.0 / 2.2) * 256.0) as i32
+                };
                 any = any || scales[ty][tx] < 256;
             }
         }
@@ -193,7 +222,12 @@ impl FlashLimiter {
         for ty in 0..TILES_Y {
             let (y0, y1) = (ty * height / TILES_Y, (ty + 1) * height / TILES_Y);
             for tx in 0..TILES_X {
-                let (a, b, c, d) = (corners[ty][tx], corners[ty][tx + 1], corners[ty + 1][tx], corners[ty + 1][tx + 1]);
+                let (a, b, c, d) = (
+                    corners[ty][tx],
+                    corners[ty][tx + 1],
+                    corners[ty + 1][tx],
+                    corners[ty + 1][tx + 1],
+                );
                 if a == 256 && b == 256 && c == 256 && d == 256 {
                     continue;
                 }
@@ -235,7 +269,11 @@ mod tests {
     const FPS: f64 = 60.0;
 
     /// Plays a brightness signal through the guard and gives what the screen would show.
-    fn through(signal: impl Fn(f64) -> f64, seconds: f64, limits: GuardLimits) -> (Vec<f64>, Vec<f64>) {
+    fn through(
+        signal: impl Fn(f64) -> f64,
+        seconds: f64,
+        limits: GuardLimits,
+    ) -> (Vec<f64>, Vec<f64>) {
         let mut g = FlashGuard::new(limits);
         let (mut values, mut times) = (vec![], vec![]);
         let frames = (seconds * FPS) as usize;
@@ -262,7 +300,11 @@ mod tests {
         }
         assert_eq!(worst_flashes_per_second(&v, &t), 8);
         let small: Vec<f64> = v.iter().map(|x| x * 0.05).collect();
-        assert_eq!(worst_flashes_per_second(&small, &t), 0, "a small change is not a flash");
+        assert_eq!(
+            worst_flashes_per_second(&small, &t),
+            0,
+            "a small change is not a flash"
+        );
     }
 
     // Was: tests/safety.test.mjs: the limits are small enough to keep any fast swing under a flash, by the sums
@@ -277,11 +319,16 @@ mod tests {
     #[test]
     fn no_strobe_gets_through_at_any_rate_from_any_level() {
         for limits in [GUARD, GUARD_CALM] {
-            for hz in [1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 25.0, 30.0] {
+            for hz in [
+                1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 8.0, 10.0, 12.0, 15.0, 20.0, 25.0, 30.0,
+            ] {
                 for (low, high) in [(0.0, 1.0), (0.02, 0.9), (0.1, 0.4), (0.3, 0.75), (0.5, 1.0)] {
                     let (values, times) = through(square(hz, low, high), 8.0, limits);
                     let n = worst_flashes_per_second(&values, &times);
-                    assert!(n <= 3, "{hz} Hz between {low} and {high}: {n} flashes in a second");
+                    assert!(
+                        n <= 3,
+                        "{hz} Hz between {low} and {high}: {n} flashes in a second"
+                    );
                 }
             }
         }
@@ -330,7 +377,15 @@ mod tests {
     // Was: tests/safety.test.mjs: falling needs no help, and the rise afterwards is slow
     #[test]
     fn falling_needs_no_help_and_the_rise_afterwards_is_slow() {
-        let step = |t: f64| if t < 4.0 { 0.5 } else if t < 5.0 { 0.02 } else { 0.5 };
+        let step = |t: f64| {
+            if t < 4.0 {
+                0.5
+            } else if t < 5.0 {
+                0.02
+            } else {
+                0.5
+            }
+        };
         let (values, times) = through(step, 7.0, GUARD);
         let at = |s: f64| values[times.iter().position(|t| *t >= s).unwrap()];
         assert!(at(4.1) <= 0.03);
@@ -390,7 +445,9 @@ mod tests {
             assert!(worst <= 3, "{worst} flashes a second of {colour:?}");
         }
         // The way this is counted does see a strobe, when nothing holds it.
-        let raw: Vec<f64> = (0..300).map(|i| if i % 2 == 1 { 1.0 } else { 0.0 }).collect();
+        let raw: Vec<f64> = (0..300)
+            .map(|i| if i % 2 == 1 { 1.0 } else { 0.0 })
+            .collect();
         let times: Vec<f64> = (0..300).map(|i| i as f64 * frame).collect();
         assert!(worst_flashes_per_second(&raw, &times) > 3);
     }
@@ -426,7 +483,9 @@ mod tests {
         let left = ((h / 2) * w + 40) * 4;
         let right = ((h / 2) * w + 280) * 4;
         assert_eq!(&burst[left..left + 3], &[200, 200, 200]);
-        let gray = (burst[right] as u32 * 11 + burst[right + 1] as u32 * 16 + burst[right + 2] as u32 * 5) / 32;
+        let gray =
+            (burst[right] as u32 * 11 + burst[right + 1] as u32 * 16 + burst[right + 2] as u32 * 5)
+                / 32;
         assert!(gray < 100, "dimmed only where the burst is: {gray}");
     }
 

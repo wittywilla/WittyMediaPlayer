@@ -10,7 +10,10 @@ use std::sync::{Arc, Mutex};
 use witty_bluray::bdj::{Java, LocalJava};
 use witty_bluray::session::{self as bd, BluraySession};
 
-use super::{DiscEngine, DiscError, DiscFs, DiscSession, Guide, JavaPlace, Kind, ModuleInfo, Prefs, Presentation, session};
+use super::{
+    DiscEngine, DiscError, DiscFs, DiscSession, Guide, JavaPlace, Kind, ModuleInfo, Prefs,
+    Presentation, session,
+};
 
 /// The version of WittyBluray the player is built with. It comes with a player update (RUST-PORT.md, decision 3).
 pub const VERSION: &str = "0.7.0";
@@ -30,7 +33,9 @@ impl Bluray {
 
 /// Which Java would run, and its version when it says (the program's name when it doesn't), or why none can.
 pub fn find_java(folder: &str) -> Result<String, String> {
-    Java::find(folder).map(|j| j.path.display().to_string()).map_err(|e| e.to_string())
+    Java::find(folder)
+        .map(|j| j.path.display().to_string())
+        .map_err(|e| e.to_string())
 }
 
 impl DiscEngine for Bluray {
@@ -39,26 +44,47 @@ impl DiscEngine for Bluray {
     }
 
     fn module(&self) -> ModuleInfo {
-        ModuleInfo { id: super::MODULE_BLURAY.into(), name: "WittyBluray".into(), version: VERSION.into() }
+        ModuleInfo {
+            id: super::MODULE_BLURAY.into(),
+            name: "WittyBluray".into(),
+            version: VERSION.into(),
+        }
     }
 
-    fn open(&self, fs: Box<dyn DiscFs>, drive: bool, prefs: Prefs) -> Result<Box<dyn DiscSession>, DiscError> {
+    fn open(
+        &self,
+        fs: Box<dyn DiscFs>,
+        drive: bool,
+        prefs: Prefs,
+    ) -> Result<Box<dyn DiscSession>, DiscError> {
         let java: Option<Arc<dyn bd::JavaLauncher>> = if prefs.bdj {
-            self.java.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clone().map(|j| j as Arc<dyn bd::JavaLauncher>)
+            self.java
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+                .map(|j| j as Arc<dyn bd::JavaLauncher>)
         } else {
             None
         };
-        Ok(Box::new(Open(bd::open_session_with(fs, drive, prefs, java)?)))
+        Ok(Box::new(Open(bd::open_session_with(
+            fs, drive, prefs, java,
+        )?)))
     }
 
     fn set_java(&self, place: Option<&JavaPlace>) {
         let launcher = place.map(|p| Arc::new(LocalJava::new(&p.data_dir).with_java(&p.folder)));
-        *self.java.lock().unwrap_or_else(std::sync::PoisonError::into_inner) = launcher;
+        *self
+            .java
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner) = launcher;
     }
 
     fn check_protected(&self, fs: Box<dyn DiscFs>, _drive: bool) -> Result<(), DiscError> {
         if bd::scrambled(fs.as_ref()) {
-            return Err(DiscError::refuse(session::CODE_PROTECTED, session::MSG_BLURAY_PROTECTED));
+            return Err(DiscError::refuse(
+                session::CODE_PROTECTED,
+                session::MSG_BLURAY_PROTECTED,
+            ));
         }
         Ok(())
     }
@@ -73,7 +99,8 @@ impl DiscSession for Open {
 
     fn guide(&mut self) -> Result<Guide, DiscError> {
         // The engine's guide is the same JSON as the player's, so one becomes the other.
-        let value = serde_json::to_value(self.0.guide()).map_err(|e| DiscError::Failed(e.to_string()))?;
+        let value =
+            serde_json::to_value(self.0.guide()).map_err(|e| DiscError::Failed(e.to_string()))?;
         serde_json::from_value(value).map_err(|e| DiscError::Failed(e.to_string()))
     }
 

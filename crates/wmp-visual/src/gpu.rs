@@ -5,7 +5,7 @@
 //! picture, so nothing reaches the output without passing the flash guard. The output is a
 //! texture, and [`GpuRenderer::read_pixels`] reads it back as RGBA bytes.
 
-use crate::analysis::{AudioFrame, AUDIO_ROWS, HISTORY_ROWS, SPECTRUM_BINS};
+use crate::analysis::{AUDIO_ROWS, AudioFrame, HISTORY_ROWS, SPECTRUM_BINS};
 use crate::effects::{EffectInfo, Rng};
 use crate::limiter::GuardLimits;
 use crate::shaders::{self, ShaderError, UNIFORM_FLOATS};
@@ -95,13 +95,27 @@ pub struct GpuRenderer {
 }
 
 fn module(device: &wgpu::Device, label: &str, wgsl: &str) -> wgpu::ShaderModule {
-    device.create_shader_module(wgpu::ShaderModuleDescriptor { label: Some(label), source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(wgsl)) })
+    device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: Some(label),
+        source: wgpu::ShaderSource::Wgsl(Cow::Borrowed(wgsl)),
+    })
 }
 
-fn texture(device: &wgpu::Device, label: &str, w: u32, h: u32, format: wgpu::TextureFormat, usage: wgpu::TextureUsages) -> (wgpu::Texture, wgpu::TextureView) {
+fn texture(
+    device: &wgpu::Device,
+    label: &str,
+    w: u32,
+    h: u32,
+    format: wgpu::TextureFormat,
+    usage: wgpu::TextureUsages,
+) -> (wgpu::Texture, wgpu::TextureView) {
     let t = device.create_texture(&wgpu::TextureDescriptor {
         label: Some(label),
-        size: wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+        size: wgpu::Extent3d {
+            width: w,
+            height: h,
+            depth_or_array_layers: 1,
+        },
         mip_level_count: 1,
         sample_count: 1,
         dimension: wgpu::TextureDimension::D2,
@@ -125,7 +139,11 @@ impl GpuRenderer {
         let tex_entry = |binding: u32, vis: wgpu::ShaderStages| wgpu::BindGroupLayoutEntry {
             binding,
             visibility: vis,
-            ty: wgpu::BindingType::Texture { sample_type: wgpu::TextureSampleType::Float { filterable: true }, view_dimension: wgpu::TextureViewDimension::D2, multisampled: false },
+            ty: wgpu::BindingType::Texture {
+                sample_type: wgpu::TextureSampleType::Float { filterable: true },
+                view_dimension: wgpu::TextureViewDimension::D2,
+                multisampled: false,
+            },
             count: None,
         };
         let bgl = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -134,7 +152,11 @@ impl GpuRenderer {
                 wgpu::BindGroupLayoutEntry {
                     binding: shaders::BIND_FRAME,
                     visibility: both,
-                    ty: wgpu::BindingType::Buffer { ty: wgpu::BufferBindingType::Uniform, has_dynamic_offset: false, min_binding_size: None },
+                    ty: wgpu::BindingType::Buffer {
+                        ty: wgpu::BufferBindingType::Uniform,
+                        has_dynamic_offset: false,
+                        min_binding_size: None,
+                    },
                     count: None,
                 },
                 tex_entry(shaders::BIND_AUDIO, both),
@@ -149,7 +171,11 @@ impl GpuRenderer {
                 },
             ],
         });
-        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor { label: Some("wmp-visual"), bind_group_layouts: &[Some(&bgl)], immediate_size: 0 });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some("wmp-visual"),
+            bind_group_layouts: &[Some(&bgl)],
+            immediate_size: 0,
+        });
         let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("wmp-visual"),
             address_mode_u: wgpu::AddressMode::ClampToEdge,
@@ -160,13 +186,28 @@ impl GpuRenderer {
             ..Default::default()
         });
         let sampled = wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST;
-        let (audio, audio_view) = texture(&device, "audio", SPECTRUM_BINS as u32, AUDIO_ROWS as u32, wgpu::TextureFormat::R8Unorm, sampled);
+        let (audio, audio_view) = texture(
+            &device,
+            "audio",
+            SPECTRUM_BINS as u32,
+            AUDIO_ROWS as u32,
+            wgpu::TextureFormat::R8Unorm,
+            sampled,
+        );
         let (black, black_view) = texture(&device, "black", 1, 1, FORMAT, sampled);
         queue.write_texture(
             black.as_image_copy(),
             &[0, 0, 0, 255],
-            wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(4), rows_per_image: Some(1) },
-            wgpu::Extent3d { width: 1, height: 1, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferLayout {
+                offset: 0,
+                bytes_per_row: Some(4),
+                rows_per_image: Some(1),
+            },
+            wgpu::Extent3d {
+                width: 1,
+                height: 1,
+                depth_or_array_layers: 1,
+            },
         );
         let rt = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
         let (g0, gv0) = texture(&device, "guard0", GUARD_W, GUARD_H, FORMAT, rt);
@@ -238,10 +279,24 @@ impl GpuRenderer {
         }
         let w = shaders::effect_to_wgsl(&info.id, source, info.feedback, info.quads > 0)?;
         let frag = module(&self.device, &format!("{}.frag", info.id), &w.frag);
-        let pipe = pipeline(&self.device, &self.layout, &self.full_vs, &frag, false, &info.id);
+        let pipe = pipeline(
+            &self.device,
+            &self.layout,
+            &self.full_vs,
+            &frag,
+            false,
+            &info.id,
+        );
         let quad_pipe = w.quad_vert.map(|v| {
             let vs = module(&self.device, &format!("{}.quad.vert", info.id), &v);
-            pipeline(&self.device, &self.layout, &vs, &self.quad_fs, true, &info.id)
+            pipeline(
+                &self.device,
+                &self.layout,
+                &vs,
+                &self.quad_fs,
+                true,
+                &info.id,
+            )
         });
         let ubo = self.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some(&info.id),
@@ -249,13 +304,25 @@ impl GpuRenderer {
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
-        self.effects.insert(info.id.clone(), Fx { info: info.clone(), seed: self.rng.unit() as f32, ubo, pipe, quad_pipe });
+        self.effects.insert(
+            info.id.clone(),
+            Fx {
+                info: info.clone(),
+                seed: self.rng.unit() as f32,
+                ubo,
+                pipe,
+                quad_pipe,
+            },
+        );
         Ok(())
     }
 
     /// Prepares one of the built-in effects by id.
     pub fn prepare_builtin(&mut self, id: &str) -> Result<(), GpuError> {
-        let e = crate::effects::builtin_effects().iter().find(|e| e.info.id == id).ok_or_else(|| GpuError::NotPrepared(id.into()))?;
+        let e = crate::effects::builtin_effects()
+            .iter()
+            .find(|e| e.info.id == id)
+            .ok_or_else(|| GpuError::NotPrepared(id.into()))?;
         self.prepare(&e.info, e.source)
     }
 
@@ -309,7 +376,13 @@ impl GpuRenderer {
         bytes_of(&u)
     }
 
-    fn bind(&self, ubo: &wgpu::Buffer, a: &wgpu::TextureView, b: &wgpu::TextureView, guard: &wgpu::TextureView) -> wgpu::BindGroup {
+    fn bind(
+        &self,
+        ubo: &wgpu::Buffer,
+        a: &wgpu::TextureView,
+        b: &wgpu::TextureView,
+        guard: &wgpu::TextureView,
+    ) -> wgpu::BindGroup {
         fn e(binding: u32, resource: wgpu::BindingResource<'_>) -> wgpu::BindGroupEntry<'_> {
             wgpu::BindGroupEntry { binding, resource }
         }
@@ -318,11 +391,20 @@ impl GpuRenderer {
             layout: &self.bgl,
             entries: &[
                 e(shaders::BIND_FRAME, ubo.as_entire_binding()),
-                e(shaders::BIND_AUDIO, wgpu::BindingResource::TextureView(&self.audio_view)),
+                e(
+                    shaders::BIND_AUDIO,
+                    wgpu::BindingResource::TextureView(&self.audio_view),
+                ),
                 e(shaders::BIND_TEX_A, wgpu::BindingResource::TextureView(a)),
                 e(shaders::BIND_TEX_B, wgpu::BindingResource::TextureView(b)),
-                e(shaders::BIND_GUARD, wgpu::BindingResource::TextureView(guard)),
-                e(shaders::BIND_SAMPLER, wgpu::BindingResource::Sampler(&self.sampler)),
+                e(
+                    shaders::BIND_GUARD,
+                    wgpu::BindingResource::TextureView(guard),
+                ),
+                e(
+                    shaders::BIND_SAMPLER,
+                    wgpu::BindingResource::Sampler(&self.sampler),
+                ),
             ],
         })
     }
@@ -331,23 +413,60 @@ impl GpuRenderer {
         let w = SPECTRUM_BINS as u32;
         let write = |q: &wgpu::Queue, tex: &wgpu::Texture, y: u32, rows: u32, data: &[u8]| {
             q.write_texture(
-                wgpu::TexelCopyTextureInfo { texture: tex, mip_level: 0, origin: wgpu::Origin3d { x: 0, y, z: 0 }, aspect: wgpu::TextureAspect::All },
+                wgpu::TexelCopyTextureInfo {
+                    texture: tex,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d { x: 0, y, z: 0 },
+                    aspect: wgpu::TextureAspect::All,
+                },
                 data,
-                wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(w), rows_per_image: Some(rows) },
-                wgpu::Extent3d { width: w, height: rows, depth_or_array_layers: 1 },
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(w),
+                    rows_per_image: Some(rows),
+                },
+                wgpu::Extent3d {
+                    width: w,
+                    height: rows,
+                    depth_or_array_layers: 1,
+                },
             );
         };
         if self.audio_new {
-            write(&self.queue, &self.audio, 0, AUDIO_ROWS as u32, &vec![0u8; SPECTRUM_BINS * AUDIO_ROWS]);
+            write(
+                &self.queue,
+                &self.audio,
+                0,
+                AUDIO_ROWS as u32,
+                &vec![0u8; SPECTRUM_BINS * AUDIO_ROWS],
+            );
             self.audio_new = false;
         }
         // Only what is new: the top four rows, and one row of history.
-        write(&self.queue, &self.audio, 0, 4, &a.texture[..SPECTRUM_BINS * 4]);
+        write(
+            &self.queue,
+            &self.audio,
+            0,
+            4,
+            &a.texture[..SPECTRUM_BINS * 4],
+        );
         if a.history_moved == 1 {
             let row = 4 + a.history_row;
-            write(&self.queue, &self.audio, row as u32, 1, &a.texture[row * SPECTRUM_BINS..(row + 1) * SPECTRUM_BINS]);
+            write(
+                &self.queue,
+                &self.audio,
+                row as u32,
+                1,
+                &a.texture[row * SPECTRUM_BINS..(row + 1) * SPECTRUM_BINS],
+            );
         } else if a.history_moved > 1 {
-            write(&self.queue, &self.audio, 4, HISTORY_ROWS as u32, &a.texture[4 * SPECTRUM_BINS..]);
+            write(
+                &self.queue,
+                &self.audio,
+                4,
+                HISTORY_ROWS as u32,
+                &a.texture[4 * SPECTRUM_BINS..],
+            );
         }
     }
 
@@ -356,7 +475,8 @@ impl GpuRenderer {
         let stale = self.targets.get(id).is_none_or(|t| t.size != size);
         if stale {
             let n = if feedback { 2 } else { 1 };
-            let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
+            let usage =
+                wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING;
             let mut views = vec![];
             let mut textures = vec![];
             for _ in 0..n {
@@ -364,12 +484,25 @@ impl GpuRenderer {
                 textures.push(t);
                 views.push(v);
             }
-            self.targets.insert(id.to_string(), Target { size, views, _textures: textures, at: 0 });
+            self.targets.insert(
+                id.to_string(),
+                Target {
+                    size,
+                    views,
+                    _textures: textures,
+                    at: 0,
+                },
+            );
         }
         self.targets.get_mut(id).expect("just made")
     }
 
-    fn draw_effect(&mut self, enc: &mut wgpu::CommandEncoder, id: &str, f: &DrawInput) -> Result<(), GpuError> {
+    fn draw_effect(
+        &mut self,
+        enc: &mut wgpu::CommandEncoder,
+        id: &str,
+        f: &DrawInput,
+    ) -> Result<(), GpuError> {
         let (feedback, quads, seed) = match self.effects.get(id) {
             Some(e) => (e.info.feedback, e.info.quads, e.seed),
             None => return Err(GpuError::NotPrepared(id.into())),
@@ -383,8 +516,17 @@ impl GpuRenderer {
         let out = if feedback { 1 - at } else { 0 };
         let t = &self.targets[id];
         let fx = &self.effects[id];
-        let prev = if feedback { &t.views[at] } else { &self.black_view };
-        let group = self.bind(&fx.ubo, prev, &self.black_view, &self.guard_views[self.guard_at]);
+        let prev = if feedback {
+            &t.views[at]
+        } else {
+            &self.black_view
+        };
+        let group = self.bind(
+            &fx.ubo,
+            prev,
+            &self.black_view,
+            &self.guard_views[self.guard_at],
+        );
         {
             let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
                 label: Some(id),
@@ -392,7 +534,10 @@ impl GpuRenderer {
                     view: &t.views[out.min(n - 1)],
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::TRANSPARENT),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -417,15 +562,26 @@ impl GpuRenderer {
     /// Draws one frame into the output texture, through the guard.
     pub fn draw(&mut self, f: &DrawInput) -> Result<(), GpuError> {
         self.upload_audio(f.audio);
-        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("wmp-visual") });
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("wmp-visual"),
+            });
         self.draw_effect(&mut enc, f.a, f)?;
         if let Some(b) = f.b {
             self.draw_effect(&mut enc, b, f)?;
         }
         let uni = self.fill_uniforms(f, 0.0);
         self.queue.write_buffer(&self.compose_ubo, 0, &uni);
-        let ta = self.targets.get(f.a).map(|t| &t.views[t.at]).unwrap_or(&self.black_view);
-        let tb = f.b.and_then(|b| self.targets.get(b)).map(|t| &t.views[t.at]).unwrap_or(&self.black_view);
+        let ta = self
+            .targets
+            .get(f.a)
+            .map(|t| &t.views[t.at])
+            .unwrap_or(&self.black_view);
+        let tb =
+            f.b.and_then(|b| self.targets.get(b))
+                .map(|t| &t.views[t.at])
+                .unwrap_or(&self.black_view);
 
         // The guard: reads what is about to be shown and last frame's memory.
         let next = 1 - self.guard_at;
@@ -437,7 +593,10 @@ impl GpuRenderer {
                     view: &self.guard_views[next],
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -457,7 +616,10 @@ impl GpuRenderer {
                     view: &self.output.view,
                     depth_slice: None,
                     resolve_target: None,
-                    ops: wgpu::Operations { load: wgpu::LoadOp::Clear(wgpu::Color::BLACK), store: wgpu::StoreOp::Store },
+                    ops: wgpu::Operations {
+                        load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                        store: wgpu::StoreOp::Store,
+                    },
                 })],
                 depth_stencil_attachment: None,
                 timestamp_writes: None,
@@ -475,9 +637,15 @@ impl GpuRenderer {
     /// Reads the picture back as opaque RGBA, `width * height * 4` bytes, top row first.
     pub fn read_pixels(&mut self, out: &mut Vec<u8>) -> Result<(u32, u32), GpuError> {
         let (w, h) = self.output.size;
-        let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
+        let padded = (w * 4).div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT)
+            * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
         let need = padded as u64 * h as u64;
-        if self.output.readback.as_ref().is_none_or(|(b, _)| b.size() != need) {
+        if self
+            .output
+            .readback
+            .as_ref()
+            .is_none_or(|(b, _)| b.size() != need)
+        {
             let buffer = self.device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some("readback"),
                 size: need,
@@ -487,11 +655,26 @@ impl GpuRenderer {
             self.output.readback = Some((buffer, padded));
         }
         let (buffer, _) = self.output.readback.as_ref().expect("made above");
-        let mut enc = self.device.create_command_encoder(&wgpu::CommandEncoderDescriptor { label: Some("readback") });
+        let mut enc = self
+            .device
+            .create_command_encoder(&wgpu::CommandEncoderDescriptor {
+                label: Some("readback"),
+            });
         enc.copy_texture_to_buffer(
             self.output.texture.as_image_copy(),
-            wgpu::TexelCopyBufferInfo { buffer, layout: wgpu::TexelCopyBufferLayout { offset: 0, bytes_per_row: Some(padded), rows_per_image: Some(h) } },
-            wgpu::Extent3d { width: w, height: h, depth_or_array_layers: 1 },
+            wgpu::TexelCopyBufferInfo {
+                buffer,
+                layout: wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(padded),
+                    rows_per_image: Some(h),
+                },
+            },
+            wgpu::Extent3d {
+                width: w,
+                height: h,
+                depth_or_array_layers: 1,
+            },
         );
         self.queue.submit(Some(enc.finish()));
         let slice = buffer.slice(..);
@@ -499,8 +682,12 @@ impl GpuRenderer {
         slice.map_async(wgpu::MapMode::Read, move |r| {
             let _ = tx.send(r);
         });
-        self.device.poll(wgpu::PollType::wait_indefinitely()).map_err(|e| GpuError::Readback(e.to_string()))?;
-        rx.recv().map_err(|e| GpuError::Readback(e.to_string()))?.map_err(|e| GpuError::Readback(e.to_string()))?;
+        self.device
+            .poll(wgpu::PollType::wait_indefinitely())
+            .map_err(|e| GpuError::Readback(e.to_string()))?;
+        rx.recv()
+            .map_err(|e| GpuError::Readback(e.to_string()))?
+            .map_err(|e| GpuError::Readback(e.to_string()))?;
         {
             let data = slice.get_mapped_range();
             out.clear();
@@ -520,18 +707,44 @@ impl GpuRenderer {
 }
 
 fn make_output(device: &wgpu::Device, w: u32, h: u32) -> Output {
-    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_SRC;
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT
+        | wgpu::TextureUsages::TEXTURE_BINDING
+        | wgpu::TextureUsages::COPY_SRC;
     let (texture, view) = texture(device, "wmp-visual output", w, h, FORMAT, usage);
-    Output { size: (w, h), texture, view, readback: None }
+    Output {
+        size: (w, h),
+        texture,
+        view,
+        readback: None,
+    }
 }
 
-fn pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vs: &wgpu::ShaderModule, fs: &wgpu::ShaderModule, additive: bool, label: &str) -> wgpu::RenderPipeline {
-    let add = wgpu::BlendComponent { src_factor: wgpu::BlendFactor::One, dst_factor: wgpu::BlendFactor::One, operation: wgpu::BlendOperation::Add };
+fn pipeline(
+    device: &wgpu::Device,
+    layout: &wgpu::PipelineLayout,
+    vs: &wgpu::ShaderModule,
+    fs: &wgpu::ShaderModule,
+    additive: bool,
+    label: &str,
+) -> wgpu::RenderPipeline {
+    let add = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some(label),
         layout: Some(layout),
-        vertex: wgpu::VertexState { module: vs, entry_point: Some("main"), compilation_options: Default::default(), buffers: &[] },
-        primitive: wgpu::PrimitiveState { cull_mode: None, ..Default::default() },
+        vertex: wgpu::VertexState {
+            module: vs,
+            entry_point: Some("main"),
+            compilation_options: Default::default(),
+            buffers: &[],
+        },
+        primitive: wgpu::PrimitiveState {
+            cull_mode: None,
+            ..Default::default()
+        },
         depth_stencil: None,
         multisample: wgpu::MultisampleState::default(),
         fragment: Some(wgpu::FragmentState {
@@ -540,7 +753,14 @@ fn pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vs: &wgpu::Sha
             compilation_options: Default::default(),
             targets: &[Some(wgpu::ColorTargetState {
                 format: FORMAT,
-                blend: if additive { Some(wgpu::BlendState { color: add, alpha: add }) } else { None },
+                blend: if additive {
+                    Some(wgpu::BlendState {
+                        color: add,
+                        alpha: add,
+                    })
+                } else {
+                    None
+                },
                 write_mask: wgpu::ColorWrites::ALL,
             })],
         }),
@@ -553,9 +773,11 @@ fn pipeline(device: &wgpu::Device, layout: &wgpu::PipelineLayout, vs: &wgpu::Sha
 /// window. `None` when there is no graphics API here.
 pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue, String)> {
     let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-    let adapter = pollster_block(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+    let adapter =
+        pollster_block(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
     let name = adapter.get_info().name;
-    let (device, queue) = pollster_block(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+    let (device, queue) =
+        pollster_block(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
     Some((device, queue, name))
 }
 

@@ -32,20 +32,28 @@ pub struct FakeSys {
 
 impl FakeSys {
     pub fn answer(&self, prefix: &str, f: impl Fn() -> Result<(), String> + 'static) {
-        self.answers.borrow_mut().insert(prefix.to_string(), Rc::new(f));
+        self.answers
+            .borrow_mut()
+            .insert(prefix.to_string(), Rc::new(f));
     }
 
     /// Makes a key and every key above it, as the registry has them.
     pub fn set_key(&self, h: &str, k: &str) {
         let parts: Vec<&str> = k.split('\\').collect();
         for i in 0..parts.len() {
-            self.keys.borrow_mut().insert(format!(r"{h}\{}", parts[..=i].join(r"\")));
+            self.keys
+                .borrow_mut()
+                .insert(format!(r"{h}\{}", parts[..=i].join(r"\")));
         }
     }
 
     pub fn set(&self, h: &str, k: &str, n: &str, v: &str) {
         self.set_key(h, k);
-        self.values.borrow_mut().entry(format!(r"{h}\{k}")).or_default().insert(n.into(), v.into());
+        self.values
+            .borrow_mut()
+            .entry(format!(r"{h}\{k}"))
+            .or_default()
+            .insert(n.into(), v.into());
     }
 
     pub fn has_value(&self, h: &str, k: &str, n: &str) -> bool {
@@ -57,7 +65,12 @@ impl System for FakeSys {
     fn run(&self, name: &str, args: &[&str]) -> Result<String, String> {
         let call = format!("{} {}", base_of(name), args.join(" "));
         self.calls.borrow_mut().push(call.clone());
-        let found = self.answers.borrow().iter().find(|(k, _)| call.starts_with(k.as_str())).map(|(_, v)| v.clone());
+        let found = self
+            .answers
+            .borrow()
+            .iter()
+            .find(|(k, _)| call.starts_with(k.as_str()))
+            .map(|(_, v)| v.clone());
         match found {
             Some(f) => f().map(|()| String::new()),
             None => Err("exit status 1".into()),
@@ -70,11 +83,19 @@ impl System for FakeSys {
         self.keys.borrow().contains(&format!(r"{h}\{k}"))
     }
     fn reg_value(&self, h: &str, k: &str, n: &str) -> Option<String> {
-        self.values.borrow().get(&format!(r"{h}\{k}"))?.get(n).cloned()
+        self.values
+            .borrow()
+            .get(&format!(r"{h}\{k}"))?
+            .get(n)
+            .cloned()
     }
     fn reg_value_names(&self, h: &str, k: &str) -> Vec<String> {
-        let mut out: Vec<String> =
-            self.values.borrow().get(&format!(r"{h}\{k}")).map(|m| m.keys().cloned().collect()).unwrap_or_default();
+        let mut out: Vec<String> = self
+            .values
+            .borrow()
+            .get(&format!(r"{h}\{k}"))
+            .map(|m| m.keys().cloned().collect())
+            .unwrap_or_default();
         out.sort();
         out
     }
@@ -95,8 +116,12 @@ impl System for FakeSys {
     fn reg_delete_tree(&self, h: &str, k: &str) -> Result<(), String> {
         let full = format!(r"{h}\{k}");
         let under = format!(r"{full}\");
-        self.keys.borrow_mut().retain(|key| *key != full && !key.starts_with(&under));
-        self.values.borrow_mut().retain(|key, _| *key != full && !key.starts_with(&under));
+        self.keys
+            .borrow_mut()
+            .retain(|key| *key != full && !key.starts_with(&under));
+        self.values
+            .borrow_mut()
+            .retain(|key, _| *key != full && !key.starts_with(&under));
         Ok(())
     }
     fn reg_delete_value(&self, h: &str, k: &str, n: &str) -> Result<(), String> {
@@ -138,7 +163,10 @@ impl Machine {
     pub fn new() -> Machine {
         let tmp = tempfile::tempdir().unwrap();
         // Real names: on some systems the temp folder is a link.
-        let root = fs::canonicalize(tmp.path()).unwrap().to_string_lossy().into_owned();
+        let root = fs::canonicalize(tmp.path())
+            .unwrap()
+            .to_string_lossy()
+            .into_owned();
         let sys = Rc::new(FakeSys::default());
         let home = join(&[&root, "Users", "me"]);
         let mut v = HashMap::new();
@@ -165,7 +193,18 @@ impl Machine {
             self_root: String::new(),
             sys: sys.clone(),
         };
-        Machine { _tmp: tmp, root, program_files, per_user, local, roaming, home, vars, sys, env }
+        Machine {
+            _tmp: tmp,
+            root,
+            program_files,
+            per_user,
+            local,
+            roaming,
+            home,
+            vars,
+            sys,
+            env,
+        }
     }
 
     pub fn var(&self, k: &str) -> String {
@@ -177,25 +216,86 @@ impl Machine {
         write(&join(&[&self.roaming, "settings.json"]), "{\"volume\":1}");
         write(&join(&[&self.roaming, "settings.json.tmp"]), "{}");
         write(&join(&[&self.roaming, "themes", "mine.json"]), "{}");
-        write(&join(&[&self.local, "modules", "wittydvd", "state.json"]), "{}");
-        write(&join(&[&self.local, "modules", "wittydvd", "versions", "0.2.0", "helper.exe"]), "x");
-        write(&join(&[&self.var("TEMP"), SCRIPT_SETTINGS_FOLDER, APP_NAME, "settings.json"]), "x");
+        write(
+            &join(&[&self.local, "modules", "wittydvd", "state.json"]),
+            "{}",
+        );
+        write(
+            &join(&[
+                &self.local,
+                "modules",
+                "wittydvd",
+                "versions",
+                "0.2.0",
+                "helper.exe",
+            ]),
+            "x",
+        );
+        write(
+            &join(&[
+                &self.var("TEMP"),
+                SCRIPT_SETTINGS_FOLDER,
+                APP_NAME,
+                "settings.json",
+            ]),
+            "x",
+        );
     }
 
     /// Writes what the installer writes, with the file types it was asked for.
     pub fn fill_registry(&self, h: &str) {
         let s = &self.sys;
-        s.set(h, UNINSTALL_KEY, "ProductCode", "{11111111-2222-3333-4444-555555555555}");
+        s.set(
+            h,
+            UNINSTALL_KEY,
+            "ProductCode",
+            "{11111111-2222-3333-4444-555555555555}",
+        );
         s.set(h, UNINSTALL_KEY, "DisplayName", APP_NAME);
         s.set(h, PRODUCT_KEY, "ChoseDesktop", "1-");
-        s.set(h, &format!(r"{PRODUCT_KEY}\Capabilities\FileAssociations"), ".mkv", "WittyMediaPlayer.Video");
-        s.set(h, REGISTERED_APPS, APP_NAME, &format!(r"{PRODUCT_KEY}\Capabilities"));
+        s.set(
+            h,
+            &format!(r"{PRODUCT_KEY}\Capabilities\FileAssociations"),
+            ".mkv",
+            "WittyMediaPlayer.Video",
+        );
+        s.set(
+            h,
+            REGISTERED_APPS,
+            APP_NAME,
+            &format!(r"{PRODUCT_KEY}\Capabilities"),
+        );
         s.set(h, APP_PATHS_KEY, "", "x");
-        s.set(h, &format!(r"{APPLICATIONS_KEY}\shell\open\command"), "", "x");
-        s.set(h, &format!(r"{CLASSES_KEY}\WittyMediaPlayer.Video\shell\open\command"), "", "x");
-        s.set(h, &format!(r"{CLASSES_KEY}\.mkv\OpenWithProgids"), "WittyMediaPlayer.Video", "");
-        s.set(h, &format!(r"{CLASSES_KEY}\.flac\OpenWithProgids"), "WittyMediaPlayer.Music", "");
-        s.set(h, &format!(r"{CLASSES_KEY}\.flac\OpenWithProgids"), "SomePlayer.flac", "");
+        s.set(
+            h,
+            &format!(r"{APPLICATIONS_KEY}\shell\open\command"),
+            "",
+            "x",
+        );
+        s.set(
+            h,
+            &format!(r"{CLASSES_KEY}\WittyMediaPlayer.Video\shell\open\command"),
+            "",
+            "x",
+        );
+        s.set(
+            h,
+            &format!(r"{CLASSES_KEY}\.mkv\OpenWithProgids"),
+            "WittyMediaPlayer.Video",
+            "",
+        );
+        s.set(
+            h,
+            &format!(r"{CLASSES_KEY}\.flac\OpenWithProgids"),
+            "WittyMediaPlayer.Music",
+            "",
+        );
+        s.set(
+            h,
+            &format!(r"{CLASSES_KEY}\.flac\OpenWithProgids"),
+            "SomePlayer.flac",
+            "",
+        );
     }
 
     /// Makes msiexec succeed, doing what a real one does.
@@ -231,5 +331,8 @@ pub fn fill_package(dir: &str) {
     for f in PACKAGE_FILES {
         write(&join(&[dir, &crate::paths::from_slash(f)]), "x");
     }
-    write(&join(&[dir, PACKAGE_LIST]), &format!("{PACKAGE_LIST_HEADER}\n{}\n", PACKAGE_FILES.join("\n")));
+    write(
+        &join(&[dir, PACKAGE_LIST]),
+        &format!("{PACKAGE_LIST_HEADER}\n{}\n", PACKAGE_FILES.join("\n")),
+    );
 }
