@@ -815,8 +815,8 @@ fn documents_say_and_do_what_the_go_provider_wrote() {
 }
 
 /// Properties the player's own pages carry that the catalogue doesn't list. The window reads them: a key of
-/// WittyRemote (`key`, `dimmed`, `group`, `role`), the ticks and the rename of a CD track (`checked`, `toggle`,
-/// `rename`, `note`, `selectable`), a button's spoken name (`a11y`) and its tone. A client that doesn't know one
+/// WittyRemote (`key`, `dimmed`, `group`, `role`), a button's spoken name (`a11y`) and its tone. A CD track's tick
+/// box, rename, note and playing mark are the catalogue's own. A client that doesn't know one
 /// ignores it, and the page still reads and acts.
 const PLAYER_PROPERTIES: &[&str] = &[
     "Button.a11y",
@@ -826,11 +826,6 @@ const PLAYER_PROPERTIES: &[&str] = &[
     "Button.tone",
     "Stack.group",
     "Stack.role",
-    "Track.checked",
-    "Track.note",
-    "Track.rename",
-    "Track.toggle",
-    "TrackList.selectable",
 ];
 
 // Was: new, the catalogue of the version the window reads says which properties a node has

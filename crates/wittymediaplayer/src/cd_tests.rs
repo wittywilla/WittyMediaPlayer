@@ -2147,3 +2147,26 @@ fn the_copier_takes_each_kind_of_track_error_as_it_should() {
         Some("Nothing would open.".to_string())
     );
 }
+
+// Was: new, a track's tick box is a stop of its own: pressing it ticks the track, and F2 there renames the track.
+#[test]
+fn a_tracks_tick_box_ticks_it_and_f2_there_renames_it() {
+    let (mut w, _src, _cue, _pcm) = cd_rig(&[450, 450, 450]);
+    let scene = w.scene();
+    let tick = scene
+        .nodes
+        .iter()
+        .find(|n| {
+            matches!(&n.action, Some(witty_scene::Action::Command { op, item })
+                if op == "app.cd.toggle" && item == "2")
+        })
+        .unwrap_or_else(|| panic!("track 2's tick box: {:?}", names(&scene)));
+    let before = w.player.cd_sheet().unwrap().rows[1].checked;
+    w.player
+        .act(tick.action.clone().unwrap(), &mut witty_shell::Ask::default());
+    assert_ne!(w.player.cd_sheet().unwrap().rows[1].checked, before);
+    assert_eq!(
+        crate::cd::focus_of(&scene, tick.id),
+        (wmp_core::keys::Focus::TrackList, Some("2".to_string()))
+    );
+}
