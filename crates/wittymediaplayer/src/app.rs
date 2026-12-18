@@ -1025,7 +1025,6 @@ impl Player {
             duration_known: self.pb.duration() > 0.0,
             visualizer_showing: self.screen == Screen::Visualizer,
             visualizer_focused: self.screen == Screen::Visualizer,
-            ..Context::default()
         }
     }
 
