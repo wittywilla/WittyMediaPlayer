@@ -723,11 +723,20 @@ mod tests {
             pts: 0.0,
         };
         let v = as_video(&frame);
-        let Pixels::P010(p) = v.pixels else { panic!("P010 expected") };
-        assert_eq!((p.y_stride, p.uv_stride, p.y.len(), p.uv.len()), (8, 8, 16, 8));
+        let Pixels::P010(p) = v.pixels else {
+            panic!("P010 expected")
+        };
+        assert_eq!(
+            (p.y_stride, p.uv_stride, p.y.len(), p.uv.len()),
+            (8, 8, 16, 8)
+        );
         assert_eq!(
             v.hdr,
-            Some(Hdr { transfer: Transfer::Hlg, primaries: Primaries::Bt2020, peak_nits: Some(1000.0) })
+            Some(Hdr {
+                transfer: Transfer::Hlg,
+                primaries: Primaries::Bt2020,
+                peak_nits: Some(1000.0)
+            })
         );
         assert!(v.full_range && v.is_whole());
         assert_eq!(v.serial, 7);
