@@ -35,6 +35,7 @@ use crate::pages::{Command, Pages, page_of};
 use crate::playback::Playback;
 use crate::remote::Remote;
 use crate::sheets::{Dialog, Visuals};
+use crate::thumbs::Thumbs;
 use crate::work::{self, Done, Work};
 use crate::{dialogs, iconpic, keys as shell_keys};
 
@@ -138,7 +139,7 @@ pub struct Player {
     focused: Option<NodeId>,
     /// On the CD screen, what the focus is on as far as keys care, and the track when it is on one.
     pub(crate) cd_focus: (Focus, Option<String>),
-    viz: Option<Visualizer>,
+    pub(crate) viz: Option<Visualizer>,
     viz_due: Option<Instant>,
     pub(crate) title: String,
     /// The title the shell was last given.
