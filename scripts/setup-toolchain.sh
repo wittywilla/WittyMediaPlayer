@@ -27,6 +27,8 @@ OPUS_SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
 LAME_SHA256=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
 
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain}"
+# A C:/ path makes GNU tar look for a host called C; use the MSYS form throughout.
+T="$(cygpath -u "$T")"
 mkdir -p "$T/downloads" "$T/src" "$T/tmp"
 # FFmpeg's configure can't use a temporary folder written with backslashes.
 export TMPDIR="$T/tmp"
