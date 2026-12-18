@@ -322,7 +322,7 @@ fn opening_a_disc_again_starts_clean_and_remembers_no_names() {
     let first = w.player.cd.as_ref().unwrap().generation;
     let found = json!({"title": "An Album", "artist": "A Band", "date": "1999-02-03", "releaseId": "x", "tracks": [{"number": 1, "title": "First"}]});
     w.player.cd_apply_match(&found);
-    w.player.cd_text(TextFor::CdTrack(1), "Renamed Song").unwrap();
+    w.player.cd_text(TextFor::Track(1), "Renamed Song").unwrap();
     w.player.cd_set_checked(&[3]);
     w.player.cd_cover(first, Ok(png()));
     assert!(w.player.cd_cover_len() > 0);
@@ -1075,39 +1075,39 @@ fn typed_names_and_offsets_are_checked() {
     let (mut w, _src, _cue, _pcm) = cd_rig(&[150, 150]);
     let title = |w: &Rig, i: usize| w.player.cd_sheet().unwrap().rows[i].title.clone();
     // A track's name: empty (or spaces) changes nothing; a track the disc hasn't changes nothing.
-    assert_eq!(w.player.cd_text(TextFor::CdTrack(1), "   "), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Track(1), "   "), Ok(()));
     assert_eq!(title(&w, 0), "Song 1");
-    assert_eq!(w.player.cd_text(TextFor::CdTrack(2), "  New name  "), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Track(2), "  New name  "), Ok(()));
     assert_eq!(title(&w, 1), "New name");
-    assert_eq!(w.player.cd_text(TextFor::CdTrack(99), "Nobody"), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Track(99), "Nobody"), Ok(()));
     assert_eq!((title(&w, 0), title(&w, 1)), ("Song 1".to_string(), "New name".to_string()));
     assert_eq!(page(&w).tracks[1].title, "New name");
     // The album's fields are trimmed, and may be emptied.
-    assert_eq!(w.player.cd_text(TextFor::CdField("artist"), " A Band "), Ok(()));
-    assert_eq!(w.player.cd_text(TextFor::CdField("year"), "2001"), Ok(()));
-    assert_eq!(w.player.cd_text(TextFor::CdField("album"), ""), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Field("artist"), " A Band "), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Field("year"), "2001"), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Field("album"), ""), Ok(()));
     let sheet = w.player.cd_sheet().unwrap();
     assert_eq!((sheet.artist.as_str(), sheet.year.as_str(), sheet.album.as_str()), ("A Band", "2001", ""));
     // The file naming keeps what it had when nothing is given.
     let template = w.player.cd.as_ref().unwrap().opts.template.clone();
-    assert_eq!(w.player.cd_text(TextFor::CdTemplate, "  "), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Template, "  "), Ok(()));
     assert_eq!(w.player.cd.as_ref().unwrap().opts.template, template);
-    assert_eq!(w.player.cd_text(TextFor::CdTemplate, " {title} "), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Template, " {title} "), Ok(()));
     assert_eq!(w.player.cd.as_ref().unwrap().opts.template, "{title}");
     // An offset no drive has is refused in words, and nothing changes.
     for bad in ["", "abc", "1.5", "5001", "-5001", "99999999999", "12 34"] {
-        assert_eq!(w.player.cd_text(TextFor::CdOffset, bad), Err("Type a whole number between -5000 and 5000.".to_string()), "{bad:?}");
+        assert_eq!(w.player.cd_text(TextFor::Offset, bad), Err("Type a whole number between -5000 and 5000.".to_string()), "{bad:?}");
         assert_eq!(w.player.cd.as_ref().unwrap().opts.offset, 0);
     }
     for (good, n) in [("-5000", -5000), ("5000", 5000), (" 12 ", 12), ("0", 0)] {
-        assert_eq!(w.player.cd_text(TextFor::CdOffset, good), Ok(()), "{good:?}");
+        assert_eq!(w.player.cd_text(TextFor::Offset, good), Ok(()), "{good:?}");
         assert_eq!(w.player.cd.as_ref().unwrap().opts.offset, n);
     }
     // Every accepted text was saved with the other options.
     assert_eq!(w.player.settings.cd.template.as_deref(), Some("{title}"));
     // With no disc open there is nothing to change.
     w.player.cd_close();
-    assert_eq!(w.player.cd_text(TextFor::CdOffset, "abc"), Ok(()));
+    assert_eq!(w.player.cd_text(TextFor::Offset, "abc"), Ok(()));
 }
 
 // C92, C93, C94: the folder, the file naming, the careful read and the drive offset are chosen on the page, kept in the
@@ -1129,7 +1129,7 @@ fn the_copy_options_are_chosen_and_kept_and_an_image_ignores_the_drive_ones() {
             assert_eq!(title, "How files are named");
             assert_eq!(label, "You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder.");
             assert_eq!(value, "{albumartist}/{album}/{track} {title}");
-            assert_eq!(*then, TextFor::CdTemplate);
+            assert_eq!(*then, TextFor::Template);
         }
         _ => panic!("the naming dialog opens"),
     }
@@ -1155,7 +1155,7 @@ fn the_copy_options_are_chosen_and_kept_and_an_image_ignores_the_drive_ones() {
     match &w.player.dialog {
         Some(Dialog::Text { title, label, value, then, .. }) => {
             assert_eq!((title.as_str(), label.as_str(), value.as_str()), ("Drive offset", "Samples (most drives: 0)", "0"));
-            assert_eq!(*then, TextFor::CdOffset);
+            assert_eq!(*then, TextFor::Offset);
         }
         _ => panic!("the offset dialog opens"),
     }
