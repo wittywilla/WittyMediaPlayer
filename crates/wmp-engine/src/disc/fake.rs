@@ -757,13 +757,10 @@ fn tiny_png() -> Vec<u8> {
         out.extend_from_slice(&crc32(&[kind, data]).to_be_bytes());
     }
     // Four rows of a filter byte (none) and four RGBA pixels.
-    let mut raw = Vec::new();
-    for _ in 0..4 {
-        raw.push(0);
-        for _ in 0..4 {
-            raw.extend_from_slice(&[0, 0, 255, 255]);
-        }
-    }
+    let row: Vec<u8> = std::iter::once(0)
+        .chain([0, 0, 255, 255].repeat(4))
+        .collect();
+    let raw = row.repeat(4);
     let (mut a, mut b) = (1u32, 0u32);
     for &x in &raw {
         a = (a + u32::from(x)) % 65521;
