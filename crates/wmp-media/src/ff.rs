@@ -79,7 +79,7 @@ pub fn attached_pic(input: &format::context::Input, index: usize) -> Option<Vec<
 }
 
 /// A hardware device for decoding, shared by decoders.
-pub struct HwDevice(*mut AVBufferRef);
+pub struct HwDevice(*mut AVBufferRef, bool);
 
 // SAFETY: an AVBufferRef to a device context is reference counted atomically and FFmpeg allows its use across threads.
 unsafe impl Send for HwDevice {}
@@ -112,16 +112,44 @@ const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_NONE;
 
 impl HwDevice {
     /// The platform's decoder (VideoToolbox, D3D11VA, VA-API). None when there isn't one, or it won't start.
-    pub fn create() -> Option<HwDevice> {
-        let ty = HW_TYPE?;
+    /// `wrong_device` (tests) asks for another platform's type instead, which FFmpeg can't create here, to reach the
+    /// way back to software; `every_codec` (tests) offers the device to codecs `hw_worth_it` leaves to software.
+    pub fn create(wrong_device: bool, every_codec: bool) -> Option<HwDevice> {
+        let ty = if wrong_device {
+            Some(foreign_type())
+        } else {
+            HW_TYPE
+        }?;
         let mut dev: *mut AVBufferRef = ptr::null_mut();
         // SAFETY: the out pointer is valid; null device name/options mean "the default device".
         let rc = unsafe { av_hwdevice_ctx_create(&mut dev, ty, ptr::null(), ptr::null_mut(), 0) };
-        (rc >= 0 && !dev.is_null()).then_some(HwDevice(dev))
+        (rc >= 0 && !dev.is_null()).then_some(HwDevice(dev, every_codec))
+    }
+
+    /// Whether this device is offered to a decoder for `id`.
+    pub fn offered_for(&self, id: codec::Id) -> bool {
+        self.1 || hw_worth_it(id)
     }
 }
 
-/// Which codecs are worth a hardware decoder (MPEG-2 and older are cheap in software on anything).
+/// A device type no platform we run on has under the type it is built for: VideoToolbox is Apple's, D3D11VA is
+/// Windows', VA-API is for the rest.
+fn foreign_type() -> AVHWDeviceType {
+    if cfg!(windows) {
+        AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX
+    } else {
+        AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA
+    }
+}
+
+/// Whether this computer has a hardware decoding device that starts at all.
+pub fn hw_available() -> bool {
+    HwDevice::create(false, false).is_some()
+}
+
+/// Which codecs are worth a hardware decoder. MPEG-2 and older stay in software: they are cheap there on anything,
+/// and the common MPEG-2 (DVD, SD broadcast) is smaller than the cost of a graphics-memory round trip per frame. A
+/// graphics chip that can't take a given profile also falls back, so widening this wouldn't be free.
 pub fn hw_worth_it(id: codec::Id) -> bool {
     use codec::Id::*;
     matches!(id, H264 | HEVC | VC1 | WMV3 | VP9 | AV1)

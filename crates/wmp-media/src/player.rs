@@ -69,6 +69,18 @@ pub struct OpenOptions {
     pub timeline: Timeline,
     /// A DVD's colour table for its picture subtitles (16 colours as 0xRRGGBB), empty to use the stream's own.
     pub sub_palette: Vec<u32>,
+    /// For tests: what the hardware attempt is made to do. Leave at the default.
+    #[doc(hidden)]
+    pub hw_test: HwTest,
+}
+
+/// Test-only knobs for the hardware decoder choice; the default is the platform's own, as in release.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct HwTest {
+    /// Ask for a device type this platform doesn't have, so creating it fails.
+    pub wrong_device: bool,
+    /// Offer the device to every codec, not only the ones worth it.
+    pub every_codec: bool,
 }
 
 impl Default for OpenOptions {
@@ -78,6 +90,7 @@ impl Default for OpenOptions {
             start_sec: 0.0,
             timeline: Timeline::default(),
             sub_palette: Vec::new(),
+            hw_test: HwTest::default(),
         }
     }
 }
@@ -196,6 +209,8 @@ pub struct PlayerStats {
     pub width: u32,
     pub height: u32,
     pub hw_decode: bool,
+    /// Why hardware decoding was asked for but not used ("" when it was used, or not asked for).
+    pub hw_note: String,
     pub video_codec: String,
     pub audio_codec: String,
 }
@@ -631,7 +646,7 @@ fn open_decoder(
             .map(|n| n.get())
             .unwrap_or(2)
             .min(8);
-        if let (Some(dev), true) = (hw, ff::hw_worth_it(ctx.id())) {
+        if let Some(dev) = hw.filter(|d| d.offered_for(ctx.id())) {
             ff::use_hw(&mut ctx, dev);
             used_hw = true;
         }
@@ -913,6 +928,18 @@ fn open_session(
         info.current_audio = a_index;
         info.current_sub = current_sub;
         info.stats.hw_decode = hw_used;
+        let wanted = vdec
+            .as_ref()
+            .is_some_and(|(v, _)| sh.opts.hw_test.every_codec || ff::hw_worth_it(v.id()));
+        if sh.opts.hardware && wanted && !hw_used {
+            let why = if hw.is_none() {
+                "no hardware decoder could be started: decoding in software"
+            } else {
+                "the hardware decoder wouldn't open this video: decoding in software"
+            };
+            log::info!("{why}");
+            info.stats.hw_note = why.to_string();
+        }
         if let Some((v, _)) = &vdec {
             info.stats.video_codec = v.id().name().to_string();
         }
@@ -1208,7 +1235,8 @@ impl Demux {
 
 fn demux_main(sh: Arc<Shared>, src: MediaSource) {
     let hw = if sh.opts.hardware {
-        ff::HwDevice::create().map(Arc::new)
+        let t = sh.opts.hw_test;
+        ff::HwDevice::create(t.wrong_device, t.every_codec).map(Arc::new)
     } else {
         None
     };

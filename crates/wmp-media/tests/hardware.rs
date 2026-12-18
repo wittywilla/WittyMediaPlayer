@@ -11,7 +11,7 @@ mod common;
 use common::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use wmp_media::{Event, MediaSource, NullSink, OpenOptions, Player, Status};
+use wmp_media::{Event, HwTest, MediaSource, NullSink, OpenOptions, Player, Status};
 
 fn play_with(hardware: bool) -> (Player, Arc<AtomicUsize>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
@@ -68,5 +68,85 @@ fn software_only_decoding_is_reported_and_plays() {
         "the clip plays"
     );
     assert!(!p.stats().hw_decode);
+    p.stop();
+}
+
+fn play_ts(hw_test: HwTest) -> (Player, Arc<AtomicUsize>, tempfile::TempDir) {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.ts");
+    make_ts(&path, 3);
+    let p = Player::new(NullSink::new());
+    let frames = Arc::new(AtomicUsize::new(0));
+    let f = frames.clone();
+    p.set_event_handler(move |ev| {
+        if ev == Event::Frame {
+            f.fetch_add(1, Ordering::Relaxed);
+        }
+    });
+    p.set_volume(0.0);
+    p.open_with(
+        MediaSource::File(path),
+        OpenOptions {
+            hardware: true,
+            hw_test,
+            ..OpenOptions::default()
+        },
+    );
+    (p, frames, dir)
+}
+
+// New: the hardware decoder is asked for on a codec the hardware takes (MPEG-2), with a device type this computer
+// can't create: playback goes on in software, and the stats say why.
+#[test]
+fn a_hardware_device_that_cannot_be_created_falls_back_to_software_and_plays() {
+    let (p, frames, _dir) = play_ts(HwTest {
+        wrong_device: true,
+        every_codec: true,
+    });
+    assert!(
+        wait_until(|| frames.load(Ordering::Relaxed) > 3 && p.position() > 0.2),
+        "the clip plays"
+    );
+    assert!(!matches!(p.status(), Status::Failed(_)), "{:?}", p.status());
+    let stats = p.stats();
+    assert!(!stats.hw_decode, "{stats:?}");
+    assert_eq!(stats.video_codec, "mpeg2video", "{stats:?}");
+    assert!(
+        stats.hw_note.contains("software"),
+        "the fall-back is reported: {stats:?}"
+    );
+    p.stop();
+}
+
+// New: the same clip on the platform's own decoder. Where this computer has a working one, it decodes (and the
+// frames arrive); where it doesn't, or its chip can't take this MPEG-2, it plays in software and says so. Neither
+// fails; the test says which it was.
+#[test]
+fn the_platforms_hardware_decoder_decodes_mpeg2_when_there_is_one() {
+    let have = wmp_media::hardware_decoding_available();
+    let (p, frames, _dir) = play_ts(HwTest {
+        wrong_device: false,
+        every_codec: true,
+    });
+    assert!(
+        wait_until(|| frames.load(Ordering::Relaxed) > 3 && p.position() > 0.2),
+        "the clip plays"
+    );
+    assert!(!matches!(p.status(), Status::Failed(_)), "{:?}", p.status());
+    let stats = p.stats();
+    assert!(stats.frames_decoded > 0, "{stats:?}");
+    if stats.hw_decode {
+        assert!(have, "hardware decoded without a device? {stats:?}");
+        assert!(stats.hw_note.is_empty(), "{stats:?}");
+        println!("hardware decoding: real hardware decoded MPEG-2");
+    } else {
+        assert!(
+            stats.hw_note.contains("software"),
+            "software decoding says why: {stats:?}"
+        );
+        println!(
+            "hardware decoding: no working hardware MPEG-2 decoder here (device present: {have}); software played it"
+        );
+    }
     p.stop();
 }

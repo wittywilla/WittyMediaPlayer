@@ -29,8 +29,14 @@ pub use encoder::{
     AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
 };
 pub use music::Music;
+
+/// Whether this computer has a hardware video decoding device that starts (for tests and the about box).
+pub fn hardware_decoding_available() -> bool {
+    ff::hw_available()
+}
+
 pub use player::{
-    ByteSource, CoverArt, Event, Hdr, MediaSource, OpenOptions, Pixels, Planes, Player,
+    ByteSource, CoverArt, Event, Hdr, HwTest, MediaSource, OpenOptions, Pixels, Planes, Player,
     PlayerStats, Primaries, Status, Transfer, VideoFrame,
 };
 pub use ripper::{
