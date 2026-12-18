@@ -339,6 +339,64 @@ pub fn report_text(job: &RipJob, results: &[RipResult], version: &str, when: &st
     l.join("\n") + "\n"
 }
 
+/// The theme the CD screen's classic look starts from, and the colours it changes: the early-desktop glass blues, a
+/// teal gel and amber (the old CD page's).
+pub const CLASSIC_THEME: &str = "midnight";
+pub const CLASSIC_COLOURS: &[(&str, &str)] = &[
+    ("bg", "#0c132c"),
+    ("bg2", "#16234a"),
+    ("bg3", "#1c2d5c"),
+    ("bg4", "#243a6e"),
+    ("accent", "#2fd6c0"),
+    ("accentHover", "#26bca8"),
+    ("accentFg", "#05101c"),
+    ("accentText", "#2fd6c0"),
+    ("accentSoft", "#2fd6c024"),
+    ("accentLine", "#2fd6c073"),
+    ("brandAccent", "#ffb43c"),
+    ("controlLine", "#2fd6c0"),
+    ("focus", "#ffb43c"),
+];
+
+/// What the Look choice says.
+pub fn look_name(classic: bool) -> &'static str {
+    if classic { "Classic" } else { "App theme" }
+}
+
+/// What the CD screen's now-playing strip says about the track it is on.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct NowPlaying {
+    /// The track's name.
+    pub title: String,
+    /// "Artist, Album", or whichever of them there is.
+    pub artist: String,
+    /// The readout: "03 01:25", or "03 -02:40" counting down.
+    pub lcd: String,
+}
+
+/// How far into the track at `index` a position of the whole disc is, in seconds, never below 0.
+pub fn within_track(info: &CdInfo, index: usize, position: f64) -> f64 {
+    let len = info.tracks.get(index).map_or(0.0, CdTrack::seconds);
+    (position - info.start_of(index)).clamp(0.0, len.max(0.0))
+}
+
+/// The now-playing strip for the track at `index`, `within` seconds into it (0 while stopped). `left` counts down.
+pub fn now_playing(sheet: &CdSheet, index: usize, within: f64, left: bool) -> NowPlaying {
+    let (Some(track), Some(row)) = (sheet.info.tracks.get(index), sheet.rows.get(index)) else {
+        return NowPlaying { title: "No disc".into(), artist: String::new(), lcd: "-- --:--".into() };
+    };
+    let who = if track.performer.is_empty() { sheet.artist.as_str() } else { track.performer.as_str() };
+    let artist = match (who.is_empty(), sheet.album.is_empty()) {
+        (true, _) => sheet.album.clone(),
+        (false, true) => who.to_string(),
+        (false, false) => format!("{who}, {}", sheet.album),
+    };
+    let len = track.seconds();
+    let shown = (if left { (len - within).max(0.0) } else { within.max(0.0) }) as i64;
+    let lcd = format!("{:02} {}{:02}:{:02}", track.number, if left { "-" } else { "" }, shown / 60, shown % 60);
+    NowPlaying { title: row.title.clone(), artist, lcd }
+}
+
 /// What the CD screen says.
 pub mod say {
     /// "1 track", "2 tracks".
@@ -356,12 +414,15 @@ pub mod say {
     pub const STOPPING: &str = "Stopping…";
     pub const MAKING_IMAGE: &str = "Making an image of the disc…";
     pub const LOOKING_UP: &str = "Asking MusicBrainz about this disc…";
-    pub const LOOKUP_UNREACHABLE: &str =
-        "MusicBrainz couldn't be reached. You can still type the names in.";
-    pub const LOOKUP_UNKNOWN: &str =
-        "MusicBrainz doesn't know this disc yet. You can type the names in.";
-    pub const NAMES_APPLIED: &str =
-        "Names from MusicBrainz. You can change any of them: choose a track and press F2.";
+    pub const LOOKUP_UNREACHABLE: &str = "MusicBrainz couldn't be reached. You can still type the names in.";
+    pub const LOOKUP_UNKNOWN: &str = "MusicBrainz doesn't know this disc yet. You can type the names in.";
+    /// The readout's name, for a screen reader.
+    pub const LCD: &str = "Track and time. Click to switch between time gone and time left.";
+    pub const COVER: &str = "The album's cover";
+    pub const NO_COVER: &str = "No cover";
+    pub const SEEK: &str = "Position in this track";
+    pub const LOOK: &str = "How this screen looks";
+    pub const NAMES_APPLIED: &str = "Names from MusicBrainz. You can change any of them: choose a track and press F2.";
 
     pub fn copying(n: usize) -> String {
         format!("Copying {}…", count(n))
@@ -503,4 +564,54 @@ mod tests {
         sheet.all(true);
         assert_eq!(sheet.checked_tracks(), [1, 2]);
     }
+
+    // Was: src/cdpage.cpp:showTrack, tick (the now-playing labels and the LCD)
+    #[test]
+    fn now_playing_says_the_track_the_artist_and_the_time() {
+        let mut sheet = CdSheet::new(disc());
+        // A first track of five minutes.
+        sheet.info.tracks[0].end = 300 * 75;
+        sheet.album = "Made Here".into();
+        sheet.artist = "The Testers".into();
+        let np = now_playing(&sheet, 0, 85.4, false);
+        assert_eq!(np.title, sheet.rows[0].title);
+        assert_eq!(np.artist, "The Testers, Made Here");
+        assert_eq!(np.lcd, format!("{:02} 01:25", sheet.info.tracks[0].number));
+        // Counting down: what is left of the track, with a minus.
+        let len = sheet.info.tracks[0].seconds();
+        let left = (len - 85.4) as i64;
+        assert_eq!(now_playing(&sheet, 0, 85.4, true).lcd, format!("{:02} -{:02}:{:02}", sheet.info.tracks[0].number, left / 60, left % 60));
+        // Stopped: the track's time is still shown, from its start.
+        assert!(now_playing(&sheet, 0, 0.0, false).lcd.ends_with(" 00:00"));
+        // A track's own performer goes first; with no names, the album alone or nothing.
+        sheet.info.tracks[0].performer = "A Guest".into();
+        assert_eq!(now_playing(&sheet, 0, 0.0, false).artist, "A Guest, Made Here");
+        sheet.info.tracks[0].performer.clear();
+        sheet.artist.clear();
+        assert_eq!(now_playing(&sheet, 0, 0.0, false).artist, "Made Here");
+        sheet.album.clear();
+        assert_eq!(now_playing(&sheet, 0, 0.0, false).artist, "");
+        assert_eq!(now_playing(&sheet, 99, 0.0, false), NowPlaying { title: "No disc".into(), artist: String::new(), lcd: "-- --:--".into() });
+    }
+
+    #[test]
+    fn within_track_is_the_time_into_the_track() {
+        let info = disc();
+        let start = info.start_of(1);
+        assert_eq!(within_track(&info, 1, start + 1.5), 1.5);
+        assert_eq!(within_track(&info, 1, start - 4.0), 0.0);
+        assert_eq!(within_track(&info, 1, start + 1.0e6), info.tracks[1].seconds());
+    }
+
+
+    #[test]
+    fn the_classic_look_is_whole_colours() {
+        for (token, colour) in CLASSIC_COLOURS {
+            let hex = colour.trim_start_matches('#');
+            assert!(colour.starts_with('#') && (hex.len() == 6 || hex.len() == 8), "{token}");
+            assert!(hex.chars().all(|c| c.is_ascii_hexdigit()), "{token}");
+        }
+        assert_eq!((look_name(true), look_name(false)), ("Classic", "App theme"));
+    }
+
 }

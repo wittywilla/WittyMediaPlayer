@@ -19,6 +19,8 @@ pub enum Key {
     PageUp,
     PageDown,
     Backspace,
+    /// Renames the track the list is on.
+    F2,
     MediaPlayPause,
     MediaPlay,
     MediaPause,
@@ -192,6 +194,8 @@ pub enum Action {
     CdStop,
     CdToggleVisuals,
     CdToggleEffects,
+    /// F2 on a track of the list: its name.
+    CdRename,
 }
 
 /// The shortcuts of the menus: Ctrl+O, Ctrl+Shift+O, Ctrl+I, Ctrl+, Ctrl+W, Ctrl+Q and Ctrl+R.
@@ -318,8 +322,8 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
 }
 
 /// The CD screen's keys: Space plays unless a button or the list has it, K plays, N and P move between
-/// tracks, S stops, V the pictures, E the effects, the arrows seek and change the volume unless a slider
-/// or the list has them, and Escape leaves full screen.
+/// tracks, S stops, V the visuals over the whole window, E the visuals on the screen, the arrows seek and change the
+/// volume unless a slider or the list has them, F2 renames the track the list is on, and Escape leaves full screen.
 pub fn cd_action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
     if mods.any_command() {
         return shortcut_action(key, mods);
@@ -338,6 +342,7 @@ pub fn cd_action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
     let on_button = matches!(ctx.focus, Focus::Button | Focus::DiscButton);
     let on_list = ctx.focus == Focus::TrackList;
     match key {
+        Key::F2 => on_list.then_some(Action::CdRename),
         Key::Space => (!(on_button || on_list)).then_some(Action::CdTogglePlay),
         Key::Char('k') => Some(Action::CdTogglePlay),
         Key::Char('n') => Some(Action::CdNext),
@@ -695,22 +700,18 @@ mod tests {
             ..ctx
         };
         assert_eq!(cd(Key::Left, &closed), Some(Action::Nothing));
-        let on_list = Context {
-            focus: Focus::TrackList,
-            ..ctx
-        };
-        assert_eq!(
-            (
-                cd(Key::Space, &on_list),
-                cd(Key::Left, &on_list),
-                cd(Key::Up, &on_list)
-            ),
-            (None, None, None)
-        );
-        let on_button = Context {
-            focus: Focus::Button,
-            ..ctx
-        };
+        let on_list = Context { focus: Focus::TrackList, ..ctx };
+        assert_eq!((cd(Key::Space, &on_list), cd(Key::Left, &on_list), cd(Key::Up, &on_list)), (None, None, None));
+        assert_eq!((cd(Key::F2, &on_list), cd(Key::F2, &ctx)), (Some(Action::CdRename), None));
+        // Away from the list, Space plays and the arrows seek and change the volume.
+        let on_picture = Context { focus: Focus::Picture, ..ctx };
+        assert_eq!((cd(Key::Space, &on_picture), cd(Key::Up, &on_picture)), (Some(Action::CdTogglePlay), Some(Action::VolumeBy(5))));
+        let on_slider = Context { focus: Focus::Slider, ..ctx };
+        assert_eq!((cd(Key::Left, &on_slider), cd(Key::Down, &on_slider), cd(Key::Space, &on_slider)), (None, None, Some(Action::CdTogglePlay)));
+        // On the screen's own visuals with the focus, the arrows change the style.
+        let fx_here = Context { cd_effects_showing: true, cd_effects_focused: true, ..on_picture };
+        assert_eq!(cd(Key::Right, &fx_here), Some(Action::Visualizer(VisualizerKey::NextEffect)));
+        let on_button = Context { focus: Focus::Button, ..ctx };
         assert_eq!(cd(Key::Space, &on_button), None);
         assert_eq!(
             cd(
