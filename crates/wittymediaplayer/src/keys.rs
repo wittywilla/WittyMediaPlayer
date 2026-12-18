@@ -92,11 +92,26 @@ mod tests {
         let char = |c| key(Pressed::Char(c), false, false);
         assert_eq!(char('k'), Some((Key::Char('k'), Mods::NONE)));
         assert_eq!(char('7'), Some((Key::Digit(7), Mods::NONE)));
-        assert_eq!(key(Pressed::Named(NamedKey::Space), false, false), Some((Key::Space, Mods::NONE)));
-        assert_eq!(key(Pressed::Char('o'), true, true), Some((Key::Char('o'), Mods::CTRL_SHIFT)));
-        assert_eq!(key(Pressed::Named(NamedKey::PageDown), false, false), Some((Key::PageDown, Mods::NONE)));
-        assert_eq!(key(Pressed::Named(NamedKey::F5), false, false), Some((Key::Other, Mods::NONE)));
-        assert_eq!(key(Pressed::Named(NamedKey::F2), false, false), Some((Key::F2, Mods::NONE)));
+        assert_eq!(
+            key(Pressed::Named(NamedKey::Space), false, false),
+            Some((Key::Space, Mods::NONE))
+        );
+        assert_eq!(
+            key(Pressed::Char('o'), true, true),
+            Some((Key::Char('o'), Mods::CTRL_SHIFT))
+        );
+        assert_eq!(
+            key(Pressed::Named(NamedKey::PageDown), false, false),
+            Some((Key::PageDown, Mods::NONE))
+        );
+        assert_eq!(
+            key(Pressed::Named(NamedKey::F5), false, false),
+            Some((Key::Other, Mods::NONE))
+        );
+        assert_eq!(
+            key(Pressed::Named(NamedKey::F2), false, false),
+            Some((Key::F2, Mods::NONE))
+        );
     }
 
     #[test]

@@ -96,7 +96,12 @@ pub fn run_updater(path: &Path, args: &[String], limit: Duration) -> Result<Valu
 
 /// [`run_updater`], given up when `stop` is set: the program is ended, so nothing is left asking for a disc that has
 /// been closed.
-pub fn run_updater_until(path: &Path, args: &[String], limit: Duration, stop: &AtomicBool) -> Result<Value, String> {
+pub fn run_updater_until(
+    path: &Path,
+    args: &[String],
+    limit: Duration,
+    stop: &AtomicBool,
+) -> Result<Value, String> {
     let mut child = Command::new(path)
         .args(args)
         .stdin(Stdio::null())
@@ -247,7 +252,9 @@ mod tests {
         let stop = Arc::new(AtomicBool::new(false));
         let flag = stop.clone();
         let started = Instant::now();
-        let asking = std::thread::spawn(move || run_updater_until(&slow, &[], Duration::from_secs(60), &flag));
+        let asking = std::thread::spawn(move || {
+            run_updater_until(&slow, &[], Duration::from_secs(60), &flag)
+        });
         std::thread::sleep(Duration::from_millis(100));
         stop.store(true, Ordering::Release);
         assert_eq!(asking.join().unwrap().unwrap_err(), "Stopped.");

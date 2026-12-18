@@ -187,8 +187,30 @@ impl Player {
                 );
             }
             Dialog::Flashing(_) => {
-                let buttons = [SheetButton { label: "Not now", name: SHEET_CANCEL, primary: false, enabled: true }, SheetButton { label: "Turn on", name: SHEET_OK, primary: true, enabled: true }];
-                chrome::sheet(ui, scene, &Sheet { title: FLASHING_TITLE, body: FLASHING_BODY, buttons: &buttons, ..Sheet::default() });
+                let buttons = [
+                    SheetButton {
+                        label: "Not now",
+                        name: SHEET_CANCEL,
+                        primary: false,
+                        enabled: true,
+                    },
+                    SheetButton {
+                        label: "Turn on",
+                        name: SHEET_OK,
+                        primary: true,
+                        enabled: true,
+                    },
+                ];
+                chrome::sheet(
+                    ui,
+                    scene,
+                    &Sheet {
+                        title: FLASHING_TITLE,
+                        body: FLASHING_BODY,
+                        buttons: &buttons,
+                        ..Sheet::default()
+                    },
+                );
             }
             Dialog::Image(d) => {
                 let choices: Vec<(String, bool)> = d
@@ -260,7 +282,9 @@ impl Player {
             self.save();
             return self.visuals_start(then);
         }
-        let Some(Dialog::Text { value, then, .. }) = &self.dialog else { return };
+        let Some(Dialog::Text { value, then, .. }) = &self.dialog else {
+            return;
+        };
         let (value, then) = (value.clone(), *then);
         match self.cd_text(then, &value) {
             Ok(()) => self.dialog = None,

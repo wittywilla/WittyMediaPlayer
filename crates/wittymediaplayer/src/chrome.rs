@@ -918,65 +918,211 @@ pub fn control_bar(
 
 /// The CD screen's strip over the control bar: the cover, the track and its artist, and the readout. `cover` is the
 /// picture's name among the window's pictures, when the disc has one.
-pub fn now_playing(ui: &mut Ui<'_>, scene: &mut Scene, np: &wmp_core::cd::NowPlaying, cover: Option<&str>, look: &str) {
+pub fn now_playing(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    np: &wmp_core::cd::NowPlaying,
+    cover: Option<&str>,
+    look: &str,
+) {
     use wmp_core::cd::say;
     let (width, height) = scene.size;
     let top = height - CONTROLS_H - NOW_H;
     let strip = Rect::new(0.0, top, width, NOW_H);
     nobody(scene, strip, None, box_paint(bar_fill(ui), 0.0, None));
-    nobody(scene, Rect::new(0.0, top, width, 1.0), None, box_paint(solid(ui.theme.border), 0.0, None));
+    nobody(
+        scene,
+        Rect::new(0.0, top, width, 1.0),
+        None,
+        box_paint(solid(ui.theme.border), 0.0, None),
+    );
     let group = scene.push("now-playing", strip, None, Paint::None);
     group.access = Some(access(Role::Group, "Now playing"));
     // The cover, or a drawn disc.
     let pic = Rect::new(10.0, top + 8.0, NOW_H - 16.0, NOW_H - 16.0);
     let label = match cover {
         Some(url) => {
-            nobody(scene, pic, None, Paint::Image { url: url.to_string(), fill: true, radius: 8.0, placeholder: ui.theme.card });
+            nobody(
+                scene,
+                pic,
+                None,
+                Paint::Image {
+                    url: url.to_string(),
+                    fill: true,
+                    radius: 8.0,
+                    placeholder: ui.theme.card,
+                },
+            );
             say::COVER
         }
         None => {
-            nobody(scene, pic, None, box_paint(Fill::Vertical(ui.theme.accent, ui.theme.card), pic.w / 2.0, Some((1.0, ui.theme.border))));
+            nobody(
+                scene,
+                pic,
+                None,
+                box_paint(
+                    Fill::Vertical(ui.theme.accent, ui.theme.card),
+                    pic.w / 2.0,
+                    Some((1.0, ui.theme.border)),
+                ),
+            );
             let hub = pic.w / 5.0;
-            nobody(scene, Rect::new(pic.x + (pic.w - hub) / 2.0, pic.y + (pic.h - hub) / 2.0, hub, hub), None, box_paint(solid(ui.theme.card), hub / 2.0, Some((1.0, ui.theme.border))));
+            nobody(
+                scene,
+                Rect::new(
+                    pic.x + (pic.w - hub) / 2.0,
+                    pic.y + (pic.h - hub) / 2.0,
+                    hub,
+                    hub,
+                ),
+                None,
+                box_paint(
+                    solid(ui.theme.card),
+                    hub / 2.0,
+                    Some((1.0, ui.theme.border)),
+                ),
+            );
             say::NO_COVER
         }
     };
     scene.push("cd-cover", pic, None, Paint::None).access = Some(access(Role::Image, label));
     // The readout, which a press switches between time gone and time left.
     let lcd_w = 150.0;
-    let lcd = Rect::new(width - 10.0 - lcd_w, top + (NOW_H - 46.0) / 2.0, lcd_w, 46.0);
+    let lcd = Rect::new(
+        width - 10.0 - lcd_w,
+        top + (NOW_H - 46.0) / 2.0,
+        lcd_w,
+        46.0,
+    );
     // The Look choice, beside the readout.
     let look_words = format!("Look: {look}");
     let look_w = width_of(ui.text, &look_words, TEXT) + 24.0;
-    let choice = Rect::new(lcd.x - 10.0 - look_w, top + (NOW_H - 32.0) / 2.0, look_w, 32.0);
-    nobody(scene, choice, None, box_paint(solid(ui.theme.card), 6.0, Some((1.0, ui.theme.border))));
-    line(ui, scene, None, choice, &look_words, style(TEXT, ui.theme.text).centered());
+    let choice = Rect::new(
+        lcd.x - 10.0 - look_w,
+        top + (NOW_H - 32.0) / 2.0,
+        look_w,
+        32.0,
+    );
+    nobody(
+        scene,
+        choice,
+        None,
+        box_paint(solid(ui.theme.card), 6.0, Some((1.0, ui.theme.border))),
+    );
+    line(
+        ui,
+        scene,
+        None,
+        choice,
+        &look_words,
+        style(TEXT, ui.theme.text).centered(),
+    );
     let mut a = access(Role::Button, say::LOOK);
     a.value = Some(look.to_string());
-    control(ui, scene, "cd-look", choice, None, a, Some(Action::App(APP_CD_LOOK)), 41, "now-playing", 6.0);
+    control(
+        ui,
+        scene,
+        "cd-look",
+        choice,
+        None,
+        a,
+        Some(Action::App(APP_CD_LOOK)),
+        41,
+        "now-playing",
+        6.0,
+    );
     let words_w = (choice.x - 12.0 - (pic.right() + 12.0)).max(40.0);
-    line(ui, scene, None, Rect::new(pic.right() + 12.0, top + 12.0, words_w, 26.0), &np.title, style(TEXT + 3.0, ui.theme.text).bold());
-    line(ui, scene, None, Rect::new(pic.right() + 12.0, top + 40.0, words_w, 22.0), &np.artist, style(TEXT, ui.theme.text_secondary));
-    nobody(scene, lcd, None, box_paint(solid(Rgba([10, 8, 5, 255])), 6.0, Some((1.0, ui.theme.border))));
-    line(ui, scene, None, lcd, &np.lcd, style(26.0, Rgba([255, 180, 60, 255])).centered());
+    line(
+        ui,
+        scene,
+        None,
+        Rect::new(pic.right() + 12.0, top + 12.0, words_w, 26.0),
+        &np.title,
+        style(TEXT + 3.0, ui.theme.text).bold(),
+    );
+    line(
+        ui,
+        scene,
+        None,
+        Rect::new(pic.right() + 12.0, top + 40.0, words_w, 22.0),
+        &np.artist,
+        style(TEXT, ui.theme.text_secondary),
+    );
+    nobody(
+        scene,
+        lcd,
+        None,
+        box_paint(
+            solid(Rgba([10, 8, 5, 255])),
+            6.0,
+            Some((1.0, ui.theme.border)),
+        ),
+    );
+    line(
+        ui,
+        scene,
+        None,
+        lcd,
+        &np.lcd,
+        style(26.0, Rgba([255, 180, 60, 255])).centered(),
+    );
     let mut a = access(Role::Button, say::LCD);
     a.value = Some(np.lcd.clone());
-    control(ui, scene, "cd-lcd", lcd, None, a, Some(Action::App(APP_CD_LCD)), 40, "now-playing", 6.0);
+    control(
+        ui,
+        scene,
+        "cd-lcd",
+        lcd,
+        None,
+        a,
+        Some(Action::App(APP_CD_LCD)),
+        40,
+        "now-playing",
+        6.0,
+    );
     let mut words = access(Role::Text, &np.title);
     words.value = Some(np.artist.clone());
-    scene.push("cd-track", Rect::new(pic.right() + 12.0, top + 8.0, words_w, NOW_H - 16.0), None, Paint::None).access = Some(words);
+    scene
+        .push(
+            "cd-track",
+            Rect::new(pic.right() + 12.0, top + 8.0, words_w, NOW_H - 16.0),
+            None,
+            Paint::None,
+        )
+        .access = Some(words);
 }
 
 /// The CD screen's visuals: the visualizer's picture across the window, over the now-playing strip. A press, or Enter,
 /// moves to the next style; the arrows change it while it has the focus.
 pub fn cd_visuals(ui: &Ui<'_>, scene: &mut Scene, style: &str) {
     let (width, height) = scene.size;
-    let rect = Rect::new(0.0, height - CONTROLS_H - NOW_H - VISUALS_H, width, VISUALS_H);
-    nobody(scene, rect, None, box_paint(solid(Rgba([5, 8, 18, 255])), 0.0, None));
+    let rect = Rect::new(
+        0.0,
+        height - CONTROLS_H - NOW_H - VISUALS_H,
+        width,
+        VISUALS_H,
+    );
+    nobody(
+        scene,
+        rect,
+        None,
+        box_paint(solid(Rgba([5, 8, 18, 255])), 0.0, None),
+    );
     scene.push("cd-visual-picture", rect, None, Paint::Video).id = NodeId(0);
     let mut a = access(Role::Image, "Visuals");
     a.value = Some(style.to_string());
-    control(ui, scene, "cd-visual", rect, None, a, Some(Action::App(APP_CD_VISUAL)), 30, "now-playing", 0.0);
+    control(
+        ui,
+        scene,
+        "cd-visual",
+        rect,
+        None,
+        a,
+        Some(Action::App(APP_CD_VISUAL)),
+        30,
+        "now-playing",
+        0.0,
+    );
 }
 
 // ------------------------------------------------------------------ over the picture

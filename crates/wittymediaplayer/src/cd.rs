@@ -16,9 +16,11 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use witty_paint::Pictures;
 use witty_scene::{Action, NodeId, Role, Scene};
-use wmp_core::keys::Focus;
 use witty_text::Text;
-use wmp_core::cd::{CdInfo, CdSheet, NowPlaying, RipJob as NamedJob, now_playing, say, within_track};
+use wmp_core::cd::{
+    CdInfo, CdSheet, NowPlaying, RipJob as NamedJob, now_playing, say, within_track,
+};
+use wmp_core::keys::Focus;
 use wmp_core::menus::{ControlBarModel, ControlId};
 use wmp_core::rip::{RipOptions, rip_format, rip_formats, rip_relative_path};
 use wmp_engine::cd as disc_cd;
@@ -154,12 +156,14 @@ impl CdPcmSource for DiscPcm {
         if pos >= self.size {
             return Ok(0);
         }
-        disc_cd::read_stream(self.src.as_mut(), self.layout, buf, pos as i64 + HEADER).map_err(|e| {
-            if e == disc_cd::CdError::DiscGone {
-                self.gone.store(true, Ordering::Release);
-            }
-            io::Error::other(sentence(&e))
-        })
+        disc_cd::read_stream(self.src.as_mut(), self.layout, buf, pos as i64 + HEADER).map_err(
+            |e| {
+                if e == disc_cd::CdError::DiscGone {
+                    self.gone.store(true, Ordering::Release);
+                }
+                io::Error::other(sentence(&e))
+            },
+        )
     }
 }
 
@@ -169,7 +173,12 @@ fn pcm_opener(path: String, gone: Arc<AtomicBool>) -> wmp_media::player::CdOpene
         let src = disc_cd::open(&path).map_err(|e| sentence(&e))?;
         let layout = disc_cd::stream_layout(src.info());
         let size = (layout.last - layout.first).max(0) as u64 * disc_cd::SECTOR_BYTES as u64;
-        Ok(Box::new(DiscPcm { src, layout, size, gone }) as Box<dyn CdPcmSource>)
+        Ok(Box::new(DiscPcm {
+            src,
+            layout,
+            size,
+            gone,
+        }) as Box<dyn CdPcmSource>)
     })
 }
 
@@ -714,7 +723,11 @@ impl Player {
         let index = cd.current;
         let open = cd.streaming && self.pb.has_media;
         let length = cd.sheet.info.tracks.get(index).map_or(0.0, |t| t.seconds());
-        let within = if open { within_track(&cd.sheet.info, index, self.pb.position()) } else { 0.0 };
+        let within = if open {
+            within_track(&cd.sheet.info, index, self.pb.position())
+        } else {
+            0.0
+        };
         let mut bar = ControlBarModel::new();
         bar.set_cd_mode(true);
         bar.set_has_media(open);
@@ -723,12 +736,24 @@ impl Player {
         bar.set_position(within, length);
         bar.set_volume(self.pb.volume, self.pb.muted);
         bar.set_visualizer(self.screen == Screen::Visualizer || self.cd_visuals_on());
-        Some(CdBar { now: now_playing(&cd.sheet, index, within, cd.left), bar, within, length, cover: cd.cover_url.clone() })
+        Some(CdBar {
+            now: now_playing(&cd.sheet, index, within, cd.left),
+            bar,
+            within,
+            length,
+            cover: cd.cover_url.clone(),
+        })
     }
 
     /// How much of the window's foot the CD screen keeps under its page: the bar, the strip, and its visuals.
     pub(crate) fn cd_foot(&self) -> f32 {
-        chrome::CONTROLS_H + chrome::NOW_H + if self.cd_visuals_on() { chrome::VISUALS_H } else { 0.0 }
+        chrome::CONTROLS_H
+            + chrome::NOW_H
+            + if self.cd_visuals_on() {
+                chrome::VISUALS_H
+            } else {
+                0.0
+            }
     }
 
     /// The strip and the control bar under the CD's page.
@@ -736,16 +761,32 @@ impl Player {
         let Some(b) = self.cd_bar() else { return };
         let theme = self.cd_theme();
         let finish = self.look.finish();
-        let mut ui = Ui { theme: &theme, finish: &finish, text };
+        let mut ui = Ui {
+            theme: &theme,
+            finish: &finish,
+            text,
+        };
         if self.cd_visuals_on() {
-            let style = self.viz.as_ref().map_or_else(String::new, |v| v.controls().current_name().to_string());
+            let style = self
+                .viz
+                .as_ref()
+                .map_or_else(String::new, |v| v.controls().current_name().to_string());
             chrome::cd_visuals(&ui, scene, &style);
         }
         let look = wmp_core::cd::look_name(self.settings.cd.classic);
         chrome::now_playing(&mut ui, scene, &b.now, b.cover.as_deref(), look);
         let pictures = &mut self.pictures;
-        let view = BarView { model: &b.bar, position: b.within, duration: b.length, volume: self.pb.volume, muted: self.pb.muted, seek_name: say::SEEK };
-        chrome::control_bar(&mut ui, scene, &view, &mut |icon, colour| iconpic::ensure(pictures, icon, 48, colour));
+        let view = BarView {
+            model: &b.bar,
+            position: b.within,
+            duration: b.length,
+            volume: self.pb.volume,
+            muted: self.pb.muted,
+            seek_name: say::SEEK,
+        };
+        chrome::control_bar(&mut ui, scene, &view, &mut |icon, colour| {
+            iconpic::ensure(pictures, icon, 48, colour)
+        });
     }
 
     /// A press on the bar under the CD's page.
@@ -768,7 +809,9 @@ impl Player {
         if !cd.streaming || !self.pb.has_media {
             return;
         }
-        let Some(t) = cd.sheet.info.tracks.get(cd.current) else { return };
+        let Some(t) = cd.sheet.info.tracks.get(cd.current) else {
+            return;
+        };
         let at = cd.sheet.info.start_of(cd.current) + t.seconds() * fraction.clamp(0.0, 1.0);
         cd.seek_target = Some((at, 0));
         self.pb.seek(at);
@@ -795,7 +838,11 @@ impl Player {
         if !self.settings.cd.classic {
             return &self.look;
         }
-        if self.classic_look.as_ref().is_none_or(|l| l.flat != self.look.flat) {
+        if self
+            .classic_look
+            .as_ref()
+            .is_none_or(|l| l.flat != self.look.flat)
+        {
             self.classic_look = Some(self.look.classic());
         }
         self.classic_look.as_ref().unwrap_or(&self.look)
@@ -871,7 +918,8 @@ impl Player {
         } else {
             cd.streaming = true;
             let name = self.title.clone();
-            self.pb.open_cd(pcm_opener(path, cd.gone.clone()), &name, at);
+            self.pb
+                .open_cd(pcm_opener(path, cd.gone.clone()), &name, at);
         }
         self.cd_say(&words);
         self.start_tick();
@@ -962,7 +1010,11 @@ impl Player {
     /// The disc was taken out of its drive while it played: the screen closes and says so. True when that is what
     /// happened.
     pub(crate) fn cd_disc_gone(&mut self) -> bool {
-        if !self.cd.as_ref().is_some_and(|c| c.streaming && c.gone.load(Ordering::Acquire)) {
+        if !self
+            .cd
+            .as_ref()
+            .is_some_and(|c| c.streaming && c.gone.load(Ordering::Acquire))
+        {
             return false;
         }
         self.cd_stop_playing();
@@ -1225,9 +1277,19 @@ impl Player {
         };
         cd.looking = true;
         let info = &cd.sheet.info;
-        let args = ["--cd-lookup".to_string(), info.disc_id.clone(), info.toc.clone(), info.tracks.len().to_string()];
+        let args = [
+            "--cd-lookup".to_string(),
+            info.disc_id.clone(),
+            info.toc.clone(),
+            info.tracks.len().to_string(),
+        ];
         let (work, generation, stop) = (self.work.clone(), cd.generation, cd.asking.clone());
-        std::thread::spawn(move || work.post(Done::Lookup(generation, run_updater_until(&updater, &args, LOOKUP_LIMIT, &stop))));
+        std::thread::spawn(move || {
+            work.post(Done::Lookup(
+                generation,
+                run_updater_until(&updater, &args, LOOKUP_LIMIT, &stop),
+            ))
+        });
         self.cd_say(say::LOOKING_UP);
     }
 
@@ -1290,8 +1352,18 @@ impl Player {
         if let (Some(release), Some(updater)) = (release, self.updater.clone()) {
             let work = self.work.clone();
             std::thread::spawn(move || {
-                let answer = run_updater_until(&updater, &["--cd-cover".to_string(), release], LOOKUP_LIMIT, &stop)
-                    .and_then(|v| v["cover"].as_str().and_then(from_base64).ok_or_else(|| "There was no cover.".to_string()));
+                let answer = run_updater_until(
+                    &updater,
+                    &["--cd-cover".to_string(), release],
+                    LOOKUP_LIMIT,
+                    &stop,
+                )
+                .and_then(|v| {
+                    v["cover"]
+                        .as_str()
+                        .and_then(from_base64)
+                        .ok_or_else(|| "There was no cover.".to_string())
+                });
                 work.post(Done::Cover(generation, answer));
             });
         }
@@ -1325,7 +1397,11 @@ impl Player {
 /// `None` for what isn't a picture, which then changes nothing.
 fn cover_picture(bytes: &[u8]) -> Option<Arc<witty_paint::Pixmap>> {
     const SIDE: u32 = 2 * chrome::NOW_H as u32;
-    let (w, h, rgba) = if bytes.starts_with(b"\x89PNG") { crate::disc::decode_png(bytes)? } else { wmp_media::picture::jpeg_rgba(bytes, SIDE)? };
+    let (w, h, rgba) = if bytes.starts_with(b"\x89PNG") {
+        crate::disc::decode_png(bytes)?
+    } else {
+        wmp_media::picture::jpeg_rgba(bytes, SIDE)?
+    };
     Pictures::from_rgba(w, h, &rgba)
 }
 
@@ -1341,12 +1417,16 @@ struct CdBar {
 /// What a key on the CD screen should take the focused node for: the page (its tracks, and the track's number when it
 /// is on one), a slider of the bar, one of its buttons, or something else, where the screen's own keys work.
 pub(crate) fn focus_of(scene: &Scene, id: NodeId) -> (Focus, Option<String>) {
-    let Some(node) = scene.nodes.iter().find(|n| n.id == id) else { return (Focus::Picture, None) };
+    let Some(node) = scene.nodes.iter().find(|n| n.id == id) else {
+        return (Focus::Picture, None);
+    };
     if node.access.as_ref().is_some_and(|a| a.role == Role::Slider) {
         return (Focus::Slider, None);
     }
     match &node.action {
-        Some(Action::Command { op, item }) if op == "app.cd.play" => (Focus::TrackList, Some(item.clone())),
+        Some(Action::Command { op, item }) if op == "app.cd.play" => {
+            (Focus::TrackList, Some(item.clone()))
+        }
         Some(Action::Command { op, .. }) if op.starts_with("app.") => (Focus::TrackList, None),
         Some(Action::Navigate(_) | Action::Back | Action::Frame(_)) => (Focus::TrackList, None),
         Some(Action::Command { op, .. }) if op == "control" => (Focus::Button, None),
@@ -1362,9 +1442,16 @@ fn drive_in_use(busy: bool, drive: bool) -> bool {
 
 /// The rows when a copy ends: the one copying, and those still waiting, say it stopped; nothing is left "Waiting".
 fn finish_rows(rows: &mut [Row], stopped: bool) {
-    for row in rows.iter_mut().filter(|r| r.percent.is_some() || r.result == "Waiting") {
+    for row in rows
+        .iter_mut()
+        .filter(|r| r.percent.is_some() || r.result == "Waiting")
+    {
         row.percent = None;
-        row.result = if stopped { "Stopped".into() } else { String::new() };
+        row.result = if stopped {
+            "Stopped".into()
+        } else {
+            String::new()
+        };
     }
 }
 
@@ -1375,11 +1462,30 @@ mod tests {
     // 0.9 left the tracks still queued saying "Waiting" after a stopped copy.
     #[test]
     fn a_stopped_copy_leaves_nothing_waiting() {
-        let row = |percent: Option<i64>, result: &str| Row { percent, result: result.into() };
-        let mut rows = vec![row(None, "Done, checked"), row(Some(40), "40%"), row(None, "Waiting"), row(None, "")];
+        let row = |percent: Option<i64>, result: &str| Row {
+            percent,
+            result: result.into(),
+        };
+        let mut rows = vec![
+            row(None, "Done, checked"),
+            row(Some(40), "40%"),
+            row(None, "Waiting"),
+            row(None, ""),
+        ];
         finish_rows(&mut rows, true);
-        let results: Vec<_> = rows.iter().map(|r| (r.percent, r.result.as_str())).collect();
-        assert_eq!(results, [(None, "Done, checked"), (None, "Stopped"), (None, "Stopped"), (None, "")]);
+        let results: Vec<_> = rows
+            .iter()
+            .map(|r| (r.percent, r.result.as_str()))
+            .collect();
+        assert_eq!(
+            results,
+            [
+                (None, "Done, checked"),
+                (None, "Stopped"),
+                (None, "Stopped"),
+                (None, "")
+            ]
+        );
         let mut rows = vec![row(None, "Waiting")];
         finish_rows(&mut rows, false);
         assert_eq!(rows[0].result, "");
@@ -1389,7 +1495,10 @@ mod tests {
     #[test]
     fn a_drive_making_an_image_or_a_copy_doesnt_play() {
         assert!(drive_in_use(true, true));
-        assert!(!drive_in_use(true, false), "an image file plays while it's copied");
+        assert!(
+            !drive_in_use(true, false),
+            "an image file plays while it's copied"
+        );
         assert!(!drive_in_use(false, true));
     }
 

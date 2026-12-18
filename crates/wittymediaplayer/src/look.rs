@@ -64,7 +64,10 @@ impl Look {
     /// The CD screen's classic look: its own colours over the midnight theme, whatever theme the app wears.
     pub fn classic(&self) -> Look {
         let mut look = Look::load(self.themes.clone(), wmp_core::cd::CLASSIC_THEME, self.flat);
-        let tokens = wmp_core::cd::CLASSIC_COLOURS.iter().map(|(k, v)| ((*k).to_string(), (*v).to_string())).collect();
+        let tokens = wmp_core::cd::CLASSIC_COLOURS
+            .iter()
+            .map(|(k, v)| ((*k).to_string(), (*v).to_string()))
+            .collect();
         look.page = look.page.with(&tokens);
         look.scene = witty_page::app_theme(&look.page);
         look
@@ -124,11 +127,21 @@ mod tests {
     fn the_cd_screens_classic_look_is_its_own() {
         for id in ["light", "default"] {
             let classic = look(id, false).classic();
-            assert_eq!(classic.scene.accent, witty_scene::Rgba([0x2f, 0xd6, 0xc0, 255]), "{id}");
-            assert_eq!(classic.page.colour("bg"), witty_screens::scene::Colour::parse("#0c132c").unwrap(), "{id}");
+            assert_eq!(
+                classic.scene.accent,
+                witty_scene::Rgba([0x2f, 0xd6, 0xc0, 255]),
+                "{id}"
+            );
+            assert_eq!(
+                classic.page.colour("bg"),
+                witty_screens::scene::Colour::parse("#0c132c").unwrap(),
+                "{id}"
+            );
             assert_ne!(classic.scene.text, classic.scene.background);
         }
-        assert!(look("default", true).classic().flat, "the finish choice stays");
+        assert!(
+            look("default", true).classic().flat,
+            "the finish choice stays"
+        );
     }
-
 }

@@ -575,7 +575,11 @@ impl Player {
     /// V: the visuals over the whole window, or back from them. On the CD screen they come back to it.
     pub(crate) fn toggle_visualizer(&mut self) {
         if self.screen == Screen::Visualizer {
-            self.screen = if self.cd.is_some() { Screen::Cd } else { Screen::Playing };
+            self.screen = if self.cd.is_some() {
+                Screen::Cd
+            } else {
+                Screen::Playing
+            };
             if !self.viz_showing() {
                 self.viz_off();
             }
@@ -584,7 +588,9 @@ impl Player {
             return;
         }
         let on_cd = self.screen == Screen::Cd && self.cd.is_some();
-        if !(on_cd || (self.screen == Screen::Playing && self.pb.has_media && self.pb.is_audio_only())) {
+        if !(on_cd
+            || (self.screen == Screen::Playing && self.pb.has_media && self.pb.is_audio_only()))
+        {
             self.show_notice(menus::say::VISUALIZER_FOR_MUSIC);
             return;
         }
@@ -597,7 +603,11 @@ impl Player {
             return self.visuals_start(then);
         }
         self.menu_open = None;
-        self.say_aloud(&format!("{}. {}", crate::sheets::FLASHING_TITLE, crate::sheets::FLASHING_BODY));
+        self.say_aloud(&format!(
+            "{}. {}",
+            crate::sheets::FLASHING_TITLE,
+            crate::sheets::FLASHING_BODY
+        ));
         self.dialog = Some(Dialog::Flashing(then));
     }
 
@@ -627,7 +637,9 @@ impl Player {
             viz
         });
         if self.cd.is_some()
-            && let Some(style) = usize::try_from(self.settings.cd.visual).ok().and_then(|i| Style::ALL.get(i))
+            && let Some(style) = usize::try_from(self.settings.cd.visual)
+                .ok()
+                .and_then(|i| Style::ALL.get(i))
             && viz.controls_mut().select(style.id())
         {
             viz.settings_changed();
@@ -982,7 +994,8 @@ impl Player {
             screen: if cd { KeyScreen::Cd } else { KeyScreen::Player },
             cd_stream_open: self.cd.as_ref().is_some_and(|c| c.streaming),
             cd_effects_showing: cd && self.viz_showing(),
-            cd_effects_focused: self.screen == Screen::Cd && self.focused == Some(NodeId::of("cd-visual")),
+            cd_effects_focused: self.screen == Screen::Cd
+                && self.focused == Some(NodeId::of("cd-visual")),
             cd_visual_full: cd && self.screen == Screen::Visualizer,
             focus: if self.message.is_some() || self.dialog.is_some() {
                 Focus::Message
@@ -1096,7 +1109,8 @@ impl Player {
         viz.settings_changed();
         let name = viz.controls().current_name().to_string();
         if self.cd.is_some()
-            && let Some(i) = Style::from_id(viz.controls().current()).and_then(|s| Style::ALL.iter().position(|a| *a == s))
+            && let Some(i) = Style::from_id(viz.controls().current())
+                .and_then(|s| Style::ALL.iter().position(|a| *a == s))
         {
             // The CD screen keeps its style.
             self.settings.cd.visual = i as i32;
@@ -1290,8 +1304,17 @@ impl Player {
         }
         if controls {
             let pictures = &mut self.pictures;
-            let view = BarView { model: &self.pb.bar, position: self.pb.position(), duration: self.pb.duration(), volume: self.pb.volume, muted: self.pb.muted, seek_name: "Seek" };
-            chrome::control_bar(&mut ui, &mut scene, &view, &mut |icon, colour| iconpic::ensure(pictures, icon, 48, colour));
+            let view = BarView {
+                model: &self.pb.bar,
+                position: self.pb.position(),
+                duration: self.pb.duration(),
+                volume: self.pb.volume,
+                muted: self.pb.muted,
+                seek_name: "Seek",
+            };
+            chrome::control_bar(&mut ui, &mut scene, &view, &mut |icon, colour| {
+                iconpic::ensure(pictures, icon, 48, colour)
+            });
             self.disc_hover_scene(&mut ui, &mut scene);
         }
         scene.default_focus = Some(NodeId::of("ctl:play-pause"));
@@ -1319,7 +1342,14 @@ impl Player {
                     self.cd_look();
                 }
                 let classic = cd && self.settings.cd.classic;
-                let Player { pages, engine, settings, look, classic_look, .. } = self;
+                let Player {
+                    pages,
+                    engine,
+                    settings,
+                    look,
+                    classic_look,
+                    ..
+                } = self;
                 let look = classic_look.as_ref().filter(|_| classic).unwrap_or(&*look);
                 let mut scene = pages.scene(engine, settings, look, &space, before, text);
                 if cd {
@@ -1386,7 +1416,10 @@ impl App for Player {
             _ => None,
         };
         if let (Some((w, h)), Some(viz)) = (shown, &mut self.viz) {
-            viz.set_size((w * viewport.scale).max(2.0) as u32, (h * viewport.scale).max(2.0) as u32);
+            viz.set_size(
+                (w * viewport.scale).max(2.0) as u32,
+                (h * viewport.scale).max(2.0) as u32,
+            );
         }
         scene
     }
@@ -1462,11 +1495,14 @@ impl App for Player {
 
     fn sources(&mut self) -> (&mut Pictures, Option<Video<'_>>) {
         let video = match self.screen {
-            Screen::Visualizer | Screen::Cd if self.viz_showing() => self
-                .viz
-                .as_mut()
-                .and_then(|v| v.frame())
-                .map(|f| Video { width: f.width, height: f.height, pixels: f.pixels, serial: f.serial }),
+            Screen::Visualizer | Screen::Cd if self.viz_showing() => {
+                self.viz.as_mut().and_then(|v| v.frame()).map(|f| Video {
+                    width: f.width,
+                    height: f.height,
+                    pixels: f.pixels,
+                    serial: f.serial,
+                })
+            }
             Screen::Playing => self.pb.video(),
             Screen::Pages | Screen::Cd | Screen::Visualizer => None,
         };
@@ -1642,10 +1678,16 @@ impl App for Player {
     }
 
     fn alarm(&self) -> Option<Instant> {
-        [self.tick_at, self.disc_alarm(), self.notice.as_ref().map(|(_, t)| *t), self.controls_until, self.viz_due.filter(|_| self.viz_showing())]
-            .into_iter()
-            .flatten()
-            .min()
+        [
+            self.tick_at,
+            self.disc_alarm(),
+            self.notice.as_ref().map(|(_, t)| *t),
+            self.controls_until,
+            self.viz_due.filter(|_| self.viz_showing()),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
     }
 }
 
