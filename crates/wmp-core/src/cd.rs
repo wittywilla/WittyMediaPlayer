@@ -276,8 +276,12 @@ pub fn report_text(job: &RipJob, results: &[RipResult], version: &str, when: &st
 
 /// What the CD screen says.
 pub mod say {
+    /// "1 track", "2 tracks".
+    pub fn count(n: usize) -> String {
+        format!("{n} {}", if n == 1 { "track" } else { "tracks" })
+    }
     pub fn tracks(n: usize) -> String {
-        format!("{n} tracks.")
+        format!("{}.", count(n))
     }
     pub const END_OF_DISC: &str = "The end of the disc.";
     pub const TICK_FIRST: &str = "Tick the tracks to copy first.";
@@ -291,13 +295,14 @@ pub mod say {
     pub const NAMES_APPLIED: &str = "Names from MusicBrainz. You can change any of them: choose a track and press F2.";
 
     pub fn copying(n: usize) -> String {
-        format!("Copying {n} tracks…")
+        format!("Copying {}…", count(n))
     }
     pub fn stopped(good: usize, total: usize) -> String {
-        format!("Stopped. {good} of {total} tracks were finished, and the unfinished file was removed.")
+        let were = if good == 1 { "was" } else { "were" };
+        format!("Stopped. {good} of {} {were} finished, and the unfinished file was removed.", count(total))
     }
     pub fn copied(good: usize, total: usize, folder: &str) -> String {
-        format!("Copied {good} of {total} tracks to {folder}.")
+        format!("Copied {good} of {} to {folder}.", count(total))
     }
     /// A ripped track's note on the panel.
     pub fn busy_opening() -> &'static str {
@@ -348,7 +353,29 @@ mod tests {
         assert!(report.contains("Track 02: Lossless. CRC ab12, 0 retries, 0 unreadable sectors. 02 Song 2.m4a"));
         assert!(report.contains("Track 03: not copied. Unreadable."));
         assert_eq!(report_file_name("A/B"), "A_B - copy report.txt");
-        assert_eq!(say::copied(1, 1, "/out"), "Copied 1 of 1 tracks to /out.");
+        assert_eq!(say::copied(1, 1, "/out"), "Copied 1 of 1 track to /out.");
+    }
+
+    // 0.9 said "1 tracks." and "Copying 1 tracks…".
+    #[test]
+    fn one_track_is_a_track() {
+        assert_eq!((say::tracks(1), say::tracks(2), say::tracks(0)), ("1 track.".into(), "2 tracks.".into(), "0 tracks.".into()));
+        assert_eq!((say::copying(1), say::copying(3)), ("Copying 1 track…".into(), "Copying 3 tracks…".into()));
+        assert_eq!(say::copied(2, 3, "/out"), "Copied 2 of 3 tracks to /out.");
+        assert_eq!(say::stopped(1, 4), "Stopped. 1 of 4 tracks was finished, and the unfinished file was removed.");
+        assert_eq!(say::stopped(0, 1), "Stopped. 0 of 1 track were finished, and the unfinished file was removed.");
+    }
+
+    // A lookup names the release's tracks by their place on it, which is the order of the disc's audio tracks: on a
+    // disc whose first track is data, the music starts at track 2 and is the release's track 1.
+    #[test]
+    fn lookup_names_go_by_place_among_the_audio_tracks() {
+        let info = CdInfo::from_json(&json!({"path":"/d/disc.cue","drive":false,"discId":"x","toc":"y",
+            "tracks":[{"number":1,"audio":false,"start":0,"end":150},{"number":2,"audio":true,"start":150,"end":300},{"number":3,"audio":true,"start":300,"end":450}]}));
+        let mut sheet = CdSheet::new(info);
+        sheet.apply_match(&json!({"title":"An Album","tracks":[{"number":1,"title":"First"},{"number":2,"title":"Second"}]}));
+        assert_eq!(sheet.info.tracks.iter().map(|t| t.number).collect::<Vec<_>>(), [2, 3]);
+        assert_eq!((sheet.rows[0].title.as_str(), sheet.rows[1].title.as_str()), ("First", "Second"));
     }
 
     // Was: tests/tst_core.cpp:cdScreenKeysAndNames (the names; keys are in the keys module)

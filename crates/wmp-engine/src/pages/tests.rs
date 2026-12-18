@@ -300,6 +300,20 @@ fn cd_page() {
     assert_eq!((tracks, ticked), (3, 1));
 }
 
+// The header counts tracks in words that fit one, and what a lookup found is said under its button.
+#[test]
+fn cd_page_says_one_track_and_the_lookup() {
+    let texts = texts_of(&decode(PAGE_CD));
+    assert!(texts.contains("Band · 3 tracks") && !texts.contains("names from"), "{texts}");
+    let mut req = request(PAGE_CD);
+    let cd = req.state.cd.as_mut().expect("the state has a CD");
+    cd.tracks.truncate(1);
+    cd.lookup = "Names from the lookup.".into();
+    let texts = texts_of(&decode_req(&req));
+    assert!(texts.contains("Band · 1 track") && !texts.contains("1 tracks"), "{texts}");
+    assert!(texts.contains("Names from the lookup."), "{texts}");
+}
+
 // Was: engine/internal/pages/pages_test.go:TestUnknownPage
 #[test]
 fn unknown_page() {
