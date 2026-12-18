@@ -1272,6 +1272,12 @@ impl Presenter {
             return;
         };
         self.convert_secs = self.convert_secs * 0.8 + started.elapsed().as_secs_f64() * 0.2;
+        // A pause pressed while this frame was being made holds it back too: the picture and the clock stop
+        // where the viewer paused, not one frame later.
+        sh.wait_while_paused();
+        if sh.stop.load(Ordering::Acquire) {
+            return;
+        }
         if t >= 0.0 {
             sh.position.store(t);
         }
