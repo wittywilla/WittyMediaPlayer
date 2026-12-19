@@ -6,8 +6,12 @@
 //! with non-free parts.
 //!
 //! ```text
-//! wittymediaplayer --self-test <clip> [--frames N] [--timeout SECONDS]
+//! wittymediaplayer --self-test <clip> [--frames N] [--timeout SECONDS] [--hardware]
 //! ```
+//!
+//! By default the clip is decoded in software, the same on every machine. `--hardware` asks for the graphics
+//! hardware instead, offered to every codec: where the computer has no working decoder (a build runner has no
+//! GPU) it plays in software all the same, and the line says so.
 //!
 //! One line says the result (`self-test: ok …` or `self-test: FAILED …`), and the exit code is 0 or 1 (2 for bad
 //! arguments).
@@ -16,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use wmp_media::{Event, MediaSource, NullSink, OpenOptions, Player, Status, build_info};
+use wmp_media::{Event, HwTest, MediaSource, NullSink, OpenOptions, Player, Status, build_info};
 
 /// Decoded pictures to wait for, when the arguments don't say.
 pub const DEFAULT_FRAMES: i64 = 10;
@@ -29,6 +33,8 @@ pub struct Plan {
     pub clip: PathBuf,
     pub frames: i64,
     pub timeout: Duration,
+    /// Ask for hardware decoding (and report what happened) instead of plain software.
+    pub hardware: bool,
 }
 
 /// The arguments after `--self-test`.
@@ -36,6 +42,7 @@ pub fn parse(args: &[String]) -> Result<Plan, String> {
     let mut clip = None;
     let mut frames = DEFAULT_FRAMES;
     let mut timeout = DEFAULT_TIMEOUT_SECS;
+    let mut hardware = false;
     let mut it = args.iter();
     while let Some(a) = it.next() {
         match a.as_str() {
@@ -53,6 +60,7 @@ pub fn parse(args: &[String]) -> Result<Plan, String> {
                     .filter(|n| *n > 0)
                     .ok_or("--timeout needs a number of seconds above 0")?;
             }
+            "--hardware" => hardware = true,
             flag if flag.starts_with("--") => return Err(format!("unknown option {flag}")),
             path => {
                 if clip.replace(PathBuf::from(path)).is_some() {
@@ -65,6 +73,7 @@ pub fn parse(args: &[String]) -> Result<Plan, String> {
         clip: clip.ok_or("--self-test needs a clip")?,
         frames,
         timeout: Duration::from_secs(timeout),
+        hardware,
     })
 }
 
@@ -98,11 +107,15 @@ pub fn run(args: &[String]) -> i32 {
             *note.lock().unwrap_or_else(|e| e.into_inner()) = Some(why);
         }
     });
-    // Software decoding: the same on every machine, with or without a graphics card.
+    // Software decoding unless asked: the same on every machine, with or without a graphics card.
     player.open_with(
         MediaSource::File(plan.clip.clone()),
         OpenOptions {
-            hardware: false,
+            hardware: plan.hardware,
+            hw_test: HwTest {
+                every_codec: plan.hardware,
+                ..HwTest::default()
+            },
             ..OpenOptions::default()
         },
     );
@@ -138,14 +151,16 @@ pub fn run(args: &[String]) -> i32 {
     let code = match verdict {
         Ok(s) => {
             println!(
-                "self-test: ok pictures={} sound_frames={} position={:.2}s video={} audio={} size={}x{}",
+                "self-test: ok pictures={} sound_frames={} position={:.2}s video={} audio={} size={}x{} decoding={} hw_note=\"{}\"",
                 s.frames_decoded,
                 s.audio_frames,
                 player.position(),
                 s.video_codec,
                 s.audio_codec,
                 s.width,
-                s.height
+                s.height,
+                if s.hw_decode { "hardware" } else { "software" },
+                s.hw_note
             );
             0
         }
@@ -178,6 +193,12 @@ mod tests {
     fn options_come_before_or_after_the_clip() {
         let p = parse(&args(&["--frames", "3", "a.mkv", "--timeout", "5"])).unwrap();
         assert_eq!((p.frames, p.timeout), (3, Duration::from_secs(5)));
+    }
+
+    #[test]
+    fn hardware_is_asked_for_by_name() {
+        assert!(!parse(&args(&["a.mkv"])).unwrap().hardware);
+        assert!(parse(&args(&["--hardware", "a.mkv"])).unwrap().hardware);
     }
 
     #[test]

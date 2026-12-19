@@ -157,3 +157,18 @@ downloads only its package and runs `scripts/test/smoke-package.sh`: where the p
 linked, no disc-decryption file or configure flag, Windows imports against an allowlist, then `wittymediaplayer --self-test tests/fixtures/smoke.mkv`
 (headless, null sink, no sound). `publish` needs all three. FFmpeg has a licence profile (`WMP_FFMPEG_PROFILE=desktop|store`, `docs/LICENSES.md`).
 It runs on a tag or by hand, not in `ci.yml`: it needs three full FFmpeg builds.
+
+## VA-API hardware decoding in the Linux package
+
+The Linux FFmpeg is built with `--enable-vaapi` and the VA-API hwaccels (`VAAPI_HWACCELS` in `scripts/ffmpeg-components.sh`: H.263, H.264, HEVC, MPEG-2,
+MPEG-4, VC-1, VP8, VP9, WMV3, AV1, VVC). `scripts/setup-toolchain-unix.sh` builds libva 2.24.1 itself (pinned, checksummed, MIT; shared, no X11, GLX or
+Wayland backend) with libdrm 2.4.134 built static inside libva-drm (Meson 1.12.1 only builds it), so the AppImage carries `libva.so.2` and `libva-drm.so.2`
+in `usr/lib` and needs nothing from the computer but the kernel's DRM interface. The VA *drivers* (iHD, i965, radeonsi, nouveau) stay the system's, like
+the GPU drivers: libva's built-in driver path is `/usr/lib/<multiarch>/dri:/usr/lib64/dri:/usr/lib/dri`, and `LIBVA_DRIVERS_PATH` still overrides it.
+With no GPU or no driver `av_hwdevice_ctx_create` fails and `wmp-media` plays in software, with `hw_note` saying why.
+
+Checks: `check-package-linux.sh` (the `*_vaapi` hwaccels are in libavcodec; libva and libva-drm need only libc and each other and carry no build-folder run
+path), `smoke-package.sh` (both resolve inside the package, libva searches the three system driver folders, and `--self-test --hardware` plays the clip,
+in software with the reason on a GPU-less runner), and `the_release_ffmpeg_has_the_vaapi_hardware_decoders` in `wmp-media/tests/hardware.rs`.
+`wittymediaplayer --self-test <clip> --hardware` asks for the hardware (offered to every codec) and its line ends `decoding=hardware|software hw_note="…"`.
+The libva and libdrm source tarballs go in the third-party source archive; both are in `licenses/THIRD-PARTY.tsv` and `THIRD-PARTY.txt`.

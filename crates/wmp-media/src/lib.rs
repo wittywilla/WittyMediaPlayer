@@ -48,7 +48,7 @@ pub use timeline::{TimeSegment, Timeline};
 
 /// What the linked FFmpeg was configured with, and the protocols it has: for the no-network check.
 pub mod build_info {
-    pub use crate::ff::{configuration, knows_protocol, protocol_names};
+    pub use crate::ff::{configuration, hardware_decoders, knows_protocol, protocol_names};
 }
 
 use std::sync::Once;
