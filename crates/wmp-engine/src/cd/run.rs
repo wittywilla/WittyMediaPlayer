@@ -8,7 +8,7 @@ use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::{CdError, Options, open, rip_track, write_image};
+use super::{CdError, Options, SECTOR_BYTES, open, rip_track, write_image};
 use crate::imaging::capitalize;
 
 fn say(out: &mut dyn Write, v: Value) {
@@ -172,7 +172,6 @@ pub fn run_cd_image_with(
 mod tests {
     use super::*;
     use crate::cd::Report;
-    use crate::cd::SECTOR_BYTES;
     use std::io::{BufRead, BufReader, Cursor, Read};
     use std::path::PathBuf;
 
