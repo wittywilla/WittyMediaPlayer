@@ -8,7 +8,7 @@ the parts fit now.
 
 | Question | Decision | Why |
 |---|---|---|
-| Language | Rust, edition 2024, the toolchain `rust-toolchain.toml` names. `unsafe` stays in a few small modules (FFmpeg, libVLC, the Windows API), each with a `SAFETY` comment | One language and one process: no helper to start, no second runtime, and memory safety around untrusted discs and files |
+| Language | Rust, edition 2024, the toolchain `rust-toolchain.toml` names. `unsafe` stays in a few small modules (FFmpeg, the Windows API), each with a `SAFETY` comment | One language and one process: no helper to start, no second runtime, and memory safety around untrusted discs and files |
 | Window and look | WittyMediaClient's crates (`witty-shell`, `witty-scene`, `witty-paint`, `witty-text`, `witty-page`), pinned by commit, drawn with wgpu | The player draws every shared screen the way the client does, on every platform |
 | Decoding | FFmpeg's libraries through `ffmpeg-next` (`avcodec`, `avformat`, `avfilter`, `swresample`, `swscale`), opened with a protocol whitelist of `file` and the player's own byte reader | A disc needs streams chosen by the id the disc gives them, reads by byte range, and deinterlacing. Nothing can reach the network, even with a system FFmpeg |
 | FFmpeg build | A release uses the project's own minimal build (`scripts/setup-toolchain*.sh`, component list in `scripts/ffmpeg-components.sh`): `--disable-network`, no `libbluray`, `libdvdread` or `libdvdnav`, no GPL or non-free parts | A program that promises never to load decryption libraries shouldn't carry a loader for them. `scripts/check-package*.sh` stops a build if this slips, or if a Qt library appears |
@@ -24,7 +24,7 @@ the parts fit now.
 | `wittymediaplayer` | The window and the command line (`--version`, and `--self-test` for the release's package check) |
 | `wmp-core` | What the window knows without drawing: settings, themes and import, keys, menus, subtitles, disc memory and guide, extent reader, rip names, WGSL shaders |
 | `wmp-engine` | Discs: classification, fingerprints, the disc engines behind the guard, SDUI pages, drives, imaging, CD reading and copying |
-| `wmp-media` | Playback (FFmpeg, audio out, libVLC), CD streams, the rip encoders |
+| `wmp-media` | Playback (FFmpeg, audio out), CD streams, the rip encoders |
 | `wmp-visual` | The visualizer: WittyVisualizer's effects, spectrum, flash limiter |
 | `wmp-updater` | `wittymediaplayer-updater`: update checks and CD lookups |
 | `wmp-uninstall` | `wittymediaplayer-uninstall` |
@@ -55,15 +55,6 @@ read at all as a refusal. The player never unlocks or decrypts anything.
 writes a `.part` file and takes the final name only when finished, never overwrites, turns unreadable sectors into
 counted zeros (after retries; it stops past about 100 MB of them), and opens the finished image with the same engines to
 say whether it reads.
-
-## The VLC libraries, as an option
-
-Settings can play through the viewer's own VLC libraries, with clear credit (Settings, About, the start page, README,
-NOTICE and licences). They are never shipped: `wmp-media::vlc` loads libVLC at run time from an installed VLC or a folder
-the viewer names. The no-bypass rule holds because VLC never reads a disc: protected discs are refused before playback,
-and everything reaches VLC through the player's own reader as a plain stream, with its demuxer named for every stream so
-its disc modules are never chosen. Through VLC, subtitles are drawn into the picture and the disc seek bar is approximate;
-surround sound plays.
 
 ## Disc engines update with the player
 

@@ -414,18 +414,7 @@ impl Player {
     }
 
     fn play_file(&mut self, path: &str) {
-        let mut use_vlc = self.settings.use_vlc;
-        if use_vlc && !self.pb.vlc_ready() {
-            let folder = self.settings.vlc_folder.clone();
-            if let Err(why) = self.pb.enable_vlc(&folder) {
-                self.status("");
-                self.go_home();
-                self.show_message("", &why);
-                return;
-            }
-        }
-        use_vlc &= self.pb.vlc_ready();
-        if let Err(why) = self.pb.open_file(path, use_vlc) {
+        if let Err(why) = self.pb.open_file(path) {
             self.status("");
             self.go_home();
             self.show_message("", &why);
@@ -435,7 +424,7 @@ impl Player {
         self.pages.home();
         self.resume = None;
         self.title = menus::say::window_title(&self.pb.name);
-        let words = menus::say::playing_file(&self.pb.name, self.pb.through_vlc);
+        let words = menus::say::playing_file(&self.pb.name);
         self.status(&words);
         self.tick_at = Some(Instant::now() + TICK);
         self.touch_controls();
@@ -768,9 +757,6 @@ impl Player {
         {
             r.0 = self.pages.depth();
         }
-        if matches!(id, "settings" | "look" | "modules") {
-            self.update_vlc_status();
-        }
     }
 
     fn pick_file(&mut self) {
@@ -866,28 +852,7 @@ impl Player {
         }
     }
 
-    // ---------------------------------------------------------------- settings, VLC and the look
-
-    pub(crate) fn update_vlc_status(&mut self) {
-        self.pages.vlc_status.clear();
-        if !self.settings.use_vlc {
-            return;
-        }
-        let folder = self.settings.vlc_folder.clone();
-        self.pages.vlc_status = match self.pb.enable_vlc(&folder) {
-            Ok(found) => {
-                let ready = format!(
-                    "Found VLC {}. It takes effect the next time you open something.",
-                    found.version
-                );
-                match found.fell_back {
-                    Some(note) => format!("{note} {ready}"),
-                    None => ready,
-                }
-            }
-            Err(why) => why,
-        };
-    }
+    // ---------------------------------------------------------------- settings and the look
 
     fn choose_theme(&mut self, id: &str) {
         self.look.choose(id);
@@ -912,22 +877,6 @@ impl Player {
                 if let Some(folder) = dialogs::java_folder(&self.settings.java_folder) {
                     self.settings.java_folder = folder.display().to_string();
                     self.apply_java();
-                    self.save();
-                }
-            }
-            Command::VlcSet(on) => {
-                self.settings.use_vlc = on;
-                if !on {
-                    self.pb.disable_vlc();
-                }
-                self.update_vlc_status();
-                self.save();
-            }
-            Command::VlcFolder => {
-                if let Some(folder) = dialogs::vlc_folder(&self.settings.vlc_folder) {
-                    self.settings.vlc_folder = folder.display().to_string();
-                    self.pb.disable_vlc();
-                    self.update_vlc_status();
                     self.save();
                 }
             }

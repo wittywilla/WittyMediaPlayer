@@ -90,8 +90,6 @@ pub struct Settings {
     pub forced_subs: bool,
     /// The first-run look has been chosen.
     pub look_chosen: bool,
-    pub use_vlc: bool,
-    pub vlc_folder: String,
     /// Where Java is, for a Blu-ray's menus that are Java programs (BD-J). Empty looks for it.
     pub java_folder: String,
     /// Look for disc module updates at start (default off: then the player never touches the network).
@@ -119,8 +117,6 @@ impl Default for Settings {
             obey_locks: true,
             forced_subs: true,
             look_chosen: false,
-            use_vlc: false,
-            vlc_folder: String::new(),
             java_folder: String::new(),
             check_modules: false,
             recent: Vec::new(),
@@ -156,6 +152,9 @@ impl Settings {
         s.volume = s.volume.clamp(0, 100);
         s.recent.truncate(MAX_RECENT);
         s.theme = crate::theme::migrate(&s.theme);
+        // Keys of settings that no longer exist are not carried into the next save.
+        s.extra.remove("use_vlc");
+        s.extra.remove("vlc_folder");
         s
     }
 
@@ -225,12 +224,7 @@ mod tests {
     fn defaults_are_the_players() {
         let s = Settings::default();
         assert!(
-            s.obey_locks
-                && s.forced_subs
-                && !s.look_chosen
-                && !s.check_modules
-                && !s.use_vlc
-                && !s.flat_look
+            s.obey_locks && s.forced_subs && !s.look_chosen && !s.check_modules && !s.flat_look
         );
         assert_eq!((s.volume, s.theme.as_str()), (100, "default"));
         assert!(s.cd.secure && s.cd.classic);
@@ -277,6 +271,27 @@ mod tests {
         assert_eq!(s.volume, 0);
         assert_eq!(s.recent.len(), MAX_RECENT);
         assert!(s.obey_locks); // a missing key is its default
+    }
+
+    #[test]
+    fn keys_of_removed_settings_load_and_are_dropped() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(
+            &path,
+            r#"{"volume":40,"use_vlc":true,"vlc_folder":"/opt/x","obey_locks":false}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&path);
+        assert_eq!(
+            (s.volume, s.obey_locks),
+            (40, false),
+            "the rest still loads"
+        );
+        assert!(!s.extra.contains_key("use_vlc") && !s.extra.contains_key("vlc_folder"));
+        s.save(&path).unwrap();
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(!text.to_lowercase().contains("vlc"), "{text}");
     }
 
     #[test]

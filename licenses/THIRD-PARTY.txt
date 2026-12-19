@@ -213,15 +213,6 @@ Copyright (c) 2009 The Go Authors. Licensed under a BSD-style licence:
 https://go.dev/LICENSE
 
 
-VLC AND LIBVLC (optional, not included)
-Copyright (C) VideoLAN and the VLC contributors. https://www.videolan.org
-libVLC is licensed under the GNU Lesser General Public License version 2.1 or later.
-
-If you choose "VLC libraries" in Settings, WittyMediaPlayer loads libVLC at run time from
-a VLC already installed on your computer. No part of VLC ships with WittyMediaPlayer, and
-WittyMediaPlayer isn't part of VLC or made by VideoLAN. Thank you to them for their work.
-
-
 WHAT ISN'T HERE
 Nothing in this program unlocks, decrypts or works around copy protection, and it
 carries no key databases and no library that does.

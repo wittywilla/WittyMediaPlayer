@@ -39,7 +39,6 @@ release is public.
 - **FFmpeg** (today an LGPL build; see "FFmpeg's licence profiles" below), and the codecs inside it (LAME, Opus, Vorbis, Ogg), zlib, and the
   GCC and mingw-w64 runtimes: [`licenses/THIRD-PARTY.txt`](../licenses/THIRD-PARTY.txt) gives each one's licence and source,
   and `licenses/` carries the full GPL, LGPL and AGPL texts. A copy of FFmpeg's source goes with each release.
-- **VLC and libVLC** are never shipped; the player only loads them from the viewer's own installation (LGPL 2.1 or later).
 
 ## FFmpeg's licence profiles
 

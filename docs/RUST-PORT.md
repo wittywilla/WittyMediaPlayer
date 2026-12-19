@@ -12,7 +12,7 @@ WittyMediaServer's `docs/plans/parity/discs-player.md` (rows MPL-001 to MPL-100)
 | `wittymediaplayer` | The window and the command line (`--version`, `--self-test`) | `src/ui`, `src/sdui`, `src/main.cpp`, `engine/main.go` (flags) |
 | `wmp-core` | What the window knows without drawing: settings, recent list, themes and import, keys, menus, control bar, remote, subtitles, disc memory and guide, extent reader, rip names, CD formats | `src/ui/theme.cpp`, `src/disc`, `src/media/extentreader.cpp`, parts of `src/ui` and `src/cd` |
 | `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying, downloaded module versions | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
-| `wmp-media` | Playback (FFmpeg, audio out, libVLC), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
+| `wmp-media` | Playback (FFmpeg, audio out), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
 | `wmp-visual` | The visualizer: WittyVisualizer v0.3.0's eighteen effects (the old README said seventeen), four processor-drawn styles, spectrum, flash limiter | `src/visual`, WittyVisualizer's player part |
 | `wmp-updater` | `wittymediaplayer-updater`: the only program with network code | `engine/cmd/wittymediaplayer-updater`, `engine/internal/cdlookup` |
 | `wmp-uninstall` | `wittymediaplayer-uninstall` | `engine/cmd/wittymediaplayer-uninstall`, `engine/internal/uninstall` |
@@ -68,12 +68,19 @@ Each was made without waiting, as the owner asks; each can change.
     hands them to `witty_paint::Video`, whose shader (`video.wgsl`) converts and tone-maps, with `Video::to_rgba` on
     the CPU only where there is no GPU. swscale only changes layout and depth (never to RGBA for these), frames
     already in NV12 or P010 are copied plain, and everything else (RGB, palettes, other chroma) still becomes RGBA.
-    VLC and the visualizer stay RGBA. *Why:* the RGBA conversion was the biggest per-frame CPU cost on weak PCs, and
+    The visualizer stays RGBA. *Why:* the RGBA conversion was the biggest per-frame CPU cost on weak PCs, and
     the tone map needs the HDR tags. *Checked:* the client's GPU path is verified on real hardware (Metal, NV12, P010
     and HDR, GPU equal to CPU), and the tests here make real 10-bit HDR10 and HLG streams (FFV1 in Matroska, BT.2020,
     PQ or HLG, mastering display and content light level) and check what our decoder reports. Not yet tried: an HDR
     stream from a real source decoded by our engine and watched on an HDR display; the test clips cover the metadata
     as far as it goes.
+
+12. **No VLC: the player plays everything through its own engine (`wmp-media`, FFmpeg, vendored and bundled).** The
+    optional libVLC backend (`wmp-media::vlc`, the "VLC libraries" setting and its folder, its credit lines, and the
+    `libloading` dependency that loaded it) is removed, with the tests that only covered it. *Why:* the owner's rule: "I
+    don't want to make users install VLC to use the software." No fallback and no compatibility shim: an old settings
+    file that still has `use_vlc` or `vlc_folder` loads, and the next save drops them. A disc title plays as
+    `MediaSource::Stream` over its extents on the built-in engine, with its timeline for the title's time.
 
 - **One FFmpeg: 8.1.** The release scripts and CI build FFmpeg 8.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 8.1 with a plain message, rather than the code carrying version checks.
 

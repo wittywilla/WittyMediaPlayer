@@ -1195,12 +1195,8 @@ pub mod say {
         if now_paused { PAUSED } else { PLAYING }
     }
 
-    pub fn playing_file(name: &str, through_vlc: bool) -> String {
-        if through_vlc {
-            format!("Playing {name} through the VLC libraries")
-        } else {
-            format!("Playing {name}")
-        }
+    pub fn playing_file(name: &str) -> String {
+        format!("Playing {name}")
     }
 
     /// "Playing title 2 of Disc name".
@@ -1973,10 +1969,7 @@ mod tests {
         );
         assert_eq!(say::window_title(""), "WittyMediaPlayer");
         assert_eq!(say::cd_title(""), "Audio CD — WittyMediaPlayer");
-        assert_eq!(
-            say::playing_file("a.mkv", true),
-            "Playing a.mkv through the VLC libraries"
-        );
+        assert_eq!(say::playing_file("a.mkv"), "Playing a.mkv");
         let g = disc_guide();
         assert_eq!(
             say::disc_opened(&[], false, &DiscPick::default(), &g, ""),
