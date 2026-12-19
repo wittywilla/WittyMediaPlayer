@@ -82,6 +82,14 @@ Each was made without waiting, as the owner asks; each can change.
     file that still has `use_vlc` or `vlc_folder` loads, and the next save drops them. A disc title plays as
     `MediaSource::Stream` over its extents on the built-in engine, with its timeline for the title's time.
 
+13. **Sound goes out on as many speakers as the device has (2 to 8), and surround stays surround.** The output opens the
+    device's widest layout at its usual rate (`AudioOutput::channels`); a source with more than two channels is
+    resampled to that layout (5.1 and 7.1 keep their channels) and mixed down only when the device has fewer. Mono and
+    stereo sources play on the front pair and the other speakers stay silent: nothing is made up. *Why:* the owner's
+    full-parity rule, once VLC (which played surround) was removed. *Checked:* `tests/surround.rs` reads each channel
+    of a 6-channel test output while an in-process 5.1 clip plays (distinct tone per channel; a downmix to 2; a stereo
+    clip leaves the other four silent). Not yet tried: a real 5.1 or 7.1 device.
+
 - **One FFmpeg: 8.1.** The release scripts and CI build FFmpeg 8.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 8.1 with a plain message, rather than the code carrying version checks.
 
 ## Windows handoff
