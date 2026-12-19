@@ -1138,6 +1138,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "fast_image_resize"
+version = "6.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f056f6b866ac980e0ebf973c6579170fa03285cb79d448435bd4d8fa2a74b511"
+dependencies = [
+ "cfg-if",
+ "document-features",
+ "num-traits",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5254,8 +5266,9 @@ dependencies = [
 [[package]]
 name = "witty-bluray"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyBluray?rev=ca693c4ccada1474632701af2ab6831613e01fcc#ca693c4ccada1474632701af2ab6831613e01fcc"
+source = "git+https://github.com/wittywilla/WittyBluray?rev=93f0a65#93f0a6533476c4f2fec34b03bf10e56f029036cc"
 dependencies = [
+ "fast_image_resize",
  "libc",
  "miniz_oxide 0.9.1",
  "png",
@@ -5271,7 +5284,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-check"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5282,7 +5295,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
 dependencies = [
  "witty-isofs",
 ]
@@ -5290,7 +5303,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-image"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
 dependencies = [
  "base64 0.22.1",
  "miniz_oxide 0.8.9",
@@ -5301,7 +5314,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
 dependencies = [
  "serde",
  "serde_json",
@@ -5312,8 +5325,9 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=12b0974fcf76cf5f429f830906694c3f31855263#12b0974fcf76cf5f429f830906694c3f31855263"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=a0afa8f#a0afa8f41fb25d0c44314d885c67197e3b54ef95"
 dependencies = [
+ "fast_image_resize",
  "png",
  "serde",
  "serde_json",
@@ -5322,12 +5336,13 @@ dependencies = [
  "witty-disc-fs",
  "witty-disc-session",
  "witty-isofs",
+ "xbr",
 ]
 
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=77f96e3#77f96e34136cb9f79c39ed0f7ce9bbc3fcffb882"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5336,19 +5351,19 @@ dependencies = [
 [[package]]
 name = "witty-page"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "log",
  "self_cell",
  "serde_json",
  "witty-scene",
- "witty-screens",
+ "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=6c277c9)",
 ]
 
 [[package]]
 name = "witty-paint"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "log",
  "parley",
@@ -5358,14 +5373,28 @@ dependencies = [
  "vello_hybrid",
  "wgpu",
  "witty-scene",
- "witty-screens",
+ "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=6c277c9)",
  "witty-text",
 ]
 
 [[package]]
 name = "witty-scene"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+
+[[package]]
+name = "witty-screens"
+version = "0.10.0-alpha"
+source = "git+https://github.com/wittywilla/WittyModule?rev=3c0665c#3c0665c964ab24c7511c884d9f9500e75aa5cfb1"
+dependencies = [
+ "flate2",
+ "jiff",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "witty-screens"
@@ -5388,7 +5417,7 @@ source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1
 [[package]]
 name = "witty-shell"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "accesskit",
  "accesskit_android",
@@ -5415,7 +5444,7 @@ dependencies = [
 [[package]]
 name = "witty-text"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2011669a6650d6723d1396f950f2fde41b#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
 dependencies = [
  "fontique",
  "parley",
@@ -5439,7 +5468,7 @@ dependencies = [
  "witty-page",
  "witty-paint",
  "witty-scene",
- "witty-screens",
+ "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=3c0665c)",
  "witty-shell",
  "witty-text",
  "wmp-core",
@@ -5481,7 +5510,7 @@ dependencies = [
  "witty-disc-image",
  "witty-disc-session",
  "witty-dvd",
- "witty-screens",
+ "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=3c0665c)",
 ]
 
 [[package]]
@@ -5614,6 +5643,12 @@ name = "x11rb-protocol"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "acf4d1bc32aa46eec18caa634ec3cf4c05bfa151f12b93b510b15190f69a1ca8"
+
+[[package]]
+name = "xbr"
+version = "0.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "854bec0421f1982c4ebf2573459d15c02c4bde200850f2ae172b0f14a599e5cc"
 
 [[package]]
 name = "xcursor"
