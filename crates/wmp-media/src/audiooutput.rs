@@ -704,7 +704,7 @@ mod music_tests {
     // Music is added to the main stream, and plays alone when there is none, without touching the picture's clock.
     #[test]
     fn music_mixes_into_the_main_stream() {
-        let out = AudioOutput::build(NULL_RATE, false);
+        let out = AudioOutput::build(NULL_RATE, false, clock::system());
         let stop = AtomicBool::new(false);
         out.clear(1);
         out.clear_music(1);
