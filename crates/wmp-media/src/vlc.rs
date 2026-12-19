@@ -485,6 +485,7 @@ unsafe extern "C" fn on_display(opaque: *mut c_void, _: *mut c_void) {
         full_range: false,
         serial,
         pts: 0.0,
+        sar: (1, 1),
     }));
     s.frames_shown.fetch_add(1, Ordering::Relaxed);
     if let Some(h) = lock(&s.out.handler).clone() {

@@ -118,6 +118,17 @@ pub fn make_clip(path: &Path, seconds: u32) {
 
 /// [`make_clip`] with chapters: (start, end, title), in seconds.
 pub fn make_clip_with_chapters(path: &Path, seconds: u32, chapters: &[(f64, f64, &str)]) {
+    make_shaped_clip(path, seconds, chapters, None);
+}
+
+/// [`make_clip_with_chapters`] whose samples have the given shape (width, height): anamorphic video, stored at
+/// [`WIDTH`] by [`HEIGHT`] and shown wider or narrower.
+pub fn make_shaped_clip(
+    path: &Path,
+    seconds: u32,
+    chapters: &[(f64, f64, &str)],
+    sar: Option<(i32, i32)>,
+) {
     init();
     let mut out = format::output(path).expect("output");
     let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
@@ -135,6 +146,9 @@ pub fn make_clip_with_chapters(path: &Path, seconds: u32, chapters: &[(f64, f64,
     venc.set_frame_rate(Some(Rational(25, 1)));
     venc.set_bit_rate(400_000);
     venc.set_gop(25);
+    if let Some((w, h)) = sar {
+        venc.set_aspect_ratio(Rational(w, h));
+    }
     if global {
         venc.set_flags(codec::Flags::GLOBAL_HEADER);
     }
