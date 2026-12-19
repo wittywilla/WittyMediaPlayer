@@ -129,6 +129,25 @@ player from it.
   `state()` call.
 - Tests: `crates/wmp-media/tests/state.rs`.
 
+## Disc sandbox (`wmp-sandbox`)
+
+`crates/wmp-sandbox` starts a helper executable as a limited child with stdin, stdout and stderr pipes. The disc engines (DVD, Blu-ray, CD menus and reads) will run in one, so a damaged disc that aborts, overflows its stack or eats memory ends the helper, not the window. Nothing uses it yet.
+
+API: `spawn(exe, args, &Limits { memory_bytes, no_network, cpu_seconds }) -> Child`; `Child::{stdin, stdout, close_stdin, wait_timeout, kill, id}`; `Exit::{Ok, Failed(code), Crashed(words)}` with words `aborted`, `stack overflow`, `out of memory`, `killed`, `used too much processor time`, `crashed (...)`. The child calls `enter_child_sandbox()` first thing in `main`.
+
+| | Windows | Linux | macOS |
+|---|---|---|---|
+| Memory cap | Job object: per-process and job-wide commit limit; allocation fails | `RLIMIT_AS`; allocation fails | **Watchdog** thread reads the child's footprint (`proc_pid_rusage`) every 50 ms and kills it over the cap; `RLIMIT_DATA` is also set but the kernel mostly ignores it. A burst that allocates and exits within 50 ms is not caught |
+| Network | `no_network`: AppContainer with no capabilities (no `internetClient`), loopback included | `no_network`: seccomp filter denying `socket()` for every family and `io_uring_setup()` (`socketpair()` stays); needs `PR_SET_NO_NEW_PRIVS`, which is set | `no_network`: the child applies `(deny network*)` with `sandbox_init`; `spawn` fails unless the child confirms with a handshake line |
+| Files | AppContainer: no user files, no writes; read and execute on the executable only (granted by changing its ACL). Without `no_network`: restricted token (privileges removed) at low integrity, which cannot write user files but can read them | not restricted (`NO_NEW_PRIVS` only; no Landlock yet); no core files | not restricted; no core files |
+| One process | Job `ACTIVE_PROCESS` = 1 | not enforced (a child can fork) | not enforced |
+| Parent dies / handle dropped | Job `KILL_ON_JOB_CLOSE` ends the child | `Drop` kills and reaps; a parent that is itself killed leaves the child (no `PDEATHSIG`) | same as Linux |
+| Crash dialogs, desktop | `DIE_ON_UNHANDLED_EXCEPTION`; job UI limits (desktop, clipboard, handles, system parameters) | none to suppress | none |
+| Processor time | job per-process user-time limit | `RLIMIT_CPU` | `RLIMIT_CPU` |
+| Crash words from | exit code (`0xC00000FD` stack overflow, `0xC0000409` abort, memory codes), the child's stderr, job peak memory | signal, and the child's stderr (`has overflowed its stack`, `memory allocation of ... failed`) | same as Linux, plus the watchdog's out-of-memory flag |
+
+Not enforced anywhere: the child can still read what its user can (outside Windows `no_network`); seccomp is for x86_64 and aarch64 only. Files next to the executable (DLLs) are not readable in the Windows AppContainer unless the caller grants them. The AppContainer profile `WittyMediaPlayer.DiscSandbox` is created once per user and left in place.
+
 ## C++ and CMake removed
 
 `src/`, `tests/`, `CMakeLists.txt` and the unused `resources/themes` and `resources/tokens.json` (copies of what is now in `crates/wmp-core/themes`) are deleted; README, DESIGN and CLAUDE describe the Rust workspace, and `docs/LICENSES.md` lists the crates' licences. Every slot of `tests/tst_core.cpp` has a Rust test, `cdScreenMakesImage` (`cd_screen_makes_image`) and the three `engineClient*` slots (`engine_client_protocol`, `engine_client_helper_gone`, `engine_client_survives_its_helper_crashing`) included.
