@@ -1,0 +1,37 @@
+[package]
+name = "wmp-sandbox"
+description = "Runs a helper executable as a limited, network-less child process, so a damaged disc cannot take the player window down."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = [
+    "Win32_Foundation",
+    "Win32_Security",
+    "Win32_Security_Authorization",
+    "Win32_Security_Isolation",
+    "Win32_Storage_FileSystem",
+    "Win32_System_IO",
+    "Win32_System_JobObjects",
+    "Win32_System_Pipes",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true
+
+[lib]
+name = "wmp_sandbox"
+path = "src/lib.rs"
+
+[[bin]]
+name = "sandbox-test-child"
+path = "src/bin/sandbox-test-child.rs"

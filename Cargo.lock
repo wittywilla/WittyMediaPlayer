@@ -5501,6 +5501,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "wmp-sandbox"
+version = "0.10.0-alpha"
+dependencies = [
+ "libc",
+ "windows-sys 0.101.0",
+]
+
+[[package]]
 name = "wmp-uninstall"
 version = "0.10.0-alpha"
 dependencies = [
