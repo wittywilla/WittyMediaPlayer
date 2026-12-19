@@ -99,3 +99,18 @@ Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-updater`, `wm
 ## C++ and CMake removed
 
 `src/`, `tests/`, `CMakeLists.txt` and the unused `resources/themes` and `resources/tokens.json` (copies of what is now in `crates/wmp-core/themes`) are deleted; README, DESIGN and CLAUDE describe the Rust workspace, and `docs/LICENSES.md` lists the crates' licences. Every slot of `tests/tst_core.cpp` has a Rust test, `cdScreenMakesImage` (`cd_screen_makes_image`) and the three `engineClient*` slots (`engine_client_protocol`, `engine_client_helper_gone`, `engine_client_survives_its_helper_crashing`) included.
+
+## Tests that need a real library
+
+Each has a switch; with it set the test fails instead of skipping when the library is missing, and without it nothing changes.
+CI sets them, on machines where it installs the real pieces.
+
+| Switch | What runs for real | Where |
+|---|---|---|
+| `WMP_REQUIRE_GPU=1` | the five `wmp-visual` GPU tests on a real Vulkan or Direct3D 12 device | Linux CI (mesa lavapipe, `mesa-vulkan-drivers`), Windows CI (WARP), the PC's WSL (llvmpipe) |
+| `WMP_REQUIRE_JAVA=1` | `java_is_optional`: the Java for Blu-ray menus is found | CI on all three systems (`actions/setup-java`, Temurin 21) |
+| `WMP_REQUIRE_ENCODERS=mp3,opus,vorbis,flac,h264` | `every_format_encodes` for each named format; the H.264 clip the hardware tests make with libopenh264 | CI on all three systems (the toolchain builds LAME, Opus and Vorbis from source; libopenh264 comes from apt, brew or MSYS2 and joins the test FFmpeg only under `WMP_FFMPEG_TEST_CODECS=1`, never a release) |
+
+H.264 hardware decoding (`wmp-media/tests/hardware.rs`) uses real hardware where the machine has a decoder, and a forced failure falls back to software. It skips where the FFmpeg has no libopenh264 (the PC's WSL FFmpeg has none, and cmake is not installed there to build the test one).
+
+Still skipped, and why: the `#[ignore]`d real-disc tests (`WITTY_TEST_DVD`, `WITTY_TEST_BD`) need a real, unencrypted disc; no Java in the PC's WSL; no hardware video decoder in WSL (so the MPEG-2 and H.264 tests play in software there, as designed).
