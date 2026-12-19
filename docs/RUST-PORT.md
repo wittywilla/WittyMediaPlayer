@@ -144,6 +144,8 @@ CI sets them, on machines where it installs the real pieces.
 | `WMP_REQUIRE_JAVA=1` | `java_is_optional`: the Java for Blu-ray menus is found | CI on all three systems (`actions/setup-java`, Temurin 21) |
 | `WMP_REQUIRE_ENCODERS=mp3,opus,vorbis,flac,h264` | `every_format_encodes` for each named format; the H.264 clip the hardware tests make with libopenh264 | CI on all three systems (the toolchain builds LAME, Opus and Vorbis from source; libopenh264 comes from apt, brew or MSYS2 and joins the test FFmpeg only under `WMP_FFMPEG_TEST_CODECS=1`, never a release) |
 
+Hardware decoding leaves a decoder that stops mid-stream (errors, no pictures, a picture left in ordinary memory, a failed copy out of graphics memory): the video thread starts a software decoder from the last keyframe, drops what was already shown and sets `hw_note`; `HwTest::fail_after_frames` tests it (a software decoder stands in where there is no hardware). What is offered is chosen per picture from `avcodec_get_hw_config` and the device's frame constraints: H.264 8-bit, HEVC/VP9/AV1 8 and 10-bit (10-bit comes out as P010), MPEG-2 and VC-1 above SD. FFV1 is the never-hardware check.
+
 H.264 hardware decoding (`wmp-media/tests/hardware.rs`) uses real hardware where the machine has a decoder, and a forced failure falls back to software. It skips where the FFmpeg has no libopenh264 (the PC's WSL FFmpeg has none, and cmake is not installed there to build the test one).
 
 Still skipped, and why: the `#[ignore]`d real-disc tests (`WITTY_TEST_DVD`, `WITTY_TEST_BD`) need a real, unencrypted disc; no Java in the PC's WSL; no hardware video decoder in WSL (so the MPEG-2 and H.264 tests play in software there, as designed).

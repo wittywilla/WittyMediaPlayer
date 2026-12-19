@@ -109,6 +109,7 @@ fn a_hardware_device_that_cannot_be_created_falls_back_to_software_and_plays() {
     let (p, frames, _dir) = play_ts(HwTest {
         wrong_device: true,
         every_codec: true,
+        ..HwTest::default()
     });
     assert!(
         wait_until(|| frames.load(Ordering::Relaxed) > 3 && p.position() > 0.2),
@@ -134,6 +135,7 @@ fn the_platforms_hardware_decoder_decodes_mpeg2_when_there_is_one() {
     let (p, frames, _dir) = play_ts(HwTest {
         wrong_device: false,
         every_codec: true,
+        ..HwTest::default()
     });
     assert!(
         wait_until(|| frames.load(Ordering::Relaxed) > 3 && p.position() > 0.2),
@@ -206,6 +208,7 @@ fn a_failed_hardware_device_falls_back_to_software_on_h264() {
     let Some((p, frames, _dir)) = play_h264(HwTest {
         wrong_device: true,
         every_codec: true,
+        ..HwTest::default()
     }) else {
         return;
     };
@@ -219,4 +222,176 @@ fn a_failed_hardware_device_falls_back_to_software_on_h264() {
     assert_eq!(stats.video_codec, "h264", "{stats:?}");
     assert!(stats.hw_note.contains("software"), "{stats:?}");
     p.stop();
+}
+
+/// What a clip of each kind does with hardware decoding asked for: hardware where this machine has a decoder that
+/// takes it, software otherwise, never a failure. Says which, so a log shows what really ran.
+fn check_codec(
+    label: &str,
+    codec_name: &str,
+    may_use_hw: bool,
+    p: Player,
+    frames: Arc<AtomicUsize>,
+) {
+    assert!(
+        wait_until(|| frames.load(Ordering::Relaxed) > 3 && p.position() > 0.2),
+        "{label}: the clip plays"
+    );
+    assert!(
+        !matches!(p.status(), Status::Failed(_)),
+        "{label}: {:?}",
+        p.status()
+    );
+    let stats = p.stats();
+    assert_eq!(stats.video_codec, codec_name, "{label}: {stats:?}");
+    assert!(stats.frames_decoded > 0, "{label}: {stats:?}");
+    if stats.hw_decode {
+        assert!(
+            may_use_hw,
+            "{label}: hardware was offered a codec it can't take: {stats:?}"
+        );
+        assert!(
+            wmp_media::hardware_decoding_available(),
+            "{label}: {stats:?}"
+        );
+        assert!(stats.hw_note.is_empty(), "{label}: {stats:?}");
+        println!("hardware decoding: {label}: real hardware decoded it");
+    } else {
+        println!(
+            "hardware decoding: {label}: software decoded it ({})",
+            if stats.hw_note.is_empty() {
+                "not offered"
+            } else {
+                &stats.hw_note
+            }
+        );
+    }
+    p.stop();
+}
+
+// New: FFV1 is software only. Even with the device offered to every codec it is never reported as hardware, and
+// the clip plays.
+#[test]
+fn a_codec_no_hardware_decodes_is_never_offered_to_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.mkv");
+    make_ffv1_mkv(&path, 3);
+    let (p, frames, _dir) = play_file(path, dir, HwTest::default());
+    check_codec("FFV1", "ffv1", false, p, frames);
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.mkv");
+    make_ffv1_mkv(&path, 3);
+    let (p, frames, _dir) = play_file(
+        path,
+        dir,
+        HwTest {
+            every_codec: true,
+            ..HwTest::default()
+        },
+    );
+    // Offered to it anyway (a test), FFmpeg has no hardware decoder for it: software, and the note says so.
+    check_codec("FFV1 forced", "ffv1", false, p, frames);
+}
+
+// New: MPEG-2 at this size is standard definition: left to software by default, hardware only when forced.
+#[test]
+fn small_mpeg2_stays_in_software_by_default() {
+    let (p, frames, _dir) = play_ts(HwTest::default());
+    check_codec("MPEG-2 default", "mpeg2video", false, p, frames);
+}
+
+#[test]
+fn mpeg2_on_the_platform_decoder_or_software() {
+    let (p, frames, _dir) = play_ts(HwTest {
+        every_codec: true,
+        ..HwTest::default()
+    });
+    check_codec("MPEG-2 forced", "mpeg2video", true, p, frames);
+}
+
+#[test]
+fn h264_on_the_platform_decoder_or_software() {
+    let Some((p, frames, _dir)) = play_h264(HwTest::default()) else {
+        return;
+    };
+    check_codec("H.264", "h264", true, p, frames);
+}
+
+/// Plays `clip` with the hardware path made to fail after `after` pictures, and checks playback goes on in software
+/// with the position only ever moving forward.
+fn fails_midway_and_plays_on(
+    path: std::path::PathBuf,
+    dir: tempfile::TempDir,
+    after: u32,
+    codec_name: &str,
+) {
+    let (p, frames, _dir) = play_file(
+        path,
+        dir,
+        HwTest {
+            every_codec: true,
+            fail_after_frames: Some(after),
+            ..HwTest::default()
+        },
+    );
+    let mut last = -1.0f64;
+    let mut at_stop = None;
+    let ok = wait_until(|| {
+        let pos = p.position();
+        assert!(
+            pos + 1e-9 >= last,
+            "the position went back: {last} then {pos}"
+        );
+        last = pos;
+        let note = p.stats().hw_note;
+        if at_stop.is_none() && note.contains("stopped") {
+            at_stop = Some(frames.load(Ordering::Relaxed));
+        }
+        at_stop.is_some() && pos > 1.5 && frames.load(Ordering::Relaxed) > at_stop.unwrap() + 10
+    });
+    let stats = p.stats();
+    assert!(
+        ok,
+        "playback went on after the hardware decoder stopped: {stats:?} at {last}"
+    );
+    assert!(!matches!(p.status(), Status::Failed(_)), "{:?}", p.status());
+    assert!(!stats.hw_decode, "{stats:?}");
+    assert!(
+        stats.hw_note.contains("the hardware decoder stopped")
+            && stats.hw_note.contains("software"),
+        "{stats:?}"
+    );
+    assert_eq!(stats.video_codec, codec_name, "{stats:?}");
+    p.stop();
+}
+
+// New: the hardware decoder stops delivering partway through a stream: the same stream goes on in software from the
+// same place, the position never goes back, and the note says what happened.
+#[test]
+fn a_hardware_decoder_that_fails_midstream_hands_over_to_software() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.ts");
+    make_ts(&path, 4);
+    fails_midway_and_plays_on(path, dir, 20, "mpeg2video");
+}
+
+// New: and when it fails at the very first picture.
+#[test]
+fn a_hardware_decoder_that_fails_at_the_first_picture_hands_over_to_software() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.ts");
+    make_ts(&path, 4);
+    fails_midway_and_plays_on(path, dir, 0, "mpeg2video");
+}
+
+// New: on H.264, where there is an encoder.
+#[test]
+fn a_hardware_h264_decoder_that_fails_midstream_hands_over_to_software() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip264.ts");
+    if !make_h264_ts(&path, 4) {
+        println!("skipped: this FFmpeg has no H.264 encoder to make a clip with");
+        return;
+    }
+    fails_midway_and_plays_on(path, dir, 30, "h264");
 }

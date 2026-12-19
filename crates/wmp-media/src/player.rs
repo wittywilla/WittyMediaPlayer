@@ -82,6 +82,9 @@ pub struct HwTest {
     pub wrong_device: bool,
     /// Offer the device to every codec, not only the ones worth it.
     pub every_codec: bool,
+    /// Make the hardware path fail once it has delivered this many pictures, to reach the way back to software in
+    /// the middle of a stream. Where there is no hardware decoder the software one stands in for it.
+    pub fail_after_frames: Option<u32>,
 }
 
 impl Default for OpenOptions {
@@ -684,6 +687,8 @@ struct Opened {
     s_index: i32,
     start_us: i64,
     sidecars: Vec<Vec<SubtitleCue>>,
+    /// Set when the video decoder is the hardware one (or stands in for it in a test): what it takes to leave it.
+    hw_watch: Option<HwWatch>,
 }
 
 pub(crate) fn open_options(formats: &str, protocols: &str) -> Dictionary<'static> {
@@ -748,18 +753,18 @@ fn open_input(
 }
 
 fn open_decoder(
-    st: &format::stream::Stream<'_>,
+    params: codec::Parameters,
     hw: Option<&Arc<ff::HwDevice>>,
     video: bool,
 ) -> Option<(codec::Context, bool)> {
-    let mut ctx = codec::Context::from_parameters(st.parameters()).ok()?;
+    let mut ctx = codec::Context::from_parameters(params).ok()?;
     let mut used_hw = false;
     if video {
         let threads = std::thread::available_parallelism()
             .map(|n| n.get())
             .unwrap_or(2)
             .min(8);
-        if let Some(dev) = hw.filter(|d| d.offered_for(ctx.id())) {
+        if let Some(dev) = hw.filter(|d| d.offered_for(&ctx)) {
             ff::use_hw(&mut ctx, dev);
             used_hw = true;
         }
@@ -772,12 +777,19 @@ fn open_decoder(
     Some((ctx, used_hw))
 }
 
+/// The video decoder for a stream: hardware where it is offered and opens, else software. Also says whether the
+/// picture is one the hardware is worth using for (`every_codec` for tests says every one is).
 fn open_video(
     st: &format::stream::Stream<'_>,
     hw: Option<&Arc<ff::HwDevice>>,
-) -> Option<(ffm::decoder::Video, bool)> {
+    every_codec: bool,
+) -> Option<(ffm::decoder::Video, bool, bool)> {
+    let wanted = every_codec
+        || codec::Context::from_parameters(st.parameters())
+            .ok()
+            .is_some_and(|c| ff::worth_it(&ff::traits_of(&c)));
     for use_hw in [true, false] {
-        let (ctx, used) = open_decoder(st, if use_hw { hw } else { None }, true)?;
+        let (ctx, used) = open_decoder(st.parameters(), if use_hw { hw } else { None }, true)?;
         if used != use_hw && use_hw {
             // Nothing to try with hardware: go on to the software pass directly.
             continue;
@@ -785,14 +797,14 @@ fn open_video(
         let mut dec = ctx.decoder();
         dec.set_packet_time_base(st.time_base());
         if let Ok(v) = dec.video() {
-            return Some((v, used));
+            return Some((v, used, wanted));
         }
     }
     None
 }
 
 fn open_audio(st: &format::stream::Stream<'_>) -> Option<AudioDec> {
-    let (ctx, _) = open_decoder(st, None, false)?;
+    let (ctx, _) = open_decoder(st.parameters(), None, false)?;
     let mut dec = ctx.decoder();
     dec.set_packet_time_base(st.time_base());
     Some(AudioDec {
@@ -805,7 +817,7 @@ fn open_subtitle(
     st: &format::stream::Stream<'_>,
     palette: &[u32],
 ) -> Option<(ffm::decoder::Subtitle, Rational)> {
-    let (mut ctx, _) = open_decoder(st, None, false)?;
+    let (mut ctx, _) = open_decoder(st.parameters(), None, false)?;
     ff::set_dvd_palette(&mut ctx, palette);
     let mut dec = ctx.decoder();
     dec.set_packet_time_base(st.time_base());
@@ -975,13 +987,21 @@ fn open_session(
     let (need_video, need_audio) = (v_index >= 0, a_index >= 0);
     let mut vdec = None;
     let mut hw_used = false;
+    let mut hw_wanted = false;
+    let mut hw_watch = None;
     if v_index >= 0 {
+        let every = sh.opts.hw_test.every_codec;
         match input
             .stream(v_index as usize)
-            .and_then(|s| open_video(&s, hw))
+            .and_then(|s| open_video(&s, hw, every).map(|v| (v, s.parameters())))
         {
-            Some((d, used)) => {
+            Some(((d, used, wanted), params)) => {
                 hw_used = used;
+                hw_wanted = wanted;
+                let fail_after = sh.opts.hw_test.fail_after_frames;
+                if used || fail_after.is_some() {
+                    hw_watch = Some(HwWatch::new(params, !used, fail_after));
+                }
                 vdec = Some((
                     d,
                     input
@@ -1056,11 +1076,9 @@ fn open_session(
         info.sub_tracks = sub_tracks;
         info.current_audio = a_index;
         info.current_sub = current_sub;
-        info.stats.hw_decode = hw_used;
-        let wanted = vdec
-            .as_ref()
-            .is_some_and(|(v, _)| sh.opts.hw_test.every_codec || ff::hw_worth_it(v.id()));
-        if sh.opts.hardware && wanted && !hw_used {
+        // The video thread says so with the first picture the hardware really delivers.
+        info.stats.hw_decode = false;
+        if sh.opts.hardware && hw_wanted && !hw_used {
             let why = if hw.is_none() {
                 "no hardware decoder could be started: decoding in software"
             } else {
@@ -1086,6 +1104,7 @@ fn open_session(
         s_index,
         start_us,
         sidecars,
+        hw_watch,
     })
 }
 
@@ -1296,7 +1315,12 @@ impl Demux {
         }
     }
 
-    fn run(mut self, vdec: Option<(ffm::decoder::Video, Rational)>, adec: Option<AudioDec>) {
+    fn run(
+        mut self,
+        vdec: Option<(ffm::decoder::Video, Rational)>,
+        adec: Option<AudioDec>,
+        hw_watch: Option<HwWatch>,
+    ) {
         let sh = self.sh.clone();
         self.set_index();
         sh.video_done.store(self.v_index < 0, Ordering::Release);
@@ -1322,7 +1346,7 @@ impl Demux {
             children.push(
                 std::thread::Builder::new()
                     .name("wmp-video".into())
-                    .spawn(move || video_loop(s, v, tb, start_us)),
+                    .spawn(move || video_loop(s, v, tb, start_us, hw_watch)),
             );
         }
         {
@@ -1426,6 +1450,7 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         s_index,
         start_us,
         sidecars,
+        hw_watch,
     } = opened;
     let tbs = input.streams().map(|st| st.time_base()).collect();
     let d = Demux {
@@ -1441,7 +1466,7 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         v_end: 0.0,
         a_end: 0.0,
     };
-    d.run(vdec, adec);
+    d.run(vdec, adec, hw_watch);
 }
 
 // ------------------------------------------------------------------ video
@@ -1460,6 +1485,12 @@ struct Presenter {
     seen_gen: u64,
     /// The next picture is the first after a seek: the position has moved, so the window should look.
     after_seek: bool,
+    /// The time of the picture last shown (-1 for none yet).
+    last_shown: f64,
+    /// While a new decoder catches up after the hardware one stopped: pictures up to this time were already shown.
+    replay_after: f64,
+    /// A hardware picture couldn't be copied out of graphics memory.
+    hw_download_failed: bool,
 }
 
 impl Presenter {
@@ -1486,6 +1517,12 @@ impl Presenter {
             return;
         }
         let t = self.frame_time(&f);
+        if self.replay_after >= 0.0 && t >= 0.0 {
+            if t <= self.replay_after + 0.0005 {
+                return;
+            }
+            self.replay_after = -1.0;
+        }
         let target = sh.drop_video_until.load();
         if target >= 0.0 {
             if t >= 0.0 && t < target - 0.02 {
@@ -1564,6 +1601,7 @@ impl Presenter {
         }
         if t >= 0.0 {
             sh.position.store(t);
+            self.last_shown = t;
         }
         let new = Arc::new(vf);
         let old = lock(&sh.out.frame).replace(new);
@@ -1585,7 +1623,11 @@ impl Presenter {
     fn convert(&mut self, f: &frame::Video, t: f64) -> Option<VideoFrame> {
         let downloaded;
         let src = if ff::is_hw_frame(f) {
-            downloaded = ff::hw_download(f)?;
+            let Some(d) = ff::hw_download(f) else {
+                self.hw_download_failed = true;
+                return None;
+            };
+            downloaded = d;
             &downloaded
         } else {
             f
@@ -1729,7 +1771,203 @@ fn copy_rows(out: &mut Vec<u8>, f: &frame::Video, plane: usize, row: usize, rows
     }
 }
 
-fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start_us: i64) {
+/// Packets (bytes) kept since the last keyframe while a hardware decoder runs, to start a software one from.
+const HW_GOP_LIMIT: usize = 48 << 20;
+/// Packets in a row the hardware decoder may fail, or give no picture for, before it is given up.
+const HW_ERRORS_LIMIT: u32 = 3;
+const HW_QUIET_LIMIT: u32 = 48;
+
+/// Watches a hardware video decoder for the day it stops working, and keeps what a software decoder needs to take
+/// over at the same place: the packets since the last keyframe.
+struct HwWatch {
+    params: codec::Parameters,
+    /// The decoder is software and the test hook stands in for the hardware.
+    simulated: bool,
+    fail_after: Option<u32>,
+    gop: Vec<codec::packet::Packet>,
+    gop_bytes: usize,
+    /// `gop` starts at a keyframe and is whole.
+    gop_ok: bool,
+    /// A keyframe has gone in since the start or the last seek: errors before it are only a stream joined late.
+    synced: bool,
+    /// Pictures the hardware decoder has delivered.
+    frames: u32,
+    errors: u32,
+    quiet: u32,
+    confirmed: bool,
+    /// The first picture came back in ordinary memory: the chip can't take this video.
+    unsupported: bool,
+}
+
+impl HwWatch {
+    fn new(params: codec::Parameters, simulated: bool, fail_after: Option<u32>) -> HwWatch {
+        HwWatch {
+            params,
+            simulated,
+            fail_after,
+            gop: Vec::new(),
+            gop_bytes: 0,
+            gop_ok: false,
+            synced: false,
+            frames: 0,
+            errors: 0,
+            quiet: 0,
+            confirmed: false,
+            unsupported: false,
+        }
+    }
+
+    fn remember(&mut self, pkt: &codec::packet::Packet) {
+        if pkt.is_key() {
+            self.gop.clear();
+            self.gop_bytes = 0;
+            self.gop_ok = true;
+            self.synced = true;
+        }
+        if self.gop_bytes + pkt.size() > HW_GOP_LIMIT {
+            // Too long a stretch to keep: a new decoder will start at the next keyframe instead.
+            self.gop.clear();
+            self.gop_bytes = 0;
+            self.gop_ok = false;
+        }
+        if self.gop_ok {
+            self.gop_bytes += pkt.size();
+            self.gop.push(pkt.clone());
+        }
+    }
+
+    fn flushed(&mut self) {
+        self.gop.clear();
+        self.gop_bytes = 0;
+        self.gop_ok = false;
+        self.synced = false;
+        self.errors = 0;
+        self.quiet = 0;
+    }
+
+    /// The test hook has cut the hardware off.
+    fn cut(&self) -> bool {
+        self.fail_after.is_some_and(|n| self.frames >= n)
+    }
+
+    fn gave_up(&self) -> bool {
+        self.unsupported
+            || (self.synced && (self.errors >= HW_ERRORS_LIMIT || self.quiet >= HW_QUIET_LIMIT))
+    }
+}
+
+/// What came of giving the decoder a packet.
+#[derive(Default)]
+struct Fed {
+    frames: u32,
+    errored: bool,
+    /// A picture in ordinary memory where hardware was expected.
+    soft: bool,
+}
+
+/// Gives the decoder a packet (none to just drain it) and shows what comes out.
+fn feed(
+    p: &mut Presenter,
+    dec: &mut ffm::decoder::Video,
+    pkt: Option<&codec::packet::Packet>,
+    expect_hw: bool,
+) -> Fed {
+    let mut out = Fed::default();
+    if let Some(pkt) = pkt {
+        // A bad packet: the next keyframe recovers.
+        match dec.send_packet(pkt) {
+            Ok(()) | Err(ffm::Error::Eof) => {}
+            Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => {}
+            Err(_) => out.errored = true,
+        }
+    }
+    loop {
+        if p.sh.stop.load(Ordering::Acquire) {
+            return out;
+        }
+        let mut f = frame::Video::empty();
+        match dec.receive_frame(&mut f) {
+            Ok(()) => {
+                if expect_hw && !ff::is_hw_frame(&f) {
+                    out.soft = true;
+                    return out;
+                }
+                out.frames += 1;
+                p.handle(dec, f);
+                if std::mem::take(&mut p.hw_download_failed) {
+                    out.errored = true;
+                }
+            }
+            Err(ffm::Error::Eof) => return out,
+            Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => return out,
+            Err(_) => {
+                out.errored = true;
+                return out;
+            }
+        }
+    }
+}
+
+/// The hardware decoder is done for this session: a software decoder takes over from the last keyframe, with the
+/// pictures already shown thrown away, and the stats say so. False when no software decoder could be made.
+fn leave_hardware(
+    sh: &Arc<Shared>,
+    p: &mut Presenter,
+    dec: &mut ffm::decoder::Video,
+    w: &mut HwWatch,
+    tb: Rational,
+) -> bool {
+    let why = if w.unsupported {
+        "the graphics hardware can't decode this video: decoding in software"
+    } else {
+        "the hardware decoder stopped: decoding in software"
+    };
+    let Some((ctx, _)) = open_decoder(w.params.clone(), None, true) else {
+        return false;
+    };
+    let mut fresh = ctx.decoder();
+    fresh.set_packet_time_base(tb);
+    let Ok(fresh) = fresh.video() else {
+        return false;
+    };
+    log::warn!("{why}");
+    *dec = fresh;
+    p.was_late = false;
+    p.replay_after = p.last_shown;
+    {
+        let mut info = lock(&sh.info);
+        info.stats.hw_decode = false;
+        info.stats.hw_note = why.to_string();
+    }
+    if w.gop_ok {
+        let shown = p.last_shown;
+        for pkt in std::mem::take(&mut w.gop) {
+            if sh.stop.load(Ordering::Acquire) {
+                break;
+            }
+            // Pictures that were shown already only matter as references: skip the ones nothing refers to.
+            let old = pkt.pts().or(pkt.dts()).is_some_and(|ts| {
+                shown >= 0.0 && ff::seconds(ts, tb) - p.start_us as f64 / 1e6 <= shown
+            });
+            dec.skip_frame(if old {
+                ffm::codec::discard::Discard::NonReference
+            } else {
+                ffm::codec::discard::Discard::Default
+            });
+            feed(p, dec, Some(&pkt), false);
+        }
+        dec.skip_frame(ffm::codec::discard::Discard::Default);
+    }
+    true
+}
+
+fn video_loop(
+    sh: Arc<Shared>,
+    mut dec: ffm::decoder::Video,
+    tb: Rational,
+    start_us: i64,
+    mut watch: Option<HwWatch>,
+) {
     let mut p = Presenter {
         sh: sh.clone(),
         tb,
@@ -1741,18 +1979,9 @@ fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start
         was_late: false,
         seen_gen: sh.seek_gen.load(Ordering::Acquire),
         after_seek: false,
-    };
-    let receive = |p: &mut Presenter, dec: &mut ffm::decoder::Video| {
-        loop {
-            if p.sh.stop.load(Ordering::Acquire) {
-                return;
-            }
-            let mut f = frame::Video::empty();
-            if dec.receive_frame(&mut f).is_err() {
-                return;
-            }
-            p.handle(dec, f);
-        }
+        last_shown: -1.0,
+        replay_after: -1.0,
+        hw_download_failed: false,
     };
     while let Some(item) = sh.vq.pop(&sh.stop) {
         sh.wait_while_paused();
@@ -1760,19 +1989,61 @@ fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start
             Item::Flush => {
                 dec.flush();
                 p.seen_gen = sh.seek_gen.load(Ordering::Acquire);
+                if let Some(w) = watch.as_mut() {
+                    w.flushed();
+                }
             }
             Item::Swap(_) => {}
             Item::Eof => {
                 let _ = dec.send_eof();
-                receive(&mut p, &mut dec);
+                feed(
+                    &mut p,
+                    &mut dec,
+                    None,
+                    watch.as_ref().is_some_and(|w| !w.simulated),
+                );
                 dec.flush();
                 sh.video_done.store(true, Ordering::Release);
                 sh.check_ended();
             }
             Item::Packet(pkt) => {
-                // A bad packet: the next keyframe recovers.
-                if dec.send_packet(&pkt).is_ok() || true {
-                    receive(&mut p, &mut dec);
+                let Some(w) = watch.as_mut() else {
+                    feed(&mut p, &mut dec, Some(&pkt), false);
+                    continue;
+                };
+                w.remember(&pkt);
+                let fed = if w.cut() {
+                    Fed {
+                        errored: true,
+                        ..Fed::default()
+                    }
+                } else {
+                    feed(&mut p, &mut dec, Some(&pkt), !w.simulated)
+                };
+                if fed.soft {
+                    w.unsupported = true;
+                } else if fed.errored {
+                    w.errors += 1;
+                } else if fed.frames > 0 {
+                    w.errors = 0;
+                    w.quiet = 0;
+                    w.frames += fed.frames;
+                    if !w.confirmed && !w.simulated {
+                        w.confirmed = true;
+                        lock(&sh.info).stats.hw_decode = true;
+                    }
+                } else if w.synced {
+                    w.quiet += 1;
+                }
+                if w.gave_up() {
+                    if leave_hardware(&sh, &mut p, &mut dec, w, tb) {
+                        watch = None;
+                    } else {
+                        // No software decoder to go to: stay, and don't ask again.
+                        w.unsupported = false;
+                        w.errors = 0;
+                        w.quiet = 0;
+                    }
                 }
             }
         }
