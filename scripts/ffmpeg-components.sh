@@ -27,7 +27,7 @@ VIDEOTOOLBOX_HWACCELS="h263_videotoolbox,h264_videotoolbox,hevc_videotoolbox,mpe
 # H.264 clip the hardware-decoding test needs.
 EXTRA_CONFIGURE=""
 if [ "${WMP_FFMPEG_TEST_CODECS:-}" = 1 ]; then
-  ENC="$ENC,mpeg4,mpeg2video,subrip,ffv1,libopenh264"
+  ENC="$ENC,mpeg4,mpeg2video,subrip,ffv1,ac3,dvdsub,libopenh264"
   EXTRA_CONFIGURE="--enable-libopenh264"
   MUX="$MUX,matroska,mpegts"
 fi

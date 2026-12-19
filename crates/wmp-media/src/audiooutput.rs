@@ -1,7 +1,9 @@
 //! Sound output: a ring of decoded samples that a device (or, in tests, a timer) pulls from. It is also the clock the
 //! picture follows. (Was: src/media/audiooutput.cpp)
 //!
-//! Decoders hand it 16-bit interleaved stereo at [`AudioOutput::sample_rate`]. [`NullSink`] consumes the ring in real
+//! Decoders hand it 16-bit interleaved sound at [`AudioOutput::sample_rate`], with [`AudioOutput::channels`] channels
+//! (the device's own, 2 to 8; the music beside a picture is always stereo and plays on the first two).
+//! [`NullSink`] consumes the ring in real
 //! time without opening any audio device: every test uses it, so nothing ever makes a sound there.
 
 use std::collections::VecDeque;
@@ -9,8 +11,10 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// Channels given to decoders.
-pub const CHANNELS: usize = 2;
+/// The most channels an output has.
+pub const MAX_CHANNELS: usize = 8;
+/// The channels the music beside a picture has.
+const MUSIC_CHANNELS: usize = 2;
 const NULL_RATE: u32 = 48_000;
 /// How much sound may wait in the ring.
 const RING_SECONDS: f64 = 1.0;
@@ -56,15 +60,16 @@ impl SampleTap {
         self.enabled.load(Ordering::Relaxed)
     }
 
-    fn push(&self, stereo: &[i16]) {
-        if !self.enabled() || stereo.is_empty() {
+    /// `frames` of `channels` interleaved samples: the first two channels are what the tap keeps.
+    fn push(&self, frames: &[i16], channels: usize) {
+        if !self.enabled() || frames.is_empty() {
             return;
         }
         // A device callback never waits for a reader.
         let Ok(mut r) = self.inner.try_lock() else {
             return;
         };
-        for f in stereo.chunks_exact(2) {
+        for f in frames.chunks_exact(channels) {
             let at = (r.total % TAP_FRAMES as u64) as usize * 2;
             r.buf[at] = f[0];
             r.buf[at + 1] = f[1];
@@ -128,6 +133,7 @@ struct Ring {
 
 struct Shared {
     rate: u32,
+    channels: usize,
     ring: Mutex<Ring>,
     /// Writers wait here for room, and wait_drained for the end.
     room: Condvar,
@@ -154,11 +160,12 @@ impl Shared {
             return;
         };
         let due = (since.elapsed().as_secs_f64() * self.rate as f64) as u64;
-        let mut left = due.saturating_sub(*played) as usize * CHANNELS;
+        let ch = self.channels;
+        let mut left = due.saturating_sub(*played) as usize * ch;
         *played = due;
-        let mut buf = [0i16; 1024 * CHANNELS];
+        let mut buf = [0i16; 1024 * MAX_CHANNELS];
         while left > 0 {
-            let n = left.min(buf.len());
+            let n = left.min(1024 * ch);
             self.pull(&mut buf[..n]);
             left -= n;
         }
@@ -176,16 +183,20 @@ impl Shared {
         }
     }
 
-    /// Adds what the music has queued into `out`, clipping rather than wrapping.
-    fn mix_music(r: &mut Ring, out: &mut [i16], vol: f32) {
-        let n = out.len().min(r.music.len()) & !1;
-        for (o, m) in out[..n].iter_mut().zip(r.music.drain(..n)) {
-            *o = (i32::from(*o) + (f32::from(m) * vol) as i32)
-                .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+    /// Adds what the music has queued (stereo) into the first two channels of `out`, clipping rather than wrapping.
+    fn mix_music(&self, r: &mut Ring, out: &mut [i16], vol: f32) {
+        let ch = self.channels;
+        let frames = (out.len() / ch).min(r.music.len() / MUSIC_CHANNELS);
+        for frame in out.chunks_exact_mut(ch).take(frames) {
+            for slot in frame.iter_mut().take(MUSIC_CHANNELS) {
+                let m = r.music.pop_front().unwrap_or(0);
+                *slot = (i32::from(*slot) + (f32::from(m) * vol) as i32)
+                    .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
+            }
         }
     }
 
-    /// The device side: fills `out` (stereo i16) with sound, or silence when there is none.
+    /// The device side: fills `out` (interleaved i16, `channels` to a frame) with sound, or silence when there is none.
     fn pull(&self, out: &mut [i16]) {
         let mut r = lock(&self.ring);
         let want = out.len();
@@ -193,7 +204,7 @@ impl Shared {
             // Only the music: the picture's clock has nothing to follow.
             out.fill(0);
             let vol = f32::from_bits(self.volume.load(Ordering::Relaxed));
-            Self::mix_music(&mut r, out, vol);
+            self.mix_music(&mut r, out, vol);
             r.moving = false;
             drop(r);
             self.room.notify_all();
@@ -209,7 +220,9 @@ impl Shared {
             return;
         }
         r.idle = false;
-        let n = want.min(r.samples.len()) & !1;
+        let ch = self.channels;
+        let n = want.min(r.samples.len());
+        let n = n - n % ch;
         let vol = f32::from_bits(self.volume.load(Ordering::Relaxed));
         let (a, b) = r.samples.as_slices();
         let first = n.min(a.len());
@@ -217,7 +230,7 @@ impl Shared {
         if self.tap.enabled() {
             real.extend_from_slice(&a[..first]);
             real.extend_from_slice(&b[..n - first]);
-            self.tap.push(&real);
+            self.tap.push(&real, ch);
         }
         for (i, o) in out[..first].iter_mut().enumerate() {
             *o = (a[i] as f32 * vol) as i16;
@@ -226,12 +239,12 @@ impl Shared {
             *o = (b[i] as f32 * vol) as i16;
         }
         out[n..].fill(0);
-        Self::mix_music(&mut r, out, vol);
+        self.mix_music(&mut r, out, vol);
         if n < want {
             self.underruns.fetch_add(1, Ordering::Relaxed);
         }
         r.samples.drain(..n);
-        r.read += (n / CHANNELS) as u64;
+        r.read += (n / ch) as u64;
         // The sound now at the speaker is a little behind what was just handed over.
         let latency = self.latency_us.load(Ordering::Relaxed) as f64 / 1e6;
         let (pos, scale) = Self::pts_of(&r, r.read, self.rate);
@@ -264,16 +277,28 @@ impl NullSink {
     /// An output on the null sink.
     #[allow(clippy::new_ret_no_self)]
     pub fn new() -> Arc<AudioOutput> {
-        let out = AudioOutput::build(NULL_RATE, false);
+        NullSink::with_channels(2)
+    }
+
+    /// An output on the null sink with a speaker layout of `channels` (2 to 8), for tests of surround sound.
+    pub fn with_channels(channels: usize) -> Arc<AudioOutput> {
+        let out = AudioOutput::build(NULL_RATE, channels, false);
         out.start_null();
         out
+    }
+
+    /// An output of `channels` (2 to 8) that nothing pulls from but the test itself, with
+    /// [`AudioOutput::pull_for_test`], so it can read exactly what would reach each speaker. Opens no device.
+    pub fn manual(channels: usize) -> Arc<AudioOutput> {
+        AudioOutput::build(NULL_RATE, channels, false)
     }
 }
 
 impl AudioOutput {
-    fn build(rate: u32, device: bool) -> Arc<AudioOutput> {
+    fn build(rate: u32, channels: usize, device: bool) -> Arc<AudioOutput> {
         let shared = Arc::new(Shared {
             rate,
+            channels: channels.clamp(2, MAX_CHANNELS),
             ring: Mutex::new(Ring {
                 samples: VecDeque::new(),
                 written: 0,
@@ -312,8 +337,8 @@ impl AudioOutput {
     }
 
     #[cfg(feature = "device")]
-    pub(crate) fn new_device_output(rate: u32) -> Arc<AudioOutput> {
-        AudioOutput::build(rate, true)
+    pub(crate) fn new_device_output(rate: u32, channels: usize) -> Arc<AudioOutput> {
+        AudioOutput::build(rate, channels, true)
     }
 
     #[cfg(feature = "device")]
@@ -331,9 +356,14 @@ impl AudioOutput {
         PullHandle(self.shared.clone())
     }
 
-    /// What decoders should give it: 16-bit interleaved stereo at this rate.
+    /// What decoders should give it: 16-bit interleaved sound at this rate.
     pub fn sample_rate(&self) -> u32 {
         self.shared.rate
+    }
+
+    /// The channels to a frame: the speakers the output has, 2 to 8.
+    pub fn channels(&self) -> usize {
+        self.shared.channels
     }
 
     /// Starts the null sink's timer thread (a no-op for a device output, which has its own).
@@ -390,33 +420,35 @@ impl AudioOutput {
     }
 
     /// Waits for room, unless [`stop`](Self::stop), [`clear`](Self::clear) or the caller's own `abort` flag comes first,
-    /// and returns false then. `pts` is the time of the first frame in `stereo`. [`wake`](Self::wake) makes a waiting
+    /// and returns false then. `pts` is the time of the first frame in `samples`, which holds whole frames of [`channels`](Self::channels). [`wake`](Self::wake) makes a waiting
     /// write look at the flag.
-    pub fn write(&self, stereo: &[i16], pts: f64, generation: u64, abort: &AtomicBool) -> bool {
-        self.write_at_speed(stereo, pts, 1.0, generation, abort)
+    pub fn write(&self, samples: &[i16], pts: f64, generation: u64, abort: &AtomicBool) -> bool {
+        self.write_at_speed(samples, pts, 1.0, generation, abort)
     }
 
     /// Like [`write`](Self::write) for sound that was sped up or slowed down: each second of it carries `scale`
     /// seconds of the media, which the clock follows.
     pub fn write_at_speed(
         &self,
-        stereo: &[i16],
+        samples: &[i16],
         pts: f64,
         scale: f64,
         generation: u64,
         abort: &AtomicBool,
     ) -> bool {
-        let cap = (self.shared.rate as f64 * RING_SECONDS) as usize * CHANNELS;
+        let ch = self.shared.channels;
+        let cap = (self.shared.rate as f64 * RING_SECONDS) as usize * ch;
         let mut r = lock(&self.shared.ring);
         let mut at = 0;
-        while at < stereo.len() {
+        while at < samples.len() {
             if self.shared.stopped.load(Ordering::Acquire)
                 || abort.load(Ordering::Acquire)
                 || r.generation != generation
             {
                 return false;
             }
-            let room = cap.saturating_sub(r.samples.len()) & !1;
+            let room = cap.saturating_sub(r.samples.len());
+            let room = room - room % ch;
             if room == 0 {
                 r = self
                     .shared
@@ -426,19 +458,19 @@ impl AudioOutput {
                     .0;
                 continue;
             }
-            let n = room.min(stereo.len() - at);
+            let n = room.min(samples.len() - at);
             let frame_at = r.written;
             r.marks.push_back(Mark {
                 at: frame_at,
-                pts: pts + (at / CHANNELS) as f64 / self.shared.rate as f64 * scale,
+                pts: pts + (at / ch) as f64 / self.shared.rate as f64 * scale,
                 scale,
             });
-            r.samples.extend(&stereo[at..at + n]);
-            r.written += (n / CHANNELS) as u64;
+            r.samples.extend(&samples[at..at + n]);
+            r.written += (n / ch) as u64;
             at += n;
             self.shared
                 .frames_written
-                .fetch_add((n / CHANNELS) as i64, Ordering::Relaxed);
+                .fetch_add((n / ch) as i64, Ordering::Relaxed);
             self.shared.data.notify_all();
         }
         true
@@ -447,7 +479,7 @@ impl AudioOutput {
     /// Queues sound for the music beside the main stream: it is mixed into the same output and has no clock of its own
     /// to the picture. Waits for room like [`write`](Self::write); false when it was stopped, cleared or aborted.
     pub fn write_music(&self, stereo: &[i16], generation: u64, abort: &AtomicBool) -> bool {
-        let cap = (self.shared.rate as f64 * RING_SECONDS) as usize * CHANNELS;
+        let cap = (self.shared.rate as f64 * RING_SECONDS) as usize * MUSIC_CHANNELS;
         let mut r = lock(&self.shared.ring);
         let mut at = 0;
         while at < stereo.len() {
@@ -486,7 +518,8 @@ impl AudioOutput {
 
     /// Seconds of music waiting to be heard.
     pub fn music_queued_sec(&self) -> f64 {
-        lock(&self.shared.ring).music.len() as f64 / (CHANNELS as f64 * self.shared.rate as f64)
+        lock(&self.shared.ring).music.len() as f64
+            / (MUSIC_CHANNELS as f64 * self.shared.rate as f64)
     }
 
     /// Makes a waiting [`write`](Self::write) look at its abort flag.
@@ -560,7 +593,8 @@ impl AudioOutput {
 
     /// Seconds of sound waiting to be heard.
     pub fn queued_sec(&self) -> f64 {
-        lock(&self.shared.ring).samples.len() as f64 / (CHANNELS as f64 * self.shared.rate as f64)
+        lock(&self.shared.ring).samples.len() as f64
+            / (self.shared.channels as f64 * self.shared.rate as f64)
     }
 
     /// Waits until what is queued has been heard, or `abort` is set, or the generation changes. No polling: the
@@ -625,7 +659,7 @@ impl Drop for AudioOutput {
 pub struct PullHandle(Arc<Shared>);
 
 impl PullHandle {
-    /// Fills `out` with interleaved stereo; `latency` is how far ahead of the speaker this buffer is.
+    /// Fills `out` with interleaved frames of [`AudioOutput::channels`]; `latency` is how far ahead of the speaker this buffer is.
     pub fn pull(&self, out: &mut [i16], latency: Duration) {
         self.0.latency_us.store(
             latency.as_micros().min(u32::MAX as u128) as u32,
@@ -656,7 +690,7 @@ mod music_tests {
     // Music is added to the main stream, and plays alone when there is none, without touching the picture's clock.
     #[test]
     fn music_mixes_into_the_main_stream() {
-        let out = AudioOutput::build(NULL_RATE, false);
+        let out = AudioOutput::build(NULL_RATE, 2, false);
         let stop = AtomicBool::new(false);
         out.clear(1);
         out.clear_music(1);
@@ -685,7 +719,7 @@ mod music_tests {
         let out = NullSink::new();
         let stop = AtomicBool::new(false);
         out.clear(1);
-        let second = vec![0i16; NULL_RATE as usize * CHANNELS];
+        let second = vec![0i16; NULL_RATE as usize * 2];
         let start = std::time::Instant::now();
         assert!(out.write(&second, 0.0, 1, &stop));
         std::thread::sleep(Duration::from_millis(600));

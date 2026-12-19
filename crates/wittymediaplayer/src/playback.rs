@@ -490,8 +490,9 @@ impl Drop for Playback {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::{Duration, Instant};
     use wmp_core::extent_reader::{Extent, ExtentReader};
-    use wmp_media::NullSink;
+    use wmp_media::{NullSink, TimeSegment};
 
     #[test]
     fn a_frame_is_handed_over_with_its_planes_and_tags() {
@@ -563,17 +564,40 @@ mod tests {
         )
     }
 
+    // A disc's stream plays on the built-in engine (muted): the time follows the title's segments, and the bad
+    // blocks the reader skips are counted. (Was: the same through VLC.)
     #[test]
     fn disc_stream_plays_built_in() {
         let mut pb = Playback::new(NullSink::new(), Waker::new(|| {}), 0, true);
+        let reader = bars();
+        let bad = reader.bad_handle();
+        let segments = vec![TimeSegment {
+            start_sec: 100.0,
+            duration_sec: 3.0,
+            base_pts: -1,
+        }];
         pb.open_stream(
-            Box::new(bars()),
+            Box::new(reader),
             "title.m2ts",
             "Disc",
-            0.0,
-            DiscStream::default(),
+            100.0,
+            DiscStream {
+                segments,
+                palette: Vec::new(),
+            },
         );
         assert!(pb.has_media && !pb.ended);
+        let end = Instant::now() + Duration::from_secs(15);
+        while Instant::now() < end && !(pb.position() >= 100.0 && bad.load(Ordering::Relaxed) > 0) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        assert!(
+            pb.position() >= 100.0,
+            "the time is on the title's timeline: {}",
+            pb.position()
+        );
+        assert!(bad.load(Ordering::Relaxed) > 0, "bad blocks are counted");
         pb.stop();
+        assert!(!pb.has_media);
     }
 }

@@ -15,6 +15,7 @@ pub mod cdstream;
 mod device;
 pub mod encoder;
 mod ff;
+mod layout;
 pub mod music;
 pub mod picture;
 pub mod player;

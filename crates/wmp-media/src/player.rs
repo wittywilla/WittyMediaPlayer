@@ -2057,6 +2057,8 @@ struct Resampler {
     fmt: format::Sample,
     rate: u32,
     channels: u16,
+    /// The channels the sound is resampled to (at most the output's).
+    width: usize,
 }
 
 /// Sound at another speed with its pitch kept: FFmpeg's `atempo` between 16-bit stereo going in and coming out.
@@ -2259,12 +2261,14 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     if swr.as_ref().is_none_or(|s| {
                         s.fmt != f.format() || s.rate != f.rate() || s.channels != f.channels()
                     }) {
+                        let (to, width) =
+                            crate::layout::target(f.channels() as usize, sh.audio.channels());
                         match resampling::Context::get(
                             f.format(),
                             layout,
                             f.rate(),
                             format::Sample::I16(format::sample::Type::Packed),
-                            ChannelLayout::STEREO,
+                            to,
                             out_rate,
                         ) {
                             Ok(ctx) => {
@@ -2273,6 +2277,7 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                                     fmt: f.format(),
                                     rate: f.rate(),
                                     channels: f.channels(),
+                                    width,
                                 })
                             }
                             Err(_) => continue,
@@ -2283,13 +2288,9 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     if rs.ctx.run(&f, &mut out).is_err() || out.samples() == 0 {
                         continue;
                     }
-                    let bytes = &out.data(0)[..out.samples() * 4];
+                    let bytes = &out.data(0)[..out.samples() * rs.width * 2];
                     samples.clear();
-                    samples.extend(
-                        bytes
-                            .chunks_exact(2)
-                            .map(|b| i16::from_le_bytes([b[0], b[1]])),
-                    );
+                    crate::layout::widen(bytes, rs.width, sh.audio.channels(), &mut samples);
                     sh.audio_started.store(true, Ordering::Release);
                     let speed = sh.speed.load();
                     if (speed - 1.0).abs() > 1e-3 {
