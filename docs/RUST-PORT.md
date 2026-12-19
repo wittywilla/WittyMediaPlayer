@@ -96,6 +96,37 @@ What a Windows machine has to check, because this port was written on a Mac:
 
 Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-updater`, `wmp-visual`, the window, the MSI and the portable ZIP.
 
+## Player state for the client
+
+`wmp-media` gives a window everything the player's controls show as one value, with no UI in it, so the client draws the
+player from it.
+
+- `Player::state() -> PlayerState` (`Clone`, `Debug`, `PartialEq`): `position`, `duration`, `buffered`, `paused`, `status`,
+  `speed`, `volume`, `audio_tracks` / `current_audio_track`, `subtitle_tracks` / `current_subtitle_track` /
+  `current_subtitle_external`, `chapters` (`Vec<Chapter { start, end, title }>`, read from the file's chapters, on the
+  disc's time for a disc title), `stalled`, `error` (the message of `Status::Failed`), `is_audio_only` and `title`.
+  `buffered` is how many seconds past the position the file has been read (the demuxer's read-ahead, held back by the
+  queue limits), never past the end. `stalled` is true when the player is playing, is not at the end, and for more than
+  a second nothing new has been read, decoded or heard (a picture waiting for its time is not a stall).
+- `Player::set_speed(f64)` (clamped to `MIN_SPEED` 0.25 .. `MAX_SPEED` 4.0, `Player::speed()` reads it): the clock, the
+  picture's pacing and the sound follow. The sound goes through FFmpeg's `atempo` (libavfilter: `abuffer`, `atempo`,
+  `abuffersink`, added to `scripts/ffmpeg-components.sh`, so the release FFmpeg now has `avfilter` and nothing else of it),
+  so it keeps its pitch. The audio ring tags what it holds with how fast the media runs, so the audio clock stays in
+  media time. A change plays again from where it is (a seek to the current position), so it is heard at once. A speed set
+  before `open` applies to it. An FFmpeg without `atempo` leaves the sound at normal speed (and logs why).
+- `Player::changed() -> u64` and `Player::set_waker(Fn() + Send + Sync)`: `changed` goes up on every change a window
+  would show (open, stop, pause and resume, seek, speed, volume, tracks, chapters, the end, a failure, a stall starting or
+  ending) and, while playing, when the position or read-ahead moved, checked four times a second at most (a small
+  ticker thread per playing session). The waker is called after each bump, on the thread that made it, with no lock held:
+  do little (wake the window's loop) and do not call the player's setters from it. A window sleeps until the waker fires,
+  then reads `state()` and compares `changed()` to the last count it saw. New pictures are not counted: they arrive as
+  `Event::Frame` and `latest_frame()`.
+- Idle costs nothing: a player with nothing open, a paused one and one that has ended bump nothing and run no timer (the
+  ticker sleeps with no timeout until playing again). Asking for what already is (pausing a paused player, the same
+  volume or speed) bumps nothing. While paused, `buffered` is not refreshed by itself; it is read fresh by every
+  `state()` call.
+- Tests: `crates/wmp-media/tests/state.rs`.
+
 ## C++ and CMake removed
 
 `src/`, `tests/`, `CMakeLists.txt` and the unused `resources/themes` and `resources/tokens.json` (copies of what is now in `crates/wmp-core/themes`) are deleted; README, DESIGN and CLAUDE describe the Rust workspace, and `docs/LICENSES.md` lists the crates' licences. Every slot of `tests/tst_core.cpp` has a Rust test, `cdScreenMakesImage` (`cd_screen_makes_image`) and the three `engineClient*` slots (`engine_client_protocol`, `engine_client_helper_gone`, `engine_client_survives_its_helper_crashing`) included.
