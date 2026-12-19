@@ -822,9 +822,15 @@ fn open_video(
             // Nothing to try with hardware: go on to the software pass directly.
             continue;
         }
+        let id = ctx.id();
         let mut dec = ctx.decoder();
         dec.set_packet_time_base(st.time_base());
-        if let Ok(v) = dec.video() {
+        // Where the hardware decoder is a decoder of its own (Android's MediaCodec), it is opened by name.
+        let opened = match ff::hw_decoder(id).filter(|_| used) {
+            Some(codec) => dec.open_as(codec).and_then(|o| o.video()),
+            None => dec.video(),
+        };
+        if let Ok(v) = opened {
             return Some((v, used, wanted));
         }
     }
@@ -1926,7 +1932,7 @@ fn feed(
         let mut f = frame::Video::empty();
         match dec.receive_frame(&mut f) {
             Ok(()) => {
-                if expect_hw && !ff::is_hw_frame(&f) {
+                if expect_hw && !ff::HW_FRAMES_IN_MEMORY && !ff::is_hw_frame(&f) {
                     out.soft = true;
                     return out;
                 }

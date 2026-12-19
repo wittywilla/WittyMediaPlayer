@@ -92,23 +92,59 @@ impl Drop for HwDevice {
     }
 }
 
-#[cfg(target_os = "macos")]
+// Apple's VideoToolbox on every Apple system (macOS, iOS, iPadOS, tvOS); Android's MediaCodec; Windows' D3D11VA;
+// VA-API on the other Unix systems.
+#[cfg(target_vendor = "apple")]
 const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX);
+#[cfg(target_os = "android")]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC);
 #[cfg(windows)]
 const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA);
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI);
 #[cfg(not(any(unix, windows)))]
 const HW_TYPE: Option<AVHWDeviceType> = None;
 
-#[cfg(target_os = "macos")]
+#[cfg(target_vendor = "apple")]
 const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX;
+#[cfg(target_os = "android")]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_MEDIACODEC;
 #[cfg(windows)]
 const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_D3D11;
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
 const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VAAPI;
 #[cfg(not(any(unix, windows)))]
 const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_NONE;
+
+/// Whether the hardware decoder gives its pictures in ordinary memory rather than as graphics surfaces. Android's
+/// MediaCodec does, as FFmpeg runs it with no surface to draw on ("buffer" output, NV12 or the like), so its
+/// pictures are never `hw_frames_ctx` frames and need no download; the others hand over surfaces.
+pub const HW_FRAMES_IN_MEMORY: bool = cfg!(target_os = "android");
+
+/// The decoder that decodes `id` on the hardware, where that is a decoder of its own rather than a hardware
+/// configuration of FFmpeg's decoder for the codec: Android's MediaCodec wrappers (`h264_mediacodec`, ...).
+/// None elsewhere, and for codecs MediaCodec has no wrapper for.
+pub fn hw_decoder_name(id: codec::Id) -> Option<&'static str> {
+    if !cfg!(target_os = "android") {
+        return None;
+    }
+    use codec::Id::*;
+    Some(match id {
+        H264 => "h264_mediacodec",
+        HEVC => "hevc_mediacodec",
+        VP8 => "vp8_mediacodec",
+        VP9 => "vp9_mediacodec",
+        AV1 => "av1_mediacodec",
+        MPEG2VIDEO => "mpeg2_mediacodec",
+        MPEG4 => "mpeg4_mediacodec",
+        _ => return None,
+    })
+}
+
+/// The hardware decoder [`hw_decoder_name`] names, when this FFmpeg has it.
+pub fn hw_decoder(id: codec::Id) -> Option<ffmpeg_next::Codec> {
+    hw_decoder_name(id).and_then(ffmpeg_next::decoder::find_by_name)
+}
 
 impl HwDevice {
     /// The platform's decoder (VideoToolbox, D3D11VA, VA-API). None when there isn't one, or it won't start.
@@ -220,7 +256,11 @@ fn codec_has_hw_config(ctx: &codec::Context, ty: Option<AVHWDeviceType>) -> bool
     // SAFETY: avcodec_find_decoder returns a static codec (or null); avcodec_get_hw_config walks its static
     // configuration list and returns null past the end.
     unsafe {
-        let codec = avcodec_find_decoder((*ctx.as_ptr()).codec_id);
+        let codec = match hw_decoder(ctx.id()) {
+            Some(c) => c.as_ptr(),
+            None if HW_FRAMES_IN_MEMORY => return false,
+            None => avcodec_find_decoder((*ctx.as_ptr()).codec_id),
+        };
         if codec.is_null() {
             return false;
         }
@@ -299,6 +339,7 @@ extern "C" fn pick_hw(_ctx: *mut AVCodecContext, fmts: *const AVPixelFormat) -> 
 }
 
 /// Points a not yet opened decoder at the hardware device.
+/// (MediaCodec's decoders are given the device too: with no surface in it they decode to ordinary memory.)
 pub fn use_hw(ctx: &mut codec::Context, dev: &Arc<HwDevice>) {
     // SAFETY: the context is not open yet, so these fields may be set; av_buffer_ref adds a reference the codec
     // context frees on its own.
@@ -620,5 +661,33 @@ mod tests {
         let mut not420 = t(Id::H264, 8, 1920, 1080);
         not420.yuv420 = false;
         assert!(!worth_it(&not420), "4:2:2 and 4:4:4 are software");
+    }
+
+    // Was: nothing before: iPhone, iPad and Apple TV fell into the VA-API arm, and Android had no hardware decoder.
+    #[test]
+    fn each_system_asks_for_its_own_hardware_decoder() {
+        let want = if cfg!(target_vendor = "apple") {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX)
+        } else if cfg!(target_os = "android") {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC)
+        } else if cfg!(windows) {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA)
+        } else {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI)
+        };
+        assert_eq!(HW_TYPE, want);
+        assert_eq!(HW_FRAMES_IN_MEMORY, cfg!(target_os = "android"));
+        // MediaCodec's own decoders cover what worth_it sends to the hardware, where Android has a wrapper for it.
+        for id in [Id::H264, Id::HEVC, Id::VP9, Id::AV1, Id::MPEG2VIDEO] {
+            assert!(worth_it(&t(id, 8, 1920, 1080)), "{id:?}");
+            let name = hw_decoder_name(id);
+            if cfg!(target_os = "android") {
+                let name = name.expect("a MediaCodec decoder");
+                assert!(name.ends_with("_mediacodec"), "{name}");
+            } else {
+                assert_eq!(name, None, "only Android's hardware decoders are decoders of their own");
+            }
+        }
+        assert_eq!(hw_decoder_name(Id::FFV1), None);
     }
 }
