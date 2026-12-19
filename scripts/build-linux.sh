@@ -59,6 +59,11 @@ install -m 0755 "$HERE/packaging/linux/AppRun" "$APP/AppRun"
 for lib in libavcodec.so.62 libavformat.so.62 libavutil.so.60 libswresample.so.6 libswscale.so.9 libavfilter.so.11; do
   cp -L "$FF/lib/$lib" "$APP/usr/lib/"
 done
+# VA-API (hardware decoding): libva and libva-drm, built by the toolchain script (MIT), never the computer's.
+# The VA drivers stay the system's own, found in its standard folders (or LIBVA_DRIVERS_PATH), like the GPU drivers.
+for lib in libva.so.2 libva-drm.so.2; do
+  cp -L "$FF/lib/$lib" "$APP/usr/lib/"
+done
 if [ -d "$HERE/resources/themes" ]; then
   mkdir -p "$APP/usr/share/wittymediaplayer"
   cp -R "$HERE/resources/themes" "$HERE/resources/tokens.json" "$APP/usr/share/wittymediaplayer/"
@@ -77,7 +82,7 @@ cp "$HERE/licenses/"* "$APP/usr/share/doc/wittymediaplayer/licenses/"
 
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
-cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
+cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$T/downloads"/libva-*.tar.bz2 "$T/downloads"/libdrm-*.tar.xz "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 bash "$HERE/scripts/check-package-linux.sh" "$APP"
