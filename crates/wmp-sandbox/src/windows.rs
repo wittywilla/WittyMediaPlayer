@@ -71,7 +71,7 @@ fn last_error() -> io::Error {
     io::Error::last_os_error()
 }
 
-fn ok(b: BOOL) -> io::Result<()> {
+fn ok(b: windows_sys::core::BOOL) -> io::Result<()> {
     if b == 0 { Err(last_error()) } else { Ok(()) }
 }
 
@@ -292,7 +292,7 @@ fn low_token() -> io::Result<Handle> {
     let label = TOKEN_MANDATORY_LABEL {
         Label: SID_AND_ATTRIBUTES {
             Sid: low,
-            Attributes: SE_GROUP_INTEGRITY as u32,
+            Attributes: SE_GROUP_INTEGRITY,
         },
     };
     let size = size_of::<TOKEN_MANDATORY_LABEL>() as u32 + unsafe { GetLengthSid(low) };
