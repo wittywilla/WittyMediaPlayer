@@ -193,7 +193,9 @@ fn the_platforms_hardware_decoder_decodes_h264_when_there_is_one() {
             stats.hw_note.contains("software") || !have,
             "software decoding says why: {stats:?}"
         );
-        println!("hardware decoding: no working H.264 hardware decoder here (device present: {have})");
+        println!(
+            "hardware decoding: no working H.264 hardware decoder here (device present: {have})"
+        );
     }
     p.stop();
 }
