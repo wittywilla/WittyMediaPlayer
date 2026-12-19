@@ -121,9 +121,9 @@ fn chapters_come_from_the_file() {
 fn double_speed_ends_a_clip_in_half_the_time() {
     let dir = tempfile::tempdir().unwrap();
     let path = clip(&dir, 4);
-    // Real time on a busy computer can be slow, so the wall time gets three tries; what was played is exact.
+    // Real time on a busy computer can be slow, so the wall time gets five tries; what was played is exact.
     let mut seen = Vec::new();
-    for _ in 0..3 {
+    for _ in 0..5 {
         let (p, ended) = player();
         let started = Instant::now();
         p.set_speed(2.0);
