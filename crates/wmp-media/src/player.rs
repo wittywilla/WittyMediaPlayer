@@ -10,9 +10,9 @@ use crate::cdstream::{CdPcmSource, CdStream};
 use crate::ff;
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
 use crate::timeline::Timeline;
+use ffm::filter;
 use ffm::format::context::{Input, StreamIo};
 use ffm::software::{resampling, scaling};
-use ffm::filter;
 use ffm::{ChannelLayout, Dictionary, Rational, codec, format, frame, media};
 use ffmpeg_next as ffm;
 use std::collections::VecDeque;
@@ -1806,9 +1806,8 @@ impl Tempo {
     /// `atempo`.
     fn new(speed: f64, rate: u32, from: f64) -> Option<Tempo> {
         let mut graph = filter::Graph::new();
-        let args = format!(
-            "time_base=1/{rate}:sample_rate={rate}:sample_fmt=s16:channel_layout=stereo"
-        );
+        let args =
+            format!("time_base=1/{rate}:sample_rate={rate}:sample_fmt=s16:channel_layout=stereo");
         graph
             .add(&filter::find("abuffer")?, "in", &args)
             .map_err(|e| log::warn!("speed: no abuffer: {e}"))

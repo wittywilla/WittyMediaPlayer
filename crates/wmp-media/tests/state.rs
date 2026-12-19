@@ -121,13 +121,17 @@ fn chapters_come_from_the_file() {
 fn double_speed_ends_a_clip_in_half_the_time() {
     let dir = tempfile::tempdir().unwrap();
     let (p, ended) = player();
+    let path = clip(&dir, 4);
     let started = Instant::now();
     p.set_speed(2.0);
     assert_eq!(p.state().speed, 2.0);
-    p.open(MediaSource::File(clip(&dir, 4)));
+    p.open(MediaSource::File(path));
     assert!(wait_until(|| ended.load(Ordering::Relaxed) == 1));
     let took = started.elapsed().as_secs_f64();
-    assert!(took > 1.4 && took < 3.6, "a 4 s clip took {took:.2} s at 2x");
+    assert!(
+        took > 1.4 && took < 3.6,
+        "a 4 s clip took {took:.2} s at 2x"
+    );
     assert_eq!(p.state().status, Status::Ended);
     // Half the sound is played in half the time: the pitch is kept, not the length.
     let frames = p.stats().audio_frames;
