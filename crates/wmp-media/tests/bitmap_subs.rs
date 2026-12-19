@@ -179,3 +179,24 @@ fn picture_subtitles_are_decoded_and_drawn_in_the_sessions_colours() {
         "the table's colour is the one drawn: {red:?}"
     );
 }
+
+// The packet written by hand is one FFmpeg's own decoder reads.
+#[test]
+fn the_hand_made_packet_decodes_to_one_picture() {
+    init();
+    let codec = ffm::decoder::find(codec::Id::DVD_SUBTITLE).expect("dvd subtitle decoder");
+    let mut dec = codec::Context::new_with_codec(codec)
+        .decoder()
+        .subtitle()
+        .expect("open");
+    let mut sub = codec::subtitle::Subtitle::new();
+    let packet = codec::packet::Packet::copy(&spu(5));
+    let got = dec.decode(&packet, &mut sub).expect("decode");
+    println!(
+        "got {got}, rects {}, start {}, end {}",
+        sub.rects().count(),
+        sub.start(),
+        sub.end()
+    );
+    assert!(got && sub.rects().count() == 1);
+}
