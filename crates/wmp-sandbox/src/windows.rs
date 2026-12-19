@@ -71,8 +71,13 @@ fn last_error() -> io::Error {
     io::Error::last_os_error()
 }
 
-fn ok(b: windows_sys::core::BOOL) -> io::Result<()> {
-    if b == 0 { Err(last_error()) } else { Ok(()) }
+fn ok(what: &str, b: windows_sys::core::BOOL) -> io::Result<()> {
+    if b == 0 {
+        let e = last_error();
+        Err(io::Error::new(e.kind(), format!("{what}: {e}")))
+    } else {
+        Ok(())
+    }
 }
 
 fn quote_arg(arg: &OsStr, out: &mut Vec<u16>) {
@@ -112,10 +117,12 @@ fn pipe(parent_reads: bool) -> io::Result<(File, Handle)> {
         bInheritHandle: 1,
     };
     let (mut r, mut w): (HANDLE, HANDLE) = (null_mut(), null_mut());
-    ok(unsafe { CreatePipe(&mut r, &mut w, &sa, 0) })?;
+    ok("CreatePipe", unsafe { CreatePipe(&mut r, &mut w, &sa, 0) })?;
     let (r, w) = (Handle(r), Handle(w));
     let (parent, child) = if parent_reads { (r, w) } else { (w, r) };
-    ok(unsafe { SetHandleInformation(parent.0, HANDLE_FLAG_INHERIT, 0) })?;
+    ok("SetHandleInformation", unsafe {
+        SetHandleInformation(parent.0, HANDLE_FLAG_INHERIT, 0)
+    })?;
     let raw = parent.0;
     std::mem::forget(parent);
     Ok((
@@ -144,7 +151,7 @@ fn make_job(limits: &Limits) -> io::Result<Handle> {
         info.BasicLimitInformation.PerProcessUserTimeLimit =
             (s.min(i64::MAX as u64 / 10_000_000) as i64) * 10_000_000;
     }
-    ok(unsafe {
+    ok("SetInformationJobObject", unsafe {
         SetInformationJobObject(
             job.0,
             JobObjectExtendedLimitInformation,
@@ -162,7 +169,7 @@ fn make_job(limits: &Limits) -> io::Result<Handle> {
             | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
             | JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
     };
-    ok(unsafe {
+    ok("SetInformationJobObject", unsafe {
         SetInformationJobObject(
             job.0,
             JobObjectBasicUIRestrictions,
@@ -264,7 +271,7 @@ fn grant_container_read(exe: &Path, sid: PSID) -> io::Result<()> {
 /// This process's token with every privilege removed and its integrity lowered.
 fn low_token() -> io::Result<Handle> {
     let mut own: HANDLE = null_mut();
-    ok(unsafe {
+    ok("OpenProcessToken", unsafe {
         OpenProcessToken(
             GetCurrentProcess(),
             TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY,
@@ -273,7 +280,7 @@ fn low_token() -> io::Result<Handle> {
     })?;
     let own = Handle(own);
     let mut restricted: HANDLE = null_mut();
-    ok(unsafe {
+    ok("CreateRestrictedToken", unsafe {
         CreateRestrictedToken(
             own.0,
             DISABLE_MAX_PRIVILEGE,
@@ -288,7 +295,9 @@ fn low_token() -> io::Result<Handle> {
     })?;
     let restricted = Handle(restricted);
     let mut low: PSID = null_mut();
-    ok(unsafe { ConvertStringSidToSidW(wide("S-1-16-4096").as_ptr(), &mut low) })?;
+    ok("ConvertStringSidToSidW", unsafe {
+        ConvertStringSidToSidW(wide("S-1-16-4096").as_ptr(), &mut low)
+    })?;
     let label = TOKEN_MANDATORY_LABEL {
         Label: SID_AND_ATTRIBUTES {
             Sid: low,
@@ -296,7 +305,7 @@ fn low_token() -> io::Result<Handle> {
         },
     };
     let size = size_of::<TOKEN_MANDATORY_LABEL>() as u32 + unsafe { GetLengthSid(low) };
-    let set = ok(unsafe {
+    let set = ok("SetTokenInformation", unsafe {
         SetTokenInformation(
             restricted.0,
             TokenIntegrityLevel,
@@ -352,9 +361,11 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
     unsafe { InitializeProcThreadAttributeList(null_mut(), attrs, 0, &mut size) };
     let mut storage = vec![0u64; size.div_ceil(8)];
     let list: LPPROC_THREAD_ATTRIBUTE_LIST = storage.as_mut_ptr().cast();
-    ok(unsafe { InitializeProcThreadAttributeList(list, attrs, 0, &mut size) })?;
+    ok("InitializeProcThreadAttributeList", unsafe {
+        InitializeProcThreadAttributeList(list, attrs, 0, &mut size)
+    })?;
     let built = (|| {
-        ok(unsafe {
+        ok("UpdateProcThreadAttribute", unsafe {
             UpdateProcThreadAttribute(
                 list,
                 0,
@@ -366,7 +377,7 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
             )
         })?;
         if limits.no_network {
-            ok(unsafe {
+            ok("UpdateProcThreadAttribute", unsafe {
                 UpdateProcThreadAttribute(
                     list,
                     0,
@@ -391,7 +402,7 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
     let mut pi: PROCESS_INFORMATION = unsafe { std::mem::zeroed() };
     let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED | CREATE_NO_WINDOW;
     let created = built.and_then(|()| {
-        ok(unsafe {
+        ok("CreateProcess", unsafe {
             match &token {
                 None => CreateProcessW(
                     app.as_ptr(),
@@ -430,7 +441,10 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
     created?;
     let (process, thread) = (Handle(pi.hProcess), Handle(pi.hThread));
     // Into the job while it is still suspended, then let it run.
-    let started = ok(unsafe { AssignProcessToJobObject(job.0, process.0) }).and_then(|()| {
+    let started = ok("AssignProcessToJobObject", unsafe {
+        AssignProcessToJobObject(job.0, process.0)
+    })
+    .and_then(|()| {
         if unsafe { ResumeThread(thread.0) } == u32::MAX {
             Err(last_error())
         } else {
