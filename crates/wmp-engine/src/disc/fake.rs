@@ -586,7 +586,14 @@ impl Session for FakeSession {
         })
     }
 
-    fn art(&mut self, art: i64, _kind: &str, _n: i64, _f: i64) -> Option<Vec<u8>> {
+    fn art(
+        &mut self,
+        art: i64,
+        _kind: &str,
+        _n: i64,
+        _f: i64,
+        _size: Option<(u32, u32)>,
+    ) -> Option<Vec<u8>> {
         // The eight bytes every PNG starts with.
         if self.script.menu.is_some() {
             return (art == 1).then(tiny_png);

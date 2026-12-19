@@ -472,7 +472,7 @@ fn button(id: &str, label: &str, variant: &str, a: Option<Action>) -> Node {
         props(json!({ "label": label, "variant": variant })),
         vec![],
     );
-    n.action = a;
+    n.action = a.map(Box::new);
     n
 }
 
@@ -513,7 +513,7 @@ fn item(
         }
     }
     let mut n = node("ListItem", id, p, vec![]);
-    n.action = a;
+    n.action = a.map(Box::new);
     n
 }
 
