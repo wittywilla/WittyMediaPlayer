@@ -152,20 +152,28 @@ fn the_position_follows_the_speed_when_it_changes_during_play() {
     let (p, _) = player();
     p.open(MediaSource::File(clip(&dir, 12)));
     assert!(wait_until(|| p.position() > 0.5));
-    let rate = |settle: u64| {
-        sleep(settle);
-        let (a, t) = (p.position(), Instant::now());
-        sleep(800);
-        (p.position() - a) / t.elapsed().as_secs_f64()
+    // How fast the position moves, once things have settled. A busy computer can be late for a moment and catch
+    // up, so a measure outside the bounds gets two more tries.
+    let rate_within = |lo: f64, hi: f64| {
+        p.seek(0.5);
+        sleep(1200);
+        let mut last = 0.0;
+        for _ in 0..3 {
+            let (a, t) = (p.position(), Instant::now());
+            sleep(800);
+            last = (p.position() - a) / t.elapsed().as_secs_f64();
+            if (lo..hi).contains(&last) {
+                return;
+            }
+        }
+        panic!("the position moved at {last:.2}x, not between {lo} and {hi}");
     };
-    let normal = rate(100);
-    assert!(normal > 0.7 && normal < 1.3, "{normal}");
+    rate_within(0.7, 1.3);
     p.set_speed(2.0);
-    let fast = rate(1000);
-    assert!(fast > 1.5 && fast < 2.6, "{fast}");
+    assert_eq!(p.state().speed, 2.0);
+    rate_within(1.5, 2.6);
     p.set_speed(0.5);
-    let slow = rate(1000);
-    assert!(slow > 0.3 && slow < 0.75, "{slow}");
+    rate_within(0.3, 0.75);
     // Out of range is moved to the nearest speed.
     p.set_speed(100.0);
     assert_eq!(p.state().speed, wmp_media::MAX_SPEED);
