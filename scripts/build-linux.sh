@@ -42,7 +42,9 @@ mkdir -p "$OUT/tools"
 export FFMPEG_DIR="$FF"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
 # The window looks for FFmpeg in ../lib from its own folder ($ORIGIN), so it needs no LD_LIBRARY_PATH.
-(cd "$HERE" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,\$ORIGIN/../lib" cargo build --release --locked -p wittymediaplayer -p wmp-updater)
+# It is a DT_RPATH (not RUNPATH) on purpose: that one is passed on to the libraries it loads, so FFmpeg's
+# own libraries find each other in the same folder too.
+(cd "$HERE" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--disable-new-dtags,-rpath,\$ORIGIN/../lib" cargo build --release --locked -p wittymediaplayer -p wmp-updater)
 REL="$CARGO_TARGET_DIR/release"
 
 # The AppDir: nothing in it but what's needed to run and what its licences ask for.

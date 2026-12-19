@@ -18,7 +18,7 @@ fi
 [ -n "$OBJDUMP" ] || { say "no objdump or llvm-objdump to read the imports with"; exit 1; }
 
 # What every Windows install has (lower case, without .dll), plus api-ms-win-core-*.
-ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 dwrite windowscodecs hid wtsapi32 "
+ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 dwrite windowscodecs hid wtsapi32 uiautomationcore combase shcore propsys dcomp msimg32 iphlpapi mswsock "
 while IFS= read -r f; do
   base="$(basename "$f")"
   for dll in $("$OBJDUMP" -p "$f" 2>/dev/null | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r'); do

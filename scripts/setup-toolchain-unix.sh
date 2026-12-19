@@ -96,7 +96,7 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   untar "ffmpeg-$FFMPEG_VERSION" "ffmpeg-$FFMPEG_VERSION.tar.xz"
   ASM=()
-  RPATH="-Wl,-rpath,\$\$ORIGIN"; [ "$OS" = Darwin ] && RPATH=""
+  RPATH="" # the program's own run path covers FFmpeg's libraries (scripts/build-linux.sh)
   [ "$ARCH" = x86_64 ] && ASM=(--x86asmexe=nasm)
   ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"}
   (

@@ -52,7 +52,6 @@ case "$OS" in
     # server). Everything else must be inside the package.
     allowed='^(ld-linux[^/]*|libc|libm|libdl|libpthread|librt|libgcc_s|libasound)\.so'
     elfs=("$PROG" "$ROOT/usr/bin/bin/wittymediaplayer-updater")
-    for f in "$LIBDIR"/*.so.*; do [ -L "$f" ] || elfs+=("$f"); done
     for f in "${elfs[@]}"; do
       name="${f#$ROOT/}"
       out="$(ldd "$f" 2>&1)" || { say "ldd can't read $name: $out"; continue; }
@@ -67,7 +66,7 @@ case "$OS" in
       done <<<"$out"
     done
     # The programs say where to look: RUNPATH or RPATH with $ORIGIN, never a build folder.
-    for f in "$PROG" "$LIBDIR"/libavcodec.so.*; do
+    for f in "$PROG"; do
       [ -L "$f" ] && continue
       paths="$(readelf -d "$f" | sed -n 's/.*\(RUNPATH\|RPATH\).*\[\(.*\)\]/\2/p')"
       case "$paths" in *'$ORIGIN'*) ;; *) say "${f#$ROOT/} has no \$ORIGIN run path (has: ${paths:-none})" ;; esac
