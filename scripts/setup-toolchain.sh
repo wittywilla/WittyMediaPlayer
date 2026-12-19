@@ -158,6 +158,10 @@ if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" !
       --extra-cflags="-I$(cygpath -m "$P/include")" --extra-ldflags="-L$(cygpath -m "$P/lib") -static-libgcc" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
     ffmpeg_guard_configured
+    # What got built in, for the log (and the job summary where there is one).
+    {
+      echo "FFmpeg components: $(for k in DECODER ENCODER DEMUXER MUXER PARSER BSF FILTER PROTOCOL HWACCEL; do printf '%s=%s ' "$k" "$(grep -c "^#define CONFIG_[A-Z0-9_]*_$k 1" config_components.h)"; done)"
+    } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     # Windows can't carry FFmpeg's long lists of object files on a command line, so
     # they travel through files. This changes how the libraries are linked, not what's
     # in them.

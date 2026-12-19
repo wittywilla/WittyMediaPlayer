@@ -201,6 +201,16 @@ jobs:
           "APP_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
         env:
           KIND: ${{ matrix.kind }}
+      - name: Package size (reported, never a limit)
+        shell: bash
+        run: |
+          {
+            echo "### Windows package ($KIND)"
+            ls -l package | awk 'NR > 1 { printf "- %s: %.1f MB\n", $NF, $5 / 1048576 }'
+            echo "- installed folder: $(du -sm "$(cygpath -u "$APP_DIR")" | cut -f1) MB"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          KIND: ${{ matrix.kind }}
       - name: Start it and play the clip
         shell: bash
         run: bash scripts/test/smoke-package.sh windows "$APP_DIR" tests/fixtures/smoke.mkv
@@ -229,6 +239,13 @@ jobs:
           chmod +x "$image"
           "$image" --appimage-extract >/dev/null
           ls squashfs-root
+      - name: Package size (reported, never a limit)
+        run: |
+          {
+            echo "### Linux package"
+            ls -l package | awk 'NR > 1 { printf "- %s: %.1f MB\n", $NF, $5 / 1048576 }'
+            echo "- unpacked: $(du -sm unpacked/squashfs-root | cut -f1) MB"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Start it and play the clip
         run: bash scripts/test/smoke-package.sh linux unpacked/squashfs-root tests/fixtures/smoke.mkv
       # The way a person starts it: the image itself, through its own AppRun.
@@ -263,6 +280,13 @@ jobs:
           ls "$mount"
           cp -R "$mount/WittyMediaPlayer.app" "$RUNNER_TEMP/Applications/"
           hdiutil detach "$mount"
+      - name: Package size (reported, never a limit)
+        run: |
+          {
+            echo "### macOS package"
+            ls -l package | awk 'NR > 1 { printf "- %s: %.1f MB\n", $NF, $5 / 1048576 }'
+            echo "- unpacked: $(du -sm "$RUNNER_TEMP/Applications/WittyMediaPlayer.app" | cut -f1) MB"
+          } >> "$GITHUB_STEP_SUMMARY"
       - name: Start it and play the clip
         run: bash scripts/test/smoke-package.sh macos "$RUNNER_TEMP/Applications/WittyMediaPlayer.app" tests/fixtures/smoke.mkv
 
