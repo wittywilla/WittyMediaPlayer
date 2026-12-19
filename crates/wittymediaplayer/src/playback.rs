@@ -563,7 +563,7 @@ mod tests {
     }
 
     // A disc's stream plays on the built-in engine (muted): the time follows the title's segments, and the bad
-    // blocks the reader skips are counted. (Was: the same through VLC.)
+    // blocks the reader skips are counted.
     #[test]
     fn disc_stream_plays_built_in() {
         let mut pb = Playback::new(NullSink::new(), Waker::new(|| {}), 0, true);
