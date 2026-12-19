@@ -1,17 +1,15 @@
-//! The `--cd-image`, `--cd-rip` and `--cd-stream` commands and their protocols, as functions over a reader and a
-//! writer so the window's own command line can call them.
+//! Copying a CD to an image and ripping its tracks, in the window's own process: functions over a writer that gets
+//! one line of JSON per report, and a flag the caller sets to stop.
 
 use std::cell::RefCell;
-use std::io::{BufRead, Read, Write};
+use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::{
-    CdError, Options, SECTOR_BYTES, open, read_stream, rip_track, stream_layout, write_image,
-};
-use crate::imaging::{capitalize, watch_stop};
+use super::{CdError, Options, open, rip_track, write_image};
+use crate::imaging::capitalize;
 
 fn say(out: &mut dyn Write, v: Value) {
     let _ = writeln!(out, "{v}");
@@ -32,21 +30,9 @@ fn code_of(e: &CdError) -> &'static str {
 }
 
 /// Reads tracks and writes them to `stdout` for the window to encode: one line of JSON per report, and a line
-/// announcing each stretch of samples before its bytes. It never touches the disk. `args` are what follows the flag:
-///
-/// `<source> <tracks, comma-separated> <secure|burst> <offset in samples>`
-///
-/// Closing `stop` stops it. Returns the exit code.
-pub fn run_cd_rip(
-    args: &[String],
-    stop: Option<Box<dyn Read + Send>>,
-    stdout: &mut dyn Write,
-) -> i32 {
-    let cancel = watch_stop(stop);
-    run_cd_rip_with(args, &cancel, stdout)
-}
-
-/// [`run_cd_rip`] with a flag the caller sets to stop.
+/// announcing each stretch of samples before its bytes. It never touches the disk. `args` are
+/// `<source> <tracks, comma-separated> <secure|burst> <offset in samples>`. Setting `cancel` stops it.
+/// Returns the exit code.
 pub fn run_cd_rip_with(args: &[String], cancel: &AtomicBool, stdout: &mut dyn Write) -> i32 {
     let out = RefCell::new(stdout);
     let fail = |track: i32, e: &CdError| {
@@ -129,20 +115,7 @@ pub fn run_cd_rip_with(args: &[String], cancel: &AtomicBool, stdout: &mut dyn Wr
     i32::from(failed)
 }
 
-/// Copies a disc to a `.cue` and `.bin`, and opens the result to check it. Closing `stop` stops it.
-pub fn run_cd_image(
-    source: &str,
-    cue: &str,
-    secure: bool,
-    offset: i32,
-    stop: Option<Box<dyn Read + Send>>,
-    stdout: &mut dyn Write,
-) -> i32 {
-    let cancel = watch_stop(stop);
-    run_cd_image_with(source, cue, secure, offset, &cancel, stdout)
-}
-
-/// [`run_cd_image`] with a flag the caller sets to stop.
+/// Copies a disc to a `.cue` and `.bin`, and opens the result to check it. Setting `cancel` stops it.
 pub fn run_cd_image_with(
     source: &str,
     cue: &str,
@@ -195,59 +168,12 @@ pub fn run_cd_image_with(
     0
 }
 
-/// Serves the WAV form of a disc to the player's decoder: a line `R <offset> <length>` on `input`, answered by a
-/// line `D <count>` and then those bytes. First it says `S <size>`. It ends when `input` closes.
-pub fn run_cd_stream(source: &str, input: &mut dyn BufRead, stdout: &mut dyn Write) -> i32 {
-    let one_line = |e: &CdError| e.to_string().replace('\n', " ");
-    let mut src = match open(source) {
-        Ok(s) => s,
-        Err(e) => {
-            let _ = writeln!(stdout, "E {}", one_line(&e));
-            let _ = stdout.flush();
-            return 1;
-        }
-    };
-    let l = stream_layout(src.info());
-    let size = 44 + (l.last - l.first) * SECTOR_BYTES as i64;
-    let _ = writeln!(stdout, "S {size}");
-    let _ = stdout.flush();
-    let mut buf = vec![0u8; 1 << 20];
-    let mut line = String::new();
-    loop {
-        line.clear();
-        match input.read_line(&mut line) {
-            Ok(0) | Err(_) => return 0,
-            Ok(_) => {}
-        }
-        let f: Vec<&str> = line.split_whitespace().collect();
-        let parsed = match f.as_slice() {
-            ["R", off, n] => off.parse::<i64>().ok().zip(n.parse::<i64>().ok()),
-            _ => None,
-        };
-        let Some((off, n)) = parsed.filter(|&(off, n)| n > 0 && off >= 0) else {
-            return 1;
-        };
-        let n = (n as usize).min(buf.len());
-        match read_stream(src.as_mut(), l, &mut buf[..n], off) {
-            Ok(got) => {
-                let _ = writeln!(stdout, "D {got}");
-                let _ = stdout.write_all(&buf[..got]);
-                let _ = stdout.flush();
-            }
-            Err(e) => {
-                let _ = writeln!(stdout, "E {}", one_line(&e));
-                let _ = stdout.flush();
-                return 1;
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::cd::Report;
-    use std::io::{BufReader, Cursor};
+    use crate::cd::SECTOR_BYTES;
+    use std::io::{BufRead, BufReader, Cursor, Read};
     use std::path::PathBuf;
 
     /// Writes a two-track CD image of made-up samples.
@@ -291,7 +217,11 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let (cue, pcm) = make_cue(dir.path());
         let mut out = Vec::new();
-        let code = run_cd_rip(&args(&[&cue, "2,1", "secure", "0"]), None, &mut out);
+        let code = run_cd_rip_with(
+            &args(&[&cue, "2,1", "secure", "0"]),
+            &AtomicBool::new(false),
+            &mut out,
+        );
         assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
         let mut r = BufReader::new(Cursor::new(out));
         let mut got: std::collections::HashMap<i64, Vec<u8>> = Default::default();
@@ -344,7 +274,7 @@ mod tests {
         ];
         for a in cases {
             let mut out = Vec::new();
-            let code = run_cd_rip(&a, None, &mut out);
+            let code = run_cd_rip_with(&a, &AtomicBool::new(false), &mut out);
             let text = String::from_utf8_lossy(&out);
             assert!(
                 code != 0 && text.contains(r#""event":"error""#),
@@ -361,7 +291,14 @@ mod tests {
         let out_dir = tempfile::tempdir().unwrap();
         let dst = out_dir.path().join("copy.cue");
         let mut out = Vec::new();
-        let code = run_cd_image(&cue, &dst.to_string_lossy(), true, 0, None, &mut out);
+        let code = run_cd_image_with(
+            &cue,
+            &dst.to_string_lossy(),
+            true,
+            0,
+            &AtomicBool::new(false),
+            &mut out,
+        );
         let text = String::from_utf8_lossy(&out);
         assert_eq!(code, 0, "{text}");
         assert!(text.contains(r#""verified":true"#), "{text}");
@@ -386,31 +323,5 @@ mod tests {
         assert_eq!(code, 1);
         assert!(String::from_utf8_lossy(&out).contains(r#""code":"cancelled""#));
         assert_eq!(std::fs::read_dir(out_dir.path()).unwrap().count(), 0);
-    }
-
-    // Was: engine/cdmain_test.go:TestStreamCommand
-    #[test]
-    fn stream_command() {
-        let dir = tempfile::tempdir().unwrap();
-        let (cue, pcm) = make_cue(dir.path());
-        let mut input = Cursor::new("R 0 44\nR 44 100\nR 1000000000 10\n");
-        let mut out = Vec::new();
-        assert_eq!(run_cd_stream(&cue, &mut input, &mut out), 0);
-        let mut r = BufReader::new(Cursor::new(out));
-        let mut line = String::new();
-        r.read_line(&mut line).unwrap();
-        assert_eq!(line, format!("S {}\n", 44 + pcm.len()));
-        let mut read = || {
-            let mut line = String::new();
-            r.read_line(&mut line).unwrap();
-            let n: usize = line.trim().strip_prefix("D ").unwrap().parse().unwrap();
-            let mut p = vec![0u8; n];
-            r.read_exact(&mut p).unwrap();
-            p
-        };
-        let h = read();
-        assert!(h.len() == 44 && &h[..4] == b"RIFF", "{h:?}");
-        assert_eq!(read(), pcm[..100], "the samples differ");
-        assert_eq!(read().len(), 0, "past the end");
     }
 }

@@ -9,7 +9,7 @@ WittyMediaServer's `docs/plans/parity/discs-player.md` (rows MPL-001 to MPL-100)
 
 | Crate | What it is | Was |
 |---|---|---|
-| `wittymediaplayer` | The window and the command line (`--drives`, `--image`, `--cd-image`, `--cd-rip`, `--cd-stream`, `--version`) | `src/ui`, `src/sdui`, `src/main.cpp`, `engine/main.go` (flags) |
+| `wittymediaplayer` | The window and the command line (`--version`, `--self-test`) | `src/ui`, `src/sdui`, `src/main.cpp`, `engine/main.go` (flags) |
 | `wmp-core` | What the window knows without drawing: settings, recent list, themes and import, keys, menus, control bar, remote, subtitles, disc memory and guide, extent reader, rip names, CD formats | `src/ui/theme.cpp`, `src/disc`, `src/media/extentreader.cpp`, parts of `src/ui` and `src/cd` |
 | `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying, downloaded module versions | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
 | `wmp-media` | Playback (FFmpeg, audio out, libVLC), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
@@ -39,10 +39,12 @@ Each was made without waiting, as the owner asks; each can change.
    Going back to an older version also breaks the owner's rule against supporting older module versions. The
    feature behind MPL-046 to MPL-049, "the player gets newer disc engines without waiting", now arrives through the
    player's own update channel.
-4. **`--helper` and `--watch-stdin` are gone; the other engine flags move to the `wittymediaplayer` program.**
-   `--drives`, `--image`, `--cd-image`, `--cd-rip`, `--cd-stream` and `--version` work as before. A copy started
-   from the window runs on a thread and stops through a cancel flag instead of a closed stdin. *Why:* there is no
-   helper to start; the flags stay for scripts and tests.
+4. **`--helper` and `--watch-stdin` are gone, and so are the other 0.9 engine flags** (`--drives`, `--image`,
+   `--cd-image`, `--cd-rip`, `--cd-stream`): 0.10.0 keeps no backwards compatibility and no Rust code ran them, the
+   window calls the same functions in its own process. A copy started from the window runs on a thread and stops
+   through a cancel flag instead of a closed stdin. The program keeps `--version` and `--self-test`. The stdout-protocol
+   wrappers (`run_image`, `run_cd_image`, `run_cd_rip`, `run_cd_stream`, `drives_json`, `watch_stop`) are deleted;
+   the `_with` forms stay. *Why:* there is no helper to start, and nothing else calls them.
 5. **Decoding is FFmpeg through `ffmpeg-next`** (only `avcodec`, `avformat`, `swresample`, `swscale`), opened with a
    protocol whitelist of `file` and the player's own byte reader, so nothing can reach the network even with a
    system FFmpeg. Release builds use the minimal FFmpeg from `scripts/setup-toolchain*.sh` (`--disable-network`, no

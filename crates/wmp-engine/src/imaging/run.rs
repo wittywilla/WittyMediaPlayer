@@ -1,9 +1,9 @@
-//! The `--image` command: copy a disc to an `.iso` or `.img`, one JSON line per report on the output.
+//! Copying a disc to an `.iso` or `.img` in the window's own process: one JSON line per report on the output, and a
+//! flag the caller sets to stop.
 
-use std::io::{Read, Write};
+use std::io::Write;
 use std::path::Path;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
 
 use super::{
     CODE_AUDIO_CD, CODE_NO_MEDIA, CODE_NOT_VIDEO, CODE_PROTECTED, CODE_UNREADABLE, DiscChecks,
@@ -19,21 +19,6 @@ pub(crate) fn capitalize(s: &str) -> String {
         Some(f) => f.to_uppercase().chain(c).collect(),
         None => String::new(),
     }
-}
-
-/// Sets the returned flag when `stop` ends (the window closing its end of the pipe) or has data to give up. With
-/// no `stop` nothing watches and the flag stays clear.
-pub fn watch_stop(stop: Option<Box<dyn Read + Send>>) -> Arc<AtomicBool> {
-    let flag = Arc::new(AtomicBool::new(false));
-    if let Some(mut r) = stop {
-        let f = Arc::clone(&flag);
-        // One blocked read, no polling: the thread sleeps until the pipe closes.
-        std::thread::spawn(move || {
-            let _ = std::io::copy(&mut r, &mut std::io::sink());
-            f.store(true, Ordering::Relaxed);
-        });
-    }
-    flag
 }
 
 fn say(out: &mut dyn Write, p: &Progress) {
@@ -54,20 +39,8 @@ fn open_source(path: &str, drive: bool) -> Result<Box<dyn Source>, String> {
         .map_err(|e| e.to_string())
 }
 
-/// Copies a disc, printing one JSON line per report. Closing `stop` stops it, and the partial file goes with it.
-/// Returns the exit code.
-pub fn run_image(
-    source: &str,
-    out: &str,
-    stop: Option<Box<dyn Read + Send>>,
-    checks: &dyn DiscChecks,
-    stdout: &mut dyn Write,
-) -> i32 {
-    let cancel = watch_stop(stop);
-    run_image_with(source, out, &cancel, checks, stdout)
-}
-
-/// [`run_image`] with a flag the caller sets to stop (for Ctrl+C, a Stop button, ...).
+/// Copies a disc, printing one JSON line per report. Setting `cancel` stops it (Ctrl+C, a Stop button, ...), and the
+/// partial file goes with it. Returns the exit code.
 pub fn run_image_with(
     source: &str,
     out: &str,
@@ -207,10 +180,10 @@ mod tests {
 
     fn image_reports(source: &Path, out: &Path) -> (Vec<Progress>, i32) {
         let mut buf = Vec::new();
-        let code = run_image(
+        let code = run_image_with(
             &source.to_string_lossy(),
             &out.to_string_lossy(),
-            None,
+            &AtomicBool::new(false),
             &Fake,
             &mut buf,
         );
@@ -245,33 +218,6 @@ mod tests {
             "{code} {r:?}"
         );
         assert_eq!(r[0].code, "destination");
-    }
-
-    // Closing stdin stops a copy, for the window's Stop button.
-    // Was: engine/main_test.go:TestImageStopsWhenAskedTo
-    #[test]
-    fn image_stops_when_asked_to() {
-        let dir = tempfile::tempdir().unwrap();
-        let input = dir.path().join("data.iso");
-        std::fs::write(&input, vec![0u8; 64 << 20]).unwrap();
-        let out = dir.path().join("copy.iso");
-        let mut buf = Vec::new();
-        let stop: Box<dyn Read + Send> = Box::new(io::empty());
-        let code = run_image(
-            &input.to_string_lossy(),
-            &out.to_string_lossy(),
-            Some(stop),
-            &Fake,
-            &mut buf,
-        );
-        let text = String::from_utf8(buf).unwrap();
-        assert!(code != 0 || text.contains("\"done\""), "exit 0 with {text}");
-        if text.contains("cancelled") {
-            assert!(
-                !out.exists() && !dir.path().join("copy.iso.part").exists(),
-                "a partial file was left behind"
-            );
-        }
     }
 
     #[test]

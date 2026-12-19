@@ -22,7 +22,7 @@ mod toc;
 #[cfg(windows)]
 mod windows;
 
-pub use run::{run_cd_image, run_cd_image_with, run_cd_rip, run_cd_rip_with, run_cd_stream};
+pub use run::{run_cd_image_with, run_cd_rip_with};
 pub use toc::{SESSION_GAP, parse_toc};
 pub use witty_disc_image::Toc;
 

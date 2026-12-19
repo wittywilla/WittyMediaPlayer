@@ -21,7 +21,7 @@ the parts fit now.
 
 | Crate | What it is |
 |---|---|
-| `wittymediaplayer` | The window and the command line (`--drives`, `--image`, `--cd-image`, `--cd-rip`, `--cd-stream`, `--version`) |
+| `wittymediaplayer` | The window and the command line (`--version`, and `--self-test` for the release's package check) |
 | `wmp-core` | What the window knows without drawing: settings, themes and import, keys, menus, subtitles, disc memory and guide, extent reader, rip names, WGSL shaders |
 | `wmp-engine` | Discs: classification, fingerprints, the disc engines behind the guard, SDUI pages, drives, imaging, CD reading and copying |
 | `wmp-media` | Playback (FFmpeg, audio out, libVLC), CD streams, the rip encoders |

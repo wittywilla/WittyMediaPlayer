@@ -73,12 +73,6 @@ pub fn is_audio_cd(path: &str) -> bool {
         .is_some_and(|d| d.audio)
 }
 
-/// The `--drives` output: the list of drives as one line of JSON.
-pub fn drives_json() -> Result<String, DriveError> {
-    let list = list()?;
-    serde_json::to_string(&list).map_err(|e| DriveError::Other(e.to_string()))
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,6 +114,5 @@ mod tests {
             serde_json::to_string(&d).unwrap(),
             r#"{"path":"/mnt","name":"/dev/sr0","media":true}"#
         );
-        assert!(drives_json().unwrap().starts_with('['));
     }
 }

@@ -219,11 +219,7 @@ still refused. The Blu-ray engine's optional comparison with a `libbluray` of yo
 
 Put the disc in a drive, then choose **File, Make disc image** or the button beside the drive on the start page. To use
 the image in WittyMediaServer, save it in (or move it to) a folder one of your disc libraries watches, and scan the
-library. The same copy runs from a command line, and never overwrites anything:
-
-```bash
-WittyMediaPlayer.exe --image D: "C:\Discs\film.iso"
-```
+library. The copy never overwrites anything.
 
 Discs protected with CSS or AACS are refused before anything is written. Audio CDs are imaged from the CD screen.
 

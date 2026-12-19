@@ -6,7 +6,7 @@
 //! [`crate::guard`]: a panic or a call that takes too long is "This disc may be damaged", the disc is closed, and
 //! the window carries on.
 //!
-//! `--image`, `--drives` and the CD runners are other modules' ([`crate::imaging`], [`crate::drives`],
+//! Imaging, drives and the CD runners are other modules' ([`crate::imaging`], [`crate::drives`],
 //! [`crate::cd`]); the Engine only reads their answers through the small traits below, so each can be tested with a
 //! stand-in and none of them is needed to answer a page.
 
