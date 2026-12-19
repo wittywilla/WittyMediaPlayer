@@ -442,6 +442,7 @@ fn disc_time_follows_the_titles_segments() {
             start_sec: 102.0,
             timeline,
             sub_palette: Vec::new(),
+            ..OpenOptions::default()
         },
     );
     assert!(wait_until(|| c.frames.load(Ordering::Relaxed) > 3), "plays");
