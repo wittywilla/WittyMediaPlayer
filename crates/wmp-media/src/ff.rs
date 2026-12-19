@@ -442,6 +442,15 @@ pub fn peak_nits(f: &frame::Video) -> Option<f32> {
     (num > 0 && den > 0).then(|| num as f32 / den as f32)
 }
 
+/// The picture size a video stream says it has (0 by 0 when it doesn't say).
+pub fn stream_size(st: &format::stream::Stream<'_>) -> (u32, u32) {
+    // SAFETY: the parameters belong to the stream and are valid while it is borrowed; two integers are read.
+    unsafe {
+        let p = st.parameters().as_ptr();
+        ((*p).width.max(0) as u32, (*p).height.max(0) as u32)
+    }
+}
+
 /// One piece of a decoded subtitle.
 pub enum SubRect {
     Text(String),
