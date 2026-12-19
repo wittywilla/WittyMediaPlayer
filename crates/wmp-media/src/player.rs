@@ -1288,10 +1288,16 @@ impl Demux {
         } else {
             1e12
         };
-        let (w, h) = {
+        let (mut w, mut h) = {
             let i = lock(&self.sh.info);
             (i.stats.width, i.stats.height)
         };
+        if w == 0 || h == 0 {
+            // No picture has been decoded yet: the stream's own size places the subtitle.
+            if let Some(st) = self.input.stream(self.v_index.max(0) as usize) {
+                (w, h) = ff::stream_size(&st);
+            }
+        }
         let cue = cue_from(
             &sub,
             start,
