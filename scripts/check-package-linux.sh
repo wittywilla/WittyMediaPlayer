@@ -36,6 +36,7 @@ fi
 for enc in libmp3lame libopus libvorbis; do
   grep -qa -- "$enc" "$APP"/usr/lib/libavcodec.so* || say "FFmpeg was built without $enc"
 done
+bash "$(dirname "$0")/check-no-disc-decryption.sh" "$APP" || fail=1
 # FFmpeg's licence fits its profile (never non-free; the store profile LGPL only), and the third-party
 # list says what the package holds.
 bash "$(dirname "$0")/check-third-party.sh" "$APP/usr/share/doc/wittymediaplayer/licenses/THIRD-PARTY.tsv" "$APP/usr/lib" || fail=1

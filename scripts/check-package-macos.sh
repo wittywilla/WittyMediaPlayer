@@ -27,6 +27,7 @@ if grep -qa -- "--enable-network" "$APP"/Contents/Frameworks/libavformat*.dylib;
 for enc in libmp3lame libopus libvorbis; do
   grep -qa -- "$enc" "$APP"/Contents/Frameworks/libavcodec*.dylib || say "FFmpeg was built without $enc"
 done
+bash "$(dirname "$0")/check-no-disc-decryption.sh" "$APP" || fail=1
 # FFmpeg's licence fits its profile (never non-free; the store profile LGPL only), and the third-party
 # list says what the bundle holds.
 bash "$(dirname "$0")/check-third-party.sh" "$APP/Contents/Resources/licenses/THIRD-PARTY.tsv" "$APP/Contents/Frameworks" || fail=1

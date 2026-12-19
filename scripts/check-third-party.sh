@@ -67,6 +67,8 @@ export LC_ALL=C
 config="$(grep -aoE -- '--prefix=[[:print:]]*' "$AVCODEC" | head -n 1 || true)"
 [ -n "$config" ] || say "$(basename "$AVCODEC") carries no configuration line"
 flags="$(printf '%s\n' "$config" | grep -oE -- '--enable-[a-z0-9_-]+( |$)' | tr -d ' ' | sort -u || true)"
+# No disc-decryption library, in any profile.
+if printf '%s\n' "$config" | grep -qiE 'dvdcss|aacs|bdplus'; then say "FFmpeg's configuration mentions a disc-decryption library"; fi
 if printf '%s\n' "$flags" | grep -qx -- '--enable-nonfree'; then say "FFmpeg must not be built with --enable-nonfree"; fi
 if [ "$PROFILE" = store ] && printf '%s\n' "$flags" | grep -qx -- '--enable-gpl'; then say "the store profile's FFmpeg must be LGPL: it has --enable-gpl"; fi
 license_line="$(grep -aoE -- 'license: [[:print:]]*' "$AVCODEC" | head -n 1 | sed 's/^license: //' || true)"

@@ -92,25 +92,14 @@ case "$OS" in
     codesign --verify --strict "$ROOT" 2>/dev/null || say "the bundle's signature doesn't verify"
     ;;
   windows)
-    # An import is the package's own file, or one of Windows's own (System32 has it).
-    sysdir="$(cygpath -u "${SYSTEMROOT:-C:\\Windows}")/System32"
-    OBJDUMP="$(command -v objdump || true)"
-    [ -n "$OBJDUMP" ] || for d in /c/msys64/mingw64/bin /c/msys64/usr/bin; do [ -x "$d/objdump.exe" ] && OBJDUMP="$d/objdump.exe"; done
-    if [ -z "$OBJDUMP" ]; then
-      echo "smoke-package: no objdump here: the imports are proven by the run below, with only Windows's folders on the path"
-    else
-      for f in "$ROOT"/*.exe "$ROOT"/bin/*.exe "$ROOT"/*.dll; do
-        for dll in $("$OBJDUMP" -p "$f" | sed -n 's/^\s*DLL Name: //p' | tr -d '\r'); do
-          low="$(echo "$dll" | tr A-Z a-z)"
-          case "$low" in api-ms-*|ext-ms-*) continue ;; esac
-          [ -e "$ROOT/$dll" ] || [ -e "$sysdir/$dll" ] || say "$(basename "$f") imports $dll, which is neither in the package nor Windows's own"
-        done
-      done
-    fi
+    # The runner has the Visual C++ runtime and more, so a missing DLL wouldn't show by running: the
+    # imports are read, and each must be in the package or on the list of DLLs every Windows has.
+    bash "$HERE/scripts/check-pe-imports.sh" "$ROOT" || fail=1
     ;;
 esac
 
 # ---- The licences and the third-party list.
+bash "$HERE/scripts/check-no-disc-decryption.sh" "$ROOT" || fail=1
 bash "$HERE/scripts/check-third-party.sh" "$DOC/THIRD-PARTY.tsv" "$LIBDIR" "$PROFILE" || fail=1
 
 # ---- Start it, with no help from the environment, and play the clip.

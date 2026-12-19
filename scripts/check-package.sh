@@ -35,18 +35,14 @@ for enc in libmp3lame libopus libvorbis; do
 done
 if grep -qa -- "--enable-network" "$PKG"/avformat-*.dll; then say "FFmpeg was built with its network code"; fi
 
+bash "$(dirname "$0")/check-no-disc-decryption.sh" "$PKG" || fail=1
 # FFmpeg's licence fits its profile (never non-free; the store profile LGPL only), and the third-party
 # list says what the package holds.
 bash "$(dirname "$0")/check-third-party.sh" "$PKG/licenses/THIRD-PARTY.tsv" "$PKG" || fail=1
 
-# Every library a program imports is either Windows's own or in the package.
-if command -v objdump >/dev/null; then
-  for f in "$PKG"/*.exe "$PKG"/bin/*.exe "$PKG"/*.dll; do
-    for dll in $(objdump -p "$f" | sed -n 's/^\s*DLL Name: //p'); do
-      case "$(echo "$dll" | tr A-Z a-z)" in lib*.dll|av*.dll|sw*.dll) [ -e "$PKG/$dll" ] || say "$(basename "$f") needs $dll, which isn't in the package" ;; esac
-    done
-  done
-fi
+# Every library a program imports is in the package or one every Windows install has (no Visual C++
+# runtime, no MinGW runtime that isn't shipped).
+bash "$(dirname "$0")/check-pe-imports.sh" "$PKG" || fail=1
 
 # Only what a person opens goes at the top. Every other program does one job, and is named for it.
 want_exes="Uninstall WittyMediaPlayer.exe

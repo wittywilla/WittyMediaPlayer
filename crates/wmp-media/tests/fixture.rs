@@ -16,7 +16,6 @@ const H: u32 = 48;
 const FPS: i32 = 15;
 const SECONDS: u32 = 2;
 const RATE: u32 = 8000;
-const CHUNK: usize = 4096;
 
 #[test]
 #[ignore = "writes a file when WMP_WRITE_SMOKE_CLIP names one"]
@@ -106,10 +105,12 @@ fn write_smoke_clip() {
         packet.write_interleaved(&mut out).unwrap();
     }
 
+    // The encoder says how many samples a frame holds (the last may be shorter).
+    let chunk = (aenc.frame_size() as usize).max(1);
     let total = (RATE * SECONDS) as usize;
     let mut at = 0;
     while at < total {
-        let n = CHUNK.min(total - at);
+        let n = chunk.min(total - at);
         let mut a = frame::Audio::new(Sample::I16(SampleType::Packed), n, ChannelLayout::MONO);
         a.set_rate(RATE);
         for i in 0..n {
