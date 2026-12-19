@@ -76,10 +76,15 @@ fn make_surround(path: &Path) {
 
 /// What an output of `channels` receives while `path` plays: about a second of its frames, interleaved.
 fn heard(path: &Path, channels: usize) -> Vec<i16> {
+    heard_at(path, channels, 1.0)
+}
+
+fn heard_at(path: &Path, channels: usize, speed: f64) -> Vec<i16> {
     let out: Arc<AudioOutput> = NullSink::manual(channels);
     let p = Player::new(out.clone());
     p.set_volume(1.0);
     p.open(MediaSource::File(path.to_path_buf()));
+    p.set_speed(speed);
     let want = RATE * channels; // one second
     let mut got: Vec<i16> = Vec::new();
     let mut at = None;
@@ -138,9 +143,12 @@ fn a_surround_clip_gives_each_of_six_speakers_its_own_channel() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("surround.mkv");
     make_surround(&path);
-    let frames = heard(&path, 6);
+    assert_each_speaker_has_its_own_tone(&heard(&path, 6));
+}
+
+fn assert_each_speaker_has_its_own_tone(frames: &[i16]) {
     for (c, own) in TONES.iter().enumerate() {
-        let x = channel(&frames, 6, c);
+        let x = channel(frames, 6, c);
         let mine = power_at(&x, *own);
         assert!(rms(&x) > 300.0, "channel {c} has sound");
         for (other, freq) in TONES.iter().enumerate().filter(|(o, _)| *o != c) {
@@ -184,4 +192,13 @@ fn a_stereo_clip_on_six_speakers_stays_on_the_front_pair() {
             "channel {c} is not made up from a stereo source"
         );
     }
+}
+
+// Faster sound keeps its pitch and its six channels (the speed filter works on every channel of the output).
+#[test]
+fn surround_at_another_speed_keeps_every_channel() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("surround.mkv");
+    make_surround(&path);
+    assert_each_speaker_has_its_own_tone(&heard_at(&path, 6, 1.5));
 }

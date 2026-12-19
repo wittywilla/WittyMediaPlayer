@@ -2067,11 +2067,13 @@ struct Resampler {
     width: usize,
 }
 
-/// Sound at another speed with its pitch kept: FFmpeg's `atempo` between 16-bit stereo going in and coming out.
+/// Sound at another speed with its pitch kept: FFmpeg's `atempo` between 16-bit interleaved sound (the output's channels) going in and coming out.
 struct Tempo {
     graph: filter::Graph,
     speed: f64,
     rate: u32,
+    /// The channels of the sound, as many as the output has.
+    channels: usize,
     /// Frames given to the filter so far (its timestamps).
     fed: i64,
     /// Where the media is, in seconds, at the end of what was given.
@@ -2083,10 +2085,12 @@ struct Tempo {
 impl Tempo {
     /// A filter for this speed, for sound that begins at `from` seconds of the media. None when this FFmpeg has no
     /// `atempo`.
-    fn new(speed: f64, rate: u32, from: f64) -> Option<Tempo> {
+    fn new(speed: f64, rate: u32, channels: usize, from: f64) -> Option<Tempo> {
         let mut graph = filter::Graph::new();
-        let args =
-            format!("time_base=1/{rate}:sample_rate={rate}:sample_fmt=s16:channel_layout=stereo");
+        let args = format!(
+            "time_base=1/{rate}:sample_rate={rate}:sample_fmt=s16:channel_layout=0x{:x}",
+            Tempo::layout(channels).bits()
+        );
         graph
             .add(&filter::find("abuffer")?, "in", &args)
             .map_err(|e| log::warn!("speed: no abuffer: {e}"))
@@ -2114,10 +2118,20 @@ impl Tempo {
             graph,
             speed,
             rate,
+            channels,
             fed: 0,
             in_end: from,
             out_at: from,
         })
+    }
+
+    /// The layout of sound with this many channels.
+    fn layout(channels: usize) -> ChannelLayout {
+        if channels == 2 {
+            ChannelLayout::STEREO
+        } else {
+            ChannelLayout::default(channels as i32)
+        }
     }
 
     /// Whether this filter no longer fits: another speed, or sound from somewhere else in the media.
@@ -2127,17 +2141,17 @@ impl Tempo {
 
     /// Takes more sound (`secs` of the media), and adds what the filter has ready to `out`.
     fn push(&mut self, samples: &[i16], secs: f64, out: &mut Vec<i16>) {
-        let n = samples.len() / 2;
+        let n = samples.len() / self.channels;
         let mut f = frame::Audio::new(
             format::Sample::I16(format::sample::Type::Packed),
             n,
-            ChannelLayout::STEREO,
+            Tempo::layout(self.channels),
         );
         f.set_rate(self.rate);
         f.set_pts(Some(self.fed));
         self.fed += n as i64;
         self.in_end += secs;
-        for (dst, s) in f.data_mut(0)[..n * 4]
+        for (dst, s) in f.data_mut(0)[..n * self.channels * 2]
             .chunks_exact_mut(2)
             .zip(samples.iter())
         {
@@ -2168,7 +2182,7 @@ impl Tempo {
         while sink.sink().frame(&mut f).is_ok() {
             let n = f.samples();
             out.extend(
-                f.data(0)[..n * 4]
+                f.data(0)[..n * self.channels * 2]
                     .chunks_exact(2)
                     .map(|b| i16::from_le_bytes([b[0], b[1]])),
             );
@@ -2304,7 +2318,7 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                         if tempo.as_ref().is_none_or(|g| g.stale(speed, t))
                             && no_tempo != Some(speed)
                         {
-                            tempo = Tempo::new(speed, out_rate, t.max(0.0));
+                            tempo = Tempo::new(speed, out_rate, sh.audio.channels(), t.max(0.0));
                             no_tempo = tempo.is_none().then_some(speed);
                         }
                         if let Some(g) = tempo.as_mut() {
@@ -2314,7 +2328,9 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                                 continue;
                             }
                             let at = g.out_at;
-                            g.out_at += (slowed.len() / 2) as f64 / f64::from(out_rate) * speed;
+                            g.out_at += (slowed.len() / sh.audio.channels()) as f64
+                                / f64::from(out_rate)
+                                * speed;
                             if !sh
                                 .audio
                                 .write_at_speed(&slowed, at, speed, generation, &sh.stop)
