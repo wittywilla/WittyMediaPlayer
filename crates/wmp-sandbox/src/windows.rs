@@ -182,6 +182,25 @@ fn make_job(limits: &Limits) -> io::Result<Handle> {
 
 /// The AppContainer's SID, creating its (empty) profile the first time.
 fn container_sid() -> io::Result<PSID> {
+    // Creating the profile is not safe to do from two places at once.
+    static CREATING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _one_at_a_time = CREATING.lock().unwrap_or_else(|e| e.into_inner());
+    let mut last = 0;
+    for attempt in 0..5 {
+        if attempt > 0 {
+            std::thread::sleep(Duration::from_millis(50 * attempt));
+        }
+        match container_sid_once() {
+            Ok(sid) => return Ok(sid),
+            Err(hr) => last = hr,
+        }
+    }
+    Err(io::Error::other(format!(
+        "cannot create the sandbox container (HRESULT {last:#x})"
+    )))
+}
+
+fn container_sid_once() -> Result<PSID, i32> {
     let name = wide(CONTAINER_NAME);
     let text = wide("WittyMediaPlayer disc sandbox");
     let mut sid: PSID = null_mut();
@@ -198,16 +217,9 @@ fn container_sid() -> io::Result<PSID> {
     if hr >= 0 {
         return Ok(sid);
     }
-    if hr == 0x8007_00B7_u32 as i32 {
-        // Already exists.
-        let hr = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
-        if hr >= 0 {
-            return Ok(sid);
-        }
-    }
-    Err(io::Error::other(format!(
-        "cannot create the sandbox container (HRESULT {hr:#x})"
-    )))
+    // Already there (or made a moment ago by another process): use it.
+    let again = unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut sid) };
+    if again >= 0 { Ok(sid) } else { Err(hr) }
 }
 
 /// Lets the container read and run `exe` (its own files are the only ones it may touch).

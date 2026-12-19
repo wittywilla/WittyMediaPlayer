@@ -136,6 +136,12 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
 
+    // Tells the child (macOS applies its own sandbox) whether the network stays open; it is closed unless this says so.
+    if !limits.no_network {
+        cmd.env("WMP_SANDBOX_NETWORK", "allow");
+    } else {
+        cmd.env_remove("WMP_SANDBOX_NETWORK");
+    }
     let memory = limits.memory_bytes;
     let cpu = limits.cpu_seconds;
     #[cfg(target_os = "linux")]
@@ -331,6 +337,9 @@ mod macos {
 
     /// Denies every network operation for the rest of this process's life.
     pub fn enter() -> io::Result<()> {
+        if std::env::var_os("WMP_SANDBOX_NETWORK").is_some_and(|v| v == "allow") {
+            return confirm();
+        }
         let profile =
             CString::new("(version 1)\n(allow default)\n(deny network*)\n").expect("no nul");
         let mut err: *mut c_char = std::ptr::null_mut();
@@ -347,7 +356,11 @@ mod macos {
             };
             return Err(io::Error::other(msg));
         }
-        // Tell the parent, straight to the pipe.
+        confirm()
+    }
+
+    /// Tells the parent the sandbox step is done, straight to the pipe.
+    fn confirm() -> io::Result<()> {
         let n = unsafe { libc::write(1, crate::HANDSHAKE.as_ptr().cast(), crate::HANDSHAKE.len()) };
         if n != crate::HANDSHAKE.len() as isize {
             return Err(io::Error::last_os_error());
