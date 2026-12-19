@@ -277,9 +277,19 @@ pub fn make_h264_ts(path: &Path, seconds: u32) -> bool {
     true
 }
 
+/// The same with FFV1, which no graphics chip decodes, in Matroska: the clip that must never be offered to hardware.
+pub fn make_ffv1_mkv(path: &Path, seconds: u32) {
+    let vcodec = encoder::find(codec::Id::FFV1).expect("ffv1 encoder");
+    make_video_as(path, seconds, vcodec, "matroska");
+}
+
 fn make_ts_with(path: &Path, seconds: u32, vcodec: ffm::Codec) {
+    make_video_as(path, seconds, vcodec, "mpegts");
+}
+
+fn make_video_as(path: &Path, seconds: u32, vcodec: ffm::Codec, muxer: &str) {
     init();
-    let mut out = format::output_as(path, "mpegts").expect("output");
+    let mut out = format::output_as(path, muxer).expect("output");
     let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
     let mut venc = codec::context::Context::new_with_codec(vcodec)
         .encoder()
