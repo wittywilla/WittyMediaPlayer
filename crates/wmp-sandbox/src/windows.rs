@@ -274,7 +274,7 @@ fn low_token() -> io::Result<Handle> {
     ok("OpenProcessToken", unsafe {
         OpenProcessToken(
             GetCurrentProcess(),
-            TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY,
+            TOKEN_DUPLICATE | TOKEN_QUERY | TOKEN_ASSIGN_PRIMARY | TOKEN_ADJUST_DEFAULT,
             &mut own,
         )
     })?;
