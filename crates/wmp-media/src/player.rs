@@ -10,6 +10,7 @@ use crate::cdstream::{CdPcmSource, CdStream};
 use crate::ff;
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
 use crate::timeline::Timeline;
+use ffm::filter;
 use ffm::format::context::{Input, StreamIo};
 use ffm::software::{resampling, scaling};
 use ffm::{ChannelLayout, Dictionary, Rational, codec, format, frame, media};
@@ -215,6 +216,52 @@ pub struct PlayerStats {
     pub audio_codec: String,
 }
 
+/// One chapter the file names: where it starts and ends in seconds, and its title (empty when it has none).
+#[derive(Clone, Debug, PartialEq)]
+pub struct Chapter {
+    pub start: f64,
+    pub end: f64,
+    pub title: String,
+}
+
+/// Everything a player's controls show, in one value with no window in it. [`Player::state`] makes one, and
+/// [`Player::changed`] says when it is worth making another.
+#[derive(Clone, Debug, PartialEq)]
+pub struct PlayerState {
+    /// Where playback is, in seconds (the disc's time for a disc title).
+    pub position: f64,
+    /// How long the media is; 0 when it isn't known.
+    pub duration: f64,
+    /// Seconds past `position` that are already read from the file and waiting to be decoded. Never past the end.
+    pub buffered: f64,
+    /// What the viewer asked for. `status` says what is happening.
+    pub paused: bool,
+    pub status: Status,
+    /// 1.0 is normal; the sound keeps its pitch at any speed.
+    pub speed: f64,
+    pub volume: f64,
+    pub audio_tracks: Vec<TrackInfo>,
+    pub current_audio_track: i32,
+    pub subtitle_tracks: Vec<TrackInfo>,
+    pub current_subtitle_track: i32,
+    pub current_subtitle_external: bool,
+    pub chapters: Vec<Chapter>,
+    /// Playing, not at the end, and for a moment now nothing new has been read, decoded or heard: show a spinner.
+    pub stalled: bool,
+    /// Why playing failed, when [`status`](Self::status) is [`Status::Failed`].
+    pub error: Option<String>,
+    pub is_audio_only: bool,
+    pub title: String,
+}
+
+/// The slowest and fastest the player goes.
+pub const MIN_SPEED: f64 = 0.25;
+pub const MAX_SPEED: f64 = 4.0;
+/// How often the state is looked at while playing (so at most four position changes a second reach the window).
+const TICK: Duration = Duration::from_millis(250);
+/// Nothing new for this long while playing is a stall.
+const STALL_AFTER: Duration = Duration::from_millis(1000);
+
 /// Cover art as the bytes of its image file (JPEG or PNG).
 #[derive(Clone, Debug)]
 pub struct CoverArt(pub Vec<u8>);
@@ -343,6 +390,8 @@ struct Wall {
     base: f64,
     at: Instant,
     paused: bool,
+    /// Media seconds per second of real time.
+    speed: f64,
 }
 
 #[derive(Default)]
@@ -363,6 +412,7 @@ struct Info {
     title: String,
     cover: Option<CoverArt>,
     audio_only: bool,
+    chapters: Vec<Chapter>,
     stats: PlayerStats,
 }
 
@@ -371,13 +421,30 @@ struct Outputs {
     handler: Mutex<Option<Arc<dyn Fn(Event) + Send + Sync>>>,
     frame: Mutex<Option<Arc<VideoFrame>>>,
     serial: AtomicU64,
+    /// Counts every change a window would show; see [`Player::changed`].
+    changes: AtomicU64,
+    waker: Mutex<Option<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl Outputs {
     fn emit(&self, e: Event) {
         let h = lock(&self.handler).clone();
+        let picture = e == Event::Frame;
         if let Some(h) = h {
             h(e);
+        }
+        // A new picture is the frame slot's business, not a change of state.
+        if !picture {
+            self.bump();
+        }
+    }
+
+    /// Something a window shows has changed: count it and wake whoever sleeps until it does.
+    fn bump(&self) {
+        self.changes.fetch_add(1, Ordering::AcqRel);
+        let w = lock(&self.waker).clone();
+        if let Some(w) = w {
+            w();
         }
     }
 }
@@ -416,6 +483,15 @@ struct Shared {
     v_index: AtomicI32,
     a_index: AtomicI32,
     wall: Mutex<Wall>,
+    /// Media seconds per second of real time, for the sound, the picture and the clock.
+    speed: AtomicF64,
+    /// How far the file has been read, in seconds of its own time.
+    demuxed_to: AtomicF64,
+    /// The picture thread holds a frame back until its time: nothing is late, so nothing is stuck.
+    pacing: AtomicBool,
+    stalled: AtomicBool,
+    tick_mu: Mutex<()>,
+    tick_cv: Condvar,
     info: Mutex<Info>,
     cues: Mutex<VecDeque<SubtitleCue>>,
     next_cue: AtomicU64,
@@ -457,9 +533,18 @@ impl Shared {
     fn pause_wall(&self, on: bool) {
         let mut w = lock(&self.wall);
         if on && !w.paused && w.base >= 0.0 {
-            w.base += w.at.elapsed().as_secs_f64();
+            w.base += w.at.elapsed().as_secs_f64() * w.speed;
         }
         w.paused = on;
+        w.at = Instant::now();
+    }
+    /// The clock goes on from where it is, at another speed.
+    fn set_wall_speed(&self, speed: f64) {
+        let mut w = lock(&self.wall);
+        if w.base >= 0.0 && !w.paused {
+            w.base += w.at.elapsed().as_secs_f64() * w.speed;
+        }
+        w.speed = speed;
         w.at = Instant::now();
     }
     fn wall(&self) -> f64 {
@@ -469,7 +554,7 @@ impl Shared {
         } else if w.paused {
             w.base
         } else {
-            w.base + w.at.elapsed().as_secs_f64()
+            w.base + w.at.elapsed().as_secs_f64() * w.speed
         }
     }
     /// The time the picture should be at now: the sound being heard, or the wall clock.
@@ -512,6 +597,31 @@ impl Shared {
         }
         self.audio.wake();
         self.demux.notify();
+        self.wake_ticker();
+    }
+
+    /// Seconds of the media read from the file past `here` (stream time), never past its end.
+    fn buffered(&self, here: f64) -> f64 {
+        let ahead = (self.demuxed_to.load() - here).max(0.0);
+        let d = self.duration.load();
+        if d > 0.0 {
+            ahead.min((d - here).max(0.0))
+        } else {
+            ahead
+        }
+    }
+
+    fn wake_ticker(&self) {
+        let _g = lock(&self.tick_mu);
+        self.tick_cv.notify_all();
+    }
+
+    /// Whether anything is expected to change by itself: playing, and not over.
+    fn watching(&self) -> bool {
+        self.opened.load(Ordering::Acquire)
+            && !self.paused.load(Ordering::Acquire)
+            && !self.ended_sent.load(Ordering::Acquire)
+            && lock(&self.failed).is_none()
     }
 
     fn check_ended(&self) {
@@ -543,6 +653,7 @@ impl Shared {
         self.eof.store(false, Ordering::Release);
         self.set_wall(target);
         self.pause_wall(self.paused.load(Ordering::Acquire));
+        self.demuxed_to.store(target.max(0.0));
         if self.v_index.load(Ordering::Acquire) >= 0 {
             self.vq.push(Item::Flush);
         }
@@ -552,6 +663,8 @@ impl Shared {
         lock(&self.cues).clear();
         // A video thread sleeping for its frame's time must look again.
         self.wake_all();
+        // The picture may have left the end, or the place; the window should look.
+        self.out.bump();
     }
 }
 
@@ -918,8 +1031,24 @@ fn open_session(
             s_index = t.index;
         }
     }
+    let chapters: Vec<Chapter> = input
+        .chapters()
+        .filter(|c| c.time_base().denominator() > 0)
+        .map(|c| {
+            let tb = c.time_base();
+            let first = start_us as f64 / 1e6;
+            let start = (ff::seconds(c.start(), tb) - first).max(0.0);
+            let end = (ff::seconds(c.end(), tb) - first).max(start);
+            Chapter {
+                start: sh.disc_time(start),
+                end: sh.disc_time(end),
+                title: tag(&c.metadata(), "title"),
+            }
+        })
+        .collect();
     {
         let mut info = lock(&sh.info);
+        info.chapters = chapters;
         info.title = input.metadata().get("title").unwrap_or("").to_string();
         info.cover = cover;
         info.audio_only = v_index < 0;
@@ -979,9 +1108,37 @@ struct Demux {
     s_index: i32,
     sdec: Option<(ffm::decoder::Subtitle, Rational)>,
     sidecars: Vec<Vec<SubtitleCue>>,
+    /// Each stream's time base, by index.
+    tbs: Vec<Rational>,
+    /// How far into the file the last picture and sound packets reach, in seconds.
+    v_end: f64,
+    a_end: f64,
 }
 
 impl Demux {
+    /// Notes how far the file has been read.
+    fn note_read(&mut self, pkt: &codec::packet::Packet, video: bool) {
+        let Some(ts) = pkt.pts().or(pkt.dts()) else {
+            return;
+        };
+        let Some(tb) = self.tbs.get(pkt.stream()) else {
+            return;
+        };
+        let end = ff::seconds(ts + pkt.duration().max(0), *tb) - self.start_us as f64 / 1e6;
+        let slot = if video {
+            &mut self.v_end
+        } else {
+            &mut self.a_end
+        };
+        *slot = slot.max(end);
+        let to = match (self.v_index >= 0, self.a_index >= 0) {
+            (true, true) => self.v_end.min(self.a_end),
+            (true, false) => self.v_end,
+            _ => self.a_end,
+        };
+        self.sh.demuxed_to.store(to);
+    }
+
     fn set_index(&mut self) {
         self.sh.v_index.store(self.v_index, Ordering::Release);
         self.sh.a_index.store(self.a_index, Ordering::Release);
@@ -1012,6 +1169,7 @@ impl Demux {
         }
         let Some(sec) = seek else { return };
         self.sh.flush_all(sec);
+        (self.v_end, self.a_end) = (sec, sec);
         let mut ts = (sec * f64::from(ffm::ffi::AV_TIME_BASE)) as i64;
         ts += self.start_us;
         if let Err(e) = self.input.seek(ts, ..ts) {
@@ -1082,9 +1240,12 @@ impl Demux {
                 }
             }
         }
-        let mut info = lock(&self.sh.info);
-        info.current_sub = index;
-        info.current_sub_external = external;
+        {
+            let mut info = lock(&self.sh.info);
+            info.current_sub = index;
+            info.current_sub_external = external;
+        }
+        self.sh.out.bump();
     }
 
     fn decode_subtitle(&mut self, pkt: &codec::packet::Packet) {
@@ -1144,6 +1305,7 @@ impl Demux {
             return;
         }
         sh.opened.store(true, Ordering::Release);
+        sh.wake_ticker();
         sh.out.emit(Event::Opened);
         sh.out.emit(Event::TracksChanged);
 
@@ -1202,6 +1364,9 @@ impl Demux {
                         break;
                     }
                     sh.eof.store(true, Ordering::Release);
+                    // All of it has been read.
+                    let all = sh.duration.load().max(sh.demuxed_to.load());
+                    sh.demuxed_to.store(all);
                     if self.v_index >= 0 {
                         sh.vq.push(Item::Eof);
                     } else {
@@ -1218,8 +1383,10 @@ impl Demux {
             }
             let idx = pkt.stream() as i32;
             if idx == self.v_index {
+                self.note_read(&pkt, true);
                 sh.vq.push(Item::Packet(pkt));
             } else if idx == self.a_index {
+                self.note_read(&pkt, false);
                 sh.aq.push(Item::Packet(pkt));
             } else if idx == self.s_index {
                 self.decode_subtitle(&pkt);
@@ -1260,6 +1427,7 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         start_us,
         sidecars,
     } = opened;
+    let tbs = input.streams().map(|st| st.time_base()).collect();
     let d = Demux {
         sh,
         input,
@@ -1269,6 +1437,9 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         s_index,
         sdec,
         sidecars,
+        tbs,
+        v_end: 0.0,
+        a_end: 0.0,
     };
     d.run(vdec, adec);
 }
@@ -1287,6 +1458,8 @@ struct Presenter {
     /// The seek this thread has caught up with: the last flush it took from its queue. A frame decoded while a
     /// newer seek is on its way comes from before that seek and is never shown, nor moves the clock.
     seen_gen: u64,
+    /// The next picture is the first after a seek: the position has moved, so the window should look.
+    after_seek: bool,
 }
 
 impl Presenter {
@@ -1321,12 +1494,14 @@ impl Presenter {
             sh.drop_video_until.store(-1.0);
             sh.set_wall(if t >= 0.0 { t } else { target });
             sh.pause_wall(sh.paused.load(Ordering::Acquire));
+            self.after_seek = true;
         }
         // Behind: drop what can be dropped, before any conversion, and ask the decoder to skip work.
         if t >= 0.0 {
             let now = sh.clock();
             if now >= 0.0 {
-                let late = now - t;
+                // Late by media time; at double speed that is half the real time.
+                let late = (now - t) / sh.speed.load().max(1.0);
                 if late > 0.08 && sh.got_frame.load(Ordering::Acquire) {
                     sh.frames_dropped.fetch_add(1, Ordering::Relaxed);
                     if late > 0.25 && !self.was_late {
@@ -1348,11 +1523,12 @@ impl Presenter {
 
     fn show(&mut self, f: frame::Video, t: f64) {
         let sh = self.sh.clone();
-        // Pace it against the clock.
+        // Pace it against the clock, which runs at the speed asked for.
         if t >= 0.0 {
+            sh.pacing.store(true, Ordering::Release);
             loop {
                 if sh.stop.load(Ordering::Acquire) {
-                    return;
+                    break;
                 }
                 sh.wait_while_paused();
                 if sh.drop_video_until.load() >= 0.0 {
@@ -1363,12 +1539,14 @@ impl Presenter {
                     sh.set_wall(t);
                     break;
                 }
-                let delay = t - now - self.convert_secs;
+                let speed = sh.speed.load();
+                let delay = (t - now) / speed - self.convert_secs;
                 if delay <= 0.002 {
                     break;
                 }
                 sh.sleep(Duration::from_secs_f64(delay.min(0.05)));
             }
+            sh.pacing.store(false, Ordering::Release);
         }
         if sh.stop.load(Ordering::Acquire) {
             return;
@@ -1392,6 +1570,9 @@ impl Presenter {
         self.spare = old;
         sh.frames_shown.fetch_add(1, Ordering::Relaxed);
         sh.out.emit(Event::Frame);
+        if std::mem::take(&mut self.after_seek) {
+            sh.out.bump();
+        }
         if !sh.got_frame.swap(true, Ordering::AcqRel) {
             sh.out.emit(Event::FirstFrame);
         }
@@ -1559,6 +1740,7 @@ fn video_loop(sh: Arc<Shared>, mut dec: ffm::decoder::Video, tb: Rational, start
         convert_secs: 0.003,
         was_late: false,
         seen_gen: sh.seek_gen.load(Ordering::Acquire),
+        after_seek: false,
     };
     let receive = |p: &mut Presenter, dec: &mut ffm::decoder::Video| {
         loop {
@@ -1606,10 +1788,122 @@ struct Resampler {
     channels: u16,
 }
 
+/// Sound at another speed with its pitch kept: FFmpeg's `atempo` between 16-bit stereo going in and coming out.
+struct Tempo {
+    graph: filter::Graph,
+    speed: f64,
+    rate: u32,
+    /// Frames given to the filter so far (its timestamps).
+    fed: i64,
+    /// Where the media is, in seconds, at the end of what was given.
+    in_end: f64,
+    /// Where the media is at the start of what comes out next.
+    out_at: f64,
+}
+
+impl Tempo {
+    /// A filter for this speed, for sound that begins at `from` seconds of the media. None when this FFmpeg has no
+    /// `atempo`.
+    fn new(speed: f64, rate: u32, from: f64) -> Option<Tempo> {
+        let mut graph = filter::Graph::new();
+        let args =
+            format!("time_base=1/{rate}:sample_rate={rate}:sample_fmt=s16:channel_layout=stereo");
+        graph
+            .add(&filter::find("abuffer")?, "in", &args)
+            .map_err(|e| log::warn!("speed: no abuffer: {e}"))
+            .ok()?;
+        graph
+            .add(&filter::find("abuffersink")?, "out", "")
+            .map_err(|e| log::warn!("speed: no abuffersink: {e}"))
+            .ok()?;
+        // atempo goes down to half speed in one step.
+        let mut spec = String::new();
+        let mut rest = speed;
+        while rest < 0.5 {
+            spec.push_str("atempo=0.5,");
+            rest /= 0.5;
+        }
+        spec.push_str(&format!("atempo={rest}"));
+        graph
+            .output("in", 0)
+            .and_then(|p| p.input("out", 0))
+            .and_then(|p| p.parse(&spec))
+            .and_then(|_| graph.validate())
+            .map_err(|e| log::warn!("speed: no atempo: {e}"))
+            .ok()?;
+        Some(Tempo {
+            graph,
+            speed,
+            rate,
+            fed: 0,
+            in_end: from,
+            out_at: from,
+        })
+    }
+
+    /// Whether this filter no longer fits: another speed, or sound from somewhere else in the media.
+    fn stale(&self, speed: f64, t: f64) -> bool {
+        (self.speed - speed).abs() > 1e-9 || (t >= 0.0 && (t - self.in_end).abs() > 0.3)
+    }
+
+    /// Takes more sound (`secs` of the media), and adds what the filter has ready to `out`.
+    fn push(&mut self, samples: &[i16], secs: f64, out: &mut Vec<i16>) {
+        let n = samples.len() / 2;
+        let mut f = frame::Audio::new(
+            format::Sample::I16(format::sample::Type::Packed),
+            n,
+            ChannelLayout::STEREO,
+        );
+        f.set_rate(self.rate);
+        f.set_pts(Some(self.fed));
+        self.fed += n as i64;
+        self.in_end += secs;
+        for (dst, s) in f.data_mut(0)[..n * 4]
+            .chunks_exact_mut(2)
+            .zip(samples.iter())
+        {
+            dst.copy_from_slice(&s.to_le_bytes());
+        }
+        let added = match self.graph.get("in") {
+            Some(mut c) => c.source().add(&f).is_ok(),
+            None => false,
+        };
+        if added {
+            self.drain(out);
+        }
+    }
+
+    /// The end of the sound: what the filter still holds.
+    fn finish(&mut self, out: &mut Vec<i16>) {
+        if let Some(mut c) = self.graph.get("in") {
+            let _ = c.source().flush();
+        }
+        self.drain(out);
+    }
+
+    fn drain(&mut self, out: &mut Vec<i16>) {
+        let Some(mut sink) = self.graph.get("out") else {
+            return;
+        };
+        let mut f = frame::Audio::empty();
+        while sink.sink().frame(&mut f).is_ok() {
+            let n = f.samples();
+            out.extend(
+                f.data(0)[..n * 4]
+                    .chunks_exact(2)
+                    .map(|b| i16::from_le_bytes([b[0], b[1]])),
+            );
+        }
+    }
+}
+
 fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
     let out_rate = sh.audio.sample_rate();
     let mut cur = first;
     let mut swr: Option<Resampler> = None;
+    let mut tempo: Option<Tempo> = None;
+    let mut no_tempo: Option<f64> = None;
+    let mut slowed: Vec<i16> = Vec::new();
     let mut next_pts = -1.0f64;
     let mut samples: Vec<i16> = Vec::new();
     while let Some(item) = sh.aq.pop(&sh.stop) {
@@ -1620,11 +1914,13 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     c.dec.flush();
                 }
                 swr = None;
+                tempo = None;
                 next_pts = -1.0;
             }
             Item::Swap(d) => {
                 cur = Some(*d);
                 swr = None;
+                tempo = None;
                 next_pts = -1.0;
             }
             Item::Eof => {
@@ -1636,6 +1932,14 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                 }
                 // Let what's queued play out before calling it done.
                 let generation = sh.audio_gen.load(Ordering::Acquire);
+                if let Some(mut g) = tempo.take() {
+                    slowed.clear();
+                    g.finish(&mut slowed);
+                    if !slowed.is_empty() {
+                        sh.audio
+                            .write_at_speed(&slowed, g.out_at, g.speed, generation, &sh.stop);
+                    }
+                }
                 sh.audio.wait_drained(generation, &sh.stop);
                 if sh.audio_gen.load(Ordering::Acquire) == generation
                     && !sh.stop.load(Ordering::Acquire)
@@ -1716,6 +2020,34 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                             .map(|b| i16::from_le_bytes([b[0], b[1]])),
                     );
                     sh.audio_started.store(true, Ordering::Release);
+                    let speed = sh.speed.load();
+                    if (speed - 1.0).abs() > 1e-3 {
+                        // No filter for this speed (an FFmpeg without atempo): the sound stays at normal speed.
+                        if tempo.as_ref().is_none_or(|g| g.stale(speed, t))
+                            && no_tempo != Some(speed)
+                        {
+                            tempo = Tempo::new(speed, out_rate, t.max(0.0));
+                            no_tempo = tempo.is_none().then_some(speed);
+                        }
+                        if let Some(g) = tempo.as_mut() {
+                            slowed.clear();
+                            g.push(&samples, dur, &mut slowed);
+                            if slowed.is_empty() {
+                                continue;
+                            }
+                            let at = g.out_at;
+                            g.out_at += (slowed.len() / 2) as f64 / f64::from(out_rate) * speed;
+                            if !sh
+                                .audio
+                                .write_at_speed(&slowed, at, speed, generation, &sh.stop)
+                            {
+                                break;
+                            }
+                            continue;
+                        }
+                    } else {
+                        tempo = None;
+                    }
                     if !sh.audio.write(&samples, t.max(0.0), generation, &sh.stop) {
                         break;
                     }
@@ -1723,6 +2055,88 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
             }
         }
     }
+}
+
+// ------------------------------------------------------------------ keeping the window up to date
+
+/// Tells the window about what changes by itself while playing: the position and the read-ahead (four times a
+/// second at most), and a stall starting or ending. It sleeps for as long as nothing is playing, so an idle or
+/// paused player costs nothing here.
+fn ticker(sh: Arc<Shared>) {
+    let (mut pos, mut ahead) = (-1.0f64, -1.0f64);
+    let mut marks = (0i64, 0i64, 0i64, 0i64);
+    let mut moved = Instant::now();
+    let mut resting = true;
+    loop {
+        {
+            let mut g = lock(&sh.tick_mu);
+            loop {
+                if sh.stop.load(Ordering::Acquire) {
+                    return;
+                }
+                if sh.watching() {
+                    break;
+                }
+                resting = true;
+                g = sh.tick_cv.wait(g).unwrap_or_else(|e| e.into_inner());
+            }
+            if resting {
+                // Starting over: whatever came before was a pause or a seek, not a stall.
+                resting = false;
+                moved = Instant::now();
+                pos = -1.0;
+                ahead = -1.0;
+            }
+            drop(
+                sh.tick_cv
+                    .wait_timeout(g, TICK)
+                    .unwrap_or_else(|e| e.into_inner()),
+            );
+        }
+        if sh.stop.load(Ordering::Acquire) {
+            return;
+        }
+        if !sh.watching() {
+            continue;
+        }
+        let here = stream_position_of(&sh);
+        let now_marks = (
+            sh.frames_decoded.load(Ordering::Relaxed),
+            sh.frames_shown.load(Ordering::Relaxed),
+            sh.audio.frames_written(),
+            (here * 1000.0) as i64,
+        );
+        if now_marks != marks {
+            marks = now_marks;
+            moved = Instant::now();
+        }
+        // A picture waiting for its time, or the file read to its end, is a wait that was asked for.
+        let waiting = sh.pacing.load(Ordering::Acquire) || sh.eof.load(Ordering::Acquire);
+        let stalled = !waiting && moved.elapsed() > STALL_AFTER;
+        let was = sh.stalled.swap(stalled, Ordering::AcqRel);
+        let read = sh.buffered(here);
+        if was != stalled || (here - pos).abs() >= 0.001 || (read - ahead).abs() >= 0.1 {
+            pos = here;
+            ahead = read;
+            sh.out.bump();
+        }
+    }
+}
+
+/// Seconds since the stream's first timestamp, as [`Player::stream_position`] says it.
+fn stream_position_of(s: &Shared) -> f64 {
+    if s.opened.load(Ordering::Acquire) && s.audio_only_now() {
+        let a = s.clock();
+        let d = s.duration.load();
+        return if a < 0.0 {
+            0.0
+        } else if d > 0.0 {
+            a.min(d)
+        } else {
+            a
+        };
+    }
+    s.position.load()
 }
 
 // ------------------------------------------------------------------ the player
@@ -1735,6 +2149,7 @@ pub struct Player {
     generation: AtomicU64,
     paused: AtomicBool,
     volume: Mutex<f64>,
+    speed: AtomicF64,
     retiring: Arc<AtomicUsize>,
 }
 
@@ -1748,11 +2163,14 @@ impl Player {
                 handler: Mutex::new(None),
                 frame: Mutex::new(None),
                 serial: AtomicU64::new(0),
+                changes: AtomicU64::new(0),
+                waker: Mutex::new(None),
             }),
             session: Mutex::new(None),
             generation: AtomicU64::new(0),
             paused: AtomicBool::new(false),
             volume: Mutex::new(1.0),
+            speed: AtomicF64::new(1.0),
             retiring: Arc::new(AtomicUsize::new(0)),
         }
     }
@@ -1764,6 +2182,21 @@ impl Player {
     /// Where events go. Called on the player's threads: do little and wake the window's loop.
     pub fn set_event_handler(&self, handler: impl Fn(Event) + Send + Sync + 'static) {
         *lock(&self.out.handler) = Some(Arc::new(handler));
+    }
+
+    /// Called after every [`changed`](Self::changed) bump, on whichever thread made the change: do little (wake the
+    /// window's loop) and never call back into this player's setters from it. Replaces the waker before.
+    pub fn set_waker(&self, waker: impl Fn() + Send + Sync + 'static) {
+        *lock(&self.out.waker) = Some(Arc::new(waker));
+    }
+
+    /// A count that goes up whenever [`state`](Self::state) has something new for a window to show: opening,
+    /// stopping, pausing, seeking, a new speed or volume, tracks, chapters, the end, a failure, a stall starting or
+    /// ending, and the position and read-ahead while playing (at most four times a second). It never moves while
+    /// nothing changes, so a window can sleep until it does. New pictures are not counted: they come as
+    /// [`Event::Frame`] and [`latest_frame`](Self::latest_frame).
+    pub fn changed(&self) -> u64 {
+        self.out.changes.load(Ordering::Acquire)
     }
 
     fn session(&self) -> Option<Arc<Shared>> {
@@ -1838,7 +2271,14 @@ impl Player {
                 base: -1.0,
                 at: Instant::now(),
                 paused,
+                speed: self.speed.load(),
             }),
+            speed: AtomicF64::new(self.speed.load()),
+            demuxed_to: AtomicF64::new(0.0),
+            pacing: AtomicBool::new(false),
+            stalled: AtomicBool::new(false),
+            tick_mu: Mutex::new(()),
+            tick_cv: Condvar::new(),
             info: Mutex::new(Info {
                 current_audio: -1,
                 current_sub: -1,
@@ -1859,7 +2299,12 @@ impl Player {
             Ok(h) => *lock(&sh.thread) = Some(h),
             Err(_) => sh.fail("WittyMediaPlayer couldn't start playing."),
         }
+        let s3 = sh.clone();
+        let _ = std::thread::Builder::new()
+            .name("wmp-tick".into())
+            .spawn(move || ticker(s3));
         *lock(&self.session) = Some(sh);
+        self.out.bump();
     }
 
     /// Stops and lets go of everything.
@@ -1869,6 +2314,7 @@ impl Player {
             self.retire(s);
             let generation = self.generation.fetch_add(1 << 32, Ordering::AcqRel) + (1 << 32);
             self.audio.clear(generation);
+            self.out.bump();
         }
         *lock(&self.out.frame) = None;
     }
@@ -1878,7 +2324,7 @@ impl Player {
     }
 
     pub fn set_paused(&self, paused: bool) {
-        self.paused.store(paused, Ordering::Release);
+        let before = self.paused.swap(paused, Ordering::AcqRel);
         self.audio.set_paused(paused);
         if let Some(s) = self.session() {
             {
@@ -1887,6 +2333,10 @@ impl Player {
                 s.pause_cv.notify_all();
             }
             s.pause_wall(paused);
+            s.wake_ticker();
+        }
+        if before != paused {
+            self.out.bump();
         }
     }
 
@@ -1931,8 +2381,48 @@ impl Player {
     }
 
     pub fn set_volume(&self, v: f64) {
-        *lock(&self.volume) = v;
+        let before = std::mem::replace(&mut *lock(&self.volume), v);
         self.audio.set_volume(v);
+        if before != v {
+            self.out.bump();
+        }
+    }
+
+    pub fn volume(&self) -> f64 {
+        *lock(&self.volume)
+    }
+
+    /// Plays at this many times normal speed, from [`MIN_SPEED`] to [`MAX_SPEED`] (anything else is moved to the
+    /// nearest). The sound keeps its pitch and the picture follows it. Takes effect at once, from where it is.
+    pub fn set_speed(&self, speed: f64) {
+        let speed = if speed.is_finite() {
+            speed.clamp(MIN_SPEED, MAX_SPEED)
+        } else {
+            1.0
+        };
+        if (self.speed.load() - speed).abs() < 1e-9 {
+            return;
+        }
+        self.speed.store(speed);
+        if let Some(s) = self.session() {
+            s.speed.store(speed);
+            s.set_wall_speed(speed);
+            if s.opened.load(Ordering::Acquire) {
+                // What is already queued runs at the old speed: start again from here.
+                let here = self.stream_position();
+                let mut r = lock(&s.req);
+                if r.seek.is_none() {
+                    r.seek = Some(here);
+                }
+                drop(r);
+                s.demux.notify();
+            }
+        }
+        self.out.bump();
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.speed.load()
     }
 
     /// Picks an audio stream by index from [`audio_tracks`](Self::audio_tracks); -1 is off.
@@ -1986,18 +2476,7 @@ impl Player {
     fn stream_position(&self) -> f64 {
         let Some(s) = self.session() else { return 0.0 };
         // With no picture, the sound says where we are.
-        if s.opened.load(Ordering::Acquire) && s.audio_only_now() {
-            let a = s.clock();
-            let d = s.duration.load();
-            return if a < 0.0 {
-                0.0
-            } else if d > 0.0 {
-                a.min(d)
-            } else {
-                a
-            };
-        }
-        s.position.load()
+        stream_position_of(&s)
     }
 
     pub fn duration(&self) -> f64 {
@@ -2049,6 +2528,51 @@ impl Player {
         out.audio_frames = self.audio.frames_written();
         out.underruns = self.audio.underruns();
         out
+    }
+
+    /// Everything the controls show, as it is now. Cheap enough to call on every change of [`changed`](Self::changed).
+    pub fn state(&self) -> PlayerState {
+        let status = self.status();
+        let mut st = PlayerState {
+            position: 0.0,
+            duration: 0.0,
+            buffered: 0.0,
+            paused: self.paused(),
+            error: match &status {
+                Status::Failed(m) => Some(m.clone()),
+                _ => None,
+            },
+            status,
+            speed: self.speed(),
+            volume: self.volume(),
+            audio_tracks: Vec::new(),
+            current_audio_track: -1,
+            subtitle_tracks: Vec::new(),
+            current_subtitle_track: -1,
+            current_subtitle_external: false,
+            chapters: Vec::new(),
+            stalled: false,
+            is_audio_only: false,
+            title: String::new(),
+        };
+        let Some(s) = self.session() else { return st };
+        st.duration = s.duration.load();
+        {
+            let i = lock(&s.info);
+            st.audio_tracks = i.audio_tracks.clone();
+            st.current_audio_track = i.current_audio;
+            st.subtitle_tracks = i.sub_tracks.clone();
+            st.current_subtitle_track = i.current_sub;
+            st.current_subtitle_external = i.current_sub_external;
+            st.chapters = i.chapters.clone();
+            st.is_audio_only = i.audio_only;
+            st.title = i.title.clone();
+        }
+        let here = self.stream_position();
+        st.position = s.disc_time(here);
+        st.buffered = s.buffered(here);
+        st.stalled = s.stalled.load(Ordering::Acquire);
+        st
     }
 
     /// The newest picture. Cheap to call: it hands out a shared pointer. Compare `serial` to see whether it changed.

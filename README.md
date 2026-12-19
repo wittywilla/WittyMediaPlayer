@@ -254,7 +254,7 @@ WittyMediaPlayer is one Cargo workspace in Rust (`crates/`), with no Qt, C++, CM
 the crates and [docs/RUST-PORT.md](docs/RUST-PORT.md) records the decisions.
 
 You need Rust (the version `rust-toolchain.toml` names; `rustup` picks it up by itself), a C compiler and `pkg-config`,
-and FFmpeg's development libraries (`libavcodec`, `libavformat`, `libswresample`, `libswscale`, version 8). Point
+and FFmpeg's development libraries (`libavcodec`, `libavformat`, `libswresample`, `libswscale`, `libavfilter`, version 8). Point
 `FFMPEG_DIR` at the folder holding `include/` and `lib/`:
 
 ```bash

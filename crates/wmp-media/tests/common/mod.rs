@@ -113,6 +113,11 @@ fn tone(freq: f64, from: usize, n: usize) -> frame::Audio {
 /// A five second clip in a Matroska file: mpeg4 colour bars at 320x240, English and French tones, and one subtitle
 /// track saying "Hello from the file".
 pub fn make_clip(path: &Path, seconds: u32) {
+    make_clip_with_chapters(path, seconds, &[]);
+}
+
+/// [`make_clip`] with chapters: (start, end, title), in seconds.
+pub fn make_clip_with_chapters(path: &Path, seconds: u32, chapters: &[(f64, f64, &str)]) {
     init();
     let mut out = format::output(path).expect("output");
     let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
@@ -184,6 +189,16 @@ pub fn make_clip(path: &Path, seconds: u32) {
     let mut md = Dictionary::new();
     md.set("title", "A Test Clip");
     out.set_metadata(md);
+    for (i, (start, end, title)) in chapters.iter().enumerate() {
+        out.add_chapter(
+            i as i64 + 1,
+            Rational(1, 1000),
+            (start * 1000.0) as i64,
+            (end * 1000.0) as i64,
+            title,
+        )
+        .expect("chapter");
+    }
     out.write_header().expect("header");
     let tbs: Vec<Rational> = (0..out.nb_streams() as usize)
         .map(|i| out.stream(i).unwrap().time_base())

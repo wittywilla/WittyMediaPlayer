@@ -104,6 +104,8 @@ struct Mark {
     /// Frames through the ring when this time begins.
     at: u64,
     pts: f64,
+    /// Seconds of the media each second of this sound carries: 1 at normal speed, 2 when it was sped up to twice.
+    scale: f64,
 }
 
 struct Ring {
@@ -114,8 +116,8 @@ struct Ring {
     marks: VecDeque<Mark>,
     generation: u64,
     paused: bool,
-    /// The position, kept fresh by the device side: (seconds, when).
-    anchor: Option<(f64, Instant)>,
+    /// The position, kept fresh by the device side: (media seconds, when, media seconds per second heard).
+    anchor: Option<(f64, Instant, f64)>,
     moving: bool,
     idle: bool,
     /// A second stream mixed in beside the main one: music under a still. It has no clock, and never moves the
@@ -141,11 +143,15 @@ struct Shared {
 }
 
 impl Shared {
-    fn pts_of(r: &Ring, frame: u64, rate: u32) -> f64 {
+    /// The media time of a frame in the ring, and how fast the media runs there (-1 when unknown).
+    fn pts_of(r: &Ring, frame: u64, rate: u32) -> (f64, f64) {
         let mark = r.marks.iter().rev().find(|m| m.at <= frame);
         match mark {
-            Some(m) => m.pts + (frame - m.at) as f64 / rate as f64,
-            None => -1.0,
+            Some(m) => (
+                m.pts + (frame - m.at) as f64 / rate as f64 * m.scale,
+                m.scale,
+            ),
+            None => (-1.0, 1.0),
         }
     }
 
@@ -207,9 +213,9 @@ impl Shared {
         r.read += (n / CHANNELS) as u64;
         // The sound now at the speaker is a little behind what was just handed over.
         let latency = self.latency_us.load(Ordering::Relaxed) as f64 / 1e6;
-        let pos = Self::pts_of(&r, r.read, self.rate);
+        let (pos, scale) = Self::pts_of(&r, r.read, self.rate);
         if pos >= 0.0 {
-            r.anchor = Some(((pos - latency).max(0.0), Instant::now()));
+            r.anchor = Some(((pos - latency * scale).max(0.0), Instant::now(), scale));
             r.moving = true;
         }
         let read = r.read;
@@ -376,6 +382,19 @@ impl AudioOutput {
     /// and returns false then. `pts` is the time of the first frame in `stereo`. [`wake`](Self::wake) makes a waiting
     /// write look at the flag.
     pub fn write(&self, stereo: &[i16], pts: f64, generation: u64, abort: &AtomicBool) -> bool {
+        self.write_at_speed(stereo, pts, 1.0, generation, abort)
+    }
+
+    /// Like [`write`](Self::write) for sound that was sped up or slowed down: each second of it carries `scale`
+    /// seconds of the media, which the clock follows.
+    pub fn write_at_speed(
+        &self,
+        stereo: &[i16],
+        pts: f64,
+        scale: f64,
+        generation: u64,
+        abort: &AtomicBool,
+    ) -> bool {
         let cap = (self.shared.rate as f64 * RING_SECONDS) as usize * CHANNELS;
         let mut r = lock(&self.shared.ring);
         let mut at = 0;
@@ -400,7 +419,8 @@ impl AudioOutput {
             let frame_at = r.written;
             r.marks.push_back(Mark {
                 at: frame_at,
-                pts: pts + (at / CHANNELS) as f64 / self.shared.rate as f64,
+                pts: pts + (at / CHANNELS) as f64 / self.shared.rate as f64 * scale,
+                scale,
             });
             r.samples.extend(&stereo[at..at + n]);
             r.written += (n / CHANNELS) as u64;
@@ -514,9 +534,9 @@ impl AudioOutput {
         let r = lock(&self.shared.ring);
         match r.anchor {
             None => -1.0,
-            Some((pos, at)) => {
+            Some((pos, at, scale)) => {
                 if r.moving && !r.paused {
-                    pos + at.elapsed().as_secs_f64().min(0.1)
+                    pos + at.elapsed().as_secs_f64().min(0.1) * scale
                 } else {
                     pos
                 }

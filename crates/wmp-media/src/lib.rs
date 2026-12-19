@@ -36,8 +36,9 @@ pub fn hardware_decoding_available() -> bool {
 }
 
 pub use player::{
-    ByteSource, CoverArt, Event, Hdr, HwTest, MediaSource, OpenOptions, Pixels, Planes, Player,
-    PlayerStats, Primaries, Status, Transfer, VideoFrame,
+    ByteSource, Chapter, CoverArt, Event, Hdr, HwTest, MAX_SPEED, MIN_SPEED, MediaSource,
+    OpenOptions, Pixels, Planes, Player, PlayerState, PlayerStats, Primaries, Status, Transfer,
+    VideoFrame,
 };
 pub use ripper::{
     CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob,
