@@ -138,11 +138,11 @@ pub fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Result<Child
         exit: None,
         killed: false,
     };
-    if sys::NEEDS_HANDSHAKE {
-        if let Err(e) = child.read_handshake() {
-            child.kill();
-            return Err(e);
-        }
+    if sys::NEEDS_HANDSHAKE
+        && let Err(e) = child.read_handshake()
+    {
+        child.kill();
+        return Err(e);
     }
     Ok(child)
 }

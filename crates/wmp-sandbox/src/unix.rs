@@ -79,10 +79,10 @@ impl Process {
     pub fn shutdown(&mut self) {
         if let Ok(mut c) = self.shared.child.lock() {
             let _ = c.kill();
-            if let Ok(st) = c.wait() {
-                if let Ok(mut s) = self.shared.status.lock() {
-                    s.get_or_insert(st);
-                }
+            if let Ok(st) = c.wait()
+                && let Ok(mut s) = self.shared.status.lock()
+            {
+                s.get_or_insert(st);
             }
         }
     }
@@ -125,7 +125,7 @@ macro_rules! set_limit {
             rlim_cur: $cur as libc::rlim_t,
             rlim_max: $max as libc::rlim_t,
         };
-        unsafe { libc::setrlimit($res, &r) }
+        libc::setrlimit($res, &r)
     }};
 }
 
