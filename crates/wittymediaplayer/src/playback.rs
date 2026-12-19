@@ -43,7 +43,6 @@ pub struct Playback {
     audio: Arc<AudioOutput>,
     ff: Player,
     inbox: Arc<Inbox>,
-    waker: Waker,
     /// Music beside the picture (a slideshow's sound), and the stream it is made of.
     music: Option<(Music, String)>,
     /// Where the media is, and what to call it.
@@ -80,7 +79,7 @@ impl Playback {
     pub fn new(audio: Arc<AudioOutput>, waker: Waker, volume: i32, muted: bool) -> Playback {
         let ff = Player::new(audio.clone());
         let inbox = Arc::new(Inbox::default());
-        let (sink, wake) = (inbox.clone(), waker.clone());
+        let (sink, wake) = (inbox.clone(), waker);
         ff.set_event_handler(move |event| {
             if event == Event::Frame {
                 sink.frame.store(true, Ordering::Release);
@@ -93,7 +92,6 @@ impl Playback {
             audio,
             ff,
             inbox,
-            waker,
             music: None,
             path: None,
             name: String::new(),
