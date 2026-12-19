@@ -1,23 +1,52 @@
 //! The player's state for a window, and its speed. Every test runs on the null sink: nothing is ever heard.
+//!
+//! Time here is the test's own: the sink follows a [`ManualClock`](wmp_media::ManualClock) that moves only when
+//! the test moves it (see `common::run`), so "two seconds of play", "a pause of ten seconds" and "twice the speed"
+//! are exact however busy the computer is. What takes real time (decoding) is waited for by what it does, never by
+//! how long it takes. The same things against the real clock are in `strict_timing.rs`.
 
 mod common;
 
 use common::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
-use std::time::{Duration, Instant};
-use wmp_media::{Event, MediaSource, NullSink, Player, Status};
+use wmp_media::{AudioOutput, Clock, Event, ManualClock, MediaSource, Player, Status};
 
-fn player() -> (Player, Arc<AtomicUsize>) {
-    let p = Player::new(NullSink::new());
-    let ended = Arc::new(AtomicUsize::new(0));
-    let e = ended.clone();
-    p.set_event_handler(move |ev| {
-        if ev == Event::Ended {
-            e.fetch_add(1, Ordering::Relaxed);
+/// A player on a sink with a clock of its own.
+struct Rig {
+    p: Player,
+    out: Arc<AudioOutput>,
+    clock: Arc<ManualClock>,
+    ended: Arc<AtomicUsize>,
+}
+
+impl Rig {
+    fn new() -> Rig {
+        let (out, clock) = manual_sink();
+        let p = Player::new(out.clone());
+        let ended = Arc::new(AtomicUsize::new(0));
+        let e = ended.clone();
+        p.set_event_handler(move |ev| {
+            if ev == Event::Ended {
+                e.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        Rig {
+            p,
+            out,
+            clock,
+            ended,
         }
-    });
-    (p, ended)
+    }
+
+    /// Lets `secs` of time pass.
+    fn run(&self, secs: f64) {
+        run(&self.p, &self.out, &self.clock, secs);
+    }
+
+    fn ended(&self) -> usize {
+        self.ended.load(Ordering::Relaxed)
+    }
 }
 
 fn clip(dir: &tempfile::TempDir, seconds: u32) -> std::path::PathBuf {
@@ -26,14 +55,11 @@ fn clip(dir: &tempfile::TempDir, seconds: u32) -> std::path::PathBuf {
     path
 }
 
-fn sleep(ms: u64) {
-    std::thread::sleep(Duration::from_millis(ms));
-}
-
 #[test]
 fn state_reflects_open_pause_seek_and_tracks() {
     let dir = tempfile::tempdir().unwrap();
-    let (p, _) = player();
+    let r = Rig::new();
+    let p = &r.p;
     let idle = p.state();
     assert_eq!(idle.status, Status::Idle);
     assert!(!idle.paused && !idle.stalled && idle.error.is_none());
@@ -41,11 +67,12 @@ fn state_reflects_open_pause_seek_and_tracks() {
     assert!(idle.audio_tracks.is_empty() && idle.chapters.is_empty());
 
     p.open(MediaSource::File(clip(&dir, 5)));
-    assert!(wait_until(|| {
-        let s = p.state();
-        s.status == Status::Playing && s.position > 0.2
-    }));
+    assert!(wait_until(|| p.state().status == Status::Playing));
+    r.run(0.5);
+    // The picture follows the clock: never ahead of it, and at most a few frames behind.
+    assert!(wait_until(|| p.state().position >= 0.4));
     let s = p.state();
+    assert!(s.position <= 0.5 + 1e-3, "{}", s.position);
     assert!((s.duration - 5.0).abs() < 0.2, "{}", s.duration);
     assert_eq!(s.title, "A Test Clip");
     assert!(!s.is_audio_only && s.error.is_none() && !s.paused);
@@ -63,15 +90,19 @@ fn state_reflects_open_pause_seek_and_tracks() {
     p.set_paused(true);
     let s = p.state();
     assert!(s.paused && s.status == Status::Paused);
-    sleep(300);
+    // Paused, the time that passes is nothing to it: ten seconds, and the position is where it was.
+    settle();
     let at = p.state().position;
-    sleep(300);
-    assert!((p.state().position - at).abs() < 0.02);
+    r.run(10.0);
+    assert_eq!(p.state().position, at);
     p.set_paused(false);
     assert!(wait_until(|| p.state().status == Status::Playing));
 
     p.seek(3.0);
-    assert!(wait_until(|| p.state().position >= 3.0), "{}", p.position());
+    r.run(0.25);
+    assert!(wait_until(|| p.state().position >= 3.1));
+    let at = p.state().position;
+    assert!(at <= 3.3, "{at}");
 
     let other = s.audio_tracks[1].index;
     p.set_audio_track(other);
@@ -87,7 +118,8 @@ fn state_reflects_open_pause_seek_and_tracks() {
 #[test]
 fn state_says_why_it_failed() {
     let dir = tempfile::tempdir().unwrap();
-    let (p, _) = player();
+    let r = Rig::new();
+    let p = &r.p;
     p.open(MediaSource::File(dir.path().join("nothing.mkv")));
     assert!(wait_until(|| matches!(p.state().status, Status::Failed(_))));
     let s = p.state();
@@ -104,7 +136,8 @@ fn chapters_come_from_the_file() {
         4,
         &[(0.0, 1.5, "One"), (1.5, 3.0, "Two"), (3.0, 4.0, "Three")],
     );
-    let (p, _) = player();
+    let r = Rig::new();
+    let p = &r.p;
     p.open(MediaSource::File(path));
     assert!(wait_until(|| !p.state().chapters.is_empty()));
     let ch = p.state().chapters;
@@ -121,68 +154,76 @@ fn chapters_come_from_the_file() {
 fn double_speed_ends_a_clip_in_half_the_time() {
     let dir = tempfile::tempdir().unwrap();
     let path = clip(&dir, 4);
-    // How long the clip takes at a speed, from open to its end, and how much sound was played.
+    // A clip of 4 s of media at a speed: it does not end in the time before it is due, it does in the time after,
+    // and how much sound was played is counted. All in the clock's time, which is the test's.
     let play = |speed: f64| {
-        let (p, ended) = player();
-        let started = Instant::now();
-        p.set_speed(speed);
-        assert_eq!(p.state().speed, speed);
-        p.open(MediaSource::File(path.clone()));
-        assert!(wait_until(|| ended.load(Ordering::Relaxed) == 1));
-        assert_eq!(p.state().status, Status::Ended);
-        (started.elapsed().as_secs_f64(), p.stats().audio_frames)
+        let r = Rig::new();
+        r.p.set_speed(speed);
+        assert_eq!(r.p.state().speed, speed);
+        r.p.open(MediaSource::File(path.clone()));
+        assert!(wait_until(|| r.p.state().status == Status::Playing));
+        let due = 4.0 / speed;
+        r.run(due - 0.3);
+        assert_eq!(
+            r.ended(),
+            0,
+            "ended before {due:.1} s of the clock at {speed}x"
+        );
+        assert_ne!(r.p.state().status, Status::Ended);
+        r.run(0.6);
+        assert!(
+            wait_until(|| r.ended() == 1),
+            "not ended {:.1} s after the time it was due at {speed}x",
+            0.3
+        );
+        assert_eq!(r.p.state().status, Status::Ended);
+        assert!((r.clock.now().as_secs_f64() - (due + 0.3)).abs() < 1e-6);
+        r.p.stats().audio_frames
     };
-    // Real time on a busy computer can be slow, so the fast run is judged against a normal run beside it, and gets
-    // five tries. What was played is exact either way.
-    let mut seen = Vec::new();
-    for _ in 0..5 {
-        let (normal, normal_frames) = play(1.0);
-        let (fast, frames) = play(2.0);
-        assert!(
-            (180_000..200_000).contains(&normal_frames),
-            "{normal_frames} audio frames for 4 s at 1x"
-        );
-        // Half the sound is played in half the time: the pitch is kept, not the length.
-        assert!(
-            (80_000..130_000).contains(&frames),
-            "{frames} audio frames for 4 s at 2x (took {fast:.2} s)"
-        );
-        if fast < normal * 0.75 && fast > normal * 0.3 {
-            return;
-        }
-        seen.push((normal, fast));
-    }
-    panic!("a 4 s clip at 1x and at 2x took {seen:.2?} s");
+    let normal = play(1.0);
+    assert!(
+        (180_000..200_000).contains(&normal),
+        "{normal} audio frames for 4 s at 1x"
+    );
+    // Half the sound is played in half the time: the pitch is kept, not the length.
+    let fast = play(2.0);
+    assert!(
+        (80_000..130_000).contains(&fast),
+        "{fast} audio frames for 4 s at 2x"
+    );
 }
 
 #[test]
 fn the_position_follows_the_speed_when_it_changes_during_play() {
     let dir = tempfile::tempdir().unwrap();
-    let (p, _) = player();
-    p.open(MediaSource::File(clip(&dir, 12)));
-    assert!(wait_until(|| p.position() > 0.5));
-    // How fast the position moves, once things have settled. A busy computer can be late for a moment and catch
-    // up, so a measure outside the bounds gets two more tries.
-    let rate_within = |lo: f64, hi: f64| {
+    let r = Rig::new();
+    let p = &r.p;
+    p.open(MediaSource::File(clip(&dir, 16)));
+    assert!(wait_until(|| p.state().status == Status::Playing));
+    // How fast the media goes by in two seconds of the clock, once things have settled after a seek: the
+    // sound's own time, which the picture follows (so it is never more than a few frames from it).
+    let rate = || {
         p.seek(0.5);
-        sleep(1200);
-        let mut last = 0.0;
-        for _ in 0..3 {
-            let (a, t) = (p.position(), Instant::now());
-            sleep(800);
-            last = (p.position() - a) / t.elapsed().as_secs_f64();
-            if (lo..hi).contains(&last) {
-                return;
-            }
-        }
-        panic!("the position moved at {last:.2}x, not between {lo} and {hi}");
+        r.run(1.2);
+        let at = r.out.position_sec();
+        r.run(2.0);
+        let now = r.out.position_sec();
+        assert!(
+            wait_until(|| (p.position() - now).abs() < 0.2),
+            "the picture is at {}, the sound at {now}",
+            p.position()
+        );
+        (now - at) / 2.0
     };
-    rate_within(0.7, 1.3);
+    let normal = rate();
+    assert!((normal - 1.0).abs() < 0.05, "{normal}x at 1x");
     p.set_speed(2.0);
     assert_eq!(p.state().speed, 2.0);
-    rate_within(1.5, 2.6);
+    let fast = rate();
+    assert!((fast - 2.0).abs() < 0.1, "{fast}x at 2x");
     p.set_speed(0.5);
-    rate_within(0.3, 0.75);
+    let slow = rate();
+    assert!((slow - 0.5).abs() < 0.03, "{slow}x at 0.5x");
     // Out of range is moved to the nearest speed.
     p.set_speed(100.0);
     assert_eq!(p.state().speed, wmp_media::MAX_SPEED);
@@ -193,45 +234,54 @@ fn the_position_follows_the_speed_when_it_changes_during_play() {
 #[test]
 fn an_idle_player_bumps_nothing() {
     let dir = tempfile::tempdir().unwrap();
-    let (p, ended) = player();
+    let r = Rig::new();
+    let p = &r.p;
     let c = p.changed();
-    sleep(500);
+    r.clock.advance(std::time::Duration::from_secs(60));
+    settle();
     assert_eq!(p.changed(), c, "nothing is open");
 
     p.open(MediaSource::File(clip(&dir, 5)));
-    assert!(wait_until(|| p.position() > 0.3));
+    assert!(wait_until(|| p.state().status == Status::Playing));
+    r.run(0.5);
     p.set_paused(true);
     assert!(wait_until(|| p.state().status == Status::Paused));
-    sleep(700);
+    settle();
     let c = p.changed();
-    sleep(1000);
-    assert_eq!(p.changed(), c, "paused for a second");
+    r.clock.advance(std::time::Duration::from_secs(60));
+    settle();
+    assert_eq!(p.changed(), c, "paused for a minute");
 
     // The end is as quiet as a pause.
     p.set_paused(false);
     p.seek(4.0);
-    assert!(wait_until(|| ended.load(Ordering::Relaxed) == 1));
-    sleep(700);
+    r.run(1.5);
+    assert!(wait_until(|| r.ended() == 1));
+    settle();
     let c = p.changed();
-    sleep(1000);
-    assert_eq!(p.changed(), c, "ended for a second");
+    r.clock.advance(std::time::Duration::from_secs(60));
+    settle();
+    assert_eq!(p.changed(), c, "ended for a minute");
 }
 
 #[test]
 fn the_waker_follows_every_bump() {
     let dir = tempfile::tempdir().unwrap();
-    let (p, _) = player();
+    let r = Rig::new();
+    let p = &r.p;
     let woken = Arc::new(AtomicUsize::new(0));
     let w = woken.clone();
     p.set_waker(move || {
         w.fetch_add(1, Ordering::Relaxed);
     });
     p.open(MediaSource::File(clip(&dir, 5)));
-    assert!(wait_until(|| p.position() > 0.3));
+    assert!(wait_until(|| p.state().status == Status::Playing));
+    r.run(0.5);
     p.set_paused(true);
     assert!(wait_until(|| p.state().status == Status::Paused));
-    sleep(700);
-    assert_eq!(woken.load(Ordering::Relaxed) as u64, p.changed());
+    assert!(wait_until(
+        || woken.load(Ordering::Relaxed) as u64 == p.changed()
+    ));
 
     let n = woken.load(Ordering::Relaxed);
     p.set_paused(false);
@@ -240,7 +290,10 @@ fn the_waker_follows_every_bump() {
     p.set_paused(true);
     assert!(woken.load(Ordering::Relaxed) > n, "pausing");
     // Asking for what already is changes nothing.
-    sleep(700);
+    assert!(wait_until(
+        || woken.load(Ordering::Relaxed) as u64 == p.changed()
+    ));
+    settle();
     let n = woken.load(Ordering::Relaxed);
     p.set_paused(true);
     p.set_volume(1.0);
@@ -256,17 +309,22 @@ fn the_waker_follows_every_bump() {
 #[test]
 fn normal_play_never_stalls_and_ticks_slowly() {
     let dir = tempfile::tempdir().unwrap();
-    let (p, _) = player();
-    p.open(MediaSource::File(clip(&dir, 6)));
-    assert!(wait_until(|| p.position() > 0.5));
+    let r = Rig::new();
+    let p = &r.p;
+    p.open(MediaSource::File(clip(&dir, 8)));
+    assert!(wait_until(|| p.state().status == Status::Playing));
+    r.run(0.5);
     let first = p.changed();
-    let started = Instant::now();
-    while started.elapsed() < Duration::from_millis(2500) {
+    // Five seconds of the clock in 50 ms steps. The ticker looks once every 250 ms of it, so a bump (the
+    // position moves in every step) can come four times a second at most, however the steps fall: that is exact.
+    // It also has to come at all: the ticker is a thread, and it may be a step late, but not many.
+    for _ in 0..100 {
+        r.run(0.05);
         let s = p.state();
         assert!(!s.stalled, "stalled at {:.2} s", s.position);
-        sleep(40);
     }
+    settle();
     let bumps = p.changed() - first;
-    // The position moves on four times a second at most, not with every picture (25 a second here).
-    assert!((3..=16).contains(&bumps), "{bumps} bumps in 2.5 s");
+    assert!((4..=22).contains(&bumps), "{bumps} bumps in 5 s");
+    assert!(wait_until(|| p.state().position > 5.0));
 }

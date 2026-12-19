@@ -148,6 +148,8 @@ Hardware decoding leaves a decoder that stops mid-stream (errors, no pictures, a
 
 H.264 hardware decoding (`wmp-media/tests/hardware.rs`) uses real hardware where the machine has a decoder, and a forced failure falls back to software. It skips where the FFmpeg has no libopenh264 (the PC's WSL FFmpeg has none, and cmake is not installed there to build the test one).
 
+Time is injected: `wmp_media::Clock` (now and wait) is what the player's wall clock, the state ticker (four updates a second, a stall after more than a second) and the null sink's real-time pacing read, through the audio output (`AudioOutput::clock`). Production is `SystemClock` (one `Instant::now()` to read, the condition variable's own timed wait, no extra thread); `NullSink::with_clock` takes a `ManualClock` that moves only when a test says (`common::run` moves it a step at a time after the decoder has the sound ready). `state.rs`, the pause, stop and music tests of `player.rs` and the unit tests of the wall clock, `StallWatch` and the null sink therefore check "2x ends in half the time", "4 Hz at most" and "a stall after exactly 1 s" without waiting and without tolerances for load. The few tests that need the system's clock are in `tests/strict_timing.rs` (a 5 s clip ends within 5.3 s, 2x within 2.7 s, four updates a second): skipped unless `WMP_STRICT_TIMING=1`, and run last and one at a time (`--test-threads=1`) as a CI step on each system.
+
 Still skipped, and why: the `#[ignore]`d real-disc tests (`WITTY_TEST_DVD`, `WITTY_TEST_BD`) need a real, unencrypted disc; no Java in the PC's WSL; no hardware video decoder in WSL (so the MPEG-2 and H.264 tests play in software there, as designed).
 
 ## The clean-machine package check

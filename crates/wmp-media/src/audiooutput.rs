@@ -9,6 +9,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::clock::{self, SharedClock};
+
 /// Channels given to decoders.
 pub const CHANNELS: usize = 2;
 const NULL_RATE: u32 = 48_000;
@@ -117,7 +119,7 @@ struct Ring {
     generation: u64,
     paused: bool,
     /// The position, kept fresh by the device side: (media seconds, when, media seconds per second heard).
-    anchor: Option<(f64, Instant, f64)>,
+    anchor: Option<(f64, Duration, f64)>,
     moving: bool,
     idle: bool,
     /// A second stream mixed in beside the main one: music under a still. It has no clock, and never moves the
@@ -140,8 +142,10 @@ struct Shared {
     latency_us: AtomicU32,
     device: AtomicBool,
     tap: SampleTap,
+    /// The time everything here is measured by: the system's, or a test's own.
+    clock: SharedClock,
     /// The null sink's clock: when it started playing, and how many frames it has played since.
-    null_clock: Mutex<Option<(std::time::Instant, u64)>>,
+    null_clock: Mutex<Option<(Duration, u64)>>,
 }
 
 impl Shared {
@@ -153,7 +157,7 @@ impl Shared {
         let Some((since, played)) = clock.as_mut() else {
             return;
         };
-        let due = (since.elapsed().as_secs_f64() * self.rate as f64) as u64;
+        let due = (self.clock.now().saturating_sub(*since).as_secs_f64() * self.rate as f64) as u64;
         let mut left = due.saturating_sub(*played) as usize * CHANNELS;
         *played = due;
         let mut buf = [0i16; 1024 * CHANNELS];
@@ -161,6 +165,24 @@ impl Shared {
             let n = left.min(buf.len());
             self.pull(&mut buf[..n]);
             left -= n;
+        }
+    }
+
+    /// The null sink's time starts at the first sound it is given (not whenever its thread gets to look), unless
+    /// it is already running.
+    fn null_begin(&self) {
+        if self.device.load(Ordering::Relaxed) {
+            return;
+        }
+        {
+            let r = lock(&self.ring);
+            if r.paused || (r.samples.is_empty() && r.music.is_empty()) {
+                return;
+            }
+        }
+        let mut clock = lock(&self.null_clock);
+        if clock.is_none() {
+            *clock = Some((self.clock.now(), 0));
         }
     }
 
@@ -236,7 +258,7 @@ impl Shared {
         let latency = self.latency_us.load(Ordering::Relaxed) as f64 / 1e6;
         let (pos, scale) = Self::pts_of(&r, r.read, self.rate);
         if pos >= 0.0 {
-            r.anchor = Some(((pos - latency * scale).max(0.0), Instant::now(), scale));
+            r.anchor = Some(((pos - latency * scale).max(0.0), self.clock.now(), scale));
             r.moving = true;
         }
         let read = r.read;
@@ -264,14 +286,20 @@ impl NullSink {
     /// An output on the null sink.
     #[allow(clippy::new_ret_no_self)]
     pub fn new() -> Arc<AudioOutput> {
-        let out = AudioOutput::build(NULL_RATE, false);
+        NullSink::with_clock(clock::system())
+    }
+
+    /// An output on the null sink that follows this clock: a test's [`ManualClock`](crate::ManualClock) plays
+    /// exactly as much sound as it has been moved on by.
+    pub fn with_clock(clock: SharedClock) -> Arc<AudioOutput> {
+        let out = AudioOutput::build(NULL_RATE, false, clock);
         out.start_null();
         out
     }
 }
 
 impl AudioOutput {
-    fn build(rate: u32, device: bool) -> Arc<AudioOutput> {
+    fn build(rate: u32, device: bool, clock: SharedClock) -> Arc<AudioOutput> {
         let shared = Arc::new(Shared {
             rate,
             ring: Mutex::new(Ring {
@@ -294,6 +322,7 @@ impl AudioOutput {
             underruns: AtomicI64::new(0),
             volume: AtomicU32::new(1.0f32.to_bits()),
             latency_us: AtomicU32::new(0),
+            clock,
             null_clock: Mutex::new(None),
             device: AtomicBool::new(device),
             tap: SampleTap::new(),
@@ -313,7 +342,7 @@ impl AudioOutput {
 
     #[cfg(feature = "device")]
     pub(crate) fn new_device_output(rate: u32) -> Arc<AudioOutput> {
-        AudioOutput::build(rate, true)
+        AudioOutput::build(rate, true, clock::system())
     }
 
     #[cfg(feature = "device")]
@@ -329,6 +358,11 @@ impl AudioOutput {
     #[cfg(feature = "device")]
     pub(crate) fn pull_handle(&self) -> PullHandle {
         PullHandle(self.shared.clone())
+    }
+
+    /// The clock this output and the players on it keep time by.
+    pub fn clock(&self) -> SharedClock {
+        self.shared.clock.clone()
     }
 
     /// What decoders should give it: 16-bit interleaved stereo at this rate.
@@ -369,7 +403,7 @@ impl AudioOutput {
                         drop(r);
                         let mut clock = lock(&shared.null_clock);
                         if clock.is_none() {
-                            *clock = Some((std::time::Instant::now(), 0));
+                            *clock = Some((shared.clock.now(), 0));
                         }
                     }
                     if shared.stopped.load(Ordering::Acquire) {
@@ -441,6 +475,8 @@ impl AudioOutput {
                 .fetch_add((n / CHANNELS) as i64, Ordering::Relaxed);
             self.shared.data.notify_all();
         }
+        drop(r);
+        self.shared.null_begin();
         true
     }
 
@@ -472,6 +508,8 @@ impl AudioOutput {
             at += n;
             self.shared.data.notify_all();
         }
+        drop(r);
+        self.shared.null_begin();
         true
     }
 
@@ -517,6 +555,9 @@ impl AudioOutput {
             r.moving = false;
         }
         drop(r);
+        if !paused {
+            self.shared.null_begin();
+        }
         self.shared.data.notify_all();
         self.shared.room.notify_all();
     }
@@ -550,7 +591,14 @@ impl AudioOutput {
             None => -1.0,
             Some((pos, at, scale)) => {
                 if r.moving && !r.paused {
-                    pos + at.elapsed().as_secs_f64().min(0.1) * scale
+                    pos + self
+                        .shared
+                        .clock
+                        .now()
+                        .saturating_sub(at)
+                        .as_secs_f64()
+                        .min(0.1)
+                        * scale
                 } else {
                     pos
                 }
@@ -679,24 +727,28 @@ mod music_tests {
     }
 
     // Was: the null sink counted 10 ms per tick, and Windows wakes a 10 ms wait after 15.6 ms or more, so its clock
-    // ran at a third of real time. It now follows the time that has really passed.
+    // ran at a third of real time. It now plays what the clock says is owed, however late it is looked at.
     #[test]
-    fn the_null_sink_keeps_real_time() {
-        let out = NullSink::new();
+    fn the_null_sink_plays_what_the_clock_owes_it() {
+        let clock = crate::ManualClock::new();
+        let out = NullSink::with_clock(clock.clone());
         let stop = AtomicBool::new(false);
         out.clear(1);
         let second = vec![0i16; NULL_RATE as usize * CHANNELS];
-        let start = std::time::Instant::now();
         assert!(out.write(&second, 0.0, 1, &stop));
-        std::thread::sleep(Duration::from_millis(600));
-        let (pos, wall) = (out.position_sec(), start.elapsed().as_secs_f64());
+        assert!(out.position_sec() <= 0.0, "no time has passed");
+        clock.advance(Duration::from_millis(600));
+        let pos = out.position_sec();
+        assert!((pos - 0.6).abs() < 1e-4, "{pos} s played in 0.6 s");
+        // A long gap in one go is played in full, too.
+        clock.advance(Duration::from_millis(300));
+        let pos = out.position_sec();
+        assert!((pos - 0.9).abs() < 1e-4, "{pos} s played in 0.9 s");
+        // And the queue holds what is left.
         assert!(
-            pos <= wall + 0.02,
-            "ran ahead: {pos:.3} s played in {wall:.3} s"
-        );
-        assert!(
-            pos >= wall - 0.15,
-            "ran slow: {pos:.3} s played in {wall:.3} s"
+            (out.queued_sec() - 0.1).abs() < 1e-4,
+            "{}",
+            out.queued_sec()
         );
         out.stop();
     }

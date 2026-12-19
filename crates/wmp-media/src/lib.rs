@@ -11,6 +11,7 @@
 
 pub mod audiooutput;
 pub mod cdstream;
+pub mod clock;
 #[cfg(feature = "device")]
 mod device;
 pub mod encoder;
@@ -25,6 +26,7 @@ pub mod vlc;
 
 pub use audiooutput::{AudioOutput, NullSink, SampleTap};
 pub use cdstream::{CdPcmSource, CdStream, MemoryCd};
+pub use clock::{Clock, ManualClock, SharedClock, SystemClock};
 pub use encoder::{
     AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
 };
