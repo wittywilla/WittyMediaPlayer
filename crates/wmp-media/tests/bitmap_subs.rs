@@ -130,7 +130,7 @@ fn drawn_with(entry: u32) -> [u8; 4] {
     px
 }
 
-// Was: new, picture subtitles had no test of their own (they were only ever drawn by VLC or by hand)
+// Was: new, picture subtitles had no test of their own (a gap the earlier ports never covered)
 #[test]
 fn picture_subtitles_are_decoded_and_drawn_in_the_sessions_colours() {
     let green = drawn_with(0x00ff00);

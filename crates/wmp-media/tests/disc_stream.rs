@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use wmp_core::extent_reader::{Extent, ExtentReader};
 use wmp_media::{Event, MediaSource, NullSink, OpenOptions, Player, TimeSegment, Timeline};
 
-// Was: wmp-media/tests/vlc.rs:vlc_plays_a_disc_stream_from_extents (the same stream, now on the built-in engine)
+// Was: the earlier port's disc stream from extents test, on its old backend
 #[test]
 fn a_disc_stream_from_extents_plays_on_the_titles_time_and_counts_bad_blocks() {
     let dir = tempfile::tempdir().unwrap();
