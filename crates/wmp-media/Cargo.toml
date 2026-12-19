@@ -19,13 +19,20 @@ thiserror.workspace = true
 log.workspace = true
 ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling", "filter"] }
 libloading = "0.8"
-cpal = { version = "0.16", optional = true }
+# cpal's main line, for the hosts its last release (0.18) lacks: OSS on FreeBSD (no ALSA there). Core Audio on tvOS
+# and AAudio on Android are released already. Back to a released version when 0.19 is out.
+cpal = { git = "https://github.com/RustAudio/cpal", rev = "1cf1fc7ef92e7989448d38ac61bd56e01c2f4442", optional = true }
 
 [dev-dependencies]
 tempfile.workspace = true
 
 [lints]
 workspace = true
+
+# iPhone, iPad and Apple TV link FFmpeg statically (an app there can't carry its own shared libraries outside a
+# framework); the LGPL's relinking is kept by shipping the app's object files (docs/LICENSES.md).
+[target.'cfg(any(target_os = "ios", target_os = "tvos"))'.dependencies]
+ffmpeg-next = { version = "9.1", default-features = false, features = ["static"] }
 
 [target.'cfg(windows)'.dependencies]
 winreg = "0.55"
