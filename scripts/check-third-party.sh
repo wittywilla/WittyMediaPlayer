@@ -68,7 +68,13 @@ config="$(grep -aoE -- '--prefix=[[:print:]]*' "$AVCODEC" | head -n 1 || true)"
 [ -n "$config" ] || say "$(basename "$AVCODEC") carries no configuration line"
 flags="$(printf '%s\n' "$config" | grep -oE -- '--enable-[a-z0-9_-]+( |$)' | tr -d ' ' | sort -u || true)"
 # No disc-decryption library, in any profile.
-if printf '%s\n' "$config" | grep -qiE 'dvdcss|aacs|bdplus'; then say "FFmpeg's configuration mentions a disc-decryption library"; fi
+if printf '%s\n' "$config" | grep -qiE 'dvdcss|aacs|bdplus|libbluray|libdvdread|libdvdnav|libmmbd'; then say "FFmpeg's configuration mentions a disc library"; fi
+# The flags that mean non-free, or GPL-only in the store profile, come from scripts/ffmpeg-components.sh.
+eval "$(bash -c '. "$1" >/dev/null; printf "NONFREE=%q\nGPLONLY=%q\n" "$FFMPEG_NONFREE_FLAGS" "$FFMPEG_GPL_FLAGS"' _ "$(dirname "$0")/ffmpeg-components.sh")"
+for f in $flags; do
+  for g in $NONFREE; do [ "$f" != "$g" ] || say "FFmpeg is configured with $f, which is non-free"; done
+  if [ "$PROFILE" = store ]; then for g in $GPLONLY; do [ "$f" != "$g" ] || say "the store profile's FFmpeg is configured with $f, which is GPL-only"; done; fi
+done
 if printf '%s\n' "$flags" | grep -qx -- '--enable-nonfree'; then say "FFmpeg must not be built with --enable-nonfree"; fi
 if [ "$PROFILE" = store ] && printf '%s\n' "$flags" | grep -qx -- '--enable-gpl'; then say "the store profile's FFmpeg must be LGPL: it has --enable-gpl"; fi
 license_line="$(grep -aoE -- 'license: [[:print:]]*' "$AVCODEC" | head -n 1 | sed 's/^license: //' || true)"

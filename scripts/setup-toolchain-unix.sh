@@ -96,18 +96,23 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   untar "ffmpeg-$FFMPEG_VERSION" "ffmpeg-$FFMPEG_VERSION.tar.xz"
   ASM=()
+  # Hardware decoding that needs no library from the computer: Apple's VideoToolbox. (VA-API needs libva on the
+  # machine, which a package can't count on, so it isn't here.)
+  HWACCEL_CONFIGURE=""
+  if [ "$OS" = Darwin ]; then
+    HWACCEL_CONFIGURE="--enable-videotoolbox --enable-hwaccel=$VIDEOTOOLBOX_HWACCELS"
+  fi
   RPATH="" # the program's own run path covers FFmpeg's libraries (scripts/build-linux.sh)
   [ "$ARCH" = x86_64 ] && ASM=(--x86asmexe=nasm)
   ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"}
   (
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
     PKG_CONFIG_PATH="$P/lib/pkgconfig" ./configure --prefix="$P" --enable-shared --disable-static --enable-version3 --pkg-config-flags=--static ${ASM[@]+"${ASM[@]}"} \
-      --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter \
-      --disable-everything --enable-zlib --enable-pthreads \
+      --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
+      --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels --enable-zlib --enable-pthreads \
       --enable-libmp3lame --enable-libopus --enable-libvorbis $EXTRA_CONFIGURE \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
-      --enable-decoder="$(list "$DEC")" --enable-demuxer="$(list "$DMX")" --enable-parser="$(list "$PAR")" \
-      --enable-bsf="$(list "$BSF")" --enable-protocol=file ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} \
+      --enable-protocol="$PROTOCOLS" $HWACCEL_CONFIGURE ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} \
       --extra-cflags="-I$P/include" --extra-ldflags="-L$P/lib $RPATH" --extra-libs="-lm" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
     ffmpeg_guard_configured

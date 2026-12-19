@@ -1,5 +1,5 @@
 name	version	license	source	linked	token
-FFmpeg	8.1	LGPL-3.0-or-later	https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz	ffmpeg-libs	*avcodec* *avformat* *avutil* *swresample* *swscale*
+FFmpeg	8.1	LGPL-3.0-or-later	https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz	ffmpeg-libs	*avcodec* *avformat* *avutil* *swresample* *swscale* *avfilter*
 zlib	1.3.1	Zlib	https://zlib.net/	ffmpeg-static	--enable-zlib
 LAME	3.100	LGPL-2.0-or-later	https://lame.sourceforge.io/	ffmpeg-static	--enable-libmp3lame
 Opus	1.5.2	BSD-3-Clause	https://opus-codec.org/	ffmpeg-static	--enable-libopus

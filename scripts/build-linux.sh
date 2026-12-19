@@ -56,7 +56,7 @@ install -m 0755 "$REL/wittymediaplayer-updater" "$APP/usr/bin/bin/wittymediaplay
 strip --strip-unneeded "$APP/usr/bin/wittymediaplayer" "$APP/usr/bin/bin/wittymediaplayer-updater"
 install -m 0755 "$HERE/packaging/linux/AppRun" "$APP/AppRun"
 # FFmpeg: the libraries the window links to, at the versions it links to.
-for lib in libavcodec.so.62 libavformat.so.62 libavutil.so.60 libswresample.so.6 libswscale.so.9; do
+for lib in libavcodec.so.62 libavformat.so.62 libavutil.so.60 libswresample.so.6 libswscale.so.9 libavfilter.so.11; do
   cp -L "$FF/lib/$lib" "$APP/usr/lib/"
 done
 if [ -d "$HERE/resources/themes" ]; then
