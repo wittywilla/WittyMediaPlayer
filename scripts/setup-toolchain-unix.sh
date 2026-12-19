@@ -11,6 +11,8 @@
 #   Debian or Ubuntu:  sudo apt install build-essential cmake ninja-build nasm curl xz-utils pkg-config
 #   macOS:             brew install cmake ninja nasm pkg-config xz
 # plus clang/libclang for the Rust build's bindgen (apt: clang libclang-dev; macOS: Xcode tools).
+# With WMP_FFMPEG_TEST_CODECS=1 (tests only, never a release) the system's libopenh264 is needed too
+# (apt: libopenh264-dev, brew: openh264).
 # Everything lands in WMP_TOOLCHAIN (default ~/.wittymediaplayer-toolchain-unix); delete that
 # folder to remove it. The same FFmpeg as the Windows build: the component lists are
 # scripts/ffmpeg-components.sh, with no network code and no disc-decryption library.
@@ -101,7 +103,7 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
     PKG_CONFIG_PATH="$P/lib/pkgconfig" ./configure --prefix="$P" --enable-shared --disable-static --enable-version3 --pkg-config-flags=--static ${ASM[@]+"${ASM[@]}"} \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter \
       --disable-everything --enable-zlib --enable-pthreads \
-      --enable-libmp3lame --enable-libopus --enable-libvorbis \
+      --enable-libmp3lame --enable-libopus --enable-libvorbis $EXTRA_CONFIGURE \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
       --enable-decoder="$(list "$DEC")" --enable-demuxer="$(list "$DMX")" --enable-parser="$(list "$PAR")" \
       --enable-bsf="$(list "$BSF")" --enable-protocol=file \

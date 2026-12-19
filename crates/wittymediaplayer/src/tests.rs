@@ -1004,6 +1004,14 @@ fn java_is_optional() {
         !w.player.pages.java_status.is_empty(),
         "the Settings page says whether Java is there"
     );
+    // WMP_REQUIRE_JAVA=1: CI has a JDK, so not finding it is a failure, not a skip.
+    if std::env::var("WMP_REQUIRE_JAVA").is_ok_and(|v| !v.is_empty() && v != "0") {
+        assert!(
+            w.player.java_found,
+            "WMP_REQUIRE_JAVA is set: {}",
+            w.player.pages.java_status
+        );
+    }
     if !w.player.java_found {
         eprintln!("skipped: no Java here, Blu-rays play from their playlists");
     }

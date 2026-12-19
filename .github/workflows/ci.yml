@@ -101,11 +101,19 @@ jobs:
     timeout-minutes: 60
     env:
       WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
+      # The real things are installed here, so a test that would skip for want of one fails instead.
+      WMP_REQUIRE_JAVA: "1"
+      WMP_REQUIRE_ENCODERS: "mp3,opus,vorbis,flac,h264"
+      WMP_REQUIRE_GPU: "1"  # lavapipe, the software Vulkan of mesa-vulkan-drivers
       WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Rust, the version rust-toolchain.toml names
         run: rustup toolchain install
       # FFmpeg: the player's own minimal build (scripts/setup-toolchain-unix.sh), the one a release
@@ -116,7 +124,8 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build nasm pkg-config curl xz-utils \
             clang libclang-dev libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev \
-            libxrandr-dev libxinerama-dev libxcb1-dev libgl1-mesa-dev libvulkan-dev
+            libxrandr-dev libxinerama-dev libxcb1-dev libgl1-mesa-dev libvulkan-dev \
+            libopenh264-dev mesa-vulkan-drivers
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.WMP_TOOLCHAIN }}
@@ -143,15 +152,22 @@ jobs:
     timeout-minutes: 60
     env:
       WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
+      # The real things are installed here, so a test that would skip for want of one fails instead.
+      WMP_REQUIRE_JAVA: "1"
+      WMP_REQUIRE_ENCODERS: "mp3,opus,vorbis,flac,h264"
       WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Rust, the version rust-toolchain.toml names
         run: rustup toolchain install
       - name: Build tools
-        run: brew install cmake ninja nasm pkg-config xz
+        run: brew install cmake ninja nasm pkg-config xz openh264
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.WMP_TOOLCHAIN }}
@@ -184,6 +200,10 @@ jobs:
         shell: 'C:\msys64\usr\bin\bash.exe -leo pipefail {0}'
     env:
       WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
+      # The real things are installed here, so a test that would skip for want of one fails instead.
+      WMP_REQUIRE_JAVA: "1"
+      WMP_REQUIRE_ENCODERS: "mp3,opus,vorbis,flac,h264"
+      WMP_REQUIRE_GPU: "1"  # WARP, Windows' software Direct3D 12
       MSYSTEM: MINGW64
       CHERE_INVOKING: "1"
       MSYS2_PATH_TYPE: inherit
@@ -195,6 +215,10 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
       - name: Rust, the version rust-toolchain.toml names
         run: |
           rustup toolchain install

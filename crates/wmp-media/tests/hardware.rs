@@ -1,10 +1,9 @@
 //! Hardware decoding: asking for it where it can't be had still plays, in software, and the player says which it
 //! used. Every test runs on the null sink: no audio device is opened and nothing is heard.
 //!
-//! What these can't reach: a picture the graphics hardware is worth using for (H.264, HEVC and the like) needs a
-//! sample of one, and the test media here is made with the encoders the player's own FFmpeg has, which don't include
-//! those. So the clip below is MPEG-4, which is always decoded in software ([`wmp_media`] only offers newer codecs to
-//! the hardware); the fall-back after a hardware decoder that won't start is the same software path.
+//! H.264 and MPEG-2 clips are made here (H.264 with libopenh264 where the test FFmpeg has it, and the tests say so
+//! when it hasn't); the first test below uses MPEG-4, which is always decoded in software ([`wmp_media`] only offers
+//! newer codecs to the hardware). The fall-back after a hardware decoder that won't start is the same software path.
 
 mod common;
 
@@ -75,6 +74,14 @@ fn play_ts(hw_test: HwTest) -> (Player, Arc<AtomicUsize>, tempfile::TempDir) {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("clip.ts");
     make_ts(&path, 3);
+    play_file(path, dir, hw_test)
+}
+
+fn play_file(
+    path: std::path::PathBuf,
+    dir: tempfile::TempDir,
+    hw_test: HwTest,
+) -> (Player, Arc<AtomicUsize>, tempfile::TempDir) {
     let p = Player::new(NullSink::new());
     let frames = Arc::new(AtomicUsize::new(0));
     let f = frames.clone();
@@ -148,5 +155,66 @@ fn the_platforms_hardware_decoder_decodes_mpeg2_when_there_is_one() {
             "hardware decoding: no working hardware MPEG-2 decoder here (device present: {have}); software played it"
         );
     }
+    p.stop();
+}
+
+/// An H.264 transport stream, made with the libopenh264 encoder; `None` where this FFmpeg lacks it.
+fn play_h264(hw_test: HwTest) -> Option<(Player, Arc<AtomicUsize>, tempfile::TempDir)> {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip264.ts");
+    if !make_h264_ts(&path, 3) {
+        println!("skipped: this FFmpeg has no H.264 encoder to make a clip with");
+        return None;
+    }
+    Some(play_file(path, dir, hw_test))
+}
+
+// New: H.264, the codec graphics hardware is really for. Where this computer has a working decoder it decodes
+// (real hardware); where it doesn't, or the chip can't take the clip, it plays in software and says so.
+#[test]
+fn the_platforms_hardware_decoder_decodes_h264_when_there_is_one() {
+    let Some((p, frames, _dir)) = play_h264(HwTest::default()) else {
+        return;
+    };
+    let have = wmp_media::hardware_decoding_available();
+    assert!(
+        wait_until(|| frames.load(Ordering::Relaxed) > 3 && p.position() > 0.2),
+        "the clip plays"
+    );
+    assert!(!matches!(p.status(), Status::Failed(_)), "{:?}", p.status());
+    let stats = p.stats();
+    assert_eq!(stats.video_codec, "h264", "{stats:?}");
+    assert!(stats.frames_decoded > 0, "{stats:?}");
+    if stats.hw_decode {
+        assert!(have, "hardware decoded without a device? {stats:?}");
+        println!("hardware decoding: real hardware decoded H.264");
+    } else {
+        assert!(
+            stats.hw_note.contains("software") || !have,
+            "software decoding says why: {stats:?}"
+        );
+        println!("hardware decoding: no working H.264 hardware decoder here (device present: {have})");
+    }
+    p.stop();
+}
+
+// New: a hardware device that can't be created, on H.264: playback goes on in software and the stats say why.
+#[test]
+fn a_failed_hardware_device_falls_back_to_software_on_h264() {
+    let Some((p, frames, _dir)) = play_h264(HwTest {
+        wrong_device: true,
+        every_codec: true,
+    }) else {
+        return;
+    };
+    assert!(
+        wait_until(|| frames.load(Ordering::Relaxed) > 3 && p.position() > 0.2),
+        "the clip plays"
+    );
+    assert!(!matches!(p.status(), Status::Failed(_)), "{:?}", p.status());
+    let stats = p.stats();
+    assert!(!stats.hw_decode, "{stats:?}");
+    assert_eq!(stats.video_codec, "h264", "{stats:?}");
+    assert!(stats.hw_note.contains("software"), "{stats:?}");
     p.stop();
 }

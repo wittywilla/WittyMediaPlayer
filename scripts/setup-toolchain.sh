@@ -56,6 +56,8 @@ fetch() { # <url> <file> <sha256>
 pacman -S --needed --noconfirm --noprogressbar make diffutils patch tar xz unzip curl \
   mingw-w64-x86_64-gcc mingw-w64-x86_64-make mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja \
   mingw-w64-x86_64-nasm mingw-w64-x86_64-clang mingw-w64-x86_64-pkgconf >/dev/null
+# Tests only: libopenh264 makes the H.264 clip the hardware-decoding test needs (a release never has it).
+[ "${WMP_FFMPEG_TEST_CODECS:-}" != 1 ] || pacman -S --needed --noconfirm --noprogressbar mingw-w64-x86_64-openh264 >/dev/null
 export PATH="/mingw64/bin:$PATH"
 
 # zlib: Matroska files often compress their subtitle tracks with it.
@@ -116,6 +118,8 @@ cat >"$T/pkgconfig-shim/pkg-config" <<SHIM
 case "\$*" in
   *--exists*|*--atleast-version*|*--print-errors*) exit 0 ;;
   *--version*|*--modversion*) echo 9.9.9; exit 0 ;;
+  *--cflags*openh264*) echo "-I$(cygpath -m /mingw64/include)"; exit 0 ;;
+  *--libs*openh264*) echo "-L$(cygpath -m /mingw64/lib) -lopenh264"; exit 0 ;;
   *--cflags*opus*) echo "-I$PM/include/opus"; exit 0 ;;
   *--cflags*) echo "-I$PM/include"; exit 0 ;;
   *--libs*opus*) echo "-L$PM/lib -lopus"; exit 0 ;;
@@ -145,7 +149,7 @@ if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" !
       --enable-shared --disable-static --enable-version3 --enable-w32threads --disable-pthreads \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice --disable-avfilter \
       --disable-everything --enable-zlib --enable-d3d11va --enable-dxva2 \
-      --pkg-config="$T/pkgconfig-shim/pkg-config" --enable-libmp3lame --enable-libopus --enable-libvorbis \
+      --pkg-config="$T/pkgconfig-shim/pkg-config" --enable-libmp3lame --enable-libopus --enable-libvorbis $EXTRA_CONFIGURE \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
       --enable-decoder="$(list "$DEC")" --enable-demuxer="$(list "$DMX")" --enable-parser="$(list "$PAR")" \
       --enable-bsf="$(list "$BSF")" --enable-protocol=file \

@@ -18,11 +18,15 @@ MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
 FILTERS="yadif,bwdif,buffer,buffersink,format,scale"
 # Tests make their own media: CI's FFmpeg adds these encoders and muxers when
 # WMP_FFMPEG_TEST_CODECS=1. A release never sets it, so what ships stays as above.
+# libopenh264 (BSD, from the system: apt libopenh264-dev, brew openh264, MSYS2 mingw-w64-x86_64-openh264) makes the
+# H.264 clip the hardware-decoding test needs.
+EXTRA_CONFIGURE=""
 if [ "${WMP_FFMPEG_TEST_CODECS:-}" = 1 ]; then
-  ENC="$ENC,mpeg4,mpeg2video,subrip,ffv1"
+  ENC="$ENC,mpeg4,mpeg2video,subrip,ffv1,libopenh264"
+  EXTRA_CONFIGURE="--enable-libopenh264"
   MUX="$MUX,matroska,mpegts"
   DEC="$DEC ffv1"
 fi
 # What a built FFmpeg was configured with: a change rebuilds it.
-BUILT_WITH="$ENC|$MUX|$DEC"
+BUILT_WITH="$ENC|$MUX|$DEC|$EXTRA_CONFIGURE"
 list() { echo $1 | tr ' ' ','; }

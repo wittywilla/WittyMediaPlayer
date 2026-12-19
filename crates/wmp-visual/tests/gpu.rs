@@ -26,8 +26,20 @@ struct Bench {
     t: f64,
 }
 
+/// `WMP_REQUIRE_GPU=1` says this computer has a graphics device (CI installs a software Vulkan one): the tests
+/// then fail instead of skipping when none can be opened.
+fn gpu() -> Option<(wgpu::Device, wgpu::Queue, String)> {
+    let found = headless_device();
+    let required = std::env::var("WMP_REQUIRE_GPU").is_ok_and(|v| !v.is_empty() && v != "0");
+    assert!(
+        found.is_some() || !required,
+        "WMP_REQUIRE_GPU is set, but no graphics device could be opened"
+    );
+    found
+}
+
 fn bench(size: (u32, u32)) -> Option<Bench> {
-    let (device, queue, name) = headless_device()?;
+    let (device, queue, name) = gpu()?;
     eprintln!("graphics: {name}");
     let mut r = GpuRenderer::new(device, queue).expect("shared passes build");
     r.set_size(size.0, size.1);
@@ -169,7 +181,7 @@ fn strobe_cannot_get_through() {
 
 #[test]
 fn the_visualizer_draws_and_reads_back_on_the_card() {
-    let Some((device, queue, _)) = headless_device() else {
+    let Some((device, queue, _)) = gpu() else {
         return eprintln!("no graphics API here: skipped");
     };
     let mut v = Visualizer::new(device, queue).unwrap();

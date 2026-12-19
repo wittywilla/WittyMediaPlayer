@@ -30,6 +30,11 @@ fn every_format_encodes() {
     };
     for f in rip_formats() {
         if !encoder_available(f.id) {
+            assert!(
+                !encoder_required(f.id),
+                "WMP_REQUIRE_ENCODERS names {}, but this FFmpeg has no encoder for it",
+                f.id
+            );
             println!(
                 "note: this FFmpeg has no {} encoder, so that format is skipped",
                 f.name

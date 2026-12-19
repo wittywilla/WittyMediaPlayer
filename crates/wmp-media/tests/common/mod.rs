@@ -243,10 +243,29 @@ pub fn make_clip(path: &Path, seconds: u32) {
 
 /// Colour bars as an MPEG transport stream (what a Blu-ray title is made of), `seconds` long.
 pub fn make_ts(path: &Path, seconds: u32) {
+    let vcodec = encoder::find(codec::Id::MPEG2VIDEO).expect("mpeg2 encoder");
+    make_ts_with(path, seconds, vcodec);
+}
+
+/// The same, as H.264, when this FFmpeg has the libopenh264 encoder (CI's and a developer's test build does);
+/// false, and no file, when it doesn't. `WMP_REQUIRE_ENCODERS` naming `h264` turns that into a failure.
+pub fn make_h264_ts(path: &Path, seconds: u32) -> bool {
+    init();
+    let Some(vcodec) = encoder::find_by_name("libopenh264") else {
+        assert!(
+            !encoder_required("h264"),
+            "WMP_REQUIRE_ENCODERS names h264, but this FFmpeg has no libopenh264 encoder"
+        );
+        return false;
+    };
+    make_ts_with(path, seconds, vcodec);
+    true
+}
+
+fn make_ts_with(path: &Path, seconds: u32, vcodec: ffm::Codec) {
     init();
     let mut out = format::output_as(path, "mpegts").expect("output");
     let global = out.format().flags().contains(format::Flags::GLOBAL_HEADER);
-    let vcodec = encoder::find(codec::Id::MPEG2VIDEO).expect("mpeg2 encoder");
     let mut venc = codec::context::Context::new_with_codec(vcodec)
         .encoder()
         .video()
@@ -261,7 +280,7 @@ pub fn make_ts(path: &Path, seconds: u32) {
     if global {
         venc.set_flags(codec::Flags::GLOBAL_HEADER);
     }
-    let mut venc = venc.open_as(vcodec).expect("open mpeg2");
+    let mut venc = venc.open_as(vcodec).expect("open the video encoder");
     let vidx = {
         let mut st = out.add_stream(vcodec).unwrap();
         st.set_parameters(&venc);
@@ -594,4 +613,11 @@ pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
         packet.write_interleaved(&mut out).unwrap();
     }
     out.write_trailer().unwrap();
+}
+
+/// Whether `WMP_REQUIRE_ENCODERS` (a comma list, such as `mp3,opus,vorbis,flac`) names this encoder: CI's FFmpeg is
+/// built with them, so a missing one is a failure there, not a skip.
+pub fn encoder_required(id: &str) -> bool {
+    std::env::var("WMP_REQUIRE_ENCODERS")
+        .is_ok_and(|v| v.split(',').any(|n| n.trim().eq_ignore_ascii_case(id)))
 }
