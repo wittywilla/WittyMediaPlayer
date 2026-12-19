@@ -140,9 +140,30 @@ struct Shared {
     latency_us: AtomicU32,
     device: AtomicBool,
     tap: SampleTap,
+    /// The null sink's clock: when it started playing, and how many frames it has played since.
+    null_clock: Mutex<Option<(std::time::Instant, u64)>>,
 }
 
 impl Shared {
+    /// The null sink plays what real time owes it since it started, all of it: a thread that was not scheduled
+    /// for a while (a busy machine) catches up instead of losing time, as a sound card keeps taking sound whether
+    /// or not anyone looks. Asked again when the position is read, so the clock never waits on the thread.
+    fn null_catch_up(&self) {
+        let mut clock = lock(&self.null_clock);
+        let Some((since, played)) = clock.as_mut() else {
+            return;
+        };
+        let due = (since.elapsed().as_secs_f64() * self.rate as f64) as u64;
+        let mut left = due.saturating_sub(*played) as usize * CHANNELS;
+        *played = due;
+        let mut buf = [0i16; 1024 * CHANNELS];
+        while left > 0 {
+            let n = left.min(buf.len());
+            self.pull(&mut buf[..n]);
+            left -= n;
+        }
+    }
+
     /// The media time of a frame in the ring, and how fast the media runs there (-1 when unknown).
     fn pts_of(r: &Ring, frame: u64, rate: u32) -> (f64, f64) {
         let mark = r.marks.iter().rev().find(|m| m.at <= frame);
@@ -273,6 +294,7 @@ impl AudioOutput {
             underruns: AtomicI64::new(0),
             volume: AtomicU32::new(1.0f32.to_bits()),
             latency_us: AtomicU32::new(0),
+            null_clock: Mutex::new(None),
             device: AtomicBool::new(device),
             tap: SampleTap::new(),
         });
@@ -325,11 +347,7 @@ impl AudioOutput {
         let h = std::thread::Builder::new()
             .name("wmp-null-sink".into())
             .spawn(move || {
-                // Plays at the speed of real time, measured, not counted in ticks: a system that wakes late (Windows'
-                // timer is 15.6 ms or coarser) plays the audio that time is owed, so the clock never runs slow.
-                let step = (shared.rate as usize / 100) * CHANNELS;
-                let mut buf = vec![0i16; step];
-                let (mut since, mut played) = (std::time::Instant::now(), 0u64);
+                // Plays at the speed of real time, measured (Shared::null_catch_up), not counted in ticks.
                 loop {
                     {
                         // Idle costs nothing: wait until there is something to play.
@@ -341,12 +359,17 @@ impl AudioOutput {
                             if r.moving {
                                 r.moving = false;
                             }
+                            if !waited {
+                                // Time spent idle or paused isn't owed.
+                                *lock(&shared.null_clock) = None;
+                            }
                             waited = true;
                             r = shared.data.wait(r).unwrap_or_else(|e| e.into_inner());
                         }
-                        if waited {
-                            // Time spent idle or paused isn't owed.
-                            (since, played) = (std::time::Instant::now(), 0);
+                        drop(r);
+                        let mut clock = lock(&shared.null_clock);
+                        if clock.is_none() {
+                            *clock = Some((std::time::Instant::now(), 0));
                         }
                     }
                     if shared.stopped.load(Ordering::Acquire) {
@@ -356,19 +379,7 @@ impl AudioOutput {
                         Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {}
                         _ => return,
                     }
-                    let due = (since.elapsed().as_secs_f64() * shared.rate as f64) as u64;
-                    // Never more than a quarter second at once: a long stall isn't made up in a burst.
-                    let owed = due.saturating_sub(played).min(shared.rate as u64 / 4);
-                    if due.saturating_sub(played) > owed {
-                        played = due - owed;
-                    }
-                    let mut left = owed as usize * CHANNELS;
-                    while left > 0 {
-                        let n = left.min(step);
-                        shared.pull(&mut buf[..n]);
-                        left -= n;
-                    }
-                    played += owed;
+                    shared.null_catch_up();
                 }
             });
         *lock(&self.thread) = h.ok();
@@ -531,6 +542,9 @@ impl AudioOutput {
 
     /// The time of the sound being heard now. Negative when none is playing.
     pub fn position_sec(&self) -> f64 {
+        if !self.shared.device.load(Ordering::Relaxed) {
+            self.shared.null_catch_up();
+        }
         let r = lock(&self.shared.ring);
         match r.anchor {
             None => -1.0,
