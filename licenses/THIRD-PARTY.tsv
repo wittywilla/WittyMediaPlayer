@@ -8,3 +8,9 @@ libogg	1.3.5	BSD-3-Clause	https://xiph.org/ogg/	ffmpeg-static	-
 GCC runtime libraries	-	GPL-3.0-or-later WITH GCC-exception-3.1	https://gcc.gnu.org/	bundled-libs	libgcc_s_seh-1.dll libstdc++-6.dll
 mingw-w64 winpthreads	-	MIT	https://www.mingw-w64.org/	bundled-libs	libwinpthread-1.dll
 Rust crates	Cargo.lock	various open-source licences	https://crates.io/	rust	-
+zlib	1.3.1	Zlib	https://zlib.net/	cross-static	aarch64-pc-windows (built into FFmpeg; the other cross systems use their own)
+mingw-w64 runtime (llvm-mingw)	20261215	ZPL-2.1 AND MIT	https://github.com/mstorsjo/llvm-mingw	cross-static	aarch64-pc-windows (start-up code in each DLL; C library is Windows' UCRT)
+LLVM compiler-rt builtins (llvm-mingw)	20261215	Apache-2.0 WITH LLVM-exception	https://github.com/mstorsjo/llvm-mingw	cross-static	aarch64-pc-windows
+Android NDK (Clang, its compiler-rt builtins)	r29	Apache-2.0 WITH LLVM-exception	https://developer.android.com/ndk	cross-static	aarch64-linux-android armv7-linux-androideabi x86_64-linux-android (MediaCodec, zlib: the system's libmediandk and libz)
+FreeBSD base system (sysroot only)	14.5-RELEASE	BSD-2-Clause	https://www.freebsd.org/	cross-sysroot	x86_64-unknown-freebsd (nothing of it ships: the system's own libc and libz are used)
+Apple SDKs (sysroot only)	Xcode	Apple SDK terms	https://developer.apple.com/xcode/	cross-sysroot	aarch64-apple-ios aarch64-apple-tvos (VideoToolbox and zlib are the system's)

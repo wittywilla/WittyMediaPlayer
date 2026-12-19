@@ -1074,7 +1074,14 @@ fn maybe_search_include(include_paths: &[PathBuf], header: &str) -> Option<Strin
 }
 
 fn link_to_libraries(statik: bool, target_os: &str) {
-    let ffmpeg_ty = if statik { "static" } else { "dylib" };
+    // WITTY PATCH (see PATCH.md): on iPhone, iPad and Apple TV the static FFmpeg is linked into the program but not
+    // bundled into this crate's own library, so a static library of the app made with `cargo rustc --crate-type
+    // staticlib` holds the app without FFmpeg: what the LGPL's relinking needs (the client's relink kit).
+    let ffmpeg_ty = match (statik, target_os) {
+        (true, "ios" | "tvos") => "static:-bundle",
+        (true, _) => "static",
+        (false, _) => "dylib",
+    };
     for lib in LIBRARIES {
         let feat_is_enabled = lib.feature_name().and_then(|f| env::var(f).ok()).is_some();
         if !lib.is_feature || feat_is_enabled {

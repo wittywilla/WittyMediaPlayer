@@ -28,6 +28,8 @@ ARM, made by `scripts/setup-toolchain-cross.sh`): upstream only looks for a sysr
 uses `$SYSROOT`, and Xcode's SDK for iOS and tvOS, for any cross build; the NDK lookup still needs `build`. And a
 static FFmpeg from `FFMPEG_DIR` (iOS and tvOS) also links what its own `lib/pkgconfig/*.pc` list as
 `Libs.private` (zlib, the encoders' libraries, frameworks), read by `link_private_libraries` without pkg-config.
+There FFmpeg's own libraries are linked `static:-bundle`, so a static library of an app (for relinking under the
+LGPL) doesn't carry FFmpeg inside it.
 
 ## The patch
 

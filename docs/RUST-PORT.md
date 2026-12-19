@@ -176,3 +176,21 @@ downloads only its package and runs `scripts/test/smoke-package.sh`: where the p
 linked, no disc-decryption file or configure flag, Windows imports against an allowlist, then `wittymediaplayer --self-test tests/fixtures/smoke.mkv`
 (headless, null sink, no sound). `publish` needs all three. FFmpeg has a licence profile (`WMP_FFMPEG_PROFILE=desktop|store`, `docs/LICENSES.md`).
 It runs on a tag or by hand, not in `ci.yml`: it needs three full FFmpeg builds.
+
+## Other systems: cross builds and their hardware decoders
+
+`scripts/setup-toolchain-cross.sh <Rust target>` builds the player's FFmpeg for iPhone and iPad (`aarch64-apple-ios`, `-sim`), Apple TV
+(`aarch64-apple-tvos`, `-sim`), Android (`aarch64-linux-android`, `armv7-linux-androideabi`, `x86_64-linux-android`), FreeBSD
+(`x86_64-unknown-freebsd`) and Windows on ARM (`aarch64-pc-windows-msvc`), with `ffmpeg-components.sh`'s lists and guards. Apple's are made
+on macOS with Xcode; the rest on Linux, with what the script fetches by checksum (Android NDK r29 unless `ANDROID_NDK_HOME` points at one,
+FreeBSD 14.5's base system as the sysroot, llvm-mingw for Windows on ARM). It prints `export` lines (the sysroot for bindgen, FreeBSD's
+linker) and the folder for `FFMPEG_DIR`.
+
+Hardware decoding there (`ff.rs`): VideoToolbox on every Apple system, iOS and tvOS included (they used to fall into the VA-API arm).
+Android uses MediaCodec through FFmpeg's own decoders (`h264_mediacodec`, `hevc_mediacodec`, VP8, VP9, AV1, MPEG-2, MPEG-4), opened by name
+(`hw_decoder`) for what `worth_it` sends to the hardware, through the same `offered_for` check; with no surface in the device the pictures
+come in ordinary memory (NV12 and the like), so `HW_FRAMES_IN_MEMORY` tells the video thread not to expect surfaces, and the mid-stream
+fallback to software works as on the others. MediaCodec runs on the NDK's AMediaCodec (FFmpeg picks it when no Java VM is set), so no JNI
+hookup is needed. FreeBSD decodes in software: VA-API there would need libva bundled, as the Linux package does, which the cross build doesn't
+yet. Sound: cpal from its main line (pinned by commit) for Core Audio on tvOS and OSS on FreeBSD, which its 0.18 release lacks.
+
