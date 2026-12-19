@@ -114,3 +114,11 @@ CI sets them, on machines where it installs the real pieces.
 H.264 hardware decoding (`wmp-media/tests/hardware.rs`) uses real hardware where the machine has a decoder, and a forced failure falls back to software. It skips where the FFmpeg has no libopenh264 (the PC's WSL FFmpeg has none, and cmake is not installed there to build the test one).
 
 Still skipped, and why: the `#[ignore]`d real-disc tests (`WITTY_TEST_DVD`, `WITTY_TEST_BD`) need a real, unencrypted disc; no Java in the PC's WSL; no hardware video decoder in WSL (so the MPEG-2 and H.264 tests play in software there, as designed).
+
+## The clean-machine package check
+
+`release.yml` now has `smoke-windows` (MSI and portable zip), `smoke-linux` (AppImage) and `smoke-macos` (dmg) jobs, each on a fresh runner that
+downloads only its package and runs `scripts/test/smoke-package.sh`: where the programs load libraries from, the third-party list against what is
+linked, no disc-decryption file or configure flag, Windows imports against an allowlist, then `wittymediaplayer --self-test tests/fixtures/smoke.mkv`
+(headless, null sink, no sound). `publish` needs all three. FFmpeg has a licence profile (`WMP_FFMPEG_PROFILE=desktop|store`, `docs/LICENSES.md`).
+It runs on a tag or by hand, not in `ci.yml`: it needs three full FFmpeg builds.
