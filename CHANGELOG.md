@@ -5,7 +5,7 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 
 ## Unreleased
 
-- VLC support removed: everything plays through the built-in engine; nothing extra to install. The settings that chose it (`use_vlc`, `vlc_folder`) are gone; an old settings file that still has them loads, and the next save drops them.
+- VLC support removed: everything plays through the built-in engine; nothing extra to install.
 
 ## 0.1.4
 

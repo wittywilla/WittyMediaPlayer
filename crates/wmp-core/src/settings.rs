@@ -151,10 +151,6 @@ impl Settings {
         };
         s.volume = s.volume.clamp(0, 100);
         s.recent.truncate(MAX_RECENT);
-        s.theme = crate::theme::migrate(&s.theme);
-        // Keys of settings that no longer exist are not carried into the next save.
-        s.extra.remove("use_vlc");
-        s.extra.remove("vlc_folder");
         s
     }
 
@@ -265,33 +261,15 @@ mod tests {
         let path = dir.path().join(FILE_NAME);
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
-        std::fs::write(&path, r#"{"theme":"dark-blue","volume":-4,"recent":["1","2","3","4","5","6","7","8","9","10"]}"#).unwrap();
-        let s = Settings::load(&path);
-        assert_eq!(s.theme, "midnight");
-        assert_eq!(s.volume, 0);
-        assert_eq!(s.recent.len(), MAX_RECENT);
-        assert!(s.obey_locks); // a missing key is its default
-    }
-
-    #[test]
-    fn keys_of_removed_settings_load_and_are_dropped() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join(FILE_NAME);
         std::fs::write(
             &path,
-            r#"{"volume":40,"use_vlc":true,"vlc_folder":"/opt/x","obey_locks":false}"#,
+            r#"{"volume":-4,"recent":["1","2","3","4","5","6","7","8","9","10"]}"#,
         )
         .unwrap();
         let s = Settings::load(&path);
-        assert_eq!(
-            (s.volume, s.obey_locks),
-            (40, false),
-            "the rest still loads"
-        );
-        assert!(!s.extra.contains_key("use_vlc") && !s.extra.contains_key("vlc_folder"));
-        s.save(&path).unwrap();
-        let text = std::fs::read_to_string(&path).unwrap();
-        assert!(!text.to_lowercase().contains("vlc"), "{text}");
+        assert_eq!(s.volume, 0);
+        assert_eq!(s.recent.len(), MAX_RECENT);
+        assert!(s.obey_locks); // a missing key is its default
     }
 
     #[test]

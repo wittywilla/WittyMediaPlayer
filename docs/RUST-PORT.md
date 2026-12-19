@@ -78,8 +78,8 @@ Each was made without waiting, as the owner asks; each can change.
 12. **No VLC: the player plays everything through its own engine (`wmp-media`, FFmpeg, vendored and bundled).** The
     optional libVLC backend (`wmp-media::vlc`, the "VLC libraries" setting and its folder, its credit lines, and the
     `libloading` dependency that loaded it) is removed, with the tests that only covered it. *Why:* the owner's rule: "I
-    don't want to make users install VLC to use the software." No fallback and no compatibility shim: an old settings
-    file that still has `use_vlc` or `vlc_folder` loads, and the next save drops them. A disc title plays as
+    don't want to make users install VLC to use the software." No fallback, no setting, and no compatibility code
+    (0.10.0 reads no older settings: an unknown key is not modelled). A disc title plays as
     `MediaSource::Stream` over its extents on the built-in engine, with its timeline for the title's time.
 
 13. **Sound goes out on as many speakers as the device has (2 to 8), and surround stays surround.** The output opens the
