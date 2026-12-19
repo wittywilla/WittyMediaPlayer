@@ -622,7 +622,7 @@ impl Op {
             } => {
                 let b = s
                     .contract()
-                    .art(art, &kind, n, frame)
+                    .art(art, &kind, n, frame, None)
                     .ok_or_else(|| missing("picture"))?;
                 Ok(Reply {
                     json: json!({}),

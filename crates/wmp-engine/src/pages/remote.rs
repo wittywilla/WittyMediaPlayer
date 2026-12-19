@@ -136,7 +136,7 @@ impl Builder {
                     if dim.contains(&k.id) {
                         set(&mut n, "dimmed", json!(true));
                     } else {
-                        n.action = Some(command("app.remote.key", &k.id, None));
+                        n.action = Some(Box::new(command("app.remote.key", &k.id, None)));
                     }
                     keys.push(n);
                 }

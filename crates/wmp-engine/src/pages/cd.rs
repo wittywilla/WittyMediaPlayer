@@ -199,7 +199,7 @@ impl Builder {
             }
             let mut n = node("Track", &format!("track-{}", t.number), p, vec![]);
             if !t.data {
-                n.action = Some(command("app.cd.play", &num, None));
+                n.action = Some(Box::new(command("app.cd.play", &num, None)));
             }
             tracks.push(n);
         }
