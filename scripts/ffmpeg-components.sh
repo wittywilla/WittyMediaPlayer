@@ -27,6 +27,42 @@ if [ "${WMP_FFMPEG_TEST_CODECS:-}" = 1 ]; then
   MUX="$MUX,matroska,mpegts"
   DEC="$DEC ffv1"
 fi
+
+# The licence profile. "desktop" (the default) is for the installers and the portable and AppImage
+# builds, which may carry GPL parts of FFmpeg: the player is GPL-3.0-or-later. "store" is for
+# app stores, whose terms don't take GPL: it stays LGPL-only. No GPL part is switched on yet:
+# PROFILE_FLAGS is where one goes, and the guard below keeps the store profile from ever
+# getting one. --enable-nonfree is never allowed, in any profile.
+WMP_FFMPEG_PROFILE="${WMP_FFMPEG_PROFILE:-desktop}"
+case "$WMP_FFMPEG_PROFILE" in
+  desktop|store) ;;
+  *) echo "WMP_FFMPEG_PROFILE is desktop or store, not $WMP_FFMPEG_PROFILE." >&2; exit 1 ;;
+esac
+PROFILE_FLAGS=()
+# Configure flags that make FFmpeg non-free, and ones that make it GPL (not LGPL).
+FFMPEG_NONFREE_FLAGS="--enable-nonfree --enable-libfdk-aac --enable-libfdk_aac --enable-decklink --enable-libnpp --enable-openssl --enable-cuda-nvcc"
+FFMPEG_GPL_FLAGS="--enable-gpl --enable-libx264 --enable-libx265 --enable-libxvid --enable-libxavs --enable-libxavs2 --enable-libdavs2 --enable-libvidstab --enable-librubberband --enable-libzvbi --enable-libcdio --enable-frei0r --enable-postproc --enable-avisynth"
+# <the flags configure is given>: stops the build on a flag the profile may not have.
+ffmpeg_guard_flags() {
+  local f g
+  for f in "$@"; do
+    for g in $FFMPEG_NONFREE_FLAGS; do
+      [ "$f" != "$g" ] || { echo "FFmpeg: $f makes it non-free, which no profile may ship." >&2; exit 1; }
+    done
+    [ "$WMP_FFMPEG_PROFILE" = store ] || continue
+    for g in $FFMPEG_GPL_FLAGS; do
+      [ "$f" != "$g" ] || { echo "FFmpeg: $f is GPL-only, and the store profile stays LGPL." >&2; exit 1; }
+    done
+  done
+}
+# In FFmpeg's source folder, after configure: what it settled on, whatever flags led there (a flag can
+# switch on a GPL part by itself).
+ffmpeg_guard_configured() {
+  if grep -q '^#define CONFIG_NONFREE 1' config.h; then echo "FFmpeg was configured non-free, which no profile may ship." >&2; exit 1; fi
+  if [ "$WMP_FFMPEG_PROFILE" = store ] && grep -q '^#define CONFIG_GPL 1' config.h; then
+    echo "FFmpeg was configured with GPL parts, and the store profile stays LGPL." >&2; exit 1
+  fi
+}
 # What a built FFmpeg was configured with: a change rebuilds it.
-BUILT_WITH="$ENC|$MUX|$DEC|$EXTRA_CONFIGURE"
+BUILT_WITH="$ENC|$MUX|$DEC|$EXTRA_CONFIGURE|$WMP_FFMPEG_PROFILE|${PROFILE_FLAGS[*]:-}"
 list() { echo $1 | tr ' ' ','; }

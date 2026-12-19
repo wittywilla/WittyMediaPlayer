@@ -19,7 +19,7 @@ for f in "$APP"/Contents/Frameworks/*; do
   case "$(basename "$f" | tr A-Z a-z)" in *dvdcss*|*aacs*|*bdplus*|*bluray*|*dvdread*|*dvdnav*) say "$(basename "$f") must not ship" ;; esac
 done
 
-# FFmpeg has no network code, has the encoders ripping needs, and is the LGPL build.
+# FFmpeg has no network code, and has the encoders ripping needs.
 for f in "$APP"/Contents/Frameworks/libav*; do
   if grep -qa -- "http_protocol\|tcp_protocol\|tls_protocol" "$f"; then say "$(basename "$f") has network code"; fi
 done
@@ -27,7 +27,9 @@ if grep -qa -- "--enable-network" "$APP"/Contents/Frameworks/libavformat*.dylib;
 for enc in libmp3lame libopus libvorbis; do
   grep -qa -- "$enc" "$APP"/Contents/Frameworks/libavcodec*.dylib || say "FFmpeg was built without $enc"
 done
-if grep -qa -- "--enable-gpl\|--enable-nonfree" "$APP"/Contents/Frameworks/libavcodec*.dylib; then say "FFmpeg must not be built with GPL or non-free parts"; fi
+# FFmpeg's licence fits its profile (never non-free; the store profile LGPL only), and the third-party
+# list says what the bundle holds.
+bash "$(dirname "$0")/check-third-party.sh" "$APP/Contents/Resources/licenses/THIRD-PARTY.tsv" "$APP/Contents/Frameworks" || fail=1
 
 # Every library a program loads is the system's or inside the bundle: nothing from the build folder.
 for f in $(machos); do
@@ -46,7 +48,7 @@ if find "$APP" -iname "*QtCore*" | grep -q .; then say "Qt must not ship"; fi
 
 # The licences have to go with it.
 D="$APP/Contents/Resources"
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$D/$f" ] || say "$f is missing"
 done
 

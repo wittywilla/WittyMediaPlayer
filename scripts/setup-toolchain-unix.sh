@@ -88,7 +88,7 @@ if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/l
 fi
 
 # FFmpeg: only what a player needs, no network code, no libbluray, no libdvdread; LGPL (no
-# --enable-gpl, no --enable-nonfree); shared libraries, so anyone can replace them. Hardware
+# --enable-nonfree ever, and no --enable-gpl in the store profile: see ffmpeg-components.sh); shared libraries, so anyone can replace them. Hardware
 # decoding through VA-API needs libva on the build machine and is left out: decoding is in
 # software, which the graphics card still draws.
 . "$HERE/scripts/ffmpeg-components.sh"
@@ -98,6 +98,7 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
   ASM=()
   RPATH="-Wl,-rpath,\$\$ORIGIN"; [ "$OS" = Darwin ] && RPATH=""
   [ "$ARCH" = x86_64 ] && ASM=(--x86asmexe=nasm)
+  ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"}
   (
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
     PKG_CONFIG_PATH="$P/lib/pkgconfig" ./configure --prefix="$P" --enable-shared --disable-static --enable-version3 --pkg-config-flags=--static ${ASM[@]+"${ASM[@]}"} \
@@ -106,9 +107,10 @@ if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] |
       --enable-libmp3lame --enable-libopus --enable-libvorbis $EXTRA_CONFIGURE \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
       --enable-decoder="$(list "$DEC")" --enable-demuxer="$(list "$DMX")" --enable-parser="$(list "$PAR")" \
-      --enable-bsf="$(list "$BSF")" --enable-protocol=file \
+      --enable-bsf="$(list "$BSF")" --enable-protocol=file ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} \
       --extra-cflags="-I$P/include" --extra-ldflags="-L$P/lib $RPATH" --extra-libs="-lm" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
+    ffmpeg_guard_configured
     make -s -j"$JOBS" >"$T/ffmpeg-build.log" 2>&1 || { tail -30 "$T/ffmpeg-build.log"; exit 1; }
     make -s install >>"$T/ffmpeg-build.log" 2>&1
     printf '%s' "$BUILT_WITH" >"$P/.built-with"

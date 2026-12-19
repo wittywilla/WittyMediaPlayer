@@ -6,6 +6,7 @@
 //! wittymediaplayer --cd-image <source> <out.cue> [secure|burst] [offset]
 //! wittymediaplayer --cd-rip <args…>                            copies an audio CD's tracks
 //! wittymediaplayer --cd-stream <source>                        a CD's audio as WAV on standard output
+//! wittymediaplayer --self-test <clip> [--frames N] [--timeout SECONDS]   plays a clip headless, muted
 //! wittymediaplayer --version
 //! ```
 //!
@@ -59,6 +60,7 @@ pub fn run(args: &[String]) -> Option<i32> {
             )
         }
         ("--cd-rip", 2..) => cd::run_cd_rip_with(&args[1..], &stop_on_ctrl_c(), &mut out),
+        ("--self-test", 2..) => crate::selftest::run(&args[1..]),
         ("--cd-stream", 2) => cd::run_cd_stream(&args[1], &mut io::stdin().lock(), &mut out),
         _ => {
             eprintln!("{}", USAGE);
@@ -74,6 +76,8 @@ pub const USAGE: &str = "wittymediaplayer [file, folder or disc image]
   --cd-image <source> <out.cue> [secure|burst] [offset]
   --cd-rip <args…>                               copy an audio CD's tracks
   --cd-stream <source>                           an audio CD as WAV on standard output
+  --self-test <clip> [--frames N] [--timeout SECONDS]
+                                                 play a clip with no window or sound, for the release's package check
   --version";
 
 /// A flag Ctrl+C sets. The copy looks at it between reads, and removes what it wrote.

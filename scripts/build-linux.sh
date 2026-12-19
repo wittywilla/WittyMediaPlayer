@@ -41,7 +41,8 @@ mkdir -p "$OUT/tools"
 # The programs. Their libraries are found beside them in the image, through AppRun.
 export FFMPEG_DIR="$FF"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
-(cd "$HERE" && cargo build --release --locked -p wittymediaplayer -p wmp-updater)
+# The window looks for FFmpeg in ../lib from its own folder ($ORIGIN), so it needs no LD_LIBRARY_PATH.
+(cd "$HERE" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,-rpath,\$ORIGIN/../lib" cargo build --release --locked -p wittymediaplayer -p wmp-updater)
 REL="$CARGO_TARGET_DIR/release"
 
 # The AppDir: nothing in it but what's needed to run and what its licences ask for.

@@ -2,6 +2,10 @@
 # macOS (app in a dmg), and publishes them with the libraries' source and a checksum list. Run by
 # hand (Actions, release, Run workflow), it builds and checks the same files and keeps them as
 # the run's artifacts, publishing nothing, even on a tag.
+# After each package is built, a clean-machine job on a fresh runner downloads only that package,
+# installs it the way a person does (nothing else: no Rust, no FFmpeg, no development packages),
+# and starts it with --self-test on a clip from the repository: scripts/test/smoke-package.sh.
+# The FFmpeg profile is "desktop" here (WMP_FFMPEG_PROFILE, scripts/ffmpeg-components.sh).
 # The player isn't installed through a server, so it holds no module key. Signing the program
 # itself (Authenticode on Windows, Developer ID and notarisation on macOS) is a step for when
 # there are certificates: macOS is signed ad hoc until then, set CODESIGN_IDENTITY to change that.
@@ -107,10 +111,16 @@ jobs:
         run: bash scripts/setup-toolchain-unix.sh
       - name: Build
         run: bash scripts/build-linux.sh
+      - name: Pack the third-party source
+        run: |
+          # What the licences of FFmpeg and LAME ask to go with the program (see licenses/THIRD-PARTY.txt).
+          tar -C .build/linux -czf ".build/linux/WittyMediaPlayer-$(bash scripts/version.sh)-linux-third-party-source.tar.gz" source
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-linux
-          path: .build/linux/WittyMediaPlayer-*.AppImage
+          path: |
+            .build/linux/WittyMediaPlayer-*.AppImage
+            .build/linux/WittyMediaPlayer-*-third-party-source.tar.gz
           if-no-files-found: error
           include-hidden-files: true
 
@@ -137,16 +147,128 @@ jobs:
         run: bash scripts/setup-toolchain-unix.sh
       - name: Build
         run: bash scripts/build-macos.sh
+      - name: Pack the third-party source
+        run: |
+          tar -C .build/macos -czf ".build/macos/WittyMediaPlayer-$(bash scripts/version.sh)-macos-third-party-source.tar.gz" source
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: release-macos
-          path: .build/macos/WittyMediaPlayer-*.dmg
+          path: |
+            .build/macos/WittyMediaPlayer-*.dmg
+            .build/macos/WittyMediaPlayer-*-third-party-source.tar.gz
           if-no-files-found: error
           include-hidden-files: true
 
+  # The clean-machine checks. Each runs on a fresh runner and downloads only its package: it installs
+  # nothing (no Rust, no FFmpeg, no development packages), puts the package where a person would, and
+  # starts it with no help from the environment. A failure here stops the release.
+  smoke-windows:
+    needs: windows
+    runs-on: windows-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        kind: [msi, zip]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tests/fixtures
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-windows
+          path: package
+      - name: Install it (the installer, quietly, for this account; or the portable zip unpacked)
+        shell: pwsh
+        run: |
+          $dir = Join-Path $env:RUNNER_TEMP "wmp-$env:KIND"
+          if ($env:KIND -eq "msi") {
+            $msi = (Get-ChildItem package -Filter "*-windows-amd64.msi").FullName
+            $log = Join-Path $env:RUNNER_TEMP "msi.log"
+            $p = Start-Process msiexec.exe -ArgumentList @("/i", "`"$msi`"", "/qn", "MSIINSTALLPERUSER=1", "INSTALLFOLDER=`"$dir`"", "/l*v", "`"$log`"") -Wait -PassThru
+            if ($p.ExitCode -ne 0) { Get-Content $log -Tail 60; throw "msiexec exited $($p.ExitCode)" }
+          } else {
+            $zip = (Get-ChildItem package -Filter "*-windows-amd64.zip").FullName
+            Expand-Archive $zip -DestinationPath $dir
+            $dir = (Get-ChildItem $dir -Directory | Select-Object -First 1).FullName
+          }
+          Get-ChildItem $dir | Format-Table Name, Length
+          "APP_DIR=$dir" | Out-File -FilePath $env:GITHUB_ENV -Append -Encoding utf8
+        env:
+          KIND: ${{ matrix.kind }}
+      - name: Start it and play the clip
+        shell: bash
+        run: bash scripts/test/smoke-package.sh windows "$APP_DIR" tests/fixtures/smoke.mkv
+
+  smoke-linux:
+    needs: linux
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tests/fixtures
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-linux
+          path: package
+      - name: Unpack the AppImage (a runner has no FUSE, which an AppImage may want)
+        run: |
+          mkdir unpacked && cd unpacked
+          image="$(ls ../package/*.AppImage)"
+          chmod +x "$image"
+          "$image" --appimage-extract >/dev/null
+          ls squashfs-root
+      - name: Start it and play the clip
+        run: bash scripts/test/smoke-package.sh linux unpacked/squashfs-root tests/fixtures/smoke.mkv
+      # The way a person starts it: the image itself, through its own AppRun.
+      - name: Play the clip from the AppImage itself
+        run: |
+          out="$(APPIMAGE_EXTRACT_AND_RUN=1 "$(ls package/*.AppImage)" --self-test tests/fixtures/smoke.mkv)"
+          echo "$out"
+          grep -q "^self-test: ok " <<<"$out"
+
+  smoke-macos:
+    needs: macos
+    runs-on: macos-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: |
+            scripts
+            tests/fixtures
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: release-macos
+          path: package
+      - name: Open the disk image and copy the app out, as a person drags it to Applications
+        run: |
+          mount="$RUNNER_TEMP/dmg"
+          mkdir -p "$mount" "$RUNNER_TEMP/Applications"
+          hdiutil attach -nobrowse -readonly -mountpoint "$mount" package/*.dmg
+          ls "$mount"
+          cp -R "$mount/WittyMediaPlayer.app" "$RUNNER_TEMP/Applications/"
+          hdiutil detach "$mount"
+      - name: Start it and play the clip
+        run: bash scripts/test/smoke-package.sh macos "$RUNNER_TEMP/Applications/WittyMediaPlayer.app" tests/fixtures/smoke.mkv
+
   # Publishing runs no project code at all: it takes the files, lists their checksums and attaches them.
   publish:
-    needs: [windows, linux, macos]
+    needs: [windows, linux, macos, smoke-windows, smoke-linux, smoke-macos]
     # Only a pushed tag publishes; a run by hand never does.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest

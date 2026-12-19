@@ -35,8 +35,9 @@ for enc in libmp3lame libopus libvorbis; do
 done
 if grep -qa -- "--enable-network" "$PKG"/avformat-*.dll; then say "FFmpeg was built with its network code"; fi
 
-# FFmpeg must be the LGPL build.
-if grep -qa -- "--enable-gpl\|--enable-nonfree" "$PKG"/avcodec-*.dll; then say "FFmpeg must not be built with GPL or non-free parts"; fi
+# FFmpeg's licence fits its profile (never non-free; the store profile LGPL only), and the third-party
+# list says what the package holds.
+bash "$(dirname "$0")/check-third-party.sh" "$PKG/licenses/THIRD-PARTY.tsv" "$PKG" || fail=1
 
 # Every library a program imports is either Windows's own or in the package.
 if command -v objdump >/dev/null; then
@@ -68,7 +69,7 @@ else
 fi
 
 # The licences have to go with it.
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$PKG/$f" ] || say "$f is missing"
 done
 

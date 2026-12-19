@@ -14,6 +14,7 @@ mod look;
 mod pages;
 mod playback;
 mod remote;
+mod selftest;
 mod sheets;
 mod thumbs;
 mod updates;

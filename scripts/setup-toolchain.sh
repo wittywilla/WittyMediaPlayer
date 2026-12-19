@@ -136,13 +136,14 @@ chmod +x "$T/pkgconfig-shim/pkg-config"
 # a disc-decryption library: there is no libbluray and no libdvdread here, and none
 # may be added.
 #
-# LGPL: no --enable-gpl and no --enable-nonfree. Shared libraries, so anyone can
-# replace them.
+# LGPL in the store profile, and never non-free in any (WMP_FFMPEG_PROFILE, ffmpeg-components.sh).
+# No GPL part is switched on yet. Shared libraries, so anyone can replace them.
 . "$(dirname "${BASH_SOURCE[0]}")/ffmpeg-components.sh"
 if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
   tar -xJf "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"
+  ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"}
   (
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
     ./configure --prefix="$P" --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --x86asmexe=nasm \
@@ -154,8 +155,10 @@ if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" !
       --enable-decoder="$(list "$DEC")" --enable-demuxer="$(list "$DMX")" --enable-parser="$(list "$PAR")" \
       --enable-bsf="$(list "$BSF")" --enable-protocol=file \
       --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2 \
+      ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} \
       --extra-cflags="-I$(cygpath -m "$P/include")" --extra-ldflags="-L$(cygpath -m "$P/lib") -static-libgcc" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
+    ffmpeg_guard_configured
     # Windows can't carry FFmpeg's long lists of object files on a command line, so
     # they travel through files. This changes how the libraries are linked, not what's
     # in them.

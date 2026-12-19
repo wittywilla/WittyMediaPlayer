@@ -36,8 +36,14 @@ fi
 for enc in libmp3lame libopus libvorbis; do
   grep -qa -- "$enc" "$APP"/usr/lib/libavcodec.so* || say "FFmpeg was built without $enc"
 done
-# FFmpeg must be the LGPL build.
-if grep -qa -- "--enable-gpl\|--enable-nonfree" "$APP"/usr/lib/libavcodec.so*; then say "FFmpeg must not be built with GPL or non-free parts"; fi
+# FFmpeg's licence fits its profile (never non-free; the store profile LGPL only), and the third-party
+# list says what the package holds.
+bash "$(dirname "$0")/check-third-party.sh" "$APP/usr/share/doc/wittymediaplayer/licenses/THIRD-PARTY.tsv" "$APP/usr/lib" || fail=1
+# The programs find their libraries beside them, through a run path that starts at their own folder.
+if command -v readelf >/dev/null; then
+  readelf -d "$APP/usr/bin/wittymediaplayer" | grep -E "RUNPATH|RPATH" | grep -q '\$ORIGIN' \
+    || say "the window has no \$ORIGIN run path, so it needs LD_LIBRARY_PATH to find FFmpeg"
+fi
 # No Qt, no Go: this is a Rust program.
 for f in "$APP"/usr/lib/libQt*; do [ ! -e "$f" ] || say "$(basename "$f") must not ship"; done
 
@@ -58,7 +64,7 @@ if grep -q "@VERSION@" "$APP/usr/share/metainfo/$APP_ID.metainfo.xml" 2>/dev/nul
 
 # The licences have to go with it.
 D="$APP/usr/share/doc/wittymediaplayer"
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$D/$f" ] || say "$f is missing"
 done
 

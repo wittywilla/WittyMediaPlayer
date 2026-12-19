@@ -1,0 +1,10 @@
+name	version	license	source	linked	token
+FFmpeg	8.1	LGPL-3.0-or-later	https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz	ffmpeg-libs	*avcodec* *avformat* *avutil* *swresample* *swscale*
+zlib	1.3.1	Zlib	https://zlib.net/	ffmpeg-static	--enable-zlib
+LAME	3.100	LGPL-2.0-or-later	https://lame.sourceforge.io/	ffmpeg-static	--enable-libmp3lame
+Opus	1.5.2	BSD-3-Clause	https://opus-codec.org/	ffmpeg-static	--enable-libopus
+libvorbis	1.3.7	BSD-3-Clause	https://xiph.org/vorbis/	ffmpeg-static	--enable-libvorbis
+libogg	1.3.5	BSD-3-Clause	https://xiph.org/ogg/	ffmpeg-static	-
+GCC runtime libraries	-	GPL-3.0-or-later WITH GCC-exception-3.1	https://gcc.gnu.org/	bundled-libs	libgcc_s_seh-1.dll libstdc++-6.dll
+mingw-w64 winpthreads	-	MIT	https://www.mingw-w64.org/	bundled-libs	libwinpthread-1.dll
+Rust crates	Cargo.lock	various open-source licences	https://crates.io/	rust	-
