@@ -1,16 +1,16 @@
-//! The real sound device, through cpal. The stream lives on a thread of its own (some systems' streams can't move
-//! between threads). Tests never come here: they use [`crate::NullSink`].
+//! The real sound device, through cpal: WASAPI, Core Audio (macOS, iOS, iPadOS, tvOS), ALSA on Linux, OSS on FreeBSD
+//! and AAudio on Android. The stream lives on a thread of its own (some systems' streams can't move between threads).
+//! Tests never come here: they use [`crate::NullSink`].
 
 use crate::audiooutput::{AudioOutput, PullHandle};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{FromSample, SizedSample};
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
 
 fn build<T: SizedSample + FromSample<i16> + Send + 'static>(
     device: &cpal::Device,
-    config: &cpal::StreamConfig,
+    config: cpal::StreamConfig,
     pull: PullHandle,
 ) -> Result<cpal::Stream, String> {
     let channels = config.channels as usize;
@@ -18,14 +18,11 @@ fn build<T: SizedSample + FromSample<i16> + Send + 'static>(
     device
         .build_output_stream(
             config,
-            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            move |data: &mut [T], info: &cpal::CallbackInfo| {
                 let frames = data.len() / channels.max(1);
                 scratch.resize(frames * 2, 0);
                 let ts = info.timestamp();
-                let latency = ts
-                    .playback
-                    .duration_since(&ts.callback)
-                    .unwrap_or(Duration::ZERO);
+                let latency = ts.device.duration_since(ts.callback);
                 pull.pull(&mut scratch, latency);
                 for (i, out) in data.chunks_exact_mut(channels).enumerate() {
                     let (l, r) = (scratch[i * 2], scratch[i * 2 + 1]);
@@ -68,12 +65,12 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             };
             let format = cfg.sample_format();
             let config: cpal::StreamConfig = cfg.into();
-            let _ = rate_tx.send(Ok(config.sample_rate.0));
+            let _ = rate_tx.send(Ok(config.sample_rate));
             let Ok(pull) = pull_rx.recv() else { return };
             let stream = match format {
-                cpal::SampleFormat::F32 => build::<f32>(&device, &config, pull),
-                cpal::SampleFormat::I16 => build::<i16>(&device, &config, pull),
-                cpal::SampleFormat::U16 => build::<u16>(&device, &config, pull),
+                cpal::SampleFormat::F32 => build::<f32>(&device, config, pull),
+                cpal::SampleFormat::I16 => build::<i16>(&device, config, pull),
+                cpal::SampleFormat::U16 => build::<u16>(&device, config, pull),
                 other => Err(format!("Unsupported sample format {other:?}")),
             };
             match stream {

@@ -3,6 +3,7 @@ extern crate cc;
 extern crate num_cpus;
 extern crate pkg_config;
 
+use std::collections::HashSet;
 use std::env;
 use std::fmt::Write as FmtWrite;
 use std::fs::{self, File};
@@ -232,7 +233,10 @@ fn get_ffmpeg_target_os() -> String {
 /// Find the sysroot required for a cross compilation by ffmpeg **and** bindgen
 /// @see https://github.com/rust-lang/rust-bindgen/issues/1229
 fn find_sysroot() -> Option<String> {
-    if env::var("CARGO_FEATURE_BUILD").is_err() || env::var("HOST") == env::var("TARGET") {
+    // WITTY PATCH (see PATCH.md): a prebuilt FFmpeg (FFMPEG_DIR) cross-compiled for another system needs the
+    // sysroot for bindgen too, so $SYSROOT and Xcode's SDKs are used whether or not FFmpeg is built here.
+    println!("cargo:rerun-if-env-changed=SYSROOT");
+    if env::var("HOST") == env::var("TARGET") {
         return None;
     }
 
@@ -268,6 +272,10 @@ fn find_sysroot() -> Option<String> {
         }
 
         return Some(string);
+    }
+
+    if env::var("CARGO_FEATURE_BUILD").is_err() {
+        return None;
     }
 
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("android") {
@@ -1066,7 +1074,14 @@ fn maybe_search_include(include_paths: &[PathBuf], header: &str) -> Option<Strin
 }
 
 fn link_to_libraries(statik: bool, target_os: &str) {
-    let ffmpeg_ty = if statik { "static" } else { "dylib" };
+    // WITTY PATCH (see PATCH.md): on iPhone, iPad and Apple TV the static FFmpeg is linked into the program but not
+    // bundled into this crate's own library, so a static library of the app made with `cargo rustc --crate-type
+    // staticlib` holds the app without FFmpeg: what the LGPL's relinking needs (the client's relink kit).
+    let ffmpeg_ty = match (statik, target_os) {
+        (true, "ios" | "tvos") => "static:-bundle",
+        (true, _) => "static",
+        (false, _) => "dylib",
+    };
     for lib in LIBRARIES {
         let feat_is_enabled = lib.feature_name().and_then(|f| env::var(f).ok()).is_some();
         if !lib.is_feature || feat_is_enabled {
@@ -1084,6 +1099,42 @@ fn link_to_libraries(statik: bool, target_os: &str) {
     }
     if env::var("CARGO_FEATURE_BUILD_ZLIB").is_ok() && target_os == "linux" {
         println!("cargo:rustc-link-lib=z");
+    }
+}
+
+/// WITTY PATCH (see PATCH.md): a static FFmpeg from FFMPEG_DIR also needs what its libraries were built against
+/// (zlib, the encoders' libraries, the system's frameworks). FFmpeg writes those into its own pkg-config files as
+/// `Libs.private`; they are read from there rather than asking pkg-config, which a cross build may not have.
+fn link_private_libraries(ffmpeg_dir: &Path) {
+    let mut seen = HashSet::new();
+    for lib in LIBRARIES {
+        let pc = ffmpeg_dir.join("lib/pkgconfig").join(format!("lib{}.pc", lib.name));
+        let Ok(text) = fs::read_to_string(&pc) else {
+            continue;
+        };
+        println!("cargo:rerun-if-changed={}", pc.display());
+        let Some(line) = text.lines().find_map(|l| l.strip_prefix("Libs.private:")) else {
+            continue;
+        };
+        let mut words = line.split_whitespace();
+        while let Some(w) = words.next() {
+            let link = if let Some(name) = w.strip_prefix("-l") {
+                if LIBRARIES.iter().any(|l| l.name == name) {
+                    continue;
+                }
+                format!("cargo:rustc-link-lib={name}")
+            } else if let Some(dir) = w.strip_prefix("-L") {
+                format!("cargo:rustc-link-search=native={dir}")
+            } else if w == "-framework" {
+                let Some(name) = words.next() else { break };
+                format!("cargo:rustc-link-lib=framework={name}")
+            } else {
+                continue;
+            };
+            if seen.insert(link.clone()) {
+                println!("{link}");
+            }
+        }
     }
 }
 
@@ -1198,6 +1249,9 @@ fn main() {
             );
         }
         link_to_libraries(statik, &target_os);
+        if statik {
+            link_private_libraries(&ffmpeg_dir);
+        }
         vec![ffmpeg_dir.join("include")]
     } else if let Some(paths) = try_vcpkg(statik) {
         // vcpkg doesn't detect the "system" dependencies
