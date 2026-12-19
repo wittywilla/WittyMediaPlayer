@@ -583,11 +583,7 @@ mod tests {
             "the decoder opens with the table"
         );
     }
-}
 
-#[cfg(test)]
-mod tests {
-    use super::*;
     use codec::Id;
 
     fn t(id: Id, depth: u32, width: u32, height: u32) -> VideoTraits {

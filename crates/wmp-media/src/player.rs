@@ -817,7 +817,7 @@ fn open_subtitle(
     st: &format::stream::Stream<'_>,
     palette: &[u32],
 ) -> Option<(ffm::decoder::Subtitle, Rational)> {
-    let (mut ctx, _) = open_decoder(st, None, false)?;
+    let (mut ctx, _) = open_decoder(st.parameters(), None, false)?;
     ff::set_dvd_palette(&mut ctx, palette);
     let mut dec = ctx.decoder();
     dec.set_packet_time_base(st.time_base());
