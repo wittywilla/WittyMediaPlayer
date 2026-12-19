@@ -85,7 +85,7 @@ case "$license_line" in
   *) say "FFmpeg says no licence" ;;
 esac
 # Built-in libraries: the flags that name one (minus the options that name none), against the list.
-benign='--enable-shared --enable-version3 --enable-gpl --enable-pthreads --enable-w32threads --enable-d3d11va --enable-dxva2'
+benign='--enable-shared --enable-version3 --enable-gpl --enable-pthreads --enable-w32threads --enable-d3d11va --enable-dxva2 --enable-videotoolbox'
 is_benign() { case " $benign " in *" $1 "*) return 0 ;; esac; return 1; }
 built="$(for f in $flags; do is_benign "$f" || echo "$f"; done | sort -u)"
 named="$(awk -F'\t' '$5 == "ffmpeg-static" && $6 != "-" { print $6 }' "$TSV" | tr -d '\r' | sort -u)"
