@@ -16,7 +16,7 @@ BSF="aac_adtstoasc h264_mp4toannexb hevc_mp4toannexb extract_extradata vp9_super
 ENC="flac,alac,aac,pcm_s16le,libmp3lame,libopus,libvorbis"
 MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
 # abuffer, atempo and abuffersink are the player's speed control: sound at another speed with its pitch kept.
-FILTERS="yadif,bwdif,buffer,buffersink,format,scale,abuffer,abuffersink,atempo"
+FILTERS="yadif,bwdif,buffer,buffersink,format,scale,abuffer,abuffersink,atempo,aformat,aresample"
 # Tests make their own media: CI's FFmpeg adds these encoders and muxers when
 # WMP_FFMPEG_TEST_CODECS=1. A release never sets it, so what ships stays as above.
 # libopenh264 (BSD, from the system: apt libopenh264-dev, brew openh264, MSYS2 mingw-w64-x86_64-openh264) makes the

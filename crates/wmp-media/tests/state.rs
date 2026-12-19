@@ -121,29 +121,38 @@ fn chapters_come_from_the_file() {
 fn double_speed_ends_a_clip_in_half_the_time() {
     let dir = tempfile::tempdir().unwrap();
     let path = clip(&dir, 4);
-    // Real time on a busy computer can be slow, so the wall time gets five tries; what was played is exact.
-    let mut seen = Vec::new();
-    for _ in 0..5 {
+    // How long the clip takes at a speed, from open to its end, and how much sound was played.
+    let play = |speed: f64| {
         let (p, ended) = player();
         let started = Instant::now();
-        p.set_speed(2.0);
-        assert_eq!(p.state().speed, 2.0);
+        p.set_speed(speed);
+        assert_eq!(p.state().speed, speed);
         p.open(MediaSource::File(path.clone()));
         assert!(wait_until(|| ended.load(Ordering::Relaxed) == 1));
-        let took = started.elapsed().as_secs_f64();
         assert_eq!(p.state().status, Status::Ended);
+        (started.elapsed().as_secs_f64(), p.stats().audio_frames)
+    };
+    // Real time on a busy computer can be slow, so the fast run is judged against a normal run beside it, and gets
+    // five tries. What was played is exact either way.
+    let mut seen = Vec::new();
+    for _ in 0..5 {
+        let (normal, normal_frames) = play(1.0);
+        let (fast, frames) = play(2.0);
+        assert!(
+            (180_000..200_000).contains(&normal_frames),
+            "{normal_frames} audio frames for 4 s at 1x"
+        );
         // Half the sound is played in half the time: the pitch is kept, not the length.
-        let frames = p.stats().audio_frames;
         assert!(
             (80_000..130_000).contains(&frames),
-            "{frames} audio frames for 4 s at 2x (took {took:.2} s)"
+            "{frames} audio frames for 4 s at 2x (took {fast:.2} s)"
         );
-        if took > 1.4 && took < 3.6 {
+        if fast < normal * 0.75 && fast > normal * 0.3 {
             return;
         }
-        seen.push(took);
+        seen.push((normal, fast));
     }
-    panic!("a 4 s clip took {seen:.2?} s at 2x");
+    panic!("a 4 s clip at 1x and at 2x took {seen:.2?} s");
 }
 
 #[test]
