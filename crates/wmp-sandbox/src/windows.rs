@@ -31,6 +31,7 @@ pub(crate) const NEEDS_HANDSHAKE: bool = false;
 
 const PROC_THREAD_ATTRIBUTE_HANDLE_LIST: usize = 0x0002_0002;
 const PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES: usize = 0x0002_0009;
+const SE_GROUP_INTEGRITY: u32 = 0x0000_0020;
 const CONTAINER_NAME: &str = "WittyMediaPlayer.DiscSandbox";
 
 pub(crate) struct Spawned {
