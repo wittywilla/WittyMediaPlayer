@@ -1,4 +1,4 @@
-//! wmp-media: decoding and playback (FFmpeg), sound output, the optional libVLC backend and the CD rip encoders.
+//! wmp-media: decoding and playback (FFmpeg), sound output and the CD rip encoders.
 #![allow(
     clippy::type_complexity,
     clippy::needless_update,
@@ -21,7 +21,6 @@ pub mod player;
 pub mod ripper;
 pub mod subs;
 pub mod timeline;
-pub mod vlc;
 
 pub use audiooutput::{AudioOutput, NullSink, SampleTap};
 pub use cdstream::{CdPcmSource, CdStream, MemoryCd};

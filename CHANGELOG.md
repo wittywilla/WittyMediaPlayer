@@ -3,6 +3,10 @@
 What changed in WittyMediaPlayer, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
+## Unreleased
+
+- VLC support removed: everything plays through the built-in engine; nothing extra to install. The settings that chose it (`use_vlc`, `vlc_folder`) are gone; an old settings file that still has them loads, and the next save drops them.
+
 ## 0.1.4
 
 - Built for module API 6, with WittyMediaServer 0.9.0-alpha's libraries: the disc helpers `wittydvdplayer` and `wittyblurayplayer` 0.5.0 (on WittyDVD and WittyBluray 0.6.0), WittyModule 0.6.0, WittyDisc 0.4.0 and WittyCD 0.4.0. A downloaded disc module built for module API 5 or older is no longer used, and the built-in copy plays the disc instead; a version that doesn't say how finished it is (`status`) is refused, as module API 6 requires (#30).

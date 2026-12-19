@@ -406,7 +406,7 @@ fn recent_files_are_listed_and_cleared() {
 }
 
 #[test]
-fn settings_page_chooses_vlc_and_the_disc_options_and_saves_them() {
+fn settings_page_chooses_the_disc_options_and_saves_them() {
     let mut w = rig();
     w.player.run(wmp_core::menus::Command::Settings);
     // A row's words change with its state, so rows are found by a part of them.
@@ -416,13 +416,6 @@ fn settings_page_chooses_vlc_and_the_disc_options_and_saves_them() {
             .find(|n| n.contains(part))
             .unwrap_or_else(|| panic!("{part}"))
     };
-    let scene = w.scene();
-    let (vlc, built_in) = (row(&mut w, "VLC libraries"), row(&mut w, "Built in"));
-    // Each press carries what it asks for: the two choices are different actions.
-    assert_ne!(
-        find(&scene, &vlc).unwrap().action,
-        find(&scene, &built_in).unwrap().action
-    );
     for _ in 0..2 {
         let locks = row(&mut w, "Obey the disc");
         w.press(&locks);
@@ -434,13 +427,8 @@ fn settings_page_chooses_vlc_and_the_disc_options_and_saves_them() {
     let forced = row(&mut w, "forced captions");
     w.press(&forced);
     assert!(!w.player.settings.forced_subs);
-    w.press(&vlc);
-    assert!(w.player.settings.use_vlc);
-    let built_in = row(&mut w, "Built in");
-    w.press(&built_in);
-    assert!(!w.player.settings.use_vlc);
     let saved = Settings::load(&w.dir.path().join("settings.json"));
-    assert!(!saved.forced_subs && !saved.use_vlc && !saved.obey_locks);
+    assert!(!saved.forced_subs && !saved.obey_locks);
 }
 
 #[test]
@@ -751,11 +739,7 @@ fn every_page_command_is_carried_out_or_says_why_not() {
     for op in wmp_engine::pages::ACTIONS {
         if matches!(
             *op,
-            "app.openFile"
-                | "app.openFolder"
-                | "app.vlc.folder"
-                | "app.java.folder"
-                | "app.theme.import"
+            "app.openFile" | "app.openFolder" | "app.java.folder" | "app.theme.import"
         ) {
             continue; // Those open the system's pickers.
         }

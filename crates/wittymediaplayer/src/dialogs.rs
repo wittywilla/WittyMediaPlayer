@@ -36,11 +36,6 @@ pub fn open_disc_folder(last_dir: &str) -> Option<PathBuf> {
     start(FileDialog::new().set_title("Open a disc folder"), last_dir).pick_folder()
 }
 
-/// Where VLC is installed.
-pub fn vlc_folder(current: &str) -> Option<PathBuf> {
-    start(FileDialog::new().set_title("Choose VLC's folder"), current).pick_folder()
-}
-
 /// Where Java is installed.
 pub fn java_folder(current: &str) -> Option<PathBuf> {
     start(FileDialog::new().set_title("Choose Java's folder"), current).pick_folder()
