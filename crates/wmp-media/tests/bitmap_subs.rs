@@ -52,6 +52,28 @@ fn make_clip_with_picture_subtitle(path: &Path) {
         st.set_parameters(&enc);
         st.index()
     };
+    // A picture: the subtitle is placed on it, so there has to be one.
+    let vcodec = encoder::find(codec::Id::MPEG4).expect("mpeg4 encoder");
+    let mut venc = codec::context::Context::new_with_codec(vcodec)
+        .encoder()
+        .video()
+        .unwrap();
+    venc.set_width(WIDTH);
+    venc.set_height(HEIGHT);
+    venc.set_format(format::Pixel::YUV420P);
+    venc.set_time_base(Rational(1, 25));
+    venc.set_frame_rate(Some(Rational(25, 1)));
+    venc.set_bit_rate(200_000);
+    venc.set_gop(25);
+    if global {
+        venc.set_flags(codec::Flags::GLOBAL_HEADER);
+    }
+    let mut venc = venc.open_as(vcodec).expect("open mpeg4");
+    let vidx = {
+        let mut st = out.add_stream(vcodec).unwrap();
+        st.set_parameters(&venc);
+        st.index()
+    };
     let sidx = {
         let mut params = codec::Parameters::new();
         params.set_medium(media::Type::Subtitle);
@@ -74,7 +96,19 @@ fn make_clip_with_picture_subtitle(path: &Path) {
     packet.set_duration((3.0 * per_s) as i64);
     packet.write_interleaved(&mut out).expect("subtitle");
     let mut pos = 0usize;
-    for _ in 0..(5 * 48000 / 1920) {
+    let mut vf = frame::Video::new(format::Pixel::YUV420P, WIDTH, HEIGHT);
+    for n in 0..(5 * 25) {
+        for plane in 0..3 {
+            vf.data_mut(plane).fill(if plane == 0 { 90 } else { 128 });
+        }
+        vf.set_pts(Some(n as i64));
+        venc.send_frame(&vf).unwrap();
+        let mut vpkt = codec::packet::Packet::empty();
+        while venc.receive_packet(&mut vpkt).is_ok() {
+            vpkt.set_stream(vidx);
+            vpkt.rescale_ts(Rational(1, 25), tbs[vidx]);
+            vpkt.write_interleaved(&mut out).unwrap();
+        }
         let mut a = frame::Audio::new(
             format::Sample::I16(format::sample::Type::Packed),
             1920,
@@ -123,7 +157,7 @@ fn drawn_with(entry: u32) -> [u8; 4] {
     assert_eq!(image.rgba.len(), 16 * 8 * 4);
     let px = [image.rgba[0], image.rgba[1], image.rgba[2], image.rgba[3]];
     assert!(
-        image.rgba.chunks_exact(4).all(|q| q == px),
+        image.rgba.as_chunks::<4>().0.iter().all(|q| *q == px),
         "the block is one colour"
     );
     p.stop();
