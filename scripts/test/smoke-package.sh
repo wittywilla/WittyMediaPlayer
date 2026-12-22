@@ -74,6 +74,16 @@ case "$OS" in
         esac
       done <<<"$out"
     done
+    # Hardware decoding: libva and libva-drm are the package's own (never the computer's), and the libva
+    # inside looks for the VA drivers, which stay the system's, in the standard system folders.
+    out="$(ldd "$PROG" 2>&1 || true)"
+    for lib in libva.so.2 libva-drm.so.2; do
+      grep -E "^[[:space:]]*$lib => $ROOT/" <<<"$out" >/dev/null || say "$lib doesn't resolve inside the package"
+      [ -f "$LIBDIR/$lib" ] || say "$lib isn't in the package's library folder"
+    done
+    for dir in /usr/lib/x86_64-linux-gnu/dri /usr/lib64/dri /usr/lib/dri; do
+      grep -qaF -- "$dir" "$LIBDIR/libva.so.2" || say "libva.so.2 doesn't search $dir for VA drivers"
+    done
     # The programs say where to look: RUNPATH or RPATH with $ORIGIN, never a build folder.
     for f in "$PROG"; do
       [ -L "$f" ] && continue
@@ -139,6 +149,21 @@ code=$?
 set -e
 cat "$log"
 if [ "$code" != 0 ] || ! grep -q "^self-test: ok " "$log"; then say "the self-test failed (exit $code)"; fi
+# The same clip asking for the graphics hardware (Linux: VA-API through the package's own libva). A build
+# runner has no GPU or VA driver, so this must end in software, silently and with the reason in the line;
+# on a computer with a working driver it may say hardware. Either way it plays.
+if [ "$OS" = linux ]; then
+  set +e
+  run_clean "$PROG" --self-test "$CLIP" --frames 10 --timeout 90 --hardware >"$log" 2>&1
+  code=$?
+  set -e
+  cat "$log"
+  if [ "$code" != 0 ] || ! grep -q "^self-test: ok " "$log"; then
+    say "the self-test asking for hardware decoding failed (exit $code)"
+  elif grep -q 'decoding=software' "$log" && ! grep -q 'hw_note="[^"]*software' "$log"; then
+    say "decoding fell back to software without saying why"
+  fi
+fi
 rm -f "$log"
 
 [ "$fail" = 0 ] && echo "smoke-package: all good"

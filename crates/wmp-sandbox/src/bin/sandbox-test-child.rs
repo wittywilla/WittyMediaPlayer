@@ -5,6 +5,9 @@
 use std::io::{Read, Write};
 use std::time::Duration;
 
+#[global_allocator]
+static ALLOC: wmp_sandbox::CappedAlloc = wmp_sandbox::CappedAlloc;
+
 #[inline(never)]
 fn recurse(n: u64, pad: &mut [u8; 4096]) -> u64 {
     pad[(n % 4096) as usize] = n as u8;

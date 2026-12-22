@@ -21,6 +21,9 @@ MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
 PROTOCOLS="file,pipe"
 # macOS hardware decoding (VideoToolbox, which the system provides). Windows' D3D11VA and DXVA2 are in setup-toolchain.sh.
 VIDEOTOOLBOX_HWACCELS="h263_videotoolbox,h264_videotoolbox,hevc_videotoolbox,mpeg1_videotoolbox,mpeg2_videotoolbox,mpeg4_videotoolbox,prores_videotoolbox,vp9_videotoolbox,av1_videotoolbox"
+# Linux hardware decoding: VA-API. FFmpeg links libva and libva-drm (MIT), which the Linux toolchain builds itself
+# and the AppImage ships; the drivers (iHD, i965, radeonsi, nouveau) are the system's own, like the GPU drivers.
+VAAPI_HWACCELS="h263_vaapi,h264_vaapi,hevc_vaapi,mpeg2_vaapi,mpeg4_vaapi,vc1_vaapi,vp8_vaapi,vp9_vaapi,wmv3_vaapi,av1_vaapi,vvc_vaapi"
 # Tests make their own media: CI's FFmpeg adds these encoders and muxers when
 # WMP_FFMPEG_TEST_CODECS=1. A release never sets it, so what ships stays as above.
 # libopenh264 (BSD, from the system: apt libopenh264-dev, brew openh264, MSYS2 mingw-w64-x86_64-openh264) makes the
@@ -83,5 +86,5 @@ ffmpeg_guard_configured() {
   fi
 }
 # What a built FFmpeg was configured with: a change rebuilds it.
-BUILT_WITH="all-components-1|$ENC|$MUX|$PROTOCOLS|$EXTRA_CONFIGURE|$WMP_FFMPEG_PROFILE|${PROFILE_FLAGS[*]:-}"
+BUILT_WITH="all-components-1|$ENC|$MUX|$PROTOCOLS|$EXTRA_CONFIGURE|$WMP_FFMPEG_PROFILE|$VAAPI_HWACCELS|${PROFILE_FLAGS[*]:-}"
 list() { echo $1 | tr ' ' ','; }

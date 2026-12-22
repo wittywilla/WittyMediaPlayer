@@ -9,6 +9,9 @@ use wmp_engine::disc::{
 };
 use wmp_engine::helper::Config;
 
+#[global_allocator]
+static ALLOC: wmp_sandbox::CappedAlloc = wmp_sandbox::CappedAlloc;
+
 struct Hostile(Arc<dyn DiscEngine>);
 
 #[allow(unconditional_recursion)]

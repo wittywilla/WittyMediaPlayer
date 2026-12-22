@@ -152,7 +152,7 @@ API: `spawn(exe, args, &Limits { memory_bytes, no_network, cpu_seconds }) -> Chi
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
-| Memory cap | Job object: per-process and job-wide commit limit; allocation fails | `RLIMIT_AS`; allocation fails | **Watchdog** thread reads the child's footprint (`proc_pid_rusage`) every 50 ms and kills it over the cap; `RLIMIT_DATA` is also set but the kernel mostly ignores it. A burst that allocates and exits within 50 ms is not caught |
+| Memory cap | Job object: per-process and job-wide commit limit; allocation fails | `RLIMIT_AS`; allocation fails | The child's allocator (`CappedAlloc`) refuses what would pass the cap; allocation fails. A watchdog in the parent also reads the child's footprint (`proc_pid_rusage`) every 50 ms, for memory taken in other ways, and kills it over the cap |
 | Network | `no_network`: AppContainer with no capabilities (no `internetClient`), loopback included | `no_network`: seccomp filter denying `socket()` for every family and `io_uring_setup()` (`socketpair()` stays); needs `PR_SET_NO_NEW_PRIVS`, which is set | `no_network`: the child applies `(deny network*)` with `sandbox_init`; `spawn` fails unless the child confirms with a handshake line |
 | Files | AppContainer: no user files, no writes; read and execute on the executable only (granted by changing its ACL). Without `no_network`: restricted token (privileges removed) at low integrity, which cannot write user files but can read them | not restricted (`NO_NEW_PRIVS` only; no Landlock yet); no core files | not restricted; no core files |
 | One process | Job `ACTIVE_PROCESS` = 1 | not enforced (a child can fork) | not enforced |
@@ -203,8 +203,8 @@ reports and the tray all go through it; only mount points and drive letter types
 
 On Linux and macOS it holds libcdio and libcdio-paranoia (GPL-3.0-or-later), linked statically, so nothing is
 installed. `scripts/build-cd-drive.sh` builds it from the pinned WittyDisc commit; every package carries it but
-the Linux and macOS store ones (libcdio is GPL; on Windows the helper uses only the system's calls). The helper sends no word when a disc goes in or out, so the list is read when it is shown, and a
-disc taken out while in use is found by the next read.
+the Linux and macOS store ones (libcdio is GPL; on Windows the helper uses only the system's calls). The helper
+sends no word when a disc goes in or out, so the list is read when it is shown, and a disc taken out while in use is found by the next read.
 
 ## Discs: the helper `wmp-disc-helper`
 
@@ -221,3 +221,18 @@ in all). Windows can only take the network from a program by taking the viewer's
 
 `crates/wmp-disc-helper/tests/helper.rs` runs it with engines that crash on purpose (`--features test-engines`), and the
 packaged program's `--self-test` starts the packaged one.
+
+## VA-API hardware decoding in the Linux package
+
+The Linux FFmpeg is built with `--enable-vaapi` and the VA-API hwaccels (`VAAPI_HWACCELS` in `scripts/ffmpeg-components.sh`: H.263, H.264, HEVC, MPEG-2,
+MPEG-4, VC-1, VP8, VP9, WMV3, AV1, VVC). `scripts/setup-toolchain-unix.sh` builds libva 2.24.1 itself (pinned, checksummed, MIT; shared, no X11, GLX or
+Wayland backend) with libdrm 2.4.134 built static inside libva-drm (Meson 1.12.1 only builds it), so the AppImage carries `libva.so.2` and `libva-drm.so.2`
+in `usr/lib` and needs nothing from the computer but the kernel's DRM interface. The VA *drivers* (iHD, i965, radeonsi, nouveau) stay the system's, like
+the GPU drivers: libva's built-in driver path is `/usr/lib/<multiarch>/dri:/usr/lib64/dri:/usr/lib/dri`, and `LIBVA_DRIVERS_PATH` still overrides it.
+With no GPU or no driver `av_hwdevice_ctx_create` fails and `wmp-media` plays in software, with `hw_note` saying why.
+
+Checks: `check-package-linux.sh` (the `*_vaapi` hwaccels are in libavcodec; libva and libva-drm need only libc and each other and carry no build-folder run
+path), `smoke-package.sh` (both resolve inside the package, libva searches the three system driver folders, and `--self-test --hardware` plays the clip,
+in software with the reason on a GPU-less runner), and `the_release_ffmpeg_has_the_vaapi_hardware_decoders` in `wmp-media/tests/hardware.rs`.
+`wittymediaplayer --self-test <clip> --hardware` asks for the hardware (offered to every codec) and its line ends `decoding=hardware|software hw_note="…"`.
+The libva and libdrm source tarballs go in the third-party source archive; both are in `licenses/THIRD-PARTY.tsv` and `THIRD-PARTY.txt`.

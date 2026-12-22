@@ -77,7 +77,7 @@ The player links FFmpeg's libraries dynamically (`avcodec`, `avformat`, `avutil`
 files in the package), so anyone can replace them with their own build of the same FFmpeg version: that is what the LGPL asks for the program
 itself, and no object files of the player are needed. LAME (LGPL), Opus, Vorbis, Ogg and zlib are built *into* those FFmpeg libraries, so
 changing one means rebuilding `avcodec`. Each release therefore carries, beside the package, `WittyMediaPlayer-<version>-third-party-source.zip`
-(Windows) and `WittyMediaPlayer-<version>-<linux|macos>-third-party-source.tar.gz`: the source tarballs of FFmpeg, LAME, Opus, libvorbis and libogg,
+(Windows) and `WittyMediaPlayer-<version>-<linux|macos>-third-party-source.tar.gz`: the source tarballs of FFmpeg, LAME, Opus, libvorbis and libogg (Linux: also libva and libdrm),
 and `how-ffmpeg-was-configured.txt`, which is `scripts/ffmpeg-components.sh` and the exact `configure` line. With those, `scripts/setup-toolchain.sh`
 (or `-unix.sh`) rebuilds the same libraries. The libraries' source is public and unchanged apart from how the Windows build links them.
 

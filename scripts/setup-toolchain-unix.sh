@@ -8,8 +8,9 @@
 #
 #   bash scripts/setup-toolchain-unix.sh
 #
-# Needs a C compiler, make, CMake, Ninja, NASM (x86_64 only), curl and xz, from the system:
-#   Debian or Ubuntu:  sudo apt install build-essential cmake ninja-build nasm curl xz-utils pkg-config
+# Needs a C compiler, make, CMake, Ninja, NASM (x86_64 only), curl and xz, from the system (on Linux also
+# Python 3, which runs the Meson that libdrm is built with):
+#   Debian or Ubuntu:  sudo apt install build-essential cmake ninja-build nasm curl xz-utils pkg-config python3
 #   macOS:             brew install cmake ninja nasm pkg-config xz
 # plus clang/libclang for the Rust build's bindgen (apt: clang libclang-dev; macOS: Xcode tools).
 # With WMP_FFMPEG_TEST_CODECS=1 (tests only, never a release) the system's libopenh264 is needed too
@@ -31,6 +32,15 @@ VORBIS_VERSION=1.3.7
 VORBIS_SHA256=0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab
 OPUS_VERSION=1.5.2
 OPUS_SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
+# Linux only: VA-API (libva, MIT) for hardware decoding, built here so the package carries its own. libdrm (MIT)
+# is built static inside libva-drm, so nothing but the kernel's DRM interface is needed from the computer; Meson
+# (Apache-2.0) is only the tool that builds it. The VA drivers stay the system's.
+LIBVA_VERSION=2.24.1
+LIBVA_SHA256=eec6050b52876f229bd35e9df17cd31a06785e18e6f7990c445b584628483d67
+LIBDRM_VERSION=2.4.134
+LIBDRM_SHA256=ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
+MESON_VERSION=1.12.1
+MESON_SHA256=ab0a6ca09f8ef70c564c8241fb5a23957886a0b53fb58412b5e07eaf07dba743
 LAME_VERSION=3.100
 LAME_SHA256=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
 CDIO_VERSION=2.4.0
@@ -58,7 +68,7 @@ JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
 
 fetch() { # <url> <file> <sha256>
   local out="$T/downloads/$2"
-  [ -s "$out" ] || curl -fsSL --retry 3 -o "$out" "$1"
+  [ -s "$out" ] || curl -fsSL --retry 5 --retry-all-errors -o "$out" "$1"
   echo "$3  $out" | { if command -v sha256sum >/dev/null; then sha256sum -c --quiet -; else shasum -a 256 -c --quiet -; fi; } || { echo "$2 is not the file this script expects; stopping." >&2; exit 1; }
 }
 
@@ -92,18 +102,59 @@ if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/l
     && make -s -j"$JOBS" >/dev/null && make -s install >/dev/null) >>"$T/deps-build.log" 2>&1 || { tail -20 "$T/deps-build.log"; exit 1; }
 fi
 
+# Linux: VA-API, for hardware video decoding. libva (and its DRM half, libva-drm) is built here, shared, and
+# ships in the package beside FFmpeg, so the player never uses the computer's libva. libdrm goes in static
+# (libva-drm needs nothing from the computer but the kernel). The VA *drivers* (iHD, i965, radeonsi, nouveau) are
+# part of the system's graphics stack and are never shipped: libva looks for them in the standard system folders
+# below, or where LIBVA_DRIVERS_PATH says. No X11, GLX or Wayland backend, which would load more of the system.
+# What FFmpeg is built with: the lists both the parts below read.
+. "$HERE/scripts/ffmpeg-components.sh"
+VAAPI_CONFIGURE=""
+if [ "$OS" = Linux ]; then
+  case "$ARCH" in
+    x86_64) MULTIARCH=x86_64-linux-gnu ;;
+    aarch64) MULTIARCH=aarch64-linux-gnu ;;
+  esac
+  LIBVA_DRIVERS_DEFAULT="/usr/lib/$MULTIARCH/dri:/usr/lib64/dri:/usr/lib/dri"
+  if [ ! -f "$P/lib/libva.so.2" ] || [ ! -f "$P/lib/libva-drm.so.2" ] || [ "$(cat "$P/.libva-built-with" 2>/dev/null)" != "$LIBVA_VERSION|$LIBDRM_VERSION|$LIBVA_DRIVERS_DEFAULT|no-rpath" ]; then
+    command -v python3 >/dev/null || { echo "python3 is missing: it runs the Meson that libdrm is built with." >&2; exit 1; }
+    fetch "https://github.com/mesonbuild/meson/releases/download/$MESON_VERSION/meson-$MESON_VERSION.tar.gz" "meson-$MESON_VERSION.tar.gz" "$MESON_SHA256"
+    fetch "https://dri.freedesktop.org/libdrm/libdrm-$LIBDRM_VERSION.tar.xz" "libdrm-$LIBDRM_VERSION.tar.xz" "$LIBDRM_SHA256"
+    fetch "https://github.com/intel/libva/releases/download/$LIBVA_VERSION/libva-$LIBVA_VERSION.tar.bz2" "libva-$LIBVA_VERSION.tar.bz2" "$LIBVA_SHA256"
+    untar "meson-$MESON_VERSION" "meson-$MESON_VERSION.tar.gz"
+    untar "libdrm-$LIBDRM_VERSION" "libdrm-$LIBDRM_VERSION.tar.xz"
+    untar "libva-$LIBVA_VERSION" "libva-$LIBVA_VERSION.tar.bz2"
+    # libtool would write this build folder into libva-drm as its run path; the package's libraries carry none.
+    D="$T/libdrm" # libdrm's own prefix: it is only built into libva-drm, never shipped or linked by anything else
+    rm -rf "$D"
+    {
+      python3 "$T/src/meson-$MESON_VERSION/meson.py" setup "$T/src/libdrm-$LIBDRM_VERSION/b" "$T/src/libdrm-$LIBDRM_VERSION" \
+        --prefix="$D" --libdir=lib --buildtype=release -Ddefault_library=static -Db_staticpic=true \
+        -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled -Domap=disabled \
+        -Dexynos=disabled -Dfreedreno=disabled -Dtegra=disabled -Detnaviv=disabled -Dcairo-tests=disabled \
+        -Dman-pages=disabled -Dvalgrind=disabled -Dfreedreno-kgsl=false -Dinstall-test-programs=false -Dudev=false -Dtests=false \
+      && python3 "$T/src/meson-$MESON_VERSION/meson.py" install -C "$T/src/libdrm-$LIBDRM_VERSION/b" \
+      && (cd "$T/src/libva-$LIBVA_VERSION" \
+        && PKG_CONFIG_PATH="$D/lib/pkgconfig" CFLAGS="-O2 -fPIC" ./configure --prefix="$P" --libdir="$P/lib" --enable-shared --disable-static \
+          --enable-drm --disable-x11 --disable-glx --disable-wayland --disable-docs --with-drivers-path="$LIBVA_DRIVERS_DEFAULT" \
+        && sed -i 's|^hardcode_libdir_flag_spec=.*|hardcode_libdir_flag_spec=""|; s|^runpath_var=.*|runpath_var=NO_RUN_PATH|' libtool \
+        && make -s -j"$JOBS" && make -s install)
+    } >"$T/libva-build.log" 2>&1 || { tail -30 "$T/libva-build.log"; exit 1; }
+    printf '%s' "$LIBVA_VERSION|$LIBDRM_VERSION|$LIBVA_DRIVERS_DEFAULT|no-rpath" >"$P/.libva-built-with"
+    rm -f "$P/lib/libva.la" "$P/lib/libva-drm.la"
+  fi
+  VAAPI_CONFIGURE="--enable-vaapi --enable-hwaccel=$VAAPI_HWACCELS"
+fi
+
 # FFmpeg: only what a player needs, no network code, no libbluray, no libdvdread; LGPL (no
 # --enable-nonfree ever, and no --enable-gpl in the store profile: see ffmpeg-components.sh); shared libraries, so anyone can replace them. Hardware
-# decoding through VA-API needs libva on the build machine and is left out: decoding is in
-# software, which the graphics card still draws.
-. "$HERE/scripts/ffmpeg-components.sh"
+# decoding: VideoToolbox on macOS, VA-API on Linux (libva built above, shipped in the package).
 if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   untar "ffmpeg-$FFMPEG_VERSION" "ffmpeg-$FFMPEG_VERSION.tar.xz"
   ASM=()
-  # Hardware decoding that needs no library from the computer: Apple's VideoToolbox. (VA-API needs libva on the
-  # machine, which a package can't count on, so it isn't here.)
-  HWACCEL_CONFIGURE=""
+  # Hardware decoding: Apple's VideoToolbox (the system's), VA-API through the libva built above.
+  HWACCEL_CONFIGURE="$VAAPI_CONFIGURE"
   if [ "$OS" = Darwin ]; then
     HWACCEL_CONFIGURE="--enable-videotoolbox --enable-hwaccel=$VIDEOTOOLBOX_HWACCELS"
   fi

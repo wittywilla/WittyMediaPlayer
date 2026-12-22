@@ -36,6 +36,25 @@ fi
 for enc in libmp3lame libopus libvorbis; do
   grep -qa -- "$enc" "$APP"/usr/lib/libavcodec.so* || say "FFmpeg was built without $enc"
 done
+# Hardware decoding: FFmpeg has the VA-API decoders, and libva and libva-drm travel in the package (the
+# computer's own would be the wrong version), needing nothing but the C library and each other.
+for h in h264 hevc vp9 av1 mpeg2 vc1; do
+  grep -qa -- "${h}_vaapi" "$APP"/usr/lib/libavcodec.so* || say "FFmpeg was built without the ${h}_vaapi hardware decoder"
+done
+for lib in libva.so.2 libva-drm.so.2; do
+  [ -f "$APP/usr/lib/$lib" ] || { say "$lib is missing from the package"; continue; }
+  if command -v readelf >/dev/null; then
+    for need in $(readelf -d "$APP/usr/lib/$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
+      case "$need" in
+        libc.so*|libm.so*|libdl.so*|libpthread.so*|ld-linux*) ;;
+        libva.so.2) [ "$lib" != libva.so.2 ] || say "$lib needs itself" ;;
+        *) say "$lib needs $need, which the package doesn't carry" ;;
+      esac
+    done
+    runp="$(readelf -d "$APP/usr/lib/$lib" | sed -n 's/.*\(RUNPATH\|RPATH\).*\[\(.*\)\]/\2/p')"
+    case "$runp" in ''|'$ORIGIN'*) ;; *) say "$lib has the run path $runp, which is a build folder" ;; esac
+  fi
+done
 bash "$(dirname "$0")/check-no-disc-decryption.sh" "$APP" || fail=1
 # FFmpeg's licence fits its profile (never non-free; the store profile LGPL only), and the third-party
 # list says what the package holds.

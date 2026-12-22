@@ -5,6 +5,9 @@
 use wmp_engine::disc::Engines;
 use wmp_engine::helper::Config;
 
+#[global_allocator]
+static ALLOC: wmp_sandbox::CappedAlloc = wmp_sandbox::CappedAlloc;
+
 fn main() -> std::process::ExitCode {
     if let Err(e) = wmp_sandbox::enter_child_sandbox() {
         eprintln!("no sandbox: {e}");

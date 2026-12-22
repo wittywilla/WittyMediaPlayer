@@ -11,3 +11,5 @@ libcdio	2.4.0	GPL-3.0-or-later	https://github.com/libcdio/libcdio/releases/downl
 libcdio-paranoia	10.2+2.0.2	GPL-3.0-or-later	https://github.com/libcdio/libcdio-paranoia/releases/download/release-10.2%2B2.0.2/libcdio-paranoia-10.2+2.0.2.tar.bz2	cd-helper	witty-cd-drive
 WittyDisc drive helper	3b0eb4c	AGPL-3.0-or-later	https://github.com/wittywilla/WittyDisc	cd-helper	witty-cd-drive
 Rust crates	Cargo.lock	various open-source licences	https://crates.io/	rust	-
+libva	2.24.1	MIT	https://github.com/intel/libva	bundled-libs	libva.so* libva-drm.so*
+libdrm	2.4.134	MIT	https://dri.freedesktop.org/libdrm/	bundled-static	-

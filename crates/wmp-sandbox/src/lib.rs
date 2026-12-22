@@ -17,6 +17,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+mod alloc;
+pub use alloc::CappedAlloc;
+
 #[cfg(unix)]
 mod unix;
 #[cfg(unix)]
@@ -33,7 +36,8 @@ compile_error!("wmp-sandbox supports Windows, Linux and macOS only");
 /// What the child may not do.
 #[derive(Clone, Debug)]
 pub struct Limits {
-    /// Most memory the child may hold. Allocating past it fails (Windows, Linux) or ends the child (macOS).
+    /// Most memory the child may hold. Allocating past it fails: the system sees to it on Windows and
+    /// Linux, the child's [`CappedAlloc`] on macOS, where the parent also ends a child it finds over the limit.
     pub memory_bytes: u64,
     /// The child gets no network at all.
     pub no_network: bool,
