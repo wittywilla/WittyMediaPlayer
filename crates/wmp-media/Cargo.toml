@@ -16,6 +16,8 @@ serde.workspace = true
 serde_json.workspace = true
 wmp-core.workspace = true
 log.workspace = true
+# How much memory the computer has, to size what is read ahead.
+sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling", "filter"] }
 # cpal's main line, for the hosts its last release (0.18) lacks: OSS on FreeBSD (no ALSA there). Core Audio on tvOS
 # and AAudio on Android are released already. Back to a released version when 0.19 is out.

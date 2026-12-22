@@ -648,6 +648,7 @@ mod tests {
                 peak_nits: Some(1000.0),
             }),
             full_range: true,
+            matrix: wmp_media::Matrix::Bt709,
             serial: 7,
             pts: 0.0,
             sar: (2, 1),
