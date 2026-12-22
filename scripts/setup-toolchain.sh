@@ -17,14 +17,14 @@
 # ~/.wittymediaplayer-toolchain); delete that folder to remove it. It takes about ten minutes.
 set -euo pipefail
 
-FFMPEG_VERSION=8.1
-FFMPEG_SHA256=b072aed6871998cce9b36e7774033105ca29e33632be5b6347f3206898e0756a
-ZLIB_VERSION=1.3.1
-ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
-OGG_SHA256=0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664
+FFMPEG_VERSION=9.1
+FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
+ZLIB_VERSION=1.4
+ZLIB_SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+OGG_SHA256=83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
 VORBIS_SHA256=0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab
-OPUS_SHA256=65c1d2f78b9f2fb20082c38cbe47c951ad5839345876e46941612ee87f9a7ce1
-LAME_SHA256=ddfe36cab873794038ae2c1210557ad34857a4b6bdc515785d1da9e175b1da1e
+OPUS_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+LAME_SHA256=9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11
 
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain}"
 # A C:/ path makes GNU tar look for a host called C; use the MSYS form throughout.
@@ -73,10 +73,10 @@ fi
 # What ripping CDs encodes with, all under licences that fit the LGPL route: LAME for MP3
 # (LGPL), Opus and Vorbis (BSD). Built as static libraries inside FFmpeg's own, which stay
 # replaceable as a whole. FLAC, ALAC, AAC and WAV are FFmpeg's own.
-OGG_VERSION=1.3.5
+OGG_VERSION=1.3.6
 VORBIS_VERSION=1.3.7
-OPUS_VERSION=1.5.2
-LAME_VERSION=3.100
+OPUS_VERSION=1.6.1
+LAME_VERSION=4.1
 if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/lib/libvorbisenc.a" ]; then
   fetch "https://downloads.xiph.org/releases/ogg/libogg-$OGG_VERSION.tar.gz" "libogg-$OGG_VERSION.tar.gz" "$OGG_SHA256"
   fetch "https://downloads.xiph.org/releases/vorbis/libvorbis-$VORBIS_VERSION.tar.gz" "libvorbis-$VORBIS_VERSION.tar.gz" "$VORBIS_SHA256"
@@ -96,17 +96,12 @@ if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/l
   build_cmake "libogg-$OGG_VERSION" -DINSTALL_DOCS=OFF
   build_cmake "libvorbis-$VORBIS_VERSION" -DOGG_ROOT="$PM"
   build_cmake "opus-$OPUS_VERSION" -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF
-  # LAME has no CMake build: only the library is needed, from its plain sources.
+  # LAME: only the library, from its own configure (its vector files each need their own compiler flags). Without
+  # its hardening, which with MinGW would bring one more runtime library.
   (
     cd "$T/src/lame-$LAME_VERSION"
-    # Its Windows config spells out the integer types, which clash with this compiler's own.
-    sed -E '/^#define (__int8_t_defined|u?int(8|16|32|64)_t)/d' configMS.h > config.h
-    mkdir -p o "$P/include/lame"
-    for f in libmp3lame/*.c libmp3lame/vector/xmm_quantize_sub.c mpglib/*.c; do
-      gcc -O2 -w -msse2 -DHAVE_CONFIG_H -DHAVE_XMMINTRIN_H -DHAVE_STDINT_H -DTAKEHIRO_IEEE754_HACK -I. -Iinclude -Ilibmp3lame -Impglib -c "$f" -o "o/$(echo "$f" | tr / _).o" || exit 1
-    done
-    ar rcs "$P/lib/libmp3lame.a" o/*.o
-    cp include/lame.h "$P/include/lame/"
+    CFLAGS="-O2 -w" ./configure --prefix="$P" --disable-shared --enable-static --disable-frontend --disable-decoder --disable-hardening >/dev/null \
+      && make -s -j"$(nproc)" >/dev/null && make -s install >/dev/null
   ) >>"$T/deps-build.log" 2>&1 || { tail -20 "$T/deps-build.log"; exit 1; }
 fi
 PM="$(cygpath -m "$P")"
@@ -142,7 +137,7 @@ chmod +x "$T/pkgconfig-shim/pkg-config"
 # Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring MinGW's C++ and
 # thread DLLs.
 BUILT_WITH="$BUILT_WITH|no-gfxcapture"
-if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
+if [ ! -f "$P/bin/avcodec-63.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
   tar -xJf "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"

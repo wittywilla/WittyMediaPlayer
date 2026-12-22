@@ -226,6 +226,29 @@ impl Env {
     pub fn getenv(&self, name: &str) -> String {
         (self.vars)(name)
     }
+
+    /// Looks in the folders of the person who asked, when a worker was given them.
+    pub fn for_the_asker(&mut self, a: &crate::cli::Args) {
+        let given: Vec<(&str, String)> = [
+            ("USERPROFILE", &a.user_profile),
+            ("APPDATA", &a.app_data),
+            ("LOCALAPPDATA", &a.local_app_data),
+        ]
+        .into_iter()
+        .filter(|(_, folder)| !folder.is_empty())
+        .map(|(name, folder)| (name, folder.clone()))
+        .collect();
+        if given.is_empty() {
+            return;
+        }
+        let own = self.vars.clone();
+        self.vars = Rc::new(move |name| {
+            match given.iter().find(|(n, _)| *n == name) {
+                Some((_, folder)) => folder.clone(),
+                None => own(name),
+            }
+        });
+    }
 }
 
 /// Looks at the machine.

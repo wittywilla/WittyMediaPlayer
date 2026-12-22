@@ -55,6 +55,7 @@ fn main() {
     if !a.program_folder.is_empty() {
         e.self_root = a.program_folder.clone();
     }
+    e.for_the_asker(&a);
     if a.stop_programs {
         // The installer's own step, before it replaces or removes the files in this folder.
         if !e.self_root.is_empty() {
@@ -105,7 +106,7 @@ fn ask(e: &wmp_uninstall::Env, mut a: Args) -> i32 {
                 TITLE,
                 &format!(
                     "Also delete your settings, and the disc modules it downloaded?\n\n\
-                     That's your volume, theme and window size, and any newer WittyDVD or WittyBluray ({}). \
+                     That's your volume, theme and window size, the themes you imported, and any newer WittyDVD or WittyBluray ({}). \
                      The player keeps no logs and no caches of its own.\n\n\
                      Choose Yes for a full clean-up. Choose No to keep them, so they're still there if you install it again.",
                     size(pl.bytes(Group::Data))
@@ -122,6 +123,9 @@ fn ask(e: &wmp_uninstall::Env, mut a: Args) -> i32 {
     let elevate = pl.needs_admin(a.options) && !e.is_admin;
     if elevate {
         a.user_sid = current_user_sid();
+        a.user_profile = e.getenv("USERPROFILE");
+        a.app_data = e.getenv("APPDATA");
+        a.local_app_data = e.getenv("LOCALAPPDATA");
     }
     if let Err(err) = start_worker(&a.flags(), elevate) {
         if !a.yes {

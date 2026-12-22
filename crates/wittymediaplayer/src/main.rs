@@ -16,6 +16,7 @@ mod iconpic;
 mod keys;
 mod letters;
 mod look;
+mod moving;
 mod pages;
 mod playback;
 mod remote;
@@ -75,7 +76,24 @@ fn handed_over(files: &[std::path::PathBuf]) -> bool {
         return false;
     }
     let files: Vec<String> = files.iter().map(|f| witty_shell::address(f)).collect();
+    #[cfg(windows)]
+    let_the_other_come_forward();
     witty_shell::handed_over(&folder, &files, witty_shell::opened)
+}
+
+/// Windows lets only the program a person just started come to the front; this passes that on to the player
+/// that runs already, so its window can. It does nothing when this start wasn't the person's.
+#[cfg(windows)]
+fn let_the_other_come_forward() {
+    #[link(name = "user32")]
+    unsafe extern "system" {
+        fn AllowSetForegroundWindow(process: u32) -> i32;
+    }
+    const ASFW_ANY: u32 = u32::MAX;
+    // SAFETY: the call takes a number and has no pointers.
+    unsafe {
+        AllowSetForegroundWindow(ASFW_ANY);
+    }
 }
 
 #[cfg(not(any(windows, target_os = "linux")))]

@@ -6,10 +6,10 @@ use std::path::{Path, PathBuf};
 
 pub const VIDEO: &[&str] = &[
     "mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "wmv",
-    "flv", "ogv",
+    "flv", "ogv", "3gp",
 ];
 pub const AUDIO: &[&str] = &[
-    "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "ape", "wv",
+    "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "ape", "wv", "ac3", "dts",
 ];
 pub const DISC_IMAGES: &[&str] = &[
     "iso", "img", "udf", "bin", "cue", "toc", "ccd", "mds", "nrg", "chd",

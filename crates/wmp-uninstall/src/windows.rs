@@ -245,7 +245,7 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
     plan_program_folder(pl, &e.self_root, false);
 
     // Settings and modules.
-    plan_user_folders(pl, &local_app, &roaming, false);
+    plan_user_folders(pl, &local_app, &roaming);
     let temp = e.getenv("TEMP");
     if !temp.is_empty() {
         let d = join(&[&temp, SCRIPT_SETTINGS_FOLDER]);
@@ -259,7 +259,8 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
         }
     }
 
-    // Other accounts on this computer used the player too: an administrator can clear those.
+    // Other accounts on this computer used the player too. An administrator can clear their shortcuts, which
+    // would point at nothing. Their settings are theirs: nobody was asked about them.
     let profile = e.getenv("USERPROFILE");
     if !e.is_admin || profile.is_empty() {
         return;
@@ -273,12 +274,10 @@ pub(crate) fn plan_windows(e: &Env, pl: &mut Plan) {
         if !kind.is_dir() || paths::same_path(&base, &profile) {
             continue;
         }
-        plan_user_folders(
-            pl,
-            &join(&[&base, "AppData", "Local"]),
-            &join(&[&base, "AppData", "Roaming"]),
-            true,
-        );
+        let theirs = join(&[&base, "AppData", "Roaming", APP_NAME]);
+        if paths::is_dir(&theirs) {
+            pl.keep(&theirs, "it is another person's settings");
+        }
         for s in [
             join(&[
                 &base,

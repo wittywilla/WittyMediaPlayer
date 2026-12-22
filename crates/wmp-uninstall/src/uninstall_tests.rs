@@ -367,10 +367,69 @@ fn other_accounts_need_an_administrator() {
     m.env.is_admin = true;
     let r = execute(&make_plan(&m.env), FULL);
     assert!(r.ok(), "it failed: {}", r.report());
-    gone(&ini);
-    gone(&mods);
+    // Their shortcut would point at nothing. Their settings were never asked about.
     gone(&desk);
+    there(&ini);
+    there(&mods);
     there(&film);
+}
+
+// A worker raised with another account's password still clears the settings of the person who asked, and
+// only those.
+#[test]
+fn a_raised_worker_looks_in_the_askers_folders() {
+    let mut m = Machine::new();
+    m.fill_data();
+    let admin = join(&[&m.root, "Users", "admin"]);
+    let admins = join(&[&admin, "AppData", "Roaming", APP_NAME, "settings.json"]);
+    write(&admins, "x");
+    let asker = crate::cli::Args {
+        user_profile: m.home.clone(),
+        app_data: m.var("APPDATA"),
+        local_app_data: m.var("LOCALAPPDATA"),
+        ..Default::default()
+    };
+    {
+        let mut vars = m.vars.borrow_mut();
+        vars.insert("USERPROFILE".into(), admin.clone());
+        vars.insert("APPDATA".into(), join(&[&admin, "AppData", "Roaming"]));
+        vars.insert("LOCALAPPDATA".into(), join(&[&admin, "AppData", "Local"]));
+    }
+    m.env.is_admin = true;
+    m.env.for_the_asker(&asker);
+    let r = execute(&make_plan(&m.env), FULL);
+    assert!(r.ok(), "it failed: {}", r.report());
+    gone(&join(&[&m.roaming, "settings.json"]));
+    there(&admins);
+}
+
+// What Java menus saved goes with the settings when asked, and stays otherwise.
+#[test]
+fn what_java_menus_saved_is_settings() {
+    let m = Machine::new();
+    let saved = join(&[&m.roaming, "bdj", "discs", "made-up", "state"]);
+    write(&saved, "x");
+    execute(&make_plan(&m.env), KEEP);
+    there(&saved);
+    let r = execute(&make_plan(&m.env), FULL);
+    assert!(r.ok(), "it failed: {}", r.report());
+    gone(&m.roaming);
+}
+
+// The folder and drive menu entries go, and a neighbour's stays.
+#[test]
+fn folder_menu_entries_go_and_others_stay() {
+    let m = Machine::new();
+    for verb in FOLDER_VERBS {
+        m.sys.set("HKCU", &format!(r"{verb}\command"), "", "x");
+    }
+    let other = r"Software\Classes\Directory\shell\SomeOtherPlayer";
+    m.sys.set("HKCU", other, "", "x");
+    execute(&make_plan(&m.env), KEEP);
+    for verb in FOLDER_VERBS {
+        assert!(!m.sys.reg_key_exists("HKCU", verb), "{verb} is left");
+    }
+    assert!(m.sys.reg_key_exists("HKCU", other), "another program's went");
 }
 
 // Was: uninstall_test.go:TestWindowsInstallerAnswers
@@ -549,6 +608,8 @@ fn flags() {
         "--parent",
         "7",
         "--unattended",
+        "--app-data",
+        r"C:\u\me\AppData\Roaming",
     ])
     .unwrap();
     let back = parse_args(&a.flags()).unwrap();
@@ -556,6 +617,7 @@ fn flags() {
     assert_eq!(back.report, r"C:\a b.txt");
     assert_eq!(back.program_folder, r"C:\p q");
     assert_eq!(back.user_sid, "S-1-5");
+    assert_eq!(back.app_data, r"C:\u\me\AppData\Roaming");
     assert_eq!(
         back.parent, 7,
         "the worker's flags lost something: {back:?}"

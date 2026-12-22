@@ -34,6 +34,11 @@ pub struct Args {
     pub parent: u32,
     /// The account that asked, when a worker was raised to an administrator.
     pub user_sid: String,
+    /// That account's profile folder and its two application data folders: a worker raised with another
+    /// account's password would otherwise look in that one's.
+    pub user_profile: String,
+    pub app_data: String,
+    pub local_app_data: String,
 }
 
 /// How to use it, for `--help`.
@@ -74,6 +79,9 @@ pub fn parse_args<S: AsRef<str>>(argv: &[S]) -> Result<Args, String> {
             "program-folder" => a.program_folder = next()?,
             "report" => a.report = next()?,
             "user-sid" => a.user_sid = next()?,
+            "user-profile" => a.user_profile = next()?,
+            "app-data" => a.app_data = next()?,
+            "local-app-data" => a.local_app_data = next()?,
             "parent" => {
                 let v = next()?;
                 a.parent = v.parse().map_err(|e| format!("{v}: {e}"))?;
@@ -108,6 +116,15 @@ impl Args {
         }
         if !self.user_sid.is_empty() {
             f.extend(["--user-sid".into(), self.user_sid.clone()]);
+        }
+        for (name, folder) in [
+            ("--user-profile", &self.user_profile),
+            ("--app-data", &self.app_data),
+            ("--local-app-data", &self.local_app_data),
+        ] {
+            if !folder.is_empty() {
+                f.extend([name.into(), folder.clone()]);
+            }
         }
         if self.parent != 0 {
             f.extend(["--parent".into(), self.parent.to_string()]);

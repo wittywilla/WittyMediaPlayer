@@ -5,6 +5,7 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 
 ## 0.10.0-alpha (not released)
 
+- **Newer parts inside:** FFmpeg 9.1, Java 25 for Blu-ray menus (21 on Windows on Arm), and the newest zlib, LAME, Opus and Ogg.
 - **Settings are whole:** Playback, Picture, Sound, Subtitles, Discs, Keys, Look, File types and Updates, each set back with one button, all of them saved to a file and used from one on another computer. That file holds no history and no folders.
 - **Files go on from where they were left**, and the start page says where that was. A disc's place is in the Disc menu. What was opened can be cleared, one at a time or all, or never remembered.
 - **A queue**, kept until it is emptied: several files or a folder dropped or opened play one after another, with repeat and mixing. Next and Previous go through a file's chapters and then the queue.
@@ -23,6 +24,9 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 - The arrow keys stay with the picture and a disc's menu, also on Blu-rays whose menus are Java programs. The seek bar and the volume have the arrow keys, Home and End, and a screen reader can set them.
 - DVDs and Blu-rays play from more kinds of image: `.bin` with its `.cue`, `.ccd`, `.toc` or `.mds`, `.nrg` and `.chd`.
 - Media keys work on the CD screen.
+- **The Windows installer** offers every type the player opens under Open with and in Default apps, and puts "Play with WittyMediaPlayer" in the menu of folders and drives, without taking over what a double click does. Packages say which processor they are for.
+- Uninstalling on Windows removes only your own settings, never another account's, and clears what Blu-ray Java menus saved when you ask for it.
+- On Windows, looking for updates no longer flashes a console window.
 - **One window.** On Windows and Linux a file opened while the player runs opens in the window that is there, as on macOS.
 - Subtitle files can be dropped on the video that plays. Files and disc folders dropped on the window open, as before.
 - A window that is fully covered draws nothing, and the sound goes on.

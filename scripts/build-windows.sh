@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 WittyWilla and contributors
-# Builds WittyMediaPlayer for Windows amd64 into a portable folder and a zip. Run in an MSYS2
-# "MINGW64" shell, with Rust installed (rustup):
+# Builds WittyMediaPlayer for Windows into a portable folder and a zip. Run in an MSYS2
+# "MINGW64" shell (or "CLANGARM64" for Arm, see below), with Rust installed (rustup):
 #
 #   bash scripts/setup-toolchain.sh    (once)
 #   bash scripts/build-windows.sh
 #
 # The result lands in .build/ , which Git ignores:
-#   WittyMediaPlayer-<version>-windows-amd64/       run wittymediaplayer.exe from here
-#   WittyMediaPlayer-<version>-windows-amd64.zip    the same folder, to share
+#   WittyMediaPlayer-<version>-windows-<amd64|arm64>/       run wittymediaplayer.exe from here
+#   WittyMediaPlayer-<version>-windows-<amd64|arm64>.zip    the same folder, to share
 #   source/                                         FFmpeg's and Java's source, to go beside the zip
 #
 # packaging/windows/build-msi.ps1 then makes the installer from that folder.
@@ -17,17 +17,23 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain}"
-FFMPEG_VERSION=8.1
+FFMPEG_VERSION=9.1
 FF="$T/ffmpeg-min"
 OUT="$HERE/.build"
-TARGET=x86_64-pc-windows-gnu
+# The MSYS2 shell says which processor: MINGW64 for x64, CLANGARM64 for Arm. For Arm, FFmpeg comes from
+# scripts/setup-toolchain-cross.sh aarch64-pc-windows-gnullvm (on Linux), and WMP_FFMPEG_DIR says where it was put.
+case "${MSYSTEM:-}" in
+  CLANGARM64) ARCH=arm64 JARCH=arm64 TARGET=aarch64-pc-windows-gnullvm MSYS=/clangarm64 PROCESSOR="Arm processors (arm64)" ;;
+  *) ARCH=amd64 JARCH=x64 TARGET=x86_64-pc-windows-gnu MSYS=/mingw64 PROCESSOR="64-bit Intel and AMD processors (amd64)" ;;
+esac
+FF="${WMP_FFMPEG_DIR:-$FF}"
 VERSION="$(bash "$HERE/scripts/version.sh")"
-PKG="$OUT/WittyMediaPlayer-$VERSION-windows-amd64"
+PKG="$OUT/WittyMediaPlayer-$VERSION-windows-$ARCH"
 
-[ -f "$FF/bin/avcodec-62.dll" ] || { echo "Run scripts/setup-toolchain.sh first." >&2; exit 1; }
-export PATH="/mingw64/bin:$FF/bin:$PATH"
+[ -f "$FF/bin/avcodec-63.dll" ] || { echo "Run scripts/setup-toolchain.sh first." >&2; exit 1; }
+export PATH="$MSYS/bin:$FF/bin:$PATH"
 export FFMPEG_DIR="$(cygpath -m "$FF")"
-export LIBCLANG_PATH="$(cygpath -m /mingw64/bin)"
+export LIBCLANG_PATH="$(cygpath -m "$MSYS/bin")"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
 rustup target add "$TARGET" >/dev/null
 
@@ -45,22 +51,22 @@ cp "$REL/wittymediaplayer-uninstall.exe" "$PKG/Uninstall WittyMediaPlayer.exe"
 cp "$REL/wittymediaplayer-updater.exe" "$REL/wmp-disc-helper.exe" "$PKG/bin/"
 bash "$HERE/scripts/build-cd-drive.sh" "$PKG/bin" "$TARGET"
 strip --strip-unneeded "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG"/bin/*.exe 2>/dev/null || true
-for lib in avcodec-62 avformat-62 avutil-60 swresample-6 swscale-9 avfilter-11; do cp "$FF/bin/$lib.dll" "$PKG/"; done
+for lib in avcodec-63 avformat-63 avutil-61 swresample-7 swscale-10 avfilter-12; do cp "$FF/bin/$lib.dll" "$PKG/"; done
 
 # Any MinGW runtime library a program or FFmpeg DLL imports (libwinpthread, libgcc, ...) comes
-# along; Windows' own libraries aren't in /mingw64/bin, so they never match.
+# along; Windows' own libraries aren't in the MSYS2 bin folder, so they never match.
 copy_runtime() { # <dll or exe>
   local f="$1" dll
   for dll in $(objdump -p "$f" | sed -n 's/^\s*DLL Name: //p'); do
     [ -e "$PKG/$dll" ] && continue
-    if [ -f "/mingw64/bin/$dll" ]; then cp "/mingw64/bin/$dll" "$PKG/"; copy_runtime "$PKG/$dll"; fi
+    if [ -f "$MSYS/bin/$dll" ]; then cp "$MSYS/bin/$dll" "$PKG/"; copy_runtime "$PKG/$dll"; fi
   done
 }
 for f in "$PKG"/*.exe "$PKG"/bin/*.exe "$PKG"/*.dll; do copy_runtime "$f"; done
 
 # The Java that Blu-rays' Java menus run on (crates/wmp-engine/src/disc/bluray.rs looks for it here). It comes with
 # the Visual C++ runtime files it needs.
-sh "$HERE/scripts/java-runtime.sh" windows x64 "$PKG/java"
+sh "$HERE/scripts/java-runtime.sh" windows "$JARCH" "$PKG/java"
 
 # Themes and design tokens the window reads, if it reads them from files.
 if [ -d "$HERE/resources/themes" ]; then
@@ -70,13 +76,14 @@ fi
 
 cp "$HERE/README.md" "$HERE/LICENSE" "$HERE/NOTICE" "$PKG/"
 cp "$HERE/licenses/"* "$PKG/licenses/"
+printf 'This copy of WittyMediaPlayer %s is for %s.\r\n' "$VERSION" "$PROCESSOR" > "$PKG/PROCESSOR.txt"
 
 # LGPL: FFmpeg's source travels beside the binaries.
 mkdir -p "$OUT/source"
 cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$OUT/source/"
 cp "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
 # GPL: so does the Java runtime's, with how it is made.
-sh "$HERE/scripts/java-runtime.sh" sources windows x64 "$OUT/source"
+sh "$HERE/scripts/java-runtime.sh" sources windows "$JARCH" "$OUT/source"
 cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 

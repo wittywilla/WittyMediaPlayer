@@ -14,7 +14,9 @@
 param(
   [Parameter(Mandatory)][string]$Version,
   [Parameter(Mandatory)][string]$PackageDir,
-  [string]$OutDir = ".build"
+  [string]$OutDir = ".build",
+  # The processor the folder was built for. Left out, the folder's name says.
+  [ValidateSet("", "x64", "arm64")][string]$Arch = ""
 )
 $ErrorActionPreference = "Stop"
 $here = $PSScriptRoot
@@ -24,11 +26,24 @@ $PackageDir = (Resolve-Path $PackageDir).Path
 New-Item -ItemType Directory -Force $OutDir | Out-Null
 $OutDir = (Resolve-Path $OutDir).Path
 
+if (-not $Arch) { $Arch = if ($PackageDir -match '-windows-arm64\\?$') { "arm64" } else { "x64" } }
+# The name release files use, and the one people are told.
+$label = @{ x64 = "amd64"; arm64 = "arm64" }[$Arch]
+$processorName = @{ x64 = "64-bit Intel and AMD processors"; arm64 = "Arm processors" }[$Arch]
+
+# The programs must be for that processor: a package is never labelled as something it isn't.
+$machine = @{ x64 = 0x8664; arm64 = 0xAA64 }[$Arch]
+foreach ($exe in Get-ChildItem -LiteralPath $PackageDir -Recurse -File -Filter *.exe) {
+  $bytes = [IO.File]::ReadAllBytes($exe.FullName)
+  $found = [BitConverter]::ToUInt16($bytes, [BitConverter]::ToInt32($bytes, 0x3C) + 4)
+  if ($found -ne $machine) { throw "$($exe.Name) isn't built for $Arch" }
+}
+
 # Windows Installer versions are three numbers; what's after them is for people to read.
 $numeric = ($Version -replace '^(\d+\.\d+\.\d+).*$', '$1')
 if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "$Version doesn't start with three numbers" }
 
-foreach ($need in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe", "bin\witty-cd-drive.exe", "avcodec-62.dll", "java\bin\java.exe") {
+foreach ($need in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe", "bin\witty-cd-drive.exe", "avcodec-63.dll", "java\bin\java.exe") {
   if (-not (Test-Path -LiteralPath (Join-Path $PackageDir $need))) { throw "$need isn't in $PackageDir" }
 }
 
@@ -42,10 +57,11 @@ try {
 
   # What Installed apps says it takes up.
   $sizeKB = [int64](((Get-ChildItem -LiteralPath $PackageDir -Recurse -File | Measure-Object Length -Sum).Sum) / 1024)
-  $out = Join-Path $OutDir "WittyMediaPlayer-$Version-windows-amd64.msi"
+  $out = Join-Path $OutDir "WittyMediaPlayer-$Version-windows-$label.msi"
   & $wix build `
     (Join-Path $here "WittyMediaPlayer.wxs") (Join-Path $here "WittyUI.wxs") `
-    -arch x64 `
+    -arch $Arch `
+    -d "ProcessorName=$processorName" `
     -d "Version=$numeric" -d "DisplayVersion=$Version" -d "SizeKB=$sizeKB" `
     -bindpath "pkg=$PackageDir" -bindpath "res=$work" `
     -ext WixToolset.UI.wixext -ext WixToolset.Util.wixext `
