@@ -5855,6 +5855,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "wittycd-lookup"
+version = "0.5.0"
+source = "git+https://github.com/wittywilla/WittyCD?rev=37c23d57a757ef8b590201f3ea6eaeb43bdb07e1#37c23d57a757ef8b590201f3ea6eaeb43bdb07e1"
+dependencies = [
+ "rustls",
+ "serde",
+ "serde_json",
+ "ureq",
+ "witty-disc-image",
+]
+
+[[package]]
 name = "wittymediaplayer"
 version = "0.10.0-alpha"
 dependencies = [
@@ -5995,11 +6007,10 @@ name = "wmp-updater"
 version = "0.10.0-alpha"
 dependencies = [
  "base64 0.22.1",
- "log",
- "serde",
+ "rustls",
  "serde_json",
- "thiserror 2.0.21",
  "ureq",
+ "wittycd-lookup",
  "wmp-engine",
  "wmp-winres",
 ]

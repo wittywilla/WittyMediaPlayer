@@ -12,14 +12,13 @@
 //! It looks CDs up in MusicBrainz only when asked, and in the databases of other people's copies only when the viewer
 //! has turned that on, sending only the disc's table of contents.
 
-mod cdlookup;
-
 use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD as BASE64;
 use serde_json::{Value, json};
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
-use wmp_engine::cd::ripsum;
+use wittycd_lookup::{Client, HOSTS, Proxy, Query};
 use wmp_engine::modupdate::{self, Checker, Fetch};
 
 /// The player's version.
@@ -30,77 +29,50 @@ const CURRENT: &str = match option_env!("WMP_HOST_VERSION") {
 
 const MAX_REDIRECTS: usize = 5;
 
-/// Which addresses a request may go to, and follow redirects to.
-#[derive(Clone, Copy)]
-enum Where {
-    /// Modules come from GitHub only.
-    Modules,
-    /// Lookups go to MusicBrainz and the Cover Art Archive, which hands covers on to the Internet Archive.
-    Lookups,
-    /// Checksums of other people's copies come from AccurateRip and the CUETools database.
-    Copies,
+/// What the services that know CDs are told of who asks.
+fn cd_client() -> Client {
+    let agent =
+        format!("WittyMediaPlayer/{CURRENT} ( https://github.com/wittywilla/WittyMediaPlayer )");
+    Client::new(agent, Proxy::Environment, HOSTS)
 }
 
-impl Where {
-    fn ok(self, url: &str) -> bool {
-        match self {
-            Where::Modules => modupdate::allowed(url),
-            Where::Copies => ripsum::VERIFY_HOSTS.iter().any(|h| {
-                url.strip_prefix("https://")
-                    .and_then(|u| u.strip_prefix(h))
-                    .is_some_and(|rest| rest.starts_with('/'))
-            }),
-            Where::Lookups => {
-                let Some(rest) = url.strip_prefix("https://") else {
-                    return false;
-                };
-                let host = rest.split(['/', '?', '#']).next().unwrap_or("");
-                !host.contains(['@', '\\', ' ']) && {
-                    let host = host.split(':').next().unwrap_or("").to_ascii_lowercase();
-                    ["musicbrainz.org", "coverartarchive.org", "archive.org"]
-                        .iter()
-                        .any(|d| host == *d || host.ends_with(&format!(".{d}")))
-                }
-            }
-        }
-    }
-}
-
-/// The one place bytes come off the network: HTTPS only, and every redirect checked against the same list.
+/// Fetches modules: HTTPS only, from GitHub only, and every redirect checked against the same list.
 struct Net {
     agent: ureq::Agent,
-    allowed: Where,
 }
 
 impl Net {
-    fn new(allowed: Where, timeout: Duration) -> Net {
+    fn new(timeout: Duration) -> Net {
         let agent: ureq::Agent = ureq::Agent::config_builder()
             .https_only(true)
             .max_redirects(0)
             .http_status_as_error(false)
             .timeout_global(Some(timeout))
+            .tls_config(
+                ureq::tls::TlsConfig::builder()
+                    .provider(ureq::tls::TlsProvider::Rustls)
+                    .unversioned_rustls_crypto_provider(std::sync::Arc::new(
+                        rustls::crypto::aws_lc_rs::default_provider(),
+                    ))
+                    .build(),
+            )
             .build()
             .into();
-        Net { agent, allowed }
+        Net { agent }
     }
 
-    fn fetch(
-        &self,
-        url: &str,
-        accept: Option<&str>,
-        agent: &str,
-        limit: u64,
-    ) -> Result<(u16, Vec<u8>), String> {
+    fn fetch(&self, url: &str, limit: u64) -> Result<(u16, Vec<u8>), String> {
         let mut url = url.to_string();
         for _ in 0..=MAX_REDIRECTS {
-            if !self.allowed.ok(&url) {
+            if !modupdate::allowed(&url) {
                 return Err("that download goes somewhere it shouldn't".into());
             }
-            let mut req = self.agent.get(&url).header("User-Agent", agent);
-            if let Some(a) = accept {
-                req = req.header("Accept", a);
-            }
-            let mut res = req.call().map_err(|e| e.to_string())?;
+            let mut res = self
+                .agent
+                .get(&url)
+                .header("User-Agent", "WittyMediaPlayer")
+                .call()
+                .map_err(|e| e.to_string())?;
             let status = res.status().as_u16();
             if matches!(status, 301 | 302 | 303 | 307 | 308) {
                 let Some(next) = res.headers().get("Location").and_then(|v| v.to_str().ok()) else {
@@ -123,23 +95,11 @@ impl Net {
 
 impl Fetch for Net {
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, String> {
-        let (status, body) = self.fetch(url, None, "WittyMediaPlayer", limit)?;
+        let (status, body) = self.fetch(url, limit)?;
         if status != 200 {
             return Err(format!("GitHub answered {status}"));
         }
         Ok(body)
-    }
-}
-
-impl cdlookup::Http for Net {
-    fn get(
-        &self,
-        url: &str,
-        accept: &str,
-        user_agent: &str,
-        limit: u64,
-    ) -> Result<(u16, Vec<u8>), String> {
-        self.fetch(url, Some(accept), user_agent, limit)
     }
 }
 
@@ -156,10 +116,47 @@ fn fail(msg: impl std::fmt::Display) -> ExitCode {
 /// Looks for a newer player on its channel or a steadier one. The window passes its channel; without one, the
 /// running version's own channel is used, so a stable player never sees a pre-release.
 fn check(channel: Option<modupdate::Channel>) -> ExitCode {
-    let mut c = Checker::new(Net::new(Where::Modules, Duration::from_secs(60)));
+    let mut c = Checker::new(Net::new(Duration::from_secs(60)));
     c.channel = channel;
     say(&serde_json::to_value(c.check(CURRENT)).unwrap_or(Value::Null));
     ExitCode::SUCCESS
+}
+
+fn answer(found: Result<Value, wittycd_lookup::Error>) -> ExitCode {
+    match found {
+        Ok(v) => {
+            say(&v);
+            ExitCode::SUCCESS
+        }
+        Err(e) => fail(e),
+    }
+}
+
+/// The releases a disc could be.
+fn names(
+    client: &Client,
+    disc: &str,
+    toc: &str,
+    tracks: usize,
+) -> Result<Value, wittycd_lookup::Error> {
+    let found = client.find(&Query::new(disc, toc, tracks)?, Duration::from_secs(10))?;
+    Ok(json!({"matches": found}))
+}
+
+/// A release's front cover.
+fn cover(client: &Client, release: &str) -> Result<Value, wittycd_lookup::Error> {
+    let picture = client.cover(release, 500)?;
+    Ok(json!({"cover": BASE64.encode(picture)}))
+}
+
+/// What the two databases of other people's copies answer. The window compares the checksums: none are sent.
+fn copies(client: &Client, accurate_rip: &str, ctdb: &str) -> Result<Value, wittycd_lookup::Error> {
+    let answers = client.copies_raw(accurate_rip, ctdb)?.map(|a| match a {
+        Ok(Some(b)) => json!({"body": BASE64.encode(b)}),
+        Ok(None) => json!({}),
+        Err(e) => json!({"error": e}),
+    });
+    Ok(json!({"answers": answers}))
 }
 
 fn run(args: &[String]) -> ExitCode {
@@ -172,42 +169,10 @@ fn run(args: &[String]) -> ExitCode {
             )),
         },
         ["--cd-lookup", disc, toc, tracks] => {
-            let net = Net::new(Where::Lookups, Duration::from_secs(30));
-            match cdlookup::lookup(&net, cdlookup::BASE, disc, toc, tracks.parse().unwrap_or(0)) {
-                Ok(found) => {
-                    say(&json!({"matches": found}));
-                    ExitCode::SUCCESS
-                }
-                Err(e) => fail(e),
-            }
+            answer(names(&cd_client(), disc, toc, tracks.parse().unwrap_or(0)))
         }
-        ["--cd-cover", release] => {
-            let net = Net::new(Where::Lookups, Duration::from_secs(30));
-            match cdlookup::cover(&net, cdlookup::COVER_BASE, release) {
-                Ok(b) => {
-                    say(&json!({"cover": base64::engine::general_purpose::STANDARD.encode(b)}));
-                    ExitCode::SUCCESS
-                }
-                Err(e) => fail(e),
-            }
-        }
-        ["--cd-copies", accurate_rip, ctdb] => {
-            let net = Net::new(Where::Copies, Duration::from_secs(30));
-            match cdlookup::copies(&net, accurate_rip, ctdb) {
-                Ok(answers) => {
-                    let answers = answers.map(|a| match a {
-                        Ok(Some(b)) => {
-                            json!({"body": base64::engine::general_purpose::STANDARD.encode(b)})
-                        }
-                        Ok(None) => json!({}),
-                        Err(e) => json!({"error": e}),
-                    });
-                    say(&json!({"answers": answers}));
-                    ExitCode::SUCCESS
-                }
-                Err(e) => fail(e),
-            }
-        }
+        ["--cd-cover", release] => answer(cover(&cd_client(), release)),
+        ["--cd-copies", accurate_rip, ctdb] => answer(copies(&cd_client(), accurate_rip, ctdb)),
         _ => {
             eprintln!(
                 "wittymediaplayer-updater --check [--channel <name>] | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id> | --cd-copies <path> <path>"
@@ -225,29 +190,73 @@ fn main() -> ExitCode {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use wittycd_lookup::stand_in::{REL, Stub, releases};
+
+    const DISC: &str = "/accuraterip/1/2/3/dBAR-002-00000321-00000fff-1000a002.bin";
+    const TOC: &str = "/lookup2.php?version=3&ctdb=1&fuzzy=0&metadata=none&toc=0:7500:-30000:45000";
+
+    /// The player's client, asking a stand-in on this computer.
+    fn at(stub: &Stub) -> Client {
+        let mut client = cd_client();
+        client.base = Some(stub.base.clone());
+        client.cover_base = Some(stub.base.clone());
+        client.copies_base = Some(stub.base.clone());
+        client.unpaced = true;
+        client
+    }
 
     #[test]
-    fn redirects_stay_on_the_list() {
-        assert!(Where::Modules.ok("https://objects.githubusercontent.com/x"));
-        assert!(
-            !Where::Modules.ok("https://example.com/x")
-                && !Where::Modules.ok("http://github.com/x")
-        );
-        assert!(
-            Where::Lookups.ok("https://musicbrainz.org/ws/2/x")
-                && Where::Lookups.ok("https://ia800000.us.archive.org/x.jpg")
-        );
-        assert!(
-            Where::Copies.ok("https://www.accuraterip.com/x")
-                && Where::Copies.ok("https://db.cue.tools/x")
-                && !Where::Copies.ok("http://db.cue.tools/x")
-                && !Where::Copies.ok("https://db.cue.tools.evil.example/x")
-                && !Where::Copies.ok("https://musicbrainz.org/x")
-        );
-        assert!(
-            !Where::Lookups.ok("https://archive.org.evil.example/x")
-                && !Where::Lookups.ok("https://musicbrainz.org@evil.example/")
-                && !Where::Lookups.ok("http://musicbrainz.org/")
-        );
+    fn modules_come_from_github_only() {
+        assert!(modupdate::allowed(
+            "https://objects.githubusercontent.com/x"
+        ));
+        assert!(!modupdate::allowed("https://example.com/x"));
+        assert!(!modupdate::allowed("http://github.com/x"));
+    }
+
+    // The words of the answer are what the window reads (`cd_apply_match`).
+    #[test]
+    fn a_disc_is_named_as_the_window_reads_it() {
+        let stub = Stub::start(|_| (200, "application/json", releases("abc_-.")));
+        let found = names(&at(&stub), "abc_-.", "1+2+1000+150+500", 2).unwrap();
+        let first = &found["matches"][0];
+        assert_eq!(first["releaseId"], REL);
+        assert_eq!(first["title"], "Album");
+        assert_eq!(first["artist"], "Band");
+        assert_eq!(first["exact"], true);
+        assert_eq!(first["hasCover"], true);
+        assert_eq!(first["discs"], 2);
+        assert_eq!(first["tracks"][1]["title"], "Two");
+        assert_eq!(first["tracks"][1]["artist"], "Guest");
+        let asked = stub.asked.lock().unwrap()[0].clone();
+        assert!(asked.user_agent.starts_with("WittyMediaPlayer/"));
+        assert!(asked.target.ends_with("&toc=1+2+1000+150+500"));
+    }
+
+    #[test]
+    fn only_a_discs_numbers_go_out() {
+        let stub = Stub::start(|_| (200, "text/plain", b"sums".to_vec()));
+        let client = at(&stub);
+        assert!(names(&client, "../secret", "1+2+1000+150+500", 2).is_err());
+        assert!(names(&client, "abc", "C:/music", 2).is_err());
+        assert!(cover(&client, "../../etc").is_err());
+        assert!(copies(&client, "/etc/passwd", TOC).is_err());
+        assert!(copies(&client, DISC, &format!("{TOC}&name=x")).is_err());
+        assert_eq!(stub.count(), 0, "nothing was asked");
+    }
+
+    #[test]
+    fn a_disc_nobody_copied_and_a_database_that_is_down_are_told_apart() {
+        let stub = Stub::start(|path| {
+            let status = if path.starts_with("/accuraterip/") {
+                404
+            } else {
+                503
+            };
+            (status, "text/plain", Vec::new())
+        });
+        let got = copies(&at(&stub), DISC, TOC).unwrap();
+        assert_eq!(got["answers"][0], json!({}));
+        assert!(got["answers"][1]["error"].is_string());
     }
 }
