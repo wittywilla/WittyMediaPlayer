@@ -104,8 +104,25 @@ pub fn has_media(p: &str) -> bool {
 /// Asks the drive whether the DVD in it is marked as protected. This reads the disc's own label and nothing else: it
 /// unlocks nothing, it only lets the player say no sooner. Anything other than a clear answer is Unknown, and the
 /// sample reads decide instead.
-pub fn protection(root: &str) -> i32 {
-    system().protection(root).unwrap_or(PROTECTION_UNKNOWN)
+///
+/// `path` is the drive, or a folder of the disc in it where the system mounts discs; a path that is in no optical
+/// drive is Unknown.
+pub fn protection(path: &str) -> i32 {
+    #[cfg(windows)]
+    let device = (is_drive_root(path) && is_drive(path)).then(|| path.to_string());
+    #[cfg(not(windows))]
+    let device = mounts::device_at(path, &mounts::current()).filter(|device| {
+        // On macOS a hard disk and a disc image are named the same way as a disc.
+        !cfg!(target_os = "macos")
+            || system().list().is_ok_and(|drives| {
+                drives
+                    .iter()
+                    .any(|d| mounts::device_name(&d.path) == *device)
+            })
+    });
+    device
+        .and_then(|d| system().protection(&d).ok())
+        .unwrap_or(PROTECTION_UNKNOWN)
 }
 
 /// Says the disc at a path is an audio CD in a drive, which has no files to put in an image.

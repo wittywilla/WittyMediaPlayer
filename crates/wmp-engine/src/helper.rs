@@ -625,11 +625,7 @@ impl Engine {
             }
             return Err(DiscError::refuse(session::CODE_NOT_VIDEO, session::MSG_NOT_VIDEO).into());
         }
-        if kind == Kind::Dvd
-            && drive
-            && d.is_drive_root(&path)
-            && d.protection(&path) == crate::drives::PROTECTION_CSS
-        {
+        if kind == Kind::Dvd && d.protection(&path) == crate::drives::PROTECTION_CSS {
             return Err(
                 DiscError::refuse(session::CODE_PROTECTED, session::MSG_DVD_PROTECTED).into(),
             );

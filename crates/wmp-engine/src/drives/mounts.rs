@@ -117,11 +117,33 @@ pub fn is_drive(p: &str) -> bool {
 }
 
 fn on_disc(path: &str, mounts: &[Mount]) -> bool {
-    mounts.iter().any(|m| {
-        let base = m.device.rsplit('/').next().unwrap_or("");
-        (base.starts_with("sr") || base.starts_with("cdrom"))
-            && (path == m.at || path.starts_with(&format!("{}/", m.at)))
-    })
+    mounts.iter().any(|m| optical(&m.device) && holds(m, path))
+}
+
+/// Linux's names for optical drives.
+fn optical(device: &str) -> bool {
+    let base = device.rsplit('/').next().unwrap_or("");
+    base.starts_with("sr") || base.starts_with("cdrom")
+}
+
+fn holds(m: &Mount, path: &str) -> bool {
+    path == m.at || path.starts_with(&format!("{}/", m.at.trim_end_matches('/')))
+}
+
+/// The device whose disc a path is on: an optical drive on Linux; on macOS any disk but the one the system runs from,
+/// since nothing in the name tells a drive.
+#[cfg_attr(windows, allow(dead_code))]
+pub(super) fn device_at(path: &str, mounts: &[Mount]) -> Option<String> {
+    let m = mounts
+        .iter()
+        .filter(|m| holds(m, path))
+        .max_by_key(|m| m.at.len())?;
+    let fits = if cfg!(target_os = "macos") {
+        m.at != "/"
+    } else {
+        optical(&m.device)
+    };
+    fits.then(|| device_name(&m.device))
 }
 
 #[cfg(test)]
@@ -148,6 +170,15 @@ mod tests {
         assert_eq!(m[1].at, "/media/me/MY DISC");
         assert!(on_disc("/media/me/MY DISC/a/b", &m));
         assert!(!on_disc("/media/me/MY DISCS", &m));
+        assert_eq!(
+            device_at("/media/me/MY DISC", &m).as_deref(),
+            Some("/dev/sr0")
+        );
+        assert_eq!(
+            device_at("/media/me/MY DISC/VIDEO_TS", &m).as_deref(),
+            Some("/dev/sr0")
+        );
+        assert_eq!(device_at("/home/me/film", &m), None);
         assert!(!on_disc("/etc", &m));
     }
 

@@ -313,6 +313,14 @@ fn drives_are_refused_in_plain_words() {
         (e.code.as_str(), e.message.as_str()),
         (session::CODE_PROTECTED, session::MSG_DVD_PROTECTED)
     );
+    // Also where the disc is a folder, mounted, as on Linux and macOS.
+    let mut cfg = Config::new("0.1.0", engines());
+    cfg.drives = Arc::new(FakeDrives {
+        css: true,
+        ..FakeDrives::default()
+    });
+    let e = err_code(Engine::new(cfg).handle("open", &json!({ "path": p })));
+    assert_eq!(e.code, session::CODE_PROTECTED);
     // A drive with an audio CD in it.
     let data = tempfile::tempdir().unwrap();
     let d = path_str(data.path()).to_string();
