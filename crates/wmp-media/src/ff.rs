@@ -685,7 +685,10 @@ mod tests {
                 let name = name.expect("a MediaCodec decoder");
                 assert!(name.ends_with("_mediacodec"), "{name}");
             } else {
-                assert_eq!(name, None, "only Android's hardware decoders are decoders of their own");
+                assert_eq!(
+                    name, None,
+                    "only Android's hardware decoders are decoders of their own"
+                );
             }
         }
         assert_eq!(hw_decoder_name(Id::FFV1), None);
