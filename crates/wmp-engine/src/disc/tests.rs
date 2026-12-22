@@ -616,13 +616,18 @@ fn built_in_dvd_menu_has_buttons_with_pictures() {
             i64::from(u32::from_be_bytes(png[20..24].try_into().unwrap())),
         )
     };
-    let overlay = s.art(m.art, "overlay", 0, 0).expect("an overlay picture");
+    let overlay = s
+        .art(m.art, "overlay", 0, 0, None)
+        .expect("an overlay picture");
     assert_eq!(size(&overlay), (m.width, m.height), "as big as the menu");
     let lit = s
-        .art(m.art, "highlight", 1, 0)
+        .art(m.art, "highlight", 1, 0, None)
         .expect("button 1's highlight picture");
     assert_eq!(size(&lit), (m.width, m.height));
-    assert!(s.art(m.art, "highlight", 9, 0).is_none(), "no such button");
+    assert!(
+        s.art(m.art, "highlight", 9, 0, None).is_none(),
+        "no such button"
+    );
 }
 
 // New: moving among the buttons changes the one that is selected, and pressing one runs its command (a jump to a
