@@ -21,12 +21,14 @@ FFMPEG_VERSION=9.1
 FF="$T/ffmpeg-min"
 OUT="$HERE/.build"
 # The MSYS2 shell says which processor: MINGW64 for x64, CLANGARM64 for Arm. For Arm, FFmpeg comes from
-# scripts/setup-toolchain-cross.sh aarch64-pc-windows-gnullvm (on Linux), and WMP_FFMPEG_DIR says where it was put.
+# scripts/setup-toolchain-cross.sh aarch64-pc-windows-gnullvm (on Linux): WMP_FFMPEG_DIR says where it was put,
+# and WMP_DOWNLOADS where the sources it was built from are.
 case "${MSYSTEM:-}" in
   CLANGARM64) ARCH=arm64 JARCH=arm64 TARGET=aarch64-pc-windows-gnullvm MSYS=/clangarm64 PROCESSOR="Arm processors (arm64)" ;;
   *) ARCH=amd64 JARCH=x64 TARGET=x86_64-pc-windows-gnu MSYS=/mingw64 PROCESSOR="64-bit Intel and AMD processors (amd64)" ;;
 esac
 FF="${WMP_FFMPEG_DIR:-$FF}"
+DOWNLOADS="${WMP_DOWNLOADS:-$T/downloads}"
 VERSION="$(bash "$HERE/scripts/version.sh")"
 PKG="$OUT/WittyMediaPlayer-$VERSION-windows-$ARCH"
 
@@ -80,12 +82,14 @@ printf 'This copy of WittyMediaPlayer %s is for %s.\r\n' "$VERSION" "$PROCESSOR"
 
 # LGPL: FFmpeg's source travels beside the binaries.
 mkdir -p "$OUT/source"
-cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$OUT/source/"
-cp "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
+cp "$DOWNLOADS/ffmpeg-$FFMPEG_VERSION.tar.xz" "$OUT/source/"
+cp "$DOWNLOADS"/lame-*.tar.gz "$DOWNLOADS"/opus-*.tar.gz "$DOWNLOADS"/libvorbis-*.tar.gz "$DOWNLOADS"/libogg-*.tar.gz "$DOWNLOADS"/zlib-*.tar.gz "$OUT/source/"
 # GPL: so does the Java runtime's, with how it is made.
 sh "$HERE/scripts/java-runtime.sh" sources windows "$JARCH" "$OUT/source"
 cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
-{ cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
+CONFIGURED_BY=setup-toolchain.sh
+[ "$ARCH" = amd64 ] || CONFIGURED_BY=setup-toolchain-cross.sh
+{ cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/$CONFIGURED_BY"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 # The list of what's in the package is how the uninstaller knows the folder is ours, and what in it
 # it may remove.
@@ -96,6 +100,8 @@ LIST="package-files.txt"
 } > "$OUT/$LIST"
 mv "$OUT/$LIST" "$PKG/$LIST"
 
+# The Arm programs use the UCRT, which every Windows on Arm has.
+[ "$ARCH" != arm64 ] || export WMP_UCRT=1
 bash "$HERE/scripts/check-package.sh" "$PKG"
 
 rm -f "$PKG.zip"

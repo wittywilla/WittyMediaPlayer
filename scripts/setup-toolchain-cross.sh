@@ -15,11 +15,16 @@
 #                                                        is fetched as the sysroot; shared libraries, software decoding
 #   aarch64-pc-windows-msvc, aarch64-pc-windows-gnullvm on Linux (x86-64): llvm-mingw is fetched; DLLs with both
 #                                                        MinGW (.dll.a) and MSVC (.lib) import libraries, D3D11VA
+#   x86_64-pc-windows-gnu                               on Linux (x86-64) with MinGW-w64 on PATH (msvcrt, posix:
+#                                                        Ubuntu's gcc-mingw-w64-x86-64-posix and
+#                                                        mingw-w64-x86-64-dev, installed or unpacked); D3D11VA
+#                                                        and D3D12VA. The headers need d3d12video.h: Ubuntu 24.04's
+#                                                        (11.0) lack it, 26.04's (13.0) have it
 #
 # The iPhone, iPad, Apple TV and Android builds are for app stores: they are always the "store" profile, LGPL only,
 # and the guard in ffmpeg-components.sh stops the build otherwise. The others follow WMP_FFMPEG_PROFILE.
-# The encoders CD copying uses from outside FFmpeg (LAME, Opus, Vorbis) are desktop-only and left out here: FFmpeg's
-# own encoders stay. zlib is the system's on Apple, Android and FreeBSD (each has it as a public library), and built
+# The encoders CD copying uses from outside FFmpeg (LAME, Opus, Vorbis) are built here for Windows, as
+# setup-toolchain.sh builds them, and left out elsewhere: FFmpeg's own encoders stay. zlib is the system's on Apple, Android and FreeBSD (each has it as a public library), and built
 # here for Windows.
 #
 # Everything lands in $WMP_TOOLCHAIN/<target> (default ~/.wittymediaplayer-toolchain-cross); delete it to remove it.
@@ -32,6 +37,14 @@ FFMPEG_VERSION=9.1
 FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 ZLIB_VERSION=1.4
 ZLIB_SHA256=02dd159783677a749c04adbdd02b55b8a2bcc7e054f51b76b549199a916ad584
+OGG_VERSION=1.3.6
+OGG_SHA256=83e6704730683d004d20e21b8f7f55dcb3383cdf84c0daedf30bde175f774638
+VORBIS_VERSION=1.3.7
+VORBIS_SHA256=0e982409a9c3fc82ee06e08205b1355e5c6aa4c36bca58146ef399621b0ce5ab
+OPUS_VERSION=1.6.1
+OPUS_SHA256=6ffcb593207be92584df15b32466ed64bbec99109f007c82205f0194572411a1
+LAME_VERSION=4.1
+LAME_SHA256=9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11
 NDK_VERSION=r29
 NDK_SHA256=4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf
 ANDROID_API=26
@@ -48,7 +61,7 @@ ROOT="$(cd "$ROOT" && pwd)"
 T="$ROOT/$TARGET"
 P="$T/ffmpeg-min"
 mkdir -p "$T/src" "$P/include" "$P/lib"
-JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+JOBS="${WMP_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
 say() { echo "$*" >&2; }
 
 fetch() { # <url> <file> <sha256>
@@ -69,6 +82,8 @@ esac
 . "$HERE/scripts/ffmpeg-components.sh"
 # Windows' hardware decoders, as the desktop build (setup-toolchain.sh) has them.
 D3D11VA_HWACCELS="h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2"
+# The player tries Direct3D 12 after Direct3D 11. It needs headers with d3d12video.h.
+D3D12VA_HWACCELS="h264_d3d12va,hevc_d3d12va,vp9_d3d12va,av1_d3d12va"
 
 # What each target is built with: FFmpeg's names for the system and processor, the compiler, and what decodes on the
 # hardware.
@@ -144,31 +159,92 @@ CC
     MINGW="$ROOT/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64"
     [ -d "$MINGW" ] || tar -xf "$ROOT/downloads/llvm-mingw-$LLVM_MINGW_VERSION.tar.xz" -C "$ROOT"
     export PATH="$MINGW/bin:$PATH"
-    CC=aarch64-w64-mingw32-clang
+    HOST=aarch64-w64-mingw32 CC=aarch64-w64-mingw32-clang
     FLAGS=""
     OS=mingw32 ARCH=aarch64
-    # Windows' own threads, so no winpthread DLL; the C runtime is the UCRT that is part of Windows 10 and later.
-    # Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring a C++ runtime.
-    EXTRA_CONF=(--cross-prefix=aarch64-w64-mingw32- --enable-w32threads --disable-pthreads --enable-zlib --disable-filter=gfxcapture
-      --enable-d3d11va --enable-dxva2 --enable-hwaccel="$D3D11VA_HWACCELS")
+    ;;
+  x86_64-pc-windows-gnu)
+    HOST=x86_64-w64-mingw32 CC=x86_64-w64-mingw32-gcc
+    command -v "$CC" >/dev/null || { say "$CC isn't on PATH (gcc-mingw-w64-x86-64-posix, mingw-w64-x86-64-dev)."; exit 1; }
+    command -v nasm >/dev/null || { say "nasm isn't on PATH."; exit 1; }
+    FLAGS=""
+    # All static: the posix MinGW would otherwise leave FFmpeg needing libwinpthread-1.dll.
+    LDFLAGS_EXTRA="-static"
+    OS=mingw32 ARCH=x86_64
+    EXTRA_CONF=(--x86asmexe=nasm)
+    # What cargo needs: the compiler for the C in the crates, the linker, and MinGW's headers for bindgen.
+    INC="$(cd "$(dirname "$($CC -print-file-name=libpthread.a)")/../include" && pwd)"
+    EXPORTS+=("export CC_x86_64_pc_windows_gnu=$CC" "export CXX_x86_64_pc_windows_gnu=$HOST-g++"
+      "export AR_x86_64_pc_windows_gnu=$HOST-ar" "export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$CC"
+      "export BINDGEN_EXTRA_CLANG_ARGS_x86_64_pc_windows_gnu='--target=$HOST -idirafter $INC'")
     ;;
   *) say "No cross build for $TARGET: see the top of this script."; exit 1 ;;
 esac
-[ "$OS" = mingw32 ] || EXTRA_CONF+=(--enable-pthreads)
-# Only FFmpeg's own encoders here (see the top).
-ENC="$(echo $ENC_NATIVE | tr ' ' ',')"
-MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
+if [ "$OS" = mingw32 ]; then
+  # Windows' own threads, so no winpthread DLL. Not the gfxcapture filter: it records the screen, which no player
+  # does, and is C++ that would bring a C++ runtime. The encoders CD copying uses are all in (ffmpeg-components.sh).
+  EXTRA_CONF+=(--cross-prefix="$HOST-" --enable-w32threads --disable-pthreads --enable-zlib --disable-filter=gfxcapture
+    --enable-d3d11va --enable-dxva2 --enable-d3d12va --enable-hwaccel="$D3D11VA_HWACCELS,$D3D12VA_HWACCELS"
+    --enable-libmp3lame --enable-libopus --enable-libvorbis)
+  PKG_CONFIG_FOR="$T/pkg-config"
+else
+  EXTRA_CONF+=(--enable-pthreads)
+  # Only FFmpeg's own encoders here (see the top).
+  ENC="$(echo $ENC_NATIVE | tr ' ' ',')"
+  MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
+  PKG_CONFIG_FOR=false
+fi
 
 # zlib for Windows (the other systems have their own).
 if [ "$OS" = mingw32 ] && [ ! -f "$P/lib/libz.a" ]; then
   fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz" "$ZLIB_SHA256"
   rm -rf "$T/src/zlib-$ZLIB_VERSION"
   tar -xf "$ROOT/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$T/src"
-  (cd "$T/src/zlib-$ZLIB_VERSION" && make -s -f win32/Makefile.gcc CC=aarch64-w64-mingw32-clang AR=aarch64-w64-mingw32-ar RC=aarch64-w64-mingw32-windres libz.a CFLAGS="-O2 -w" >/dev/null \
+  (cd "$T/src/zlib-$ZLIB_VERSION" && make -s -f win32/Makefile.gcc CC="$CC" AR="$HOST-ar" RC="$HOST-windres" libz.a CFLAGS="-O2 -w" >/dev/null \
     && cp libz.a "$P/lib/" && cp zlib.h zconf.h "$P/include/")
 fi
 
-CROSS_BUILT_WITH="cross-1|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}"
+# LAME for MP3 (LGPL), Opus and Vorbis (BSD), as static libraries inside FFmpeg's own.
+if [ "$OS" = mingw32 ]; then
+  build_lib() { # <folder> <configure flags>
+    local src="$T/src/$1"; shift
+    (cd "$src" && CC="$CC" CFLAGS="-O2 -w" CPPFLAGS="-I$P/include" LDFLAGS="-L$P/lib" ./configure --host="$HOST" --prefix="$P" --disable-shared --enable-static "$@" >"$T/deps-build.log" 2>&1 \
+      && make -j"$JOBS" >>"$T/deps-build.log" 2>&1 && make install >>"$T/deps-build.log" 2>&1) || { tail -30 "$T/deps-build.log" >&2; exit 1; }
+  }
+  if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/lib/libvorbisenc.a" ]; then
+    fetch "https://downloads.xiph.org/releases/ogg/libogg-$OGG_VERSION.tar.gz" "libogg-$OGG_VERSION.tar.gz" "$OGG_SHA256"
+    fetch "https://downloads.xiph.org/releases/vorbis/libvorbis-$VORBIS_VERSION.tar.gz" "libvorbis-$VORBIS_VERSION.tar.gz" "$VORBIS_SHA256"
+    fetch "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz" "opus-$OPUS_VERSION.tar.gz" "$OPUS_SHA256"
+    fetch "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "lame-$LAME_VERSION.tar.gz" "$LAME_SHA256"
+    for a in "libogg-$OGG_VERSION" "libvorbis-$VORBIS_VERSION" "opus-$OPUS_VERSION" "lame-$LAME_VERSION"; do
+      rm -rf "$T/src/$a"
+      tar -xzf "$ROOT/downloads/$a.tar.gz" -C "$T/src"
+    done
+    build_lib "libogg-$OGG_VERSION"
+    build_lib "libvorbis-$VORBIS_VERSION" --with-ogg="$P" --disable-oggtest
+    build_lib "opus-$OPUS_VERSION" --disable-doc --disable-extra-programs --disable-stack-protector --disable-hardening
+    # Without LAME's hardening, which with MinGW would bring one more runtime library.
+    build_lib "lame-$LAME_VERSION" --disable-frontend --disable-decoder --disable-hardening
+  fi
+  # FFmpeg asks pkg-config about Opus and Vorbis; this answers for what was just built.
+  cat >"$PKG_CONFIG_FOR" <<SHIM
+#!/bin/sh
+case "\$*" in
+  *--exists*|*--atleast-version*|*--print-errors*) exit 0 ;;
+  *--version*|*--modversion*) echo 9.9.9; exit 0 ;;
+  *--cflags*opus*) echo "-I$P/include/opus"; exit 0 ;;
+  *--cflags*) echo "-I$P/include"; exit 0 ;;
+  *--libs*opus*) echo "-L$P/lib -lopus"; exit 0 ;;
+  *--libs*vorbisenc*) echo "-L$P/lib -lvorbisenc -lvorbis -logg"; exit 0 ;;
+  *--libs*vorbis*) echo "-L$P/lib -lvorbis -logg"; exit 0 ;;
+  *--libs*ogg*) echo "-L$P/lib -logg"; exit 0 ;;
+esac
+exit 1
+SHIM
+  chmod +x "$PKG_CONFIG_FOR"
+fi
+
+CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}"
 LIB_MARK="$P/lib/libavcodec.a"
 [ "$SHARED" = 0 ] || LIB_MARK="$({ ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null || true; } | head -1)"
 if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$CROSS_BUILT_WITH" ]; then
@@ -180,7 +256,7 @@ if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/de
   (
     cd "$T/src/ffmpeg-$FFMPEG_VERSION"
     ./configure --prefix="$P" --enable-cross-compile --target-os="$OS" --arch="$ARCH" --cc="$CC" \
-      ${SYSROOT:+--sysroot="$SYSROOT"} "${LINK[@]}" --enable-version3 --pkg-config=false --enable-pic \
+      ${SYSROOT:+--sysroot="$SYSROOT"} "${LINK[@]}" --enable-version3 --pkg-config="$PKG_CONFIG_FOR" --enable-pic \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
       --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels \
       --enable-encoder="$ENC" --enable-muxer="$MUX" --enable-protocol="$PROTOCOLS" \
@@ -188,6 +264,12 @@ if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/de
       --extra-cflags="$FLAGS -I$P/include" --extra-ldflags="$FLAGS -L$P/lib ${LDFLAGS_EXTRA:-}" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log" >&2; tail -30 ffbuild/config.log >&2; exit 1; }
     ffmpeg_guard_configured
+    # A decoder whose headers are missing is dropped without a word by configure: stop instead.
+    if [ "$OS" = mingw32 ]; then
+      for h in $(echo "$D3D12VA_HWACCELS" | tr ',' ' ' | tr a-z A-Z); do
+        grep -q "^#define CONFIG_${h}_HWACCEL 1" config_components.h || { say "FFmpeg was configured without $h: the MinGW headers lack something for it."; exit 1; }
+      done
+    fi
     {
       echo "FFmpeg components ($TARGET, $WMP_FFMPEG_PROFILE): $(for k in DECODER ENCODER DEMUXER MUXER PARSER BSF FILTER PROTOCOL HWACCEL; do printf '%s=%s ' "$k" "$(grep -c "^#define CONFIG_[A-Z0-9_]*_$k 1" config_components.h)"; done)"
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2
@@ -196,7 +278,7 @@ if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/de
   )
   grep -i "^License" "$T/ffmpeg-configure.log" >&2 || true
   # Rust's MSVC target links import libraries by their MSVC names (avcodec.lib), made from FFmpeg's .def files.
-  if [ "$OS" = mingw32 ]; then
+  if [ "$OS" = mingw32 ] && [ "$ARCH" = aarch64 ]; then
     for dll in "$P"/bin/av*.dll "$P"/bin/sw*.dll; do
       name="$(basename "$dll" .dll)"
       base="${name%-*}"

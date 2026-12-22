@@ -33,6 +33,10 @@ done
 for enc in libmp3lame libopus libvorbis; do
   grep -qa -- "$enc" "$PKG"/avcodec-*.dll || say "FFmpeg was built without $enc"
 done
+# Hardware decoding: Direct3D 11, and Direct3D 12 after it.
+for dec in h264_d3d11va hevc_d3d11va vp9_d3d11va av1_d3d11va h264_d3d12va hevc_d3d12va vp9_d3d12va av1_d3d12va; do
+  grep -qa -- "$dec" "$PKG"/avcodec-*.dll || say "FFmpeg was built without $dec"
+done
 if grep -qa -- "--enable-network" "$PKG"/avformat-*.dll; then say "FFmpeg was built with its network code"; fi
 
 bash "$(dirname "$0")/check-no-disc-decryption.sh" "$PKG" || fail=1
