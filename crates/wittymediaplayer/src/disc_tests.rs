@@ -23,7 +23,7 @@ use crate::tests::{Rig, clip, fake_dvd, find, message_of, names, rig_configured,
 fn open(fake: FakeDisc) -> (Rig, tempfile::TempDir) {
     let mut w = rig_engines(Settings::default(), Engines::new().with(fake.engine()));
     let (dir, path) = fake_dvd(&[]);
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(
         w.player.disc.is_some(),
         "the scripted disc opens: {}",
@@ -318,8 +318,7 @@ fn a_java_menu_disc_without_java_says_so_and_plays_a_title() {
         "the Settings page says so too: {}",
         w.player.pages.java_status
     );
-    w.player
-        .open_path(&disc_dir.dir.path().display().to_string());
+    w.open(&disc_dir.dir.path().display().to_string());
     assert!(
         w.player.disc.is_some(),
         "the disc opens: {}",
@@ -349,7 +348,7 @@ fn a_disc_that_panics_or_never_answers_leaves_the_window_working() {
             |config| config.call_limit = Duration::from_millis(300),
         );
         let (_bad, bad) = fake_dvd(&[marker]);
-        w.player.open_path(&bad);
+        w.open(&bad);
         assert!(
             w.player.disc.is_some(),
             "{marker}: it opens: {}",
@@ -398,7 +397,7 @@ fn a_disc_that_panics_or_never_answers_leaves_the_window_working() {
 
         // And the next thing opens: another disc, then a clip.
         let (_fine, fine) = fake_dvd(&[]);
-        w.player.open_path(&fine);
+        w.open(&fine);
         assert!(
             w.player.disc.is_some(),
             "{marker}: the next disc opens: {}",
@@ -407,10 +406,82 @@ fn a_disc_that_panics_or_never_answers_leaves_the_window_working() {
         w.player.go_home();
         assert!(w.player.disc.is_none());
         let tone = clip(w.dir.path(), 3.0);
-        w.player.open_path(&tone);
+        w.open(&tone);
         assert!(
             w.settle(15000, |p| p.playback().position() > 0.2),
             "{marker}: a clip plays afterwards"
         );
     }
+}
+
+/// A disc that never finishes opening, in a window that is asked to open it.
+fn hanging() -> (Rig, tempfile::TempDir) {
+    let mut w = rig_engines(
+        Settings::default(),
+        Engines::new().with(FakeDisc::dvd().engine()),
+    );
+    let (dir, path) = fake_dvd(&["VIDEO_TS/HANG"]);
+    let started = Instant::now();
+    w.player.open_path(&path);
+    assert!(
+        started.elapsed() < Duration::from_secs(2),
+        "the window doesn't wait for the disc"
+    );
+    assert!(w.player.is_opening());
+    (w, dir)
+}
+
+#[test]
+fn a_slow_disc_says_so_and_can_be_given_up() {
+    let (mut w, _dir) = hanging();
+    // A quick one shows nothing but its line of status.
+    assert!(find(&w.scene(), "Cancel").is_none());
+    assert!(w.settle(5000, |p| p.opening_shown()), "it is said in time");
+    let scene = w.scene();
+    let cancel = find(&scene, "Cancel").expect("a way out");
+    assert_eq!(scene.default_focus, Some(cancel.id));
+    let said = names(&scene);
+    assert!(
+        said.iter().any(|n| n == "Opening…. DISC"),
+        "what is being opened is named: {said:?}"
+    );
+    w.press("Cancel");
+    assert!(!w.player.is_opening());
+    assert_eq!(w.player.screen(), Screen::Pages);
+    assert!(w.player.shown_message().is_none(), "{}", message_of(&w));
+    // The window opens the next thing while the first still hangs.
+    let (_fine, fine) = fake_dvd(&[]);
+    w.open(&fine);
+    assert!(w.player.disc.is_some(), "{}", message_of(&w));
+}
+
+#[test]
+fn escape_gives_up_and_a_second_choice_replaces_the_first() {
+    let (mut w, _dir) = hanging();
+    assert!(w.event(witty_shell::Event::Back), "before the box is up");
+    assert!(!w.player.is_opening());
+
+    let (mut w, _dir) = hanging();
+    assert!(w.settle(5000, |p| p.opening_shown()));
+    assert!(w.key(Key::Escape), "and with it up");
+    assert!(!w.player.is_opening());
+
+    let (mut w, _dir) = hanging();
+    let tone = clip(w.dir.path(), 3.0);
+    w.open(&tone);
+    assert!(w.settle(15000, |p| p.playback().position() > 0.2));
+    assert!(w.player.disc.is_none());
+}
+
+#[test]
+fn a_disc_that_opens_after_it_was_given_up_stays_closed() {
+    let (mut w, _dir) = open(FakeDisc::dvd());
+    w.player.go_home();
+    let (_other, other) = fake_dvd(&[]);
+    w.player.open_path(&other);
+    w.player.go_home();
+    // Its answer comes to nobody.
+    w.settle(500, |_| false);
+    assert!(w.player.disc.is_none());
+    assert_eq!(w.player.screen(), Screen::Pages);
 }

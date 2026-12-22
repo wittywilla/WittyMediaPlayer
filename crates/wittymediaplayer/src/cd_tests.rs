@@ -376,7 +376,7 @@ fn cd_rig_with_updater(sectors: &[usize], updater: PathBuf) -> (Rig, tempfile::T
     let (cue, _) = wmp_engine::cd::testing::cd_image(src.path(), sectors);
     let mut w = rig();
     w.player.updater = Some(updater);
-    w.player.open_path(&cue.display().to_string());
+    w.open(&cue.display().to_string());
     assert!(
         w.settle(15000, |p| p.screen() == Screen::Cd),
         "the CD opens: {}",
@@ -441,7 +441,7 @@ fn opening_a_disc_again_starts_clean_and_remembers_no_names() {
     w.player.cd_play_track(2);
     assert!(w.settle(15000, |p| p.cd_is_playing()), "track three plays");
     // Opened again over what plays: playback stops first and the sheet is the disc's own.
-    w.player.open_path(&cue);
+    w.open(&cue);
     assert!(
         w.settle(15000, |p| p
             .cd
@@ -711,7 +711,7 @@ fn nothing_opens_or_starts_over_a_copy_or_an_image_being_made() {
     w.player.cd_copy();
     assert!(w.player.cd_busy());
     assert!(page(&w).busy);
-    w.player.open_path(&cue);
+    w.open(&cue);
     assert_eq!(message_of(&w), say::busy_opening());
     w.player.go_home();
     assert_eq!(w.player.shown_notice(), say::busy_opening());
@@ -735,7 +735,7 @@ fn nothing_opens_or_starts_over_a_copy_or_an_image_being_made() {
     w.player.cd_make_image(&dst);
     assert!(w.player.cd_busy());
     assert!(page(&w).busy);
-    w.player.open_path(&cue);
+    w.open(&cue);
     assert_eq!(w.player.screen(), Screen::Cd);
     w.player.cd_say("marker");
     w.player.cd_copy();

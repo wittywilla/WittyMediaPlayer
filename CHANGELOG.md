@@ -9,6 +9,7 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 - VLC support removed: everything plays through the built-in engine; nothing extra to install.
 - Discs are read in a program of their own, `wmp-disc-helper`: a damaged disc can't take the window down.
 - DVD menus draw their buttons as sharp as the window, not at the disc's 480 or 576 lines.
+- Opening a disc or a file never holds up the window: a slow drive says so after a moment, with a Cancel button that frees the drive.
 - Game controllers work the window: the pad and stick move, two buttons choose and go back, the shoulder buttons change chapter and Start pauses.
 
 ## 0.1.4

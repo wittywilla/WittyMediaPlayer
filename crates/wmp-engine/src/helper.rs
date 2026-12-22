@@ -104,7 +104,7 @@ impl From<Guarded> for CallError {
 }
 
 /// The disc modules and their versions: the part of module management the helper's answers need.
-pub trait Modules: Send {
+pub trait Modules: Send + Sync {
     /// Each module's status, for `modules` and the Disc modules page.
     fn statuses(&self) -> Vec<pages::Module>;
 }
@@ -185,7 +185,7 @@ impl DriveProbe for SystemDrives {
 }
 
 /// What `open` asks the CD code first: whether a path is an audio CD (a drive's or an image), and what it holds.
-pub trait AudioCd: Send {
+pub trait AudioCd: Send + Sync {
     /// `Ok(None)` when it isn't an audio CD, for the rest of `open` to look at; the CD's description (the `cd` of
     /// the reply) when it is; an error only for what is clearly an audio CD and won't read.
     fn probe(&self, path: &str) -> Result<Option<Value>, CallError>;
@@ -226,17 +226,18 @@ impl AudioCd for NoAudioCd {
 }
 
 /// What an [`Engine`] is made of.
+#[derive(Clone)]
 pub struct Config {
     /// The player's version.
     pub version: String,
     /// The disc engines.
     pub engines: Engines,
     /// The disc modules.
-    pub modules: Box<dyn Modules>,
+    pub modules: Arc<dyn Modules>,
     /// The drives.
     pub drives: Arc<dyn DriveProbe>,
     /// The audio CD reader.
-    pub audio_cd: Box<dyn AudioCd>,
+    pub audio_cd: Arc<dyn AudioCd>,
     /// The longest an open may take.
     pub open_limit: Duration,
     /// The longest any other call may take.
@@ -251,7 +252,7 @@ impl Config {
     pub fn new(version: &str, engines: Engines) -> Config {
         Config {
             version: version.into(),
-            modules: Box::new(BuiltinModules(
+            modules: Arc::new(BuiltinModules(
                 engines
                     .modules()
                     .into_iter()
@@ -260,7 +261,7 @@ impl Config {
             )),
             engines,
             drives: Arc::new(SystemDrives),
-            audio_cd: Box::new(SystemAudioCd),
+            audio_cd: Arc::new(SystemAudioCd),
             open_limit: Duration::from_secs(120),
             call_limit: Duration::from_secs(30),
             helper: None,
@@ -276,6 +277,38 @@ pub struct Engine {
     /// The helper that has the disc, when it isn't.
     remote: Option<Arc<Helper>>,
     java: Option<disc::JavaPlace>,
+    stopper: Stopper,
+}
+
+/// Ends an [`Engine::open`] that goes on on another thread, when the viewer won't wait for it: the helper that reads
+/// the disc is stopped, so the drive is free again. Without a helper the open goes on until its limit, unheard.
+#[derive(Clone, Default)]
+pub struct Stopper(Arc<Mutex<(bool, Option<Arc<Helper>>)>>);
+
+impl Stopper {
+    pub fn stop(&self) {
+        let helper = {
+            let mut s = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            s.0 = true;
+            s.1.take()
+        };
+        if let Some(h) = helper {
+            h.stop();
+        }
+    }
+
+    /// Notes the helper to stop, or the lack of one. False when it was all stopped already.
+    fn holds(&self, helper: Option<&Arc<Helper>>) -> bool {
+        let mut s = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        s.1 = helper.cloned();
+        !s.0
+    }
 }
 
 /// Looks into a disc beside the one that plays, for a chapter's picture. It can go to another thread.
@@ -346,7 +379,26 @@ impl Engine {
             session: None,
             remote: None,
             java: None,
+            stopper: Stopper::default(),
         }
+    }
+
+    /// An Engine like this one with nothing open: this one can then go to another thread to open something, while the
+    /// window keeps asking the other.
+    pub fn spare(&self) -> Engine {
+        let mut spare = Engine::new(self.cfg.clone());
+        spare.java = self.java.clone();
+        spare
+    }
+
+    /// Takes over what the window told `spare` while this one was away.
+    pub fn back_for(&mut self, spare: &Engine) {
+        self.java = spare.java.clone();
+    }
+
+    /// What ends this Engine's [`Engine::open`] from another thread.
+    pub fn stopper(&self) -> Stopper {
+        self.stopper.clone()
     }
 
     /// The commands the window carries out for the pages ([`pages::ACTIONS`]).
@@ -448,6 +500,7 @@ impl Engine {
         };
         if let Some(h) = self.remote.clone() {
             let r = h.open(&path, kind, drive, &prefs, self.cfg.open_limit);
+            self.stopper.holds(None);
             if r.is_err() {
                 self.close();
             }
@@ -552,6 +605,9 @@ impl Engine {
             // An image's file system is the disc's too: the helper reads it. A plain file needs none.
             Some(program) if disc::may_be_disc(&path) => {
                 let h = Helper::start(program, self.java.as_ref())?;
+                if !self.stopper.holds(Some(&h)) {
+                    return Err(CallError::plain("stopped"));
+                }
                 let kind = h.classify(&path, self.cfg.open_limit)?;
                 if matches!(kind, Kind::Dvd | Kind::Bluray) {
                     self.remote = Some(h);

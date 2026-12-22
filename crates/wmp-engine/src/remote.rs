@@ -403,7 +403,7 @@ impl Helper {
     }
 
     /// Ends it now.
-    fn stop(&self) {
+    pub(crate) fn stop(&self) {
         self.open.store(false, Ordering::Release);
         lock(&self.input).take();
         if let Some(mut c) = lock(&self.child).take() {

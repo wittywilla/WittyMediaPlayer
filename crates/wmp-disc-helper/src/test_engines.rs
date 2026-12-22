@@ -45,6 +45,7 @@ impl DiscEngine for Hostile {
                 }
             }
             "panic" => panic!("a bad sector table"),
+            "slow" => std::thread::sleep(Duration::from_secs(60)),
             "later" => {
                 std::thread::spawn(|| {
                     std::thread::sleep(Duration::from_millis(300));

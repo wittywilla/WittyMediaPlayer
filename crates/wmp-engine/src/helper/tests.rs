@@ -350,7 +350,7 @@ fn an_audio_cd_is_the_cd_codes_to_describe() {
         }
     }
     let mut cfg = Config::new("0.1.0", Engines::new());
-    cfg.audio_cd = Box::new(Cd);
+    cfg.audio_cd = Arc::new(Cd);
     let mut h = Engine::new(cfg);
     let r = h
         .handle("open", &json!({ "path": "album.cue" }))

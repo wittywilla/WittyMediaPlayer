@@ -171,3 +171,28 @@ fn a_missing_helper_says_to_install_again() {
         "{why}"
     );
 }
+
+#[test]
+fn opening_a_slow_disc_can_be_stopped_from_another_thread() {
+    let discs = Discs::new();
+    let mut e = window();
+    let (stopper, slow) = (e.stopper(), discs.dvd("slow"));
+    let started = Instant::now();
+    let opening = std::thread::spawn(move || {
+        let answer = open(&mut e, &slow);
+        (e, answer)
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    stopper.stop();
+    let (e, answer) = opening.join().unwrap();
+    assert!(answer.is_err());
+    assert!(!e.has_disc());
+    assert!(
+        started.elapsed() < Duration::from_secs(30),
+        "it waited {:?}",
+        started.elapsed()
+    );
+    // An engine made from it opens the next disc.
+    let mut next = e.spare();
+    assert!(open(&mut next, &discs.dvd("good")).is_ok());
+}

@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 use witty_shell::Waker;
 use wmp_engine::drives::Drive;
+use wmp_engine::helper::{CallError, Engine, Reply};
 use wmp_media::RipNotice;
 
 /// What a job has to say.
@@ -37,6 +38,22 @@ pub enum Done {
     Drives(Vec<Drive>),
     /// How opening a drive's tray went.
     Ejected(Result<(), String>),
+    /// What the viewer chose is open, or won't.
+    Opened(Box<Opened>),
+}
+
+/// An engine that went to a thread of its own to open something, back with its answer.
+pub struct Opened {
+    /// Which opening this was.
+    pub number: u64,
+    pub engine: Engine,
+    pub answer: Result<Reply, CallError>,
+}
+
+impl std::fmt::Debug for Opened {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "Opened({}, {:?})", self.number, self.answer.is_ok())
+    }
 }
 
 /// The inbox, and the way to wake the window.

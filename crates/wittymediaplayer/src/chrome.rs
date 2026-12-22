@@ -42,6 +42,7 @@ pub const TEXT: f32 = 14.0;
 pub const SEEK_SLICES: usize = 100;
 
 pub const APP_MESSAGE_OK: &str = "message.ok";
+pub const APP_OPEN_CANCEL: &str = "open.cancel";
 pub const APP_MENU_CLOSE: &str = "menu.close";
 
 /// What the window needs to draw with.
@@ -1300,8 +1301,14 @@ pub fn styled_subtitle(
 
 // ------------------------------------------------------------------ the message box
 
-/// A message over everything, with OK. Whatever was under it is already without focus.
-pub fn message(ui: &mut Ui<'_>, scene: &mut Scene, title: &str, body: &str) {
+/// A message over everything, with one button: its words and what it does. Whatever was under it is already without focus.
+pub fn message(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    title: &str,
+    body: &str,
+    (press, does): (&str, &'static str),
+) {
     let (width, height) = scene.size;
     nobody(
         scene,
@@ -1388,7 +1395,7 @@ pub fn message(ui: &mut Ui<'_>, scene: &mut Scene, title: &str, body: &str) {
         scene,
         None,
         button,
-        "OK",
+        press,
         style(TEXT + 1.0, ui.theme.on_accent).centered().bold(),
     );
     let id = control(
@@ -1397,8 +1404,8 @@ pub fn message(ui: &mut Ui<'_>, scene: &mut Scene, title: &str, body: &str) {
         "message-ok",
         button,
         None,
-        access(Role::Button, "OK"),
-        Some(Action::App(APP_MESSAGE_OK)),
+        access(Role::Button, press),
+        Some(Action::App(does)),
         1,
         "message",
         8.0,

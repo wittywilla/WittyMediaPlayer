@@ -29,7 +29,9 @@ use wmp_visual::cpu::Style;
 use wmp_visual::{ControlKey, FnSource, Visualizer};
 
 use crate::cd::CdScreen;
-use crate::chrome::{self, APP_MENU_CLOSE, APP_MESSAGE_OK, BarView, CONTROLS_H, MENU_H, Ui};
+use crate::chrome::{
+    self, APP_MENU_CLOSE, APP_MESSAGE_OK, APP_OPEN_CANCEL, BarView, CONTROLS_H, MENU_H, Ui,
+};
 use crate::disc::Disc;
 use crate::look::Look;
 use crate::pages::{Command, Pages, page_of};
@@ -37,7 +39,7 @@ use crate::playback::Playback;
 use crate::remote::Remote;
 use crate::sheets::{Dialog, Visuals};
 use crate::thumbs::Thumbs;
-use crate::work::{self, Done, Work};
+use crate::work::{self, Done, Opened, Work};
 use crate::{dialogs, iconpic, keys as shell_keys};
 
 /// What is on the screen under the menu bar.
@@ -95,6 +97,17 @@ pub fn window_options(settings: &Settings) -> Options {
 const TICK: Duration = Duration::from_millis(250);
 const NOTICE_FOR: Duration = Duration::from_millis(2800);
 const CONTROLS_STAY: Duration = Duration::from_secs(3);
+/// Opening something that takes longer than this is said over the window, with a way out.
+const SHOW_OPENING: Duration = Duration::from_millis(400);
+
+/// What is being opened, on a thread of its own.
+struct Opening {
+    path: String,
+    stopper: wmp_engine::helper::Stopper,
+    /// It has taken long enough to be said over the window.
+    shown: bool,
+    show_at: Instant,
+}
 
 pub struct Player {
     pub(crate) settings: Settings,
@@ -104,6 +117,9 @@ pub struct Player {
     pub(crate) classic_look: Option<Look>,
     pub(crate) pictures: Pictures,
     pub(crate) engine: Engine,
+    opening: Option<Opening>,
+    /// How many times something was opened: which answer is the one waited for.
+    openings: u64,
     pub(crate) pages: Pages,
     pub(crate) pb: Playback,
     pub(crate) waker: Waker,
@@ -214,6 +230,8 @@ impl Player {
             classic_look: None,
             pictures: Pictures::default(),
             engine,
+            opening: None,
+            openings: 0,
             pages: Pages::default(),
             pb,
             thumbs: Thumbs::new(waker.clone()),
@@ -411,26 +429,114 @@ impl Player {
             self.settings.last_dir = dir.display().to_string();
         }
         let prefs = self.disc_prefs();
+        self.give_up_opening();
+        self.cd_close();
         self.disc_close();
         self.pb.stop();
+        if matches!(self.screen, Screen::Cd | Screen::Visualizer) {
+            self.viz_off();
+            self.screen = Screen::Playing;
+        }
+        if self.resume.take().is_some() {
+            // The page over the film was about the disc that has just been let go.
+            self.pages.home();
+        }
         self.status(menus::say::OPENING);
-        match self.engine.open(path, &prefs) {
-            Err(why) => {
-                self.status("");
-                let words = if why.message.is_empty() {
-                    menus::say::COULDNT_OPEN.to_string()
-                } else {
-                    why.message
-                };
-                self.go_home();
-                self.show_message("", &words);
-            }
+        // A drive can take a minute to spin up, and a network folder to answer. The engine does that on a thread of
+        // its own; the window asks another one meanwhile.
+        self.openings += 1;
+        let number = self.openings;
+        let spare = self.engine.spare();
+        let mut engine = std::mem::replace(&mut self.engine, spare);
+        let stopper = engine.stopper();
+        let at = path.to_string();
+        if !self.work.spawn("open", move || {
+            let answer = engine.open(&at, &prefs);
+            Done::Opened(Box::new(Opened {
+                number,
+                engine,
+                answer,
+            }))
+        }) {
+            self.couldnt_open("");
+            return;
+        }
+        self.opening = Some(Opening {
+            path: path.to_string(),
+            stopper,
+            shown: false,
+            show_at: Instant::now() + SHOW_OPENING,
+        });
+    }
+
+    /// The engine is back from opening what the viewer chose.
+    fn opened(&mut self, opened: Opened) {
+        let Opened {
+            number,
+            mut engine,
+            answer,
+        } = opened;
+        let Some(opening) = self.opening.take_if(|_| number == self.openings) else {
+            // The viewer chose something else, or nothing. Closing a disc can take a moment, so not here.
+            let _ = std::thread::Builder::new()
+                .name("open-close".into())
+                .spawn(move || drop(engine));
+            return;
+        };
+        engine.back_for(&self.engine);
+        self.engine = engine;
+        let path = opening.path.as_str();
+        match answer {
+            Err(why) => self.couldnt_open(&why.message),
             Ok(reply) => match reply.json["kind"].as_str().unwrap_or_default() {
                 "file" => self.play_file(path),
                 "audiocd" => self.open_cd(path, &reply.json["cd"]),
                 _ => self.open_disc(path, &reply.json),
             },
         }
+    }
+
+    fn couldnt_open(&mut self, why: &str) {
+        self.status("");
+        self.go_home();
+        self.show_message(
+            "",
+            if why.is_empty() {
+                menus::say::COULDNT_OPEN
+            } else {
+                why
+            },
+        );
+    }
+
+    /// Something is being opened.
+    #[allow(dead_code)]
+    pub fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// What is being opened takes long enough to be said over the window.
+    pub(crate) fn opening_shown(&self) -> bool {
+        self.opening.as_ref().is_some_and(|o| o.shown)
+    }
+
+    /// Stops waiting for what is being opened. `false` when nothing is.
+    fn give_up_opening(&mut self) -> bool {
+        let Some(opening) = self.opening.take() else {
+            return false;
+        };
+        opening.stopper.stop();
+        self.status("");
+        true
+    }
+
+    /// The viewer won't wait any longer: the start page is back.
+    fn cancel_opening(&mut self) -> bool {
+        let was = self.give_up_opening();
+        if was {
+            self.go_home();
+        }
+        was
     }
 
     fn play_file(&mut self, path: &str) {
@@ -456,6 +562,7 @@ impl Player {
             self.show_notice(wmp_core::cd::say::busy_opening());
             return;
         }
+        self.give_up_opening();
         self.cd_close();
         self.disc_close();
         self.engine.close();
@@ -997,7 +1104,7 @@ impl Player {
             cd_effects_focused: self.screen == Screen::Cd
                 && self.focused == Some(NodeId::of("cd-visual")),
             cd_visual_full: cd && self.screen == Screen::Visualizer,
-            focus: if self.message.is_some() || self.dialog.is_some() {
+            focus: if self.message.is_some() || self.opening_shown() || self.dialog.is_some() {
                 Focus::Message
             } else if on_pages {
                 Focus::StartPage
@@ -1012,7 +1119,7 @@ impl Player {
             disc_active: self.disc.is_some(),
             in_menu: self.disc_in_menu(),
             popup_open: self.disc_popup_open(),
-            message_visible: self.message.is_some(),
+            message_visible: self.message.is_some() || self.opening_shown(),
             has_media: self.pb.has_media,
             duration_known: self.pb.duration() > 0.0,
             visualizer_showing: self.screen == Screen::Visualizer,
@@ -1051,7 +1158,11 @@ impl Player {
             A::VolumeBy(p) => self.volume_by(p),
             A::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
             A::LeaveFullscreen => self.leave_fullscreen(),
-            A::DismissMessage => self.message = None,
+            A::DismissMessage => {
+                if self.message.take().is_none() {
+                    self.cancel_opening();
+                }
+            }
             A::ToggleMute => self.toggle_mute(),
             A::CycleAudio => self.cycle_audio(),
             A::CycleSubtitle => self.cycle_subtitle(),
@@ -1128,6 +1239,9 @@ impl Player {
             return true;
         }
         if self.message.take().is_some() || self.menu_open.take().is_some() {
+            return true;
+        }
+        if self.cancel_opening() {
             return true;
         }
         if self.fullscreen {
@@ -1387,7 +1501,18 @@ impl Player {
         self.dialog_scene(&mut ui, scene);
         if let Some(message) = &self.message {
             chrome::inert(scene);
-            chrome::message(&mut ui, scene, &message.title, &message.body);
+            let ok = ("OK", APP_MESSAGE_OK);
+            chrome::message(&mut ui, scene, &message.title, &message.body, ok);
+        } else if let Some(opening) = self.opening.as_ref().filter(|o| o.shown) {
+            let drive = self.drives.iter().any(|d| d.path == opening.path);
+            let words = if drive {
+                menus::say::DRIVE_STARTING.to_string()
+            } else {
+                crate::disc::file_name(&opening.path).to_string()
+            };
+            chrome::inert(scene);
+            let cancel = ("Cancel", APP_OPEN_CANCEL);
+            chrome::message(&mut ui, scene, menus::say::OPENING, &words, cancel);
         }
     }
 
@@ -1535,6 +1660,9 @@ impl App for Player {
             }
             Action::Command { op, item, .. } => self.own_command(&op, &item, ask),
             Action::App(APP_MESSAGE_OK) => self.message = None,
+            Action::App(APP_OPEN_CANCEL) => {
+                self.cancel_opening();
+            }
             Action::App(
                 name @ (chrome::SHEET_OK | chrome::SHEET_CANCEL | chrome::SHEET_CHOOSE),
             ) => self.dialog_button(name),
@@ -1596,6 +1724,7 @@ impl App for Player {
 
     fn goes_back(&self) -> bool {
         self.message.is_some()
+            || self.opening.is_some()
             || self.dialog.is_some()
             || self.remote.is_some()
             || self.menu_open.is_some()
@@ -1648,6 +1777,14 @@ impl App for Player {
             self.cd_tick();
             changed = true;
         }
+        if let Some(opening) = self
+            .opening
+            .as_mut()
+            .filter(|o| !o.shown && o.show_at <= now)
+        {
+            opening.shown = true;
+            changed = true;
+        }
         if self.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
             self.notice = None;
             changed = true;
@@ -1685,6 +1822,10 @@ impl App for Player {
             self.tick_at,
             self.disc_alarm(),
             self.notice.as_ref().map(|(_, t)| *t),
+            self.opening
+                .as_ref()
+                .filter(|o| !o.shown)
+                .map(|o| o.show_at),
             self.controls_until,
             self.viz_due.filter(|_| self.viz_showing()),
         ]
@@ -1709,6 +1850,7 @@ impl Player {
             Done::Update { asked, answer } => self.updates_answer(asked, answer),
             Done::Image(line) => self.image_line(&line),
             Done::Drives(drives) => self.drives_listed(drives),
+            Done::Opened(opened) => self.opened(*opened),
             Done::Ejected(answer) => {
                 if let Err(why) = answer {
                     self.status(&why);

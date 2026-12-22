@@ -148,10 +148,19 @@ impl Rig {
         }
     }
 
+    /// Opens something and waits until it is open, or refused.
+    pub(crate) fn open(&mut self, path: &str) {
+        self.player.open_path(path);
+        assert!(
+            self.settle(30_000, |p| !p.is_opening()),
+            "opening comes to an end"
+        );
+    }
+
     /// Opens a tone and waits until it plays.
     fn play(&mut self, seconds: f64) {
         let path = clip(self.dir.path(), seconds);
-        self.player.open_path(&path);
+        self.open(&path);
         assert!(
             self.settle(8000, |p| p.playback().position() > 0.2),
             "the clip plays"
@@ -217,7 +226,7 @@ fn window_opens_and_refuses() {
     let mut w = rig();
     // Something that isn't a disc gets a plain message and no crash.
     let folder = w.dir.path().display().to_string();
-    w.player.open_path(&folder);
+    w.open(&folder);
     let message = w.player.shown_message().expect("a message").body.clone();
     assert!(message.contains("isn't a DVD or Blu-ray"), "{message}");
     assert!(
@@ -232,7 +241,7 @@ fn window_opens_and_refuses() {
     // A playlist is a file but isn't media: refused in the player's own words, and not remembered.
     let list = w.dir.path().join("notes.m3u");
     std::fs::write(&list, "#EXTM3U\nsong.mp3\n").unwrap();
-    w.player.open_path(&list.display().to_string());
+    w.open(&list.display().to_string());
     assert!(
         w.settle(5000, |p| p.shown_message().is_some()),
         "a playlist is refused"
@@ -248,7 +257,7 @@ fn window_opens_and_refuses() {
     assert!(w.key(Key::Escape));
     // A clip plays.
     let path = clip(w.dir.path(), 4.0);
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(
         w.settle(8000, |p| p.playback().position() > 0.2),
         "the clip plays"
@@ -681,7 +690,7 @@ fn the_volume_is_remembered() {
 fn a_clip_that_plays_to_its_end_says_finished() {
     let mut w = rig();
     let path = clip(w.dir.path(), 1.0);
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(w.settle(10000, |p| p.playback().ended), "it ends");
     assert_eq!(w.player.status_text(), "Finished");
     assert!(find(&w.scene(), "Finished").is_some());
@@ -766,7 +775,7 @@ fn every_page_command_is_carried_out_or_says_why_not() {
     std::fs::create_dir_all(disc.path().join("VIDEO_TS")).unwrap();
     std::fs::write(disc.path().join("VIDEO_TS/VIDEO_TS.IFO"), b"x").unwrap();
     std::fs::write(disc.path().join("VIDEO_TS/VTS_01_1.VOB"), b"x").unwrap();
-    w.player.open_path(&disc.path().display().to_string());
+    w.open(&disc.path().display().to_string());
     assert!(w.player.shown_message().is_some());
 }
 
@@ -805,7 +814,7 @@ pub(crate) fn message_of(w: &Rig) -> String {
 fn chapter_buttons_are_for_discs() {
     let mut w = fake_rig();
     let (_d, path) = fake_dvd(&[]);
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(
         w.player.disc.is_some(),
         "the scripted disc opens: {}",
@@ -822,7 +831,7 @@ fn chapter_buttons_are_for_discs() {
 fn java_picture_presses_reach_the_disc_as_pointer_actions() {
     let mut w = fake_rig();
     let (_d, path) = fake_dvd(&[]);
-    w.player.open_path(&path);
+    w.open(&path);
     // Without a pointer the picture has no cells.
     w.player.disc.as_mut().unwrap().bdj_view = Some(wmp_engine::disc::session::BdjView::default());
     let scene = w.scene();
@@ -864,7 +873,7 @@ fn java_picture_presses_reach_the_disc_as_pointer_actions() {
 fn disc_music_plays_hidden_beside_the_picture() {
     let mut w = fake_rig();
     let (_d, path) = fake_dvd(&[]);
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(w.player.disc.is_some(), "opens: {}", message_of(&w));
     let wav = clip(w.dir.path(), 2.0);
     let len = std::fs::metadata(&wav).unwrap().len() as i64;
@@ -896,7 +905,7 @@ fn synthetic_dvds_offer_their_choices() {
     let mut w = rig();
     let disc = witty_dvd::testkit::discs::simple_movie();
     let dir = disc.write_folder().expect("synthetic disc");
-    w.player.open_path(&dir.path().display().to_string());
+    w.open(&dir.path().display().to_string());
     assert!(
         w.player.disc.is_some(),
         "the synthetic DVD opens: {}",
@@ -917,7 +926,7 @@ fn synthetic_dvds_offer_their_choices() {
 fn synthetic_bluray_offer_their_choices() {
     let mut w = rig();
     let (dir, _playlist) = witty_bluray::synth::synth_folder(1);
-    w.player.open_path(&dir.path().display().to_string());
+    w.open(&dir.path().display().to_string());
     assert!(
         w.player.disc.is_some(),
         "the synthetic Blu-ray opens: {}",
@@ -933,7 +942,7 @@ fn synthetic_bluray_offer_their_choices() {
 fn engine_client_protocol() {
     let mut w = fake_rig();
     let (_d, path) = fake_dvd(&[]);
-    w.player.open_path(&path);
+    w.open(&path);
     let d = w.player.disc.as_ref().expect("open");
     assert_eq!(d.kind.as_str(), "dvd");
     w.player.disc_play_title(1, 0);
@@ -949,7 +958,7 @@ fn engine_client_protocol() {
 fn engine_client_helper_gone() {
     let mut w = fake_rig();
     let (_d, path) = fake_dvd(&["VIDEO_TS/PANIC"]);
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(
         w.player.disc.is_none(),
         "a disc that crashes its engine is not left open"
@@ -961,7 +970,7 @@ fn engine_client_helper_gone() {
     );
     assert_eq!(w.player.screen(), Screen::Pages);
     let (_d2, scrambled) = fake_dvd(&["VIDEO_TS/SCRAMBLED"]);
-    w.player.open_path(&scrambled);
+    w.open(&scrambled);
     assert!(
         w.player.disc.is_none(),
         "a protected disc is refused, never decrypted"
@@ -974,7 +983,7 @@ fn engine_client_helper_gone() {
 fn engine_client_survives_its_helper_crashing() {
     let mut w = fake_rig();
     let (_d, later) = fake_dvd(&["VIDEO_TS/PANIC_ON_ACTION"]);
-    w.player.open_path(&later);
+    w.open(&later);
     assert!(w.player.disc.is_some(), "it opens: {}", message_of(&w));
     w.player.disc_skip();
     assert!(w.player.disc.is_none(), "the crashed disc is gone");
@@ -984,7 +993,7 @@ fn engine_client_survives_its_helper_crashing() {
         message_of(&w)
     );
     let (_d2, fine) = fake_dvd(&[]);
-    w.player.open_path(&fine);
+    w.open(&fine);
     assert!(w.player.disc.is_some(), "the next disc opens");
 }
 
@@ -1017,7 +1026,7 @@ fn real_dvd_menus_and_playback() {
         return;
     };
     let mut w = rig();
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(w.player.disc.is_some(), "{}", message_of(&w));
 }
 
@@ -1029,7 +1038,7 @@ fn real_bluray() {
         return;
     };
     let mut w = rig();
-    w.player.open_path(&path);
+    w.open(&path);
     assert!(w.player.disc.is_some(), "{}", message_of(&w));
 }
 
@@ -1230,7 +1239,7 @@ pub(crate) fn cd_rig(sectors: &[usize]) -> (Rig, tempfile::TempDir, String, Vec<
     let (cue, pcm) = wmp_engine::cd::testing::cd_image(src.path(), sectors);
     let mut w = rig();
     let cue = cue.display().to_string();
-    w.player.open_path(&cue);
+    w.open(&cue);
     assert!(
         w.settle(15000, |p| p.screen() == Screen::Cd),
         "the CD opens: {}",
@@ -1278,7 +1287,7 @@ fn cd_screen_copies() {
     w.player.cd_copy();
     assert!(w.player.cd_busy());
     // Nothing else opens over a copy that's under way.
-    w.player.open_path(&cue);
+    w.open(&cue);
     assert!(
         message_of(&w).contains("being copied"),
         "{}",
@@ -1363,7 +1372,7 @@ fn cd_screen_makes_image() {
     assert_eq!(std::fs::read(out.path().join("copy.bin")).unwrap(), pcm);
     // The image it made opens as the same disc.
     w.player.go_home();
-    w.player.open_path(&dst);
+    w.open(&dst);
     assert!(w.settle(15000, |p| p.screen() == Screen::Cd
         && p.cd_info().is_some_and(|i| i.path.ends_with("copy.cue"))));
     assert_eq!(w.player.cd_info().unwrap().tracks.len(), 2);
@@ -1595,7 +1604,7 @@ fn a_tray_that_wont_open_is_said() {
     std::fs::write(disc.path().join("VIDEO_TS/VTS_01_1.VOB"), b"x").unwrap();
     let root = disc.path().display().to_string();
     let mut g = Gated::new(Some(root.clone()));
-    g.w.player.open_path(&root);
+    g.w.open(&root);
     // The disc was opened before its drive was listed.
     g.list(vec![drive(&root)]);
     assert!(g.w.player.eject_disc());

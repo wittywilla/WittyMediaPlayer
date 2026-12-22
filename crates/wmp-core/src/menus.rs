@@ -1183,6 +1183,8 @@ pub mod say {
     pub const PLAYING: &str = "Playing";
     pub const FINISHED: &str = "Finished";
     pub const OPENING: &str = "Opening…";
+    /// Under it, for a disc in a drive.
+    pub const DRIVE_STARTING: &str = "The drive is starting. That can take up to a minute.";
     pub const COULDNT_OPEN: &str = "This couldn't be opened.";
     pub const CD_BEING_COPIED_OPEN: &str =
         "A CD is being copied. Stop that or let it finish first.";
