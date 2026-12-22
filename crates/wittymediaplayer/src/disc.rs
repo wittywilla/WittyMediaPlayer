@@ -538,6 +538,7 @@ impl Player {
         } else if feature_ok && low && !usable {
             self.show_notice(&menus::say::not_sure_which(unit));
         }
+        self.disc_find_place();
         self.start_tick();
     }
 
@@ -547,7 +548,8 @@ impl Player {
             d.stop_reading();
             self.pictures.retain(|u| !u.starts_with("disc:"));
         }
-        self.thumbs.clear();
+        self.disc_left = None;
+        self.time_forget();
         self.hover_chapter = None;
         self.pb.stop_music();
         self.pb.display_aspect = None;
@@ -1817,6 +1819,7 @@ impl Player {
             Menu::DiscRootMenu => self.disc_root_menu(),
             Menu::DiscTitleMenu => self.disc_title_menu(),
             Menu::DiscResume => self.disc_resume(),
+            Menu::DiscGoOn => self.disc_go_on(),
             Menu::PlayMainFeature => self.disc_play_main(),
             Menu::WhyThis => {
                 self.disc_refresh_guide();
@@ -1908,9 +1911,23 @@ impl Player {
             chapter + 1,
             wmp_core::video::format_time(at)
         );
-        let track = chrome::seek_track(scene.size);
-        let width = 170.0;
         let key = (i64::from(d.ttn()), chapter as i64 + 1);
+        self.preview_box(ui, scene, at_fraction, key, &label);
+    }
+
+    /// Words over the time line at a place of it, with the picture that was made for it when there is one.
+    pub(crate) fn preview_box(
+        &self,
+        ui: &mut Ui<'_>,
+        scene: &mut Scene,
+        at_fraction: f32,
+        key: crate::thumbs::Key,
+        label: &str,
+    ) {
+        let track = scene
+            .node(NodeId::of("seek"))
+            .map_or_else(|| chrome::seek_track(scene.size), |n| n.rect);
+        let width = 170.0;
         let thumb = self.thumbs.get(key).map(|t| (t.width, t.height));
         let h = thumb.map_or(0.0, |(w, h)| (width - 10.0) * h as f32 / w.max(1) as f32);
         let x = (track.x + track.w * at_fraction - width / 2.0)
@@ -1946,7 +1963,7 @@ impl Player {
             scene,
             None,
             Rect::new(rect.x, rect.bottom() - 26.0, width, 22.0),
-            &label,
+            label,
             chrome::style(13.0, Rgba([255, 255, 255, 255])).centered(),
         );
         let n = scene.push("chapter-picture", rect, None, Paint::None);

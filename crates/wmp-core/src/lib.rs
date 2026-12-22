@@ -1,4 +1,4 @@
-//! wmp-core: the player's logic that is neither drawing nor decoding: themes, settings, keys, menus,
+//! wmp-core: the player's logic that is neither drawing nor decoding: themes, settings, keys, menus, the queue,
 //! subtitles, disc guide and memory, the extent reader, colour and time helpers, and rip names.
 
 pub mod cd;
@@ -8,7 +8,10 @@ pub mod disc_memory;
 pub mod extent_reader;
 pub mod icons;
 pub mod keys;
+pub mod kinds;
 pub mod menus;
+pub mod options;
+pub mod queue;
 pub mod rip;
 pub mod settings;
 pub mod subtitles;

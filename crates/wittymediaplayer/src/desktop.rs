@@ -1,0 +1,374 @@
+//! What the desktop does for a player: its media keys and the card that says what plays, staying awake while a film
+//! runs, the window over the others, and the page where programs are chosen for files.
+//!
+//! All of it begins with [`Desktop::attach`], when there is a window. A player in a test has none, and tells nobody.
+
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
+
+use souvlaki::{
+    MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
+    SeekDirection,
+};
+use witty_shell::{RawWindowHandle, Waker};
+use wmp_engine::pages::DefaultApps;
+
+const NAME: &str = "WittyMediaPlayer";
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+const ID: &str = "com.wittywilla.wittymediaplayer";
+/// Playback that is further than this from where it was going is told again.
+const DRIFT: f64 = 1.5;
+
+/// What the desktop's media keys and card ask for.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Heard {
+    Play,
+    Pause,
+    PlayPause,
+    Stop,
+    Next,
+    Previous,
+    /// A step back or forward, by this much; `None` is the player's own step.
+    Step(bool, Option<f64>),
+    Seek(f64),
+    Front,
+    Quit,
+}
+
+/// What plays, for the card.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Now {
+    pub title: String,
+    pub playing: bool,
+    pub at: f64,
+    pub length: f64,
+}
+
+pub struct Desktop {
+    waker: Waker,
+    window: Option<RawWindowHandle>,
+    controls: Option<MediaControls>,
+    heard: Arc<Mutex<Vec<Heard>>>,
+    said: Option<(Now, Instant)>,
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+    awake: Option<(bool, keepawake::KeepAwake)>,
+}
+
+fn heard(event: MediaControlEvent) -> Option<Heard> {
+    let forward = |d: SeekDirection| matches!(d, SeekDirection::Forward);
+    Some(match event {
+        MediaControlEvent::Play => Heard::Play,
+        MediaControlEvent::Pause => Heard::Pause,
+        MediaControlEvent::Toggle => Heard::PlayPause,
+        MediaControlEvent::Next => Heard::Next,
+        MediaControlEvent::Previous => Heard::Previous,
+        MediaControlEvent::Stop => Heard::Stop,
+        MediaControlEvent::Seek(d) => Heard::Step(forward(d), None),
+        MediaControlEvent::SeekBy(d, by) => Heard::Step(forward(d), Some(by.as_secs_f64())),
+        MediaControlEvent::SetPosition(MediaPosition(at)) => Heard::Seek(at.as_secs_f64()),
+        MediaControlEvent::Raise => Heard::Front,
+        MediaControlEvent::Quit => Heard::Quit,
+        // An address is never opened, whoever sends it.
+        _ => return None,
+    })
+}
+
+fn time(seconds: f64) -> Duration {
+    Duration::from_secs_f64(seconds.clamp(0.0, 1e8))
+}
+
+impl Desktop {
+    pub fn new(waker: Waker) -> Desktop {
+        Desktop {
+            waker,
+            window: None,
+            controls: None,
+            heard: Arc::default(),
+            said: None,
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+            awake: None,
+        }
+    }
+
+    pub fn attach(&mut self, window: RawWindowHandle) {
+        self.window = Some(window);
+        if self.controls.is_some() {
+            return;
+        }
+        let hwnd = match window {
+            RawWindowHandle::Win32(w) => Some(w.hwnd.get() as *mut std::ffi::c_void),
+            _ => None,
+        };
+        let (inbox, waker) = (self.heard.clone(), self.waker.clone());
+        let made = MediaControls::new(PlatformConfig {
+            display_name: NAME,
+            dbus_name: "wittymediaplayer",
+            hwnd,
+        })
+        .and_then(|mut controls| {
+            controls.attach(move |event| {
+                if let Some(heard) = heard(event)
+                    && let Ok(mut inbox) = inbox.lock()
+                {
+                    inbox.push(heard);
+                    drop(inbox);
+                    waker.wake();
+                }
+            })?;
+            Ok(controls)
+        });
+        self.controls = made
+            .map_err(|why| log::info!("the desktop's media controls aren't there: {why:?}"))
+            .ok();
+    }
+
+    /// There are media keys and a card to tell.
+    pub fn listens(&self) -> bool {
+        self.controls.is_some()
+    }
+
+    /// What was asked for since last time.
+    pub fn take(&self) -> Vec<Heard> {
+        self.heard
+            .lock()
+            .map(|mut h| std::mem::take(&mut *h))
+            .unwrap_or_default()
+    }
+
+    /// Says what plays, when that is news: the desktop counts on by itself.
+    pub fn now(&mut self, now: Option<Now>) {
+        if self.controls.is_none() || !news(self.said.as_ref(), now.as_ref()) {
+            return;
+        }
+        let Some(controls) = &mut self.controls else {
+            return;
+        };
+        let told = match &now {
+            None => controls.set_playback(MediaPlayback::Stopped),
+            Some(n) => {
+                let same = self
+                    .said
+                    .as_ref()
+                    .is_some_and(|(s, _)| (&s.title, s.length) == (&n.title, n.length));
+                let named = if same {
+                    Ok(())
+                } else {
+                    controls.set_metadata(MediaMetadata {
+                        title: Some(&n.title),
+                        duration: (n.length > 0.0).then(|| time(n.length)),
+                        ..MediaMetadata::default()
+                    })
+                };
+                let progress = Some(MediaPosition(time(n.at)));
+                named.and_then(|()| {
+                    controls.set_playback(if n.playing {
+                        MediaPlayback::Playing { progress }
+                    } else {
+                        MediaPlayback::Paused { progress }
+                    })
+                })
+            }
+        };
+        if let Err(why) = told {
+            log::info!("the desktop wasn't told what plays: {why:?}");
+        }
+        self.said = now.map(|n| (n, Instant::now()));
+    }
+
+    /// Keeps the computer from going to sleep, and with `screen` its screen on, until it is told `None`.
+    #[cfg_attr(
+        not(any(windows, target_os = "macos", target_os = "linux")),
+        expect(unused_variables)
+    )]
+    pub fn awake(&mut self, screen: Option<bool>) {
+        #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+        {
+            if self.window.is_none() || self.awake.as_ref().map(|a| a.0) == screen {
+                return;
+            }
+            self.awake = None;
+            let Some(screen) = screen else { return };
+            match keepawake::Builder::default()
+                .display(screen)
+                .idle(true)
+                .reason("Playing")
+                .app_name(NAME)
+                .app_reverse_domain(ID)
+                .create()
+            {
+                Ok(kept) => self.awake = Some((screen, kept)),
+                Err(why) => log::info!("the computer may go to sleep while playing: {why}"),
+            }
+        }
+    }
+
+    /// Keeps the window over the others, or not. Why not, in words, where the desktop won't have it.
+    pub fn on_top(&self, on: bool) -> Result<(), String> {
+        match self.window {
+            None => Ok(()),
+            Some(window) => on_top(window, on),
+        }
+    }
+}
+
+fn news(said: Option<&(Now, Instant)>, now: Option<&Now>) -> bool {
+    match (said, now) {
+        (None, None) => false,
+        (Some((s, when)), Some(n)) => {
+            let went = if s.playing {
+                when.elapsed().as_secs_f64()
+            } else {
+                0.0
+            };
+            (&s.title, s.playing, s.length) != (&n.title, n.playing, n.length)
+                || (s.at + went - n.at).abs() > DRIFT
+        }
+        _ => true,
+    }
+}
+
+#[cfg(windows)]
+fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
+    };
+    let RawWindowHandle::Win32(w) = window else {
+        return Err(NOT_HERE.into());
+    };
+    let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
+    // SAFETY: the player's own window, which is there while the app is. Only its place in the pile changes.
+    let done = unsafe {
+        SetWindowPos(
+            w.hwnd.get() as _,
+            after,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        )
+    };
+    if done == 0 {
+        Err(NOT_HERE.into())
+    } else {
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
+    use objc2_app_kit::{NSFloatingWindowLevel, NSNormalWindowLevel, NSView};
+    let RawWindowHandle::AppKit(w) = window else {
+        return Err(NOT_HERE.into());
+    };
+    // SAFETY: the shell's own view, on the main thread, which is where the app is called.
+    let view: &NSView = unsafe { w.ns_view.cast().as_ref() };
+    let window = view.window().ok_or(NOT_HERE)?;
+    window.setLevel(if on {
+        NSFloatingWindowLevel
+    } else {
+        NSNormalWindowLevel
+    });
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
+    use x11rb::connection::Connection;
+    use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
+    let id = match window {
+        RawWindowHandle::Xlib(w) => u32::try_from(w.window).map_err(|_| NOT_HERE)?,
+        RawWindowHandle::Xcb(w) => w.window.get(),
+        // Wayland leaves this to the desktop.
+        _ => return Err(NOT_HERE.into()),
+    };
+    let ask = || -> Result<(), Box<dyn std::error::Error>> {
+        let (x, screen) = x11rb::connect(None)?;
+        let atom = |name: &[u8]| -> Result<u32, Box<dyn std::error::Error>> {
+            Ok(x.intern_atom(false, name)?.reply()?.atom)
+        };
+        let (state, above) = (atom(b"_NET_WM_STATE")?, atom(b"_NET_WM_STATE_ABOVE")?);
+        let message = ClientMessageEvent::new(32, id, state, [u32::from(on), above, 0, 1, 0]);
+        let root = x.setup().roots.get(screen).ok_or(NOT_HERE)?.root;
+        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        x.send_event(false, root, to, message)?.check()?;
+        Ok(())
+    };
+    ask().map_err(|why| {
+        log::info!("the window can't be kept over the others: {why}");
+        NOT_HERE.into()
+    })
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+fn on_top(_window: RawWindowHandle, _on: bool) -> Result<(), String> {
+    Err(NOT_HERE.into())
+}
+
+const NOT_HERE: &str = "This desktop doesn't let a program keep its window over the others. Its own window menu may. \
+                        The small window is another way.";
+
+/// How the system is told to open files with the player by themselves.
+pub fn default_apps() -> DefaultApps {
+    let words = if cfg!(windows) {
+        "Windows asks you to choose this yourself: in its settings, find WittyMediaPlayer and choose the kinds of file."
+    } else if cfg!(target_os = "macos") {
+        "In the Finder, choose a file of that kind, then File, Get Info. Under Open with choose WittyMediaPlayer and \
+         press Change All."
+    } else {
+        "In your desktop's settings, under Default applications, choose WittyMediaPlayer for video and music. Or \
+         choose Open with on a file of that kind."
+    };
+    DefaultApps {
+        words: words.into(),
+        page: cfg!(windows),
+    }
+}
+
+/// Opens the system's own page for that, where it has one.
+pub fn open_default_apps() -> Result<(), String> {
+    #[cfg(windows)]
+    {
+        let folder = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+        std::process::Command::new(std::path::Path::new(&folder).join("explorer.exe"))
+            .arg("ms-settings:defaultapps")
+            .spawn()
+            .map(drop)
+            .map_err(|why| format!("The system's settings wouldn't open: {why}."))
+    }
+    #[cfg(not(windows))]
+    Err(default_apps().words)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_desktop_is_told_only_news() {
+        let now = Now {
+            title: "a.mkv".into(),
+            playing: true,
+            at: 10.0,
+            length: 100.0,
+        };
+        let said = (now.clone(), Instant::now());
+        assert!(!news(None, None));
+        assert!(news(None, Some(&now)));
+        assert!(news(Some(&said), None));
+        assert!(!news(Some(&said), Some(&now)));
+        let on = |at, playing| Now {
+            at,
+            playing,
+            ..now.clone()
+        };
+        assert!(news(Some(&said), Some(&on(60.0, true))), "it was moved");
+        assert!(news(Some(&said), Some(&on(10.0, false))), "it was paused");
+    }
+
+    #[test]
+    fn an_address_from_outside_is_not_opened() {
+        let sent = MediaControlEvent::OpenUri("https://example.test/a.mkv".into());
+        assert_eq!(heard(sent), None);
+    }
+}

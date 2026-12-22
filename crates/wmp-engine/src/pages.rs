@@ -9,6 +9,7 @@
 //! commands whose op starts with `app.` (see [`ACTIONS`]): the window carries them out and asks for the page again.
 
 mod cd;
+mod choices;
 mod disc;
 mod remote;
 mod screens;
@@ -29,11 +30,28 @@ use sdui::{
 pub use cd::{CD, CDTrack};
 pub use disc::{Choice, Disc, Guide, format_time};
 pub use remote::RemoteState;
+pub use wmp_core::options::Row;
 
 /// Page ids.
 pub const PAGE_START: &str = "start";
-/// File settings: what plays the media.
+/// Settings, Playback.
 pub const PAGE_SETTINGS: &str = "settings";
+/// Settings, Picture.
+pub const PAGE_PICTURE: &str = "picture";
+/// Settings, Sound.
+pub const PAGE_SOUND: &str = "sound";
+/// Settings, Subtitles.
+pub const PAGE_SUBTITLES: &str = "subtitles";
+/// Settings, Discs.
+pub const PAGE_DISCS: &str = "discs";
+/// Settings, Keys.
+pub const PAGE_KEYS: &str = "keys";
+/// Settings, File types.
+pub const PAGE_FILES: &str = "files";
+/// What plays one after another.
+pub const PAGE_QUEUE: &str = "queue";
+/// What plays, in detail.
+pub const PAGE_DETAILS: &str = "details";
 /// The disc modules and their updates.
 pub const PAGE_MODULES: &str = "modules";
 /// The theme picker.
@@ -55,6 +73,14 @@ pub const PAGE_CREDITS: &str = "about";
 pub const ALL_PAGES: &[&str] = &[
     PAGE_START,
     PAGE_SETTINGS,
+    PAGE_PICTURE,
+    PAGE_SOUND,
+    PAGE_SUBTITLES,
+    PAGE_DISCS,
+    PAGE_KEYS,
+    PAGE_FILES,
+    PAGE_QUEUE,
+    PAGE_DETAILS,
     PAGE_MODULES,
     PAGE_LOOK,
     PAGE_CD,
@@ -106,9 +132,23 @@ pub struct State {
     pub version: String,
     /// Opened lately.
     pub recent: Vec<Recent>,
-    /// Look for module updates when the player starts.
-    #[serde(rename = "checkModules")]
-    pub check_modules: bool,
+    /// The choices of the settings page on show, as they are now.
+    pub options: Vec<Row>,
+    /// The letters that can be changed, for the Keys page.
+    pub keys: Vec<KeyRow>,
+    /// What the player opens, for the File types page.
+    #[serde(rename = "fileKinds")]
+    pub file_kinds: Vec<FileKind>,
+    /// How the system is told to open files with the player.
+    #[serde(rename = "defaultApps")]
+    pub default_apps: DefaultApps,
+    /// Where pictures of the film are kept.
+    #[serde(rename = "picturesFolder")]
+    pub pictures_folder: String,
+    /// What plays one after another.
+    pub queue: Vec<Queued>,
+    /// What plays, in detail.
+    pub details: Vec<Details>,
     /// A newer player on offer, from the last look for updates.
     #[serde(rename = "playerUpdate")]
     pub player_update: Option<PlayerUpdate>,
@@ -137,12 +177,6 @@ pub struct State {
     pub cd: Option<CD>,
     /// WittyRemote.
     pub remote: RemoteState,
-    /// Obey the disc's locks.
-    #[serde(rename = "obeyLocks")]
-    pub obey_locks: bool,
-    /// Show forced captions.
-    #[serde(rename = "forcedSubs")]
-    pub forced_subs: bool,
     /// The visualizer is on.
     pub visualizer: bool,
     /// Which Java runs a Blu-ray's Java menus. `None` leaves the choice off the Settings page.
@@ -164,6 +198,62 @@ pub struct Java {
     pub status: String,
 }
 
+/// A letter that does something, on the Keys page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KeyRow {
+    /// What the settings call it.
+    pub id: String,
+    /// What it does.
+    pub name: String,
+    /// The key it is on.
+    pub key: String,
+    /// The viewer put it there.
+    pub changed: bool,
+}
+
+/// A kind of file the player opens.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct FileKind {
+    /// What it is.
+    pub name: String,
+    /// How such files' names end.
+    pub endings: String,
+}
+
+/// How the system is told to open files with the player.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct DefaultApps {
+    /// How it is done here.
+    pub words: String,
+    /// The system has a page for it that the window can open.
+    pub page: bool,
+}
+
+/// One of the queue.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Queued {
+    /// Where it is.
+    pub path: String,
+    /// It is the one that plays.
+    pub here: bool,
+    /// The file is no longer where it was.
+    pub gone: bool,
+}
+
+/// A group of the details of what plays.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Details {
+    /// What the group is of.
+    pub name: String,
+    /// Each one's name, and what it is.
+    pub rows: Vec<(String, String)>,
+}
+
 /// Something opened lately.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
@@ -172,6 +262,8 @@ pub struct Recent {
     pub path: String,
     /// The file is no longer where it was.
     pub gone: bool,
+    /// Where it was left, in words. Empty when it starts from the beginning.
+    pub left: String,
 }
 
 /// What the Look page shows of one theme: the colours of its card.
@@ -257,6 +349,14 @@ pub fn render(req: &Request) -> Result<Document, PageError> {
     match req.page.as_str() {
         PAGE_START => b.start(),
         PAGE_SETTINGS => b.settings(),
+        PAGE_PICTURE => b.picture(),
+        PAGE_SOUND => b.sound(),
+        PAGE_SUBTITLES => b.subtitles(),
+        PAGE_DISCS => b.discs(),
+        PAGE_KEYS => b.keys(),
+        PAGE_FILES => b.file_types(),
+        PAGE_QUEUE => b.queue(),
+        PAGE_DETAILS => b.details(),
         PAGE_MODULES => b.modules(),
         PAGE_LOOK => b.look(),
         PAGE_CD => b.cd(),
@@ -285,9 +385,25 @@ pub const ACTIONS: &[&str] = &[
     "app.makeImage",
     "app.clearRecent",
     "app.forget",
+    "app.recent.remove",
+    "app.set",
+    "app.settings.reset",
+    "app.settings.export",
+    "app.settings.import",
+    "app.pictures.folder",
+    "app.key.change",
+    "app.files.system",
+    "app.queue.add",
+    "app.queue.play",
+    "app.queue.up",
+    "app.queue.down",
+    "app.queue.remove",
+    "app.queue.mix",
+    "app.queue.clear",
     "app.java.folder",
+    "app.java.own",
     "app.modules.check",
-    "app.modules.atStart",
+    "app.update.open",
     "app.theme.set",
     "app.theme.import",
     "app.theme.remove",
@@ -312,8 +428,6 @@ pub const ACTIONS: &[&str] = &[
     "app.disc.choose",
     "app.disc.makeMain",
     "app.disc.forget",
-    "app.disc.locks",
-    "app.disc.forced",
     "app.remote.key",
     "app.remote.page",
     "app.remote.close",

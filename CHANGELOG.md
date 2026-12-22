@@ -5,6 +5,13 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 
 ## 0.10.0-alpha (not released)
 
+- **Settings are whole:** Playback, Picture, Sound, Subtitles, Discs, Keys, Look, File types and Updates, each set back with one button, all of them saved to a file and used from one on another computer. That file holds no history and no folders.
+- **Files go on from where they were left**, and the start page says where that was. A disc's place is in the Disc menu. What was opened can be cleared, one at a time or all, or never remembered.
+- **A queue**, kept until it is emptied: several files or a folder dropped or opened play one after another, with repeat and mixing. Next and Previous go through a file's chapters and then the queue.
+- While a file plays: its speed, sound and subtitles earlier or later, adding a subtitle file, how subtitles look, the picture's shape, pictures kept as PNG, a small window over the others, the window kept over others, the details of the file, and the time and a small picture over the time line, which can be held and moved.
+- The system's media keys and its card for what plays work the player, and the computer stays awake while something plays.
+- The letters can be put on other keys. Less motion, high contrast and larger text can be chosen in the player, besides what the system asks for.
+- An address on a network is refused in clear words: the player opens files and discs on the computer.
 - **Optical drives on Linux, macOS and Windows.** Drives are listed, and audio CDs played and copied, through a helper program of the player's own, `witty-cd-drive`, which comes in the package (with libcdio on Linux and macOS, so there is nothing to install). A drive that stops answering says so and leaves the window working. Store builds do not carry the helper.
 - VLC support removed: everything plays through the built-in engine; nothing extra to install.
 - Discs are read in a program of their own, `wmp-disc-helper`: a damaged disc can't take the window down.

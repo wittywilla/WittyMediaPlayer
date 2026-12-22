@@ -2,6 +2,8 @@
 //! screen. The window turns its own key events into [`Key`], asks [`action_for`] (or [`cd_action_for`]
 //! while the CD screen is up) and carries out the [`Action`].
 
+use std::collections::BTreeMap;
+
 /// A key, by what it means rather than by the toolkit's code. Letters are lower case.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Key {
@@ -40,6 +42,95 @@ impl Key {
             _ => Key::Char(c.to_lowercase().next().unwrap_or(c)),
         }
     }
+}
+
+/// Something a letter key does, which the viewer can put on another one.
+pub struct Bindable {
+    /// What the settings call it.
+    pub id: &'static str,
+    pub name: &'static str,
+    /// Its own key.
+    pub key: char,
+}
+
+const fn on(id: &'static str, name: &'static str, key: char) -> Bindable {
+    Bindable { id, name, key }
+}
+
+pub const BINDABLE: &[Bindable] = &[
+    on("play", "Play or pause (Space does too)", 'k'),
+    on("fullscreen", "Full screen", 'f'),
+    on("mute", "Mute, or a disc's menu", 'm'),
+    on("audio", "Next audio track", 'a'),
+    on("subtitles", "Next subtitles; stop on the CD screen", 's'),
+    on("next", "Next chapter, file or track", 'n'),
+    on("previous", "Previous chapter, file or track", 'p'),
+    on("title", "A disc's title menu", 't'),
+    on("visualizer", "Visualizer", 'v'),
+    on("slower", "Slower", '['),
+    on("faster", "Faster", ']'),
+    on("normal", "Usual speed", '\\'),
+    on("subtitlesEarlier", "Subtitles earlier", 'g'),
+    on("subtitlesLater", "Subtitles later", 'h'),
+    on("shape", "Picture shape", 'z'),
+    on("keep", "Keep this picture", 'c'),
+    on("small", "Small window", 'b'),
+    on("onTop", "Window over the others", 'o'),
+    on("queue", "Queue", 'u'),
+    on("details", "Details of the file", 'i'),
+];
+
+/// Keys that are something else's for good: the visualizer's and the CD screen's own.
+const TAKEN: &str = "+-=_er";
+
+/// The key something is on now.
+pub fn key_of(chosen: &BTreeMap<String, char>, what: &Bindable) -> char {
+    chosen.get(what.id).copied().unwrap_or(what.key)
+}
+
+/// Puts something on another key. A key that can't be one, or has something else on it, is refused in words.
+pub fn bind(chosen: &mut BTreeMap<String, char>, id: &str, key: char) -> Result<(), String> {
+    let what = BINDABLE
+        .iter()
+        .find(|b| b.id == id)
+        .ok_or("There is no such key to change.")?;
+    let key = key.to_lowercase().next().unwrap_or(key);
+    if key.is_whitespace() || key.is_control() || key.is_ascii_digit() || TAKEN.contains(key) {
+        return Err("That key has its own use in the player. Press another one.".into());
+    }
+    if let Some(other) = BINDABLE
+        .iter()
+        .find(|b| b.id != id && key_of(chosen, b) == key)
+    {
+        return Err(format!(
+            "That key is for \"{}\". Press another one, or change that one first.",
+            other.name
+        ));
+    }
+    if key == what.key {
+        chosen.remove(id);
+    } else {
+        chosen.insert(id.into(), key);
+    }
+    Ok(())
+}
+
+/// The key as the rest of this file knows it: one the viewer put something on is that thing's own key, and a key whose
+/// use went elsewhere does nothing.
+pub fn translate(chosen: &BTreeMap<String, char>, key: Key) -> Key {
+    let Key::Char(c) = key else { return key };
+    if let Some(what) = BINDABLE.iter().find(|b| chosen.get(b.id) == Some(&c)) {
+        return Key::Char(what.key);
+    }
+    let gone = BINDABLE
+        .iter()
+        .any(|b| b.key == c && chosen.contains_key(b.id));
+    if gone { Key::Other } else { key }
+}
+
+/// A key as a page names it.
+pub fn key_name(key: char) -> String {
+    key.to_uppercase().collect()
 }
 
 /// Modifier keys. On macOS the window reports Command as `ctrl`: the shortcuts are the platform's own.
@@ -116,6 +207,8 @@ pub struct Context {
     pub popup_open: bool,
     pub message_visible: bool,
     pub has_media: bool,
+    /// A file has chapters, or the queue something beside it, for Next and Previous to go to.
+    pub steps: bool,
     /// The media has a known length, so a number key can jump a tenth of the way.
     pub duration_known: bool,
     pub visualizer_showing: bool,
@@ -179,6 +272,19 @@ pub enum Action {
     CycleSubtitle,
     ToggleVisualizer,
     Visualizer(VisualizerKey),
+    // A file that plays.
+    Slower,
+    Faster,
+    NormalSpeed,
+    SubtitlesEarlier,
+    SubtitlesLater,
+    /// The next of the picture's shapes.
+    NextShape,
+    KeepPicture,
+    SmallWindow,
+    ToggleOnTop,
+    ShowQueue,
+    ShowDetails,
     // Menu shortcuts.
     OpenFile,
     OpenFolder,
@@ -259,7 +365,19 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
         return Some(Action::Visualizer(v));
     }
     let disc = ctx.disc_active;
+    let file = ctx.has_media && !disc;
     match key {
+        Key::Char('[') => file.then_some(Action::Slower),
+        Key::Char(']') => file.then_some(Action::Faster),
+        Key::Char('\\') => file.then_some(Action::NormalSpeed),
+        Key::Char('g') => file.then_some(Action::SubtitlesEarlier),
+        Key::Char('h') => file.then_some(Action::SubtitlesLater),
+        Key::Char('z') => ctx.has_media.then_some(Action::NextShape),
+        Key::Char('c') => ctx.has_media.then_some(Action::KeepPicture),
+        Key::Char('b') => ctx.has_media.then_some(Action::SmallWindow),
+        Key::Char('i') => ctx.has_media.then_some(Action::ShowDetails),
+        Key::Char('o') => Some(Action::ToggleOnTop),
+        Key::Char('u') => Some(Action::ShowQueue),
         Key::Char('v') => Some(Action::ToggleVisualizer),
         Key::Up | Key::Down | Key::Left | Key::Right => {
             if ctx.disc_active && ctx.in_menu {
@@ -303,8 +421,12 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
         Key::Char('t') => disc.then_some(Action::DiscTitleMenu),
         Key::Char('a') => Some(Action::CycleAudio),
         Key::Char('s') => Some(Action::CycleSubtitle),
-        Key::Char('n') | Key::PageDown | Key::MediaNext => disc.then_some(Action::NextChapter),
-        Key::Char('p') | Key::PageUp | Key::MediaPrevious => disc.then_some(Action::PrevChapter),
+        Key::Char('n') | Key::PageDown | Key::MediaNext => {
+            (disc || ctx.steps).then_some(Action::NextChapter)
+        }
+        Key::Char('p') | Key::PageUp | Key::MediaPrevious => {
+            (disc || ctx.steps).then_some(Action::PrevChapter)
+        }
         Key::Backspace => disc.then_some(Action::DiscBack),
         Key::Digit(d) => {
             if disc {
@@ -803,5 +925,68 @@ mod tests {
             remote_unusable("red"),
             "This player can't send the red key to a disc."
         );
+    }
+
+    #[test]
+    fn a_files_own_keys() {
+        let go = |key, ctx: &Context| action_for(k(key), Mods::NONE, ctx);
+        assert_eq!(go('[', &file()), Some(Action::Slower));
+        assert_eq!(go('\\', &file()), Some(Action::NormalSpeed));
+        assert_eq!(go('h', &file()), Some(Action::SubtitlesLater));
+        assert_eq!(go('[', &disc()), None, "a disc has its own time");
+        assert_eq!(go('c', &disc()), Some(Action::KeepPicture));
+        assert_eq!(go('c', &Context::default()), None);
+        assert_eq!(go('n', &file()), None);
+        let steps = Context {
+            steps: true,
+            ..file()
+        };
+        assert_eq!(go('n', &steps), Some(Action::NextChapter));
+        assert_eq!(go('p', &steps), Some(Action::PrevChapter));
+    }
+
+    #[test]
+    fn every_key_that_can_be_changed_does_something_and_is_there_once() {
+        for b in BINDABLE {
+            let steps = Context {
+                steps: true,
+                ..file()
+            };
+            assert!(
+                action_for(k(b.key), Mods::NONE, &steps).is_some()
+                    || action_for(k(b.key), Mods::NONE, &disc()).is_some(),
+                "{}",
+                b.id
+            );
+            let same = |o: &&Bindable| o.id == b.id || o.key == b.key;
+            assert_eq!(BINDABLE.iter().filter(same).count(), 1, "{}", b.id);
+            assert!(!TAKEN.contains(b.key), "{}", b.id);
+        }
+    }
+
+    #[test]
+    fn a_key_is_changed_and_one_in_use_is_refused() {
+        let mut keys = BTreeMap::new();
+        assert!(
+            bind(&mut keys, "play", 'f')
+                .unwrap_err()
+                .contains("Full screen")
+        );
+        for bad in ['5', ' ', '+', 'e'] {
+            assert!(bind(&mut keys, "play", bad).is_err(), "{bad:?}");
+        }
+        assert!(bind(&mut keys, "nothing", 'x').is_err());
+        assert!(keys.is_empty(), "a refusal changes nothing");
+        bind(&mut keys, "play", 'X').unwrap();
+        assert_eq!(translate(&keys, Key::Char('x')), Key::Char('k'));
+        assert_eq!(translate(&keys, Key::Char('k')), Key::Other);
+        assert_eq!(translate(&keys, Key::Space), Key::Space);
+        // K is free now, for something else.
+        bind(&mut keys, "fullscreen", 'k').unwrap();
+        assert_eq!(translate(&keys, Key::Char('k')), Key::Char('f'));
+        assert!(bind(&mut keys, "play", 'k').is_err());
+        bind(&mut keys, "fullscreen", 'f').unwrap();
+        bind(&mut keys, "play", 'k').unwrap();
+        assert!(keys.is_empty(), "back as they were");
     }
 }

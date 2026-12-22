@@ -54,12 +54,49 @@ fn state() -> State {
             Recent {
                 path: "C:\\Movies\\film.mkv".into(),
                 gone: false,
+                left: "43:21 of 1:52:00".into(),
             },
             Recent {
                 path: "/tmp/gone.iso".into(),
                 gone: true,
+                ..Recent::default()
             },
         ],
+        keys: vec![KeyRow {
+            id: "play".into(),
+            name: "Play or pause".into(),
+            key: "X".into(),
+            changed: true,
+        }],
+        file_kinds: vec![FileKind {
+            name: "Video".into(),
+            endings: "mkv, mp4".into(),
+        }],
+        default_apps: DefaultApps {
+            words: "In the system's settings.".into(),
+            page: true,
+        },
+        pictures_folder: "/pictures".into(),
+        queue: vec![
+            Queued {
+                path: "/films/one.mkv".into(),
+                here: true,
+                gone: false,
+            },
+            Queued {
+                path: "/films/two.mkv".into(),
+                here: false,
+                gone: true,
+            },
+        ],
+        details: vec![Details {
+            name: "Picture".into(),
+            rows: vec![("Size".into(), "1920 by 1080".into())],
+        }],
+        java: Some(Java {
+            folder: "/java".into(),
+            status: "Java 21".into(),
+        }),
         player_update: Some(PlayerUpdate {
             version: "0.2.1".into(),
             url: "https://github.com/example/releases/v0.2.1".into(),
@@ -138,7 +175,10 @@ fn request(page: &str) -> Request {
         page: page.into(),
         width: 1100,
         height: 760,
-        state: state(),
+        state: State {
+            options: wmp_core::options::rows(&wmp_core::settings::Settings::default(), page),
+            ..state()
+        },
         modules: vec![Module {
             id: "wittydvdplayer".into(),
             name: "WittyDVD".into(),
@@ -785,6 +825,86 @@ fn pages_say_and_do_what_was_last_agreed() {
         assert_eq!(Some(line), want.next(), "{page}");
     }
     assert_eq!(want.next(), None, "a page less than was agreed");
+}
+
+/// The commands of a page: op and item.
+fn commands(doc: &Document) -> Vec<(String, String)> {
+    let mut all = Vec::new();
+    walk(&doc.root, &mut |n| {
+        if let Some(a) = n.action.as_ref().filter(|a| a.kind == ACT_COMMAND) {
+            all.push((a.op.clone(), a.item.clone()));
+        }
+    });
+    all
+}
+
+#[test]
+fn every_choice_is_on_its_page_and_every_page_can_be_set_back() {
+    use wmp_core::options::{CHOICES, PAGES};
+    for page in PAGES {
+        let doc = decode(page);
+        let commands = commands(&doc);
+        for c in CHOICES.iter().filter(|c| c.page == *page) {
+            assert!(
+                commands.contains(&("app.set".into(), c.key.into())),
+                "{page} changes {}",
+                c.key
+            );
+        }
+        assert!(
+            commands.contains(&("app.settings.reset".into(), page.to_string())),
+            "{page} can be set back"
+        );
+        // Every settings page is reached from every other.
+        let mut to = Vec::new();
+        walk(&doc.root, &mut |n| {
+            to.extend(n.action.as_ref().map(|a| a.to.clone()));
+        });
+        for other in PAGES {
+            assert!(to.contains(&format!("/page/{other}")), "{page} to {other}");
+        }
+    }
+    let first = commands(&decode(PAGE_SETTINGS));
+    for op in [
+        "app.settings.export",
+        "app.settings.import",
+        "app.clearRecent",
+    ] {
+        assert!(first.iter().any(|c| c.0 == op), "{op}");
+    }
+}
+
+#[test]
+fn a_missing_file_of_the_queue_can_only_be_taken_out_or_moved() {
+    let all = commands(&decode(PAGE_QUEUE));
+    let of = |op: &str| -> Vec<&str> {
+        all.iter()
+            .filter(|c| c.0 == op)
+            .map(|c| c.1.as_str())
+            .collect()
+    };
+    assert_eq!(of("app.queue.play"), ["0"]);
+    assert_eq!(of("app.queue.remove"), ["0", "1"]);
+    assert_eq!(
+        (of("app.queue.up"), of("app.queue.down")),
+        (vec!["1"], vec!["0"])
+    );
+}
+
+#[test]
+fn the_start_page_says_where_a_file_was_left_and_forgets_one_that_is_gone() {
+    let doc = decode(PAGE_START);
+    assert!(
+        serde_json::to_string(&doc)
+            .unwrap()
+            .contains("43:21 of 1:52:00")
+    );
+    let gone: Vec<String> = commands(&doc)
+        .into_iter()
+        .filter(|c| c.0 == "app.recent.remove")
+        .map(|c| c.1)
+        .collect();
+    assert_eq!(gone, ["/tmp/gone.iso"]);
 }
 
 /// Properties the player's own pages carry that the catalogue doesn't list. The window reads them: a key of

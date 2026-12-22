@@ -568,6 +568,7 @@ struct Shared {
     wall: Mutex<Wall>,
     /// Media seconds per second of real time, for the sound, the picture and the clock.
     speed: AtomicF64,
+    sound_delay: AtomicF64,
     /// How far the file has been read, in seconds of its own time.
     demuxed_to: AtomicF64,
     /// The picture thread holds a frame back until its time: nothing is late, so nothing is stuck.
@@ -643,6 +644,15 @@ impl Shared {
             }
         }
         self.wall()
+    }
+    /// The time the picture should be at: later than the sound when the sound is to come later.
+    fn picture_clock(&self) -> f64 {
+        let now = self.clock();
+        if now < 0.0 {
+            now
+        } else {
+            (now + self.sound_delay.load()).max(0.0)
+        }
     }
     fn audio_only_now(&self) -> bool {
         self.v_index.load(Ordering::Acquire) < 0
@@ -1661,7 +1671,7 @@ impl Presenter {
         }
         // Behind: drop what can be dropped, before any conversion, and ask the decoder to skip work.
         if t >= 0.0 {
-            let now = sh.clock();
+            let now = sh.picture_clock();
             if now >= 0.0 {
                 // Late by media time; at double speed that is half the real time.
                 let late = (now - t) / sh.speed.load().max(1.0);
@@ -1699,7 +1709,7 @@ impl Presenter {
                 }
                 // Read before the picture's time, so a move of the clock in between ends the sleep at once.
                 let since = sh.clock.now();
-                let now = sh.clock();
+                let now = sh.picture_clock();
                 if now < 0.0 {
                     sh.if_still(self.place.generation, |w| w.start(t, sh.clock.now()));
                     break;
@@ -2629,6 +2639,9 @@ pub struct Player {
     paused: AtomicBool,
     volume: Mutex<f64>,
     speed: AtomicF64,
+    /// Seconds the sound comes later than the file says, and the subtitles; less than nothing is earlier.
+    sound_delay: AtomicF64,
+    subtitle_delay: AtomicF64,
     retiring: Arc<AtomicUsize>,
 }
 
@@ -2650,6 +2663,8 @@ impl Player {
             paused: AtomicBool::new(false),
             volume: Mutex::new(1.0),
             speed: AtomicF64::new(1.0),
+            sound_delay: AtomicF64::new(0.0),
+            subtitle_delay: AtomicF64::new(0.0),
             retiring: Arc::new(AtomicUsize::new(0)),
         }
     }
@@ -2752,6 +2767,7 @@ impl Player {
                 speed: self.speed.load(),
             }),
             speed: AtomicF64::new(self.speed.load()),
+            sound_delay: AtomicF64::new(self.sound_delay.load()),
             demuxed_to: AtomicF64::new(0.0),
             pacing: AtomicBool::new(false),
             stalled: AtomicBool::new(false),
@@ -2914,6 +2930,20 @@ impl Player {
 
     pub fn speed(&self) -> f64 {
         self.speed.load()
+    }
+
+    /// Makes the sound come this many seconds later than the file says, or earlier when it is less than nothing. The
+    /// picture moves to it, at once. Kept across files.
+    pub fn set_sound_delay(&self, seconds: f64) {
+        self.sound_delay.store(seconds);
+        if let Some(s) = self.session() {
+            s.sound_delay.store(seconds);
+        }
+    }
+
+    /// The same for the subtitles.
+    pub fn set_subtitle_delay(&self, seconds: f64) {
+        self.subtitle_delay.store(seconds);
     }
 
     /// Picks an audio stream by index from [`audio_tracks`](Self::audio_tracks); -1 is off.
@@ -3083,7 +3113,7 @@ impl Player {
         let Some(s) = self.session() else {
             return Vec::new();
         };
-        let now = self.stream_position();
+        let now = self.stream_position() - self.subtitle_delay.load();
         lock(&s.cues)
             .iter()
             .filter(|c| c.start <= now && c.end > now && (!forced_only || c.forced))
