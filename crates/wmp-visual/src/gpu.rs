@@ -794,21 +794,38 @@ fn pipeline(
     })
 }
 
+/// The graphics API and the card every renderer of the program draws with.
+struct Card {
+    instance: wgpu::Instance,
+    adapter: Option<wgpu::Adapter>,
+}
+
 /// A graphics device for tests and for windows that have not made one: the first adapter, no
 /// window. `None` when there is no graphics API here.
 pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue, String)> {
-    // One for the whole program, never closed: closing one unloads the graphics driver, and a driver whose threads
-    // still draw for another device goes down with it (Mesa's software Vulkan does).
-    static INSTANCE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
-    let instance = INSTANCE.get_or_init(|| {
-        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+    // One for the whole program, never closed: closing the API unloads the graphics driver, and a driver whose
+    // threads still draw for another device goes down with it (Mesa's software Vulkan does). The card is looked for
+    // once and by one thread at a time: looking makes OpenGL's one context current, which fails on a second thread.
+    static CARD: std::sync::Mutex<Option<Card>> = std::sync::Mutex::new(None);
+    let mut card = CARD
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
+    let Card { instance, adapter } = card.get_or_insert_with(|| Card {
+        instance: wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle()),
+        adapter: None,
     });
-    let adapter =
-        pollster_block(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
-    let name = adapter.get_info().name;
-    let (device, queue) =
-        pollster_block(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
-    Some((device, queue, name))
+    let open = |adapter: &wgpu::Adapter| {
+        let (device, queue) =
+            pollster_block(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
+        Some((device, queue, adapter.get_info().name))
+    };
+    if let Some(found) = adapter.as_ref().and_then(open) {
+        return Some(found);
+    }
+    // None yet, or it is gone (a card that was unplugged): look again.
+    *adapter =
+        pollster_block(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok();
+    adapter.as_ref().and_then(open)
 }
 
 /// Runs a future to its end on this thread, with no runtime (only wgpu's own futures, which

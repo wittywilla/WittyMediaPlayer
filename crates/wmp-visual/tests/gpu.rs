@@ -233,3 +233,14 @@ fn a_slow_card_is_never_more_than_two_frames_behind() {
         assert!(b.r.frames_in_flight() <= 2, "{}", b.r.frames_in_flight());
     }
 }
+
+#[test]
+fn many_threads_can_ask_for_the_card_at_once() {
+    let names: Vec<_> = std::thread::scope(|s| {
+        let asked: Vec<_> = (0..8)
+            .map(|_| s.spawn(|| headless_device().map(|(_, _, name)| name)))
+            .collect();
+        asked.into_iter().map(|t| t.join().unwrap()).collect()
+    });
+    assert!(names.iter().all(|n| *n == names[0]), "{names:?}");
+}
