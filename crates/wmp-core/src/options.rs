@@ -2,6 +2,8 @@
 //! pages are drawn from it, a page is set back from it, and settings are exported and imported by it, so a file from
 //! elsewhere can only choose what a person could have chosen here.
 
+use crate::later;
+use crate::say;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -10,6 +12,7 @@ use serde_json::{Map, Value, json};
 use crate::keys;
 use crate::settings::Settings;
 use crate::subtitles::language_name;
+use crate::words::{self, tr};
 
 pub const PLAYBACK: &str = "settings";
 pub const PICTURE: &str = "picture";
@@ -49,6 +52,12 @@ pub struct Choices {
     pub on_top: bool,
     /// Where pictures of the film are kept. Empty is the player's own folder among the person's pictures.
     pub pictures: String,
+    /// The player's own words are in this language, by its tag; empty is the system's.
+    pub words: String,
+    /// Which loudness the files' tags are followed for: `off`, `track` or `album`.
+    pub level: String,
+    /// The visualizer comes on by itself while music plays.
+    pub visuals: bool,
     /// Milliseconds the sound is heard later than the file says; less than nothing is earlier.
     pub sound_delay: i64,
     /// Milliseconds subtitles come later.
@@ -80,6 +89,9 @@ impl Default for Choices {
             previews: true,
             on_top: false,
             pictures: String::new(),
+            words: String::new(),
+            level: "track".into(),
+            visuals: true,
             sound_delay: 0,
             subtitle_delay: 0,
             subtitle_size: 100,
@@ -96,9 +108,9 @@ impl Default for Choices {
 
 /// The picture's shapes, by name and in words.
 pub const SHAPES: &[(&str, &str)] = &[
-    ("auto", "As the film is"),
-    ("fill", "Fill the window, edges cut off"),
-    ("stretch", "Stretched to the window"),
+    ("auto", later!("As the film is")),
+    ("fill", later!("Fill the window, edges cut off")),
+    ("stretch", later!("Stretched to the window")),
     ("4:3", "4:3"),
     ("16:9", "16:9"),
     ("2.39:1", "2.39:1"),
@@ -123,6 +135,8 @@ pub enum Kind {
     Step(i64, i64, i64, &'static str),
     /// A language, or as the file has it.
     Language,
+    /// A language the player's own words can be had in, or the system's.
+    Words,
 }
 
 pub struct Choice {
@@ -136,7 +150,7 @@ pub struct Choice {
 }
 
 macro_rules! switch {
-    ($key:literal, $page:expr, $title:literal, $note:literal, $($at:ident).+) => {
+    ($key:literal, $page:expr, $title:expr, $note:expr, $($at:ident).+) => {
         Choice {
             key: $key,
             page: $page,
@@ -149,7 +163,7 @@ macro_rules! switch {
     };
 }
 macro_rules! pick {
-    ($key:literal, $page:expr, $title:literal, $note:literal, $of:expr, $($at:ident).+) => {
+    ($key:literal, $page:expr, $title:expr, $note:expr, $of:expr, $($at:ident).+) => {
         Choice {
             key: $key,
             page: $page,
@@ -166,7 +180,7 @@ macro_rules! pick {
     };
 }
 macro_rules! step {
-    ($key:literal, $page:expr, $title:literal, $note:literal, $range:expr, $($at:ident).+) => {
+    ($key:literal, $page:expr, $title:expr, $note:expr, $range:expr, $($at:ident).+) => {
         Choice {
             key: $key,
             page: $page,
@@ -183,54 +197,56 @@ pub const CHOICES: &[Choice] = &[
     switch!(
         "playback.resume",
         PLAYBACK,
-        "Go on from where a file was left",
-        "0 on the keyboard starts it over.",
+        later!("Go on from where a file was left"),
+        later!("0 on the keyboard starts it over."),
         choices.resume
     ),
     switch!(
         "playback.remember",
         PLAYBACK,
-        "Remember what was opened",
-        "The list on the start page, where each one was left, and the queue. It stays on this computer.",
+        later!("Remember what was opened"),
+        later!(
+            "The list on the start page, where each one was left, and the queue. It stays on this computer."
+        ),
         choices.remember
     ),
     switch!(
         "playback.goOn",
         PLAYBACK,
-        "Go on with the queue when a file ends",
+        later!("Go on with the queue when a file ends"),
         "",
         choices.go_on
     ),
     switch!(
         "playback.awake",
         PLAYBACK,
-        "Keep the computer awake while something plays",
+        later!("Keep the computer awake while something plays"),
         "",
         choices.awake
     ),
     switch!(
         "playback.hardware",
         PLAYBACK,
-        "Use the graphics hardware for video",
-        "Turn this off if pictures come out broken. It counts from the next file.",
+        later!("Use the graphics hardware for video"),
+        later!("Turn this off if pictures come out broken. It counts from the next file."),
         choices.hardware
     ),
     pick!(
         "playback.repeat",
         PLAYBACK,
-        "Repeat",
+        later!("Repeat"),
         "",
         &[
-            ("off", "Off"),
-            ("one", "This file"),
-            ("all", "The whole queue")
+            ("off", later!("Off")),
+            ("one", later!("This file")),
+            ("all", later!("The whole queue"))
         ],
         choices.repeat
     ),
     pick!(
         "playback.step",
         PLAYBACK,
-        "How far back and forward go",
+        later!("How far back and forward go"),
         "",
         &[
             ("5", "5 seconds"),
@@ -244,21 +260,21 @@ pub const CHOICES: &[Choice] = &[
     switch!(
         "picture.previews",
         PICTURE,
-        "Pictures over the time line",
-        "A small picture of the place the pointer is at.",
+        later!("Pictures over the time line"),
+        later!("A small picture of the place the pointer is at."),
         choices.previews
     ),
     switch!(
         "picture.onTop",
         PICTURE,
-        "Keep the window over the others",
+        later!("Keep the window over the others"),
         "",
         choices.on_top
     ),
     pick!(
         "picture.shape",
         PICTURE,
-        "Picture shape",
+        later!("Picture shape"),
         "",
         SHAPES,
         choices.shape
@@ -266,24 +282,45 @@ pub const CHOICES: &[Choice] = &[
     step!(
         "sound.volume",
         SOUND,
-        "Volume",
+        later!("Volume"),
         "",
         (0, 100, 5, "%"),
         volume
     ),
+    pick!(
+        "sound.level",
+        SOUND,
+        later!("Make music equally loud"),
+        later!(
+            "From what the files say about how loud they are. One that says nothing plays as it is."
+        ),
+        &[
+            ("track", later!("Every song")),
+            ("album", later!("Every album")),
+            ("off", later!("Off"))
+        ],
+        choices.level
+    ),
+    switch!(
+        "sound.visuals",
+        SOUND,
+        later!("Show the visualizer while music plays"),
+        later!("V turns it off and on at any time."),
+        choices.visuals
+    ),
     step!(
         "sound.delay",
         SOUND,
-        "Sound later or earlier than the picture",
-        "For headphones and speakers that are late: less than nothing is earlier.",
+        later!("Sound later or earlier than the picture"),
+        later!("For headphones and speakers that are late: less than nothing is earlier."),
         (-DELAY_MOST, DELAY_MOST, DELAY_STEP, "ms"),
         choices.sound_delay
     ),
     Choice {
         key: "sound.language",
         page: SOUND,
-        title: "Language to hear",
-        note: "Used when a file or a disc has it.",
+        title: later!("Language to hear"),
+        note: later!("Used when a file or a disc has it."),
         kind: Kind::Language,
         get: |s| json!(s.audio_language.clone().unwrap_or_default()),
         put: |s, v| {
@@ -293,67 +330,69 @@ pub const CHOICES: &[Choice] = &[
     pick!(
         "subtitles.size",
         SUBTITLES,
-        "Size",
+        later!("Size"),
         "",
         &[
-            ("75", "Small"),
-            ("100", "Usual"),
-            ("125", "Large"),
-            ("150", "Larger"),
-            ("200", "Largest")
+            ("75", later!("Small")),
+            ("100", later!("Usual")),
+            ("125", later!("Large")),
+            ("150", later!("Larger")),
+            ("200", later!("Largest"))
         ],
         choices.subtitle_size
     ),
     pick!(
         "subtitles.colour",
         SUBTITLES,
-        "Colour",
+        later!("Colour"),
         "",
         &[
-            ("white", "White"),
-            ("yellow", "Yellow"),
-            ("cyan", "Light blue"),
-            ("green", "Green")
+            ("white", later!("White")),
+            ("yellow", later!("Yellow")),
+            ("cyan", later!("Light blue")),
+            ("green", later!("Green"))
         ],
         choices.subtitle_colour
     ),
     pick!(
         "subtitles.back",
         SUBTITLES,
-        "Behind the words",
+        later!("Behind the words"),
         "",
         &[
-            ("edge", "A dark edge"),
+            ("edge", later!("A dark edge")),
             ("shade", "A shade"),
-            ("solid", "Solid black")
+            ("solid", later!("Solid black"))
         ],
         choices.subtitle_back
     ),
     pick!(
         "subtitles.place",
         SUBTITLES,
-        "Place",
+        later!("Place"),
         "",
         &[
-            ("low", "At the foot"),
-            ("raised", "Higher up"),
-            ("top", "At the top")
+            ("low", later!("At the foot")),
+            ("raised", later!("Higher up")),
+            ("top", later!("At the top"))
         ],
         choices.subtitle_place
     ),
     step!(
         "subtitles.delay",
         SUBTITLES,
-        "Subtitles later or earlier",
-        "For the file that plays: the next one starts without. Less than nothing is earlier.",
+        later!("Subtitles later or earlier"),
+        later!(
+            "For the file that plays: the next one starts without. Less than nothing is earlier."
+        ),
         (-DELAY_MOST, DELAY_MOST, DELAY_STEP, "ms"),
         choices.subtitle_delay
     ),
     pick!(
         "subtitles.language",
         SUBTITLES,
-        "Language to read",
-        "Turned on when a file or a disc has it.",
+        later!("Language to read"),
+        later!("Turned on when a file or a disc has it."),
         &[],
         subtitle_language
     )
@@ -361,75 +400,91 @@ pub const CHOICES: &[Choice] = &[
     switch!(
         "discs.locks",
         DISCS,
-        "Obey the disc's restrictions",
-        "Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.",
+        later!("Obey the disc's restrictions"),
+        later!(
+            "Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would."
+        ),
         obey_locks
     ),
     switch!(
         "discs.forced",
         DISCS,
-        "Show forced captions when subtitles are off",
+        later!("Show forced captions when subtitles are off"),
         "",
         forced_subs
     ),
     switch!(
         "discs.secure",
         DISCS,
-        "Read a CD twice when copying it",
-        "Slower, and finds what a scratch hides.",
+        later!("Read a CD twice when copying it"),
+        later!("Slower, and finds what a scratch hides."),
         cd.secure
     ),
     switch!(
         "discs.compare",
         DISCS,
-        "Compare copies of a CD with other people's",
-        "Sends the disc's table of contents to two databases, and nothing else.",
+        later!("Compare copies of a CD with other people's"),
+        later!("Sends the disc's table of contents to two databases, and nothing else."),
         cd.compare
     ),
     switch!(
         "discs.classic",
         DISCS,
-        "The CD screen's classic look",
+        later!("The CD screen's classic look"),
         "",
         cd.classic
     ),
     pick!(
+        "look.words",
+        LOOK,
+        later!("Language"),
+        later!("The player's own words. What nobody has translated yet is in English."),
+        &[],
+        choices.words
+    )
+    .words(),
+    pick!(
         "look.text",
         LOOK,
-        "Text size",
-        "Of the pages, on top of what the system asks for.",
+        later!("Text size"),
+        later!("Of the pages, on top of what the system asks for."),
         &[
-            ("100", "Usual"),
-            ("125", "Large"),
-            ("150", "Larger"),
-            ("200", "Largest")
+            ("100", later!("Usual")),
+            ("125", later!("Large")),
+            ("150", later!("Larger")),
+            ("200", later!("Largest"))
         ],
         choices.text_size
     ),
     switch!(
         "look.motion",
         LOOK,
-        "Less motion",
-        "Also when the system asks for it.",
+        later!("Less motion"),
+        later!("Also when the system asks for it."),
         choices.less_motion
     ),
     switch!(
         "look.contrast",
         LOOK,
-        "High contrast",
-        "Stronger borders and plain text colours. Also when the system asks for it.",
+        later!("High contrast"),
+        later!("Stronger borders and plain text colours. Also when the system asks for it."),
         choices.contrast
     ),
     switch!(
         "updates.atStart",
         UPDATES,
-        "Look when the player starts",
+        later!("Look when the player starts"),
         "",
         check_modules
     ),
 ];
 
 impl Choice {
+    const fn words(mut self) -> Choice {
+        self.kind = Kind::Words;
+        self
+    }
+
     const fn language(mut self) -> Choice {
         self.kind = Kind::Language;
         self
@@ -441,6 +496,9 @@ impl Choice {
             Kind::Pick(of) => v.as_str().is_some_and(|v| of.iter().any(|(k, _)| *k == v)),
             Kind::Step(least, most, ..) => v.as_i64().is_some_and(|v| (least..=most).contains(&v)),
             Kind::Language => v.as_str().is_some_and(|v| LANGUAGES.contains(&v)),
+            Kind::Words => v
+                .as_str()
+                .is_some_and(|v| v.is_empty() || words::languages().any(|l| l.0 == v)),
         }
     }
 }
@@ -466,16 +524,27 @@ fn choice(key: &str) -> Option<&'static Choice> {
 
 /// A page's choices, as they are now.
 pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
+    rows_of(s, |c| c.page == page)
+}
+
+/// The choices the first run asks for.
+pub fn first_rows(s: &Settings) -> Vec<Row> {
+    rows_of(s, |c| {
+        ["playback.remember", "updates.atStart"].contains(&c.key)
+    })
+}
+
+fn rows_of(s: &Settings, wanted: impl Fn(&Choice) -> bool) -> Vec<Row> {
     CHOICES
         .iter()
-        .filter(|c| c.page == page)
+        .filter(|c| wanted(c))
         .map(|c| {
             let now = (c.get)(s);
             let is = now.as_str().unwrap_or_default();
             let mut row = Row {
                 key: c.key.into(),
-                title: c.title.into(),
-                note: c.note.into(),
+                title: tr(c.title).into(),
+                note: tr(c.note).into(),
                 ..Row::default()
             };
             match c.kind {
@@ -483,7 +552,7 @@ pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
                 Kind::Pick(of) => {
                     row.picks = of
                         .iter()
-                        .map(|(k, words)| (k.to_string(), words.to_string(), *k == is))
+                        .map(|(k, words)| (k.to_string(), tr(words).to_string(), *k == is))
                         .collect();
                 }
                 Kind::Language => {
@@ -491,7 +560,7 @@ pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
                         .iter()
                         .map(|k| {
                             let words = if k.is_empty() {
-                                "As the file has it".to_string()
+                                tr("As the file has it").to_string()
                             } else {
                                 language_name(k)
                             };
@@ -499,10 +568,17 @@ pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
                         })
                         .collect();
                 }
+                Kind::Words => {
+                    let system = ("", tr("As the computer has it"));
+                    row.picks = std::iter::once(system)
+                        .chain(words::languages())
+                        .map(|(k, words)| (k.to_string(), words.to_string(), k == is))
+                        .collect();
+                }
                 Kind::Step(least, most, by, unit) => {
                     let n = now.as_i64().unwrap_or(least);
                     row.number = Some((
-                        format!("{n} {unit}"),
+                        format!("{n} {}", tr(unit)),
                         (n > least).then(|| (n - by).max(least)),
                         (n < most).then(|| (n + by).min(most)),
                     ));
@@ -515,9 +591,9 @@ pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
 
 /// Makes a choice. What it can't be is refused, and nothing changes.
 pub fn set(s: &mut Settings, key: &str, value: &Value) -> Result<(), String> {
-    let c = choice(key).ok_or_else(|| format!("There is no setting called {key}."))?;
+    let c = choice(key).ok_or_else(|| say!("There is no setting called {key}.", key))?;
     if !c.allows(value) {
-        return Err(format!("{} can't be set to that.", c.title));
+        return Err(say!("{title} can't be set to that.", title = c.title));
     }
     (c.put)(s, value);
     Ok(())
@@ -586,7 +662,7 @@ pub fn import(s: &mut Settings, text: &str) -> Result<usize, String> {
     let file: Value = serde_json::from_str(text)
         .ok()
         .filter(|v: &Value| v["file"] == FILE_IS)
-        .ok_or("That file has no settings of WittyMediaPlayer in it.")?;
+        .ok_or(tr("That file has no settings of WittyMediaPlayer in it."))?;
     let mut left = 0;
     for (key, value) in file["choices"].as_object().into_iter().flatten() {
         left += usize::from(set(s, key, value).is_err());
@@ -668,6 +744,7 @@ mod tests {
                 Kind::Pick(of) => json!(of.iter().find(|(k, _)| now != *k).unwrap().0),
                 Kind::Step(least, ..) => json!(least),
                 Kind::Language => json!("fr"),
+                Kind::Words => json!("en"),
             };
             set(&mut s, c.key, &to).unwrap();
         }

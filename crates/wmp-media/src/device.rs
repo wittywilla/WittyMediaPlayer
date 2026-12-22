@@ -15,11 +15,15 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 /// The most speakers the player mixes for (7.1).
 const MOST: u16 = 8;
 /// How often a device is looked for while there is none.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
+/// How often sound is thrown away while there is no device.
+const DRAIN: Duration = Duration::from_millis(50);
 
 /// Tells the device thread that its stream is gone.
 #[derive(Clone)]
@@ -51,6 +55,16 @@ fn lay<T: SizedSample + FromSample<i16>>(
     channels: usize,
 ) {
     for (frame, out) in mixed.chunks_exact(ring).zip(out.chunks_exact_mut(channels)) {
+        if channels <= 2 && ring > 2 {
+            let [l, r] = fold(frame);
+            if channels == 1 {
+                out[0] = T::from_sample(((i32::from(l) + i32::from(r)) / 2) as i16);
+            } else {
+                out[0] = T::from_sample(l);
+                out[1] = T::from_sample(r);
+            }
+            continue;
+        }
         if channels == 1 {
             // The player mixes to a pair at least.
             let both = i32::from(frame[0]) + i32::from(frame[1]);
@@ -59,6 +73,69 @@ fn lay<T: SizedSample + FromSample<i16>>(
         }
         for (i, o) in out.iter_mut().enumerate() {
             *o = T::from_sample(frame.get(i).copied().unwrap_or(0));
+        }
+    }
+}
+
+/// A surround frame (in FFmpeg's usual layout for its number of channels) as a pair, for a device with fewer
+/// speakers than the player mixes for: the centre and the sides join both, at 3 dB down, and the whole is brought
+/// down so it can't clip. The bass effects channel is left out, as is usual.
+fn fold(frame: &[i16]) -> [i16; 2] {
+    const DOWN: f32 = std::f32::consts::FRAC_1_SQRT_2;
+    // Which channels are centre (both sides), left and right beside the front pair.
+    let (centres, lefts, rights): (&[usize], &[usize], &[usize]) = match frame.len() {
+        4 => (&[2, 3], &[], &[]),
+        5 => (&[2], &[3], &[4]),
+        6 => (&[2], &[4], &[5]),
+        7 => (&[2, 4], &[5], &[6]),
+        8 => (&[2], &[4, 6], &[5, 7]),
+        _ => (&[], &[], &[]),
+    };
+    let sum = |front: usize, side: &[usize]| {
+        let extra: f32 = centres
+            .iter()
+            .chain(side)
+            .map(|&i| f32::from(frame[i]) * DOWN)
+            .sum();
+        let most = 1.0 + DOWN * (centres.len() + side.len()) as f32;
+        ((f32::from(frame[front]) + extra) / most) as i16
+    };
+    [sum(0, lefts), sum(1, rights)]
+}
+
+/// Takes what is mixed at one rate and gives it at another, by straight lines between neighbours: for a device that
+/// won't play at the rate the player mixes at (the one it took over from did).
+struct Rate {
+    /// Frames of the player's sound for each frame of the device's.
+    step: f64,
+    /// How far between `last` and the next frame.
+    at: f64,
+    last: Vec<i16>,
+    next: Vec<i16>,
+}
+
+impl Rate {
+    fn new(from: u32, to: u32, ring: usize) -> Rate {
+        Rate {
+            step: f64::from(from) / f64::from(to.max(1)),
+            at: 1.0,
+            last: vec![0; ring],
+            next: vec![0; ring],
+        }
+    }
+
+    /// Fills `out`, taking frames from `take` as they are needed.
+    fn fill(&mut self, out: &mut [i16], mut take: impl FnMut(&mut [i16])) {
+        for frame in out.chunks_exact_mut(self.last.len()) {
+            while self.at >= 1.0 {
+                std::mem::swap(&mut self.last, &mut self.next);
+                take(&mut self.next);
+                self.at -= 1.0;
+            }
+            for ((o, &a), &b) in frame.iter_mut().zip(&self.last).zip(&self.next) {
+                *o = (f64::from(a) + (f64::from(b) - f64::from(a)) * self.at) as i16;
+            }
+            self.at += self.step;
         }
     }
 }
@@ -73,21 +150,35 @@ fn build<T: SizedSample + FromSample<i16> + Send + 'static>(
     config: cpal::StreamConfig,
     pull: PullHandle,
     lost: Lost,
+    mix: Mix,
 ) -> Result<cpal::Stream, cpal::Error> {
     let channels = usize::from(config.channels.max(1));
-    let ring = ring_of(config.channels);
+    let ring = mix.channels;
     let mut scratch: Vec<i16> = Vec::new();
+    let mut rate =
+        (mix.rate != config.sample_rate).then(|| Rate::new(mix.rate, config.sample_rate, ring));
     device.build_output_stream(
         config,
         move |data: &mut [T], info: &cpal::CallbackInfo| {
             scratch.resize(data.len() / channels * ring, 0);
             let ts = info.timestamp();
-            pull.pull(&mut scratch, ts.device.duration_since(ts.callback));
+            let latency = ts.device.duration_since(ts.callback);
+            match rate.as_mut() {
+                None => pull.pull(&mut scratch, latency),
+                Some(r) => r.fill(&mut scratch, |one| pull.pull(one, latency)),
+            }
             lay(&scratch, ring, data, channels);
         },
         move |e| lost.heard(&e),
         None,
     )
+}
+
+/// What the player mixes: its rate, and samples to a frame. They stay as the first device had them.
+#[derive(Clone, Copy)]
+struct Mix {
+    rate: u32,
+    channels: usize,
 }
 
 /// Opens the stream and starts it.
@@ -97,19 +188,25 @@ fn start(
     format: SampleFormat,
     pull: &PullHandle,
     lost: &Lost,
+    mix: Mix,
 ) -> Result<cpal::Stream, String> {
     let (pull, lost) = (pull.clone(), lost.clone());
     let stream = match format {
-        SampleFormat::I8 => build::<i8>(device, config, pull, lost),
-        SampleFormat::I16 => build::<i16>(device, config, pull, lost),
-        SampleFormat::I24 => build::<cpal::I24>(device, config, pull, lost),
-        SampleFormat::I32 => build::<i32>(device, config, pull, lost),
-        SampleFormat::U8 => build::<u8>(device, config, pull, lost),
-        SampleFormat::U16 => build::<u16>(device, config, pull, lost),
-        SampleFormat::U32 => build::<u32>(device, config, pull, lost),
-        SampleFormat::F32 => build::<f32>(device, config, pull, lost),
-        SampleFormat::F64 => build::<f64>(device, config, pull, lost),
-        other => return Err(format!("Unsupported sample format {other:?}")),
+        SampleFormat::I8 => build::<i8>(device, config, pull, lost, mix),
+        SampleFormat::I16 => build::<i16>(device, config, pull, lost, mix),
+        SampleFormat::I24 => build::<cpal::I24>(device, config, pull, lost, mix),
+        SampleFormat::I32 => build::<i32>(device, config, pull, lost, mix),
+        SampleFormat::U8 => build::<u8>(device, config, pull, lost, mix),
+        SampleFormat::U16 => build::<u16>(device, config, pull, lost, mix),
+        SampleFormat::U32 => build::<u32>(device, config, pull, lost, mix),
+        SampleFormat::F32 => build::<f32>(device, config, pull, lost, mix),
+        SampleFormat::F64 => build::<f64>(device, config, pull, lost, mix),
+        other => {
+            return Err(say!(
+                "Unsupported sample format {other}",
+                other = format_args!("{:?}", other)
+            ));
+        }
     }
     .map_err(|e| e.to_string())?;
     stream.start().map_err(|e| e.to_string())?;
@@ -184,7 +281,7 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             let host = cpal::default_host();
             let chosen = host
                 .default_output_device()
-                .ok_or_else(|| "There is no sound output on this computer.".to_string())
+                .ok_or_else(|| tr("There is no sound output on this computer.").to_string())
                 .and_then(|device| choose(&host, &device).map(|(c, f)| (device, c, f)));
             let (device, config, mut format) = match chosen {
                 Ok(c) => c,
@@ -193,9 +290,13 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
                     return;
                 }
             };
-            let _ = rate_tx.send(Ok((config.sample_rate, ring_of(config.channels))));
+            let mix = Mix {
+                rate: config.sample_rate,
+                channels: ring_of(config.channels),
+            };
+            let _ = rate_tx.send(Ok((mix.rate, mix.channels)));
             let Ok(pull) = pull_rx.recv() else { return };
-            let mut stream = match start(&device, config, format, &pull, &lost) {
+            let mut stream = match start(&device, config, format, &pull, &lost, mix) {
                 Ok(s) => Some(s),
                 Err(e) => {
                     let _ = started_tx.send(Err(e));
@@ -204,19 +305,24 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             };
             let _ = started_tx.send(Ok(()));
             let mut playing = true;
+            // While there is no device, the sound is taken at its own pace all the same, so the picture goes on.
+            let mut drained = std::time::Instant::now();
+            let mut looked = std::time::Instant::now();
             loop {
                 let resting = pull.resting();
                 // Asleep while there is a stream, or nothing to play; otherwise a look for a device every so often.
                 let word = if stream.is_some() || resting {
                     stop_rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
                 } else {
-                    stop_rx.recv_timeout(LOOK_AGAIN)
+                    stop_rx.recv_timeout(DRAIN)
                 };
                 if pull.stopped() || word == Err(RecvTimeoutError::Disconnected) {
                     return;
                 }
                 if lost.flag.swap(false, Ordering::AcqRel) {
                     stream = None;
+                    drained = std::time::Instant::now();
+                    looked = drained;
                 }
                 // What it is to do now, whatever the word was about.
                 let play = !pull.resting();
@@ -234,19 +340,38 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
                 if stream.is_some() || !play {
                     continue;
                 }
-                if let Some(device) = host.default_output_device() {
-                    if let Ok(usual) = device.default_output_config() {
-                        format = usual.sample_format();
-                    }
-                    match start(&device, config, format, &pull, &lost) {
-                        Ok(s) => stream = Some(s),
+                let due = drained.elapsed().min(LOOK_AGAIN);
+                drained = std::time::Instant::now();
+                let frames = (due.as_secs_f64() * f64::from(mix.rate)) as usize;
+                let mut unheard = vec![0i16; frames * mix.channels];
+                pull.pull(&mut unheard, Duration::ZERO);
+                if looked.elapsed() < LOOK_AGAIN {
+                    continue;
+                }
+                looked = drained;
+                let Some(device) = host.default_output_device() else {
+                    continue;
+                };
+                let Ok(usual) = device.default_output_config() else {
+                    continue;
+                };
+                format = usual.sample_format();
+                // As before if it will; else its own speakers, and then its own rate too.
+                let mut own_speakers = config;
+                own_speakers.channels = usual.channels();
+                for next in [config, own_speakers, usual.config()] {
+                    match start(&device, next, format, &pull, &lost, mix) {
+                        Ok(s) => {
+                            stream = Some(s);
+                            break;
+                        }
                         Err(e) => log::debug!("the next sound device doesn't open: {e}"),
                     }
                 }
             }
         })
         .map_err(|e| e.to_string())?;
-    let silent = |_| "The sound device didn't answer.".to_string();
+    let silent = |_| tr("The sound device didn't answer.").to_string();
     let (rate, channels) = rate_rx.recv().map_err(silent)??;
     let out = AudioOutput::new_device_output(rate, channels);
     let _ = pull_tx.send(out.pull_handle());
@@ -286,6 +411,34 @@ mod tests {
         lay(&mixed, 2, &mut four, 4);
         assert_eq!(four, [100, 300, 0, 0, -100, -300, 0, 0]);
         assert_eq!((ring_of(1), ring_of(6), ring_of(12)), (2, 6, 8));
+    }
+
+    #[test]
+    fn surround_folds_into_a_pair_without_clipping() {
+        // The centre alone reaches both sides alike; full scale everywhere doesn't pass full scale.
+        let [l, r] = fold(&[0, 0, 10000, 0, 0, 0]);
+        assert_eq!(l, r);
+        assert!(l > 0);
+        let [l, r] = fold(&[i16::MAX; 8]);
+        assert!(l > 32000 && r > 32000);
+        // The bass effects channel is left out.
+        assert_eq!(fold(&[0, 0, 0, 20000, 0, 0]), [0, 0]);
+        let mut pair = [0i16; 2];
+        lay(&[1000, 0, 0, 0, 0, 0], 6, &mut pair, 2);
+        assert!(pair[0] > 0 && pair[1] == 0);
+    }
+
+    #[test]
+    fn another_rate_takes_as_much_sound_as_the_time_it_plays() {
+        let mut rate = Rate::new(48000, 24000, 2);
+        let mut taken = 0;
+        let mut out = vec![0i16; 2000];
+        rate.fill(&mut out, |one| {
+            taken += 1;
+            one.fill(100);
+        });
+        assert!((1998..=2001).contains(&taken), "{taken}");
+        assert_eq!(out[1999], 100);
     }
 
     #[test]

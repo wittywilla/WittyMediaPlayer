@@ -61,6 +61,9 @@ pub fn start_time_us(input: &format::context::Input) -> i64 {
     if t == AV_NOPTS_VALUE { 0 } else { t }
 }
 
+/// The biggest cover picture kept.
+const MAX_COVER: c_int = 32 << 20;
+
 /// The picture a stream carries as cover art, as the bytes of the image file.
 pub fn attached_pic(input: &format::context::Input, index: usize) -> Option<Vec<u8>> {
     // SAFETY: the stream exists (checked) and its attached_pic packet's data/size describe one allocation.
@@ -71,15 +74,16 @@ pub fn attached_pic(input: &format::context::Input, index: usize) -> Option<Vec<
         }
         let st = *(*ctx).streams.add(index);
         let pkt = &(*st).attached_pic;
-        if pkt.data.is_null() || pkt.size <= 0 {
+        if pkt.data.is_null() || pkt.size <= 0 || pkt.size > MAX_COVER {
             return None;
         }
         Some(std::slice::from_raw_parts(pkt.data, pkt.size as usize).to_vec())
     }
 }
 
-/// A hardware device for decoding, shared by decoders.
-pub struct HwDevice(*mut AVBufferRef, bool);
+/// A hardware device for decoding, shared by decoders: the reference, whether it is offered to every codec (tests),
+/// and its type.
+pub struct HwDevice(*mut AVBufferRef, bool, AVHWDeviceType);
 
 // SAFETY: an AVBufferRef to a device context is reference counted atomically and FFmpeg allows its use across threads.
 unsafe impl Send for HwDevice {}
@@ -92,29 +96,55 @@ impl Drop for HwDevice {
     }
 }
 
-// Apple's VideoToolbox on every Apple system (macOS, iOS, iPadOS, tvOS); Android's MediaCodec; Windows' D3D11VA;
-// VA-API on the other Unix systems.
+// The hardware decoding each system has, best first, with the surface format its pictures come in. Apple's
+// VideoToolbox; Android's MediaCodec; Windows' D3D11VA, then D3D12VA; VA-API on the other Unix systems, then Vulkan
+// video (for drivers that have no VA-API). One that this FFmpeg was built without is simply never offered.
+type HwKind = (AVHWDeviceType, AVPixelFormat);
 #[cfg(target_vendor = "apple")]
-const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX);
+const HW_TYPES: &[HwKind] = &[(
+    AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX,
+    AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX,
+)];
 #[cfg(target_os = "android")]
-const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC);
+const HW_TYPES: &[HwKind] = &[(
+    AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC,
+    AVPixelFormat::AV_PIX_FMT_MEDIACODEC,
+)];
 #[cfg(windows)]
-const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA);
+const HW_TYPES: &[HwKind] = &[
+    (
+        AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA,
+        AVPixelFormat::AV_PIX_FMT_D3D11,
+    ),
+    (
+        AVHWDeviceType::AV_HWDEVICE_TYPE_D3D12VA,
+        AVPixelFormat::AV_PIX_FMT_D3D12,
+    ),
+];
 #[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
-const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI);
+const HW_TYPES: &[HwKind] = &[
+    (
+        AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI,
+        AVPixelFormat::AV_PIX_FMT_VAAPI,
+    ),
+    (
+        AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN,
+        AVPixelFormat::AV_PIX_FMT_VULKAN,
+    ),
+];
 #[cfg(not(any(unix, windows)))]
-const HW_TYPE: Option<AVHWDeviceType> = None;
+const HW_TYPES: &[HwKind] = &[];
 
-#[cfg(target_vendor = "apple")]
-const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX;
-#[cfg(target_os = "android")]
-const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_MEDIACODEC;
-#[cfg(windows)]
-const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_D3D11;
-#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
-const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VAAPI;
-#[cfg(not(any(unix, windows)))]
-const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_NONE;
+/// The surface format pictures from a device of type `ty` come in.
+fn pix_of(ty: AVHWDeviceType) -> Option<AVPixelFormat> {
+    HW_TYPES.iter().find(|k| k.0 == ty).map(|k| k.1)
+}
+
+/// Whether a device type is trusted with this codec. Vulkan video only for the codecs its drivers have had longest.
+fn sound_for(ty: AVHWDeviceType, id: codec::Id) -> bool {
+    use codec::Id::*;
+    ty != AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN || matches!(id, H264 | HEVC | VP9 | AV1)
+}
 
 /// Whether the hardware decoder gives its pictures in ordinary memory rather than as graphics surfaces. Android's
 /// MediaCodec does, as FFmpeg runs it with no surface to draw on ("buffer" output, NV12 or the like), so its
@@ -147,19 +177,44 @@ pub fn hw_decoder(id: codec::Id) -> Option<ffmpeg_next::Codec> {
 }
 
 impl HwDevice {
-    /// The platform's decoder (VideoToolbox, D3D11VA, VA-API). None when there isn't one, or it won't start.
+    /// The first of the platform's devices that starts. None when there isn't one, or none will start.
     /// `wrong_device` (tests) asks for another platform's type instead, which FFmpeg can't create here, to reach the
-    /// way back to software; `every_codec` (tests) offers the device to codecs `hw_worth_it` leaves to software.
+    /// way back to software; `every_codec` (tests) offers the device to codecs [`worth_it`] leaves to software.
     pub fn create(wrong_device: bool, every_codec: bool) -> Option<HwDevice> {
-        let ty = if wrong_device {
-            Some(foreign_type())
-        } else {
-            HW_TYPE
-        }?;
+        if wrong_device {
+            return HwDevice::of(foreign_type(), every_codec);
+        }
+        HW_TYPES.iter().find_map(|k| HwDevice::of(k.0, every_codec))
+    }
+
+    /// The device to decode this (not yet opened) context with: the first of the platform's that has a decoder for
+    /// the codec, starts, and takes the picture. Devices are only started for pictures worth it, so a file with only
+    /// sound, or a small one, loads no graphics driver.
+    pub fn for_video(
+        ctx: &codec::Context,
+        wrong_device: bool,
+        every_codec: bool,
+    ) -> Option<HwDevice> {
+        if wrong_device || every_codec {
+            return HwDevice::create(wrong_device, every_codec);
+        }
+        let t = traits_of(ctx);
+        if !worth_it(&t) {
+            return None;
+        }
+        HW_TYPES.iter().find_map(|k| {
+            if !sound_for(k.0, t.id) || !codec_has_hw_config(ctx, k.0) {
+                return None;
+            }
+            HwDevice::of(k.0, false).filter(|d| d.accepts(&t))
+        })
+    }
+
+    fn of(ty: AVHWDeviceType, every_codec: bool) -> Option<HwDevice> {
         let mut dev: *mut AVBufferRef = ptr::null_mut();
         // SAFETY: the out pointer is valid; null device name/options mean "the default device".
         let rc = unsafe { av_hwdevice_ctx_create(&mut dev, ty, ptr::null(), ptr::null_mut(), 0) };
-        (rc >= 0 && !dev.is_null()).then_some(HwDevice(dev, every_codec))
+        (rc >= 0 && !dev.is_null()).then_some(HwDevice(dev, every_codec, ty))
     }
 
     /// Whether this device is offered to a decoder for this (not yet opened) context: the picture is one the
@@ -171,7 +226,10 @@ impl HwDevice {
             return true;
         }
         let t = traits_of(ctx);
-        worth_it(&t) && codec_has_hw_config(ctx, HW_TYPE) && self.accepts(&t)
+        worth_it(&t)
+            && sound_for(self.2, t.id)
+            && codec_has_hw_config(ctx, self.2)
+            && self.accepts(&t)
     }
 
     /// Whether the device's frame constraints take a picture like `t`: its 8-bit (NV12) or 10-bit (P010) surface
@@ -251,8 +309,8 @@ pub fn traits_of(ctx: &codec::Context) -> VideoTraits {
 
 /// Whether FFmpeg knows a hardware decoder for this context's codec on device type `ty`, with the device-context
 /// method and the surface format [`pick_hw`] asks for.
-fn codec_has_hw_config(ctx: &codec::Context, ty: Option<AVHWDeviceType>) -> bool {
-    let Some(ty) = ty else { return false };
+fn codec_has_hw_config(ctx: &codec::Context, ty: AVHWDeviceType) -> bool {
+    let Some(pix) = pix_of(ty) else { return false };
     // SAFETY: avcodec_find_decoder returns a static codec (or null); avcodec_get_hw_config walks its static
     // configuration list and returns null past the end.
     unsafe {
@@ -272,7 +330,7 @@ fn codec_has_hw_config(ctx: &codec::Context, ty: Option<AVHWDeviceType>) -> bool
             }
             if (*cfg).methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
                 && (*cfg).device_type == ty
-                && (*cfg).pix_fmt == HW_PIX
+                && (*cfg).pix_fmt == pix
             {
                 return true;
             }
@@ -282,7 +340,8 @@ fn codec_has_hw_config(ctx: &codec::Context, ty: Option<AVHWDeviceType>) -> bool
 }
 
 /// Which pictures are worth a hardware decoder, whatever the device can do. 4:2:0 only (the chips take no more).
-/// H.264 in 8 bits; HEVC, VP9 (profiles 0 and 2) and AV1 in 8 and 10 bits. MPEG-2 and VC-1 (WMV3) only above
+/// H.264 in 8 bits; HEVC, VVC, VP9 (profiles 0 and 2) and AV1 in 8 and 10 bits. MPEG-2, MPEG-4, VP8 and VC-1 (WMV3)
+/// only above
 /// standard definition: they are cheap in software on anything at DVD size, where a graphics-memory round trip per
 /// frame costs as much as it saves, and the weak computers that need help are the ones playing them in HD.
 pub fn worth_it(t: &VideoTraits) -> bool {
@@ -293,8 +352,8 @@ pub fn worth_it(t: &VideoTraits) -> bool {
     let hd = t.width > 720 || t.height > 576;
     match t.id {
         H264 => t.depth == 8,
-        HEVC | VP9 | AV1 => matches!(t.depth, 8 | 10),
-        MPEG2VIDEO | VC1 | WMV3 => t.depth == 8 && hd,
+        HEVC | VVC | VP9 | AV1 => matches!(t.depth, 8 | 10),
+        MPEG2VIDEO | MPEG4 | VP8 | VC1 | WMV3 => t.depth == 8 && hd,
         _ => false,
     }
 }
@@ -309,13 +368,13 @@ fn foreign_type() -> AVHWDeviceType {
     }
 }
 
-/// The names of the decoders this FFmpeg can run on the platform's hardware (VA-API on Linux, VideoToolbox,
-/// D3D11VA): the ones with a hardware configuration for the platform's device type. Empty where FFmpeg was built
-/// without it. What the computer's own chip takes on top of that is decided at run time.
+/// The names of the decoders this FFmpeg can run on the platform's hardware: the ones with a hardware
+/// configuration for one of the platform's device types. Empty where FFmpeg was built without them. What the
+/// computer's own chip takes on top of that is decided at run time.
 pub fn hardware_decoders() -> Vec<String> {
-    let Some(ty) = HW_TYPE else {
+    if HW_TYPES.is_empty() {
         return Vec::new();
-    };
+    }
     let mut names = Vec::new();
     let mut opaque: *mut c_void = ptr::null_mut();
     loop {
@@ -337,7 +396,7 @@ pub fn hardware_decoders() -> Vec<String> {
                     break;
                 }
                 if (*cfg).methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
-                    && (*cfg).device_type == ty
+                    && pix_of((*cfg).device_type).is_some()
                 {
                     names.push(CStr::from_ptr((*codec).name).to_string_lossy().into_owned());
                     break;
@@ -354,13 +413,20 @@ pub fn hw_available() -> bool {
     HwDevice::create(false, false).is_some()
 }
 
-extern "C" fn pick_hw(_ctx: *mut AVCodecContext, fmts: *const AVPixelFormat) -> AVPixelFormat {
-    // SAFETY: `fmts` is a list ended by AV_PIX_FMT_NONE, as the get_format contract says.
+extern "C" fn pick_hw(ctx: *mut AVCodecContext, fmts: *const AVPixelFormat) -> AVPixelFormat {
+    // SAFETY: `fmts` is a list ended by AV_PIX_FMT_NONE, as the get_format contract says. The context is the one
+    // [`use_hw`] gave a device, whose data is an AVHWDeviceContext.
     unsafe {
+        let device = (*ctx).hw_device_ctx;
+        let want = if device.is_null() {
+            None
+        } else {
+            pix_of((*(*device).data.cast::<AVHWDeviceContext>()).type_)
+        };
         let first = fmts;
         let mut p = fmts;
         while *p != AVPixelFormat::AV_PIX_FMT_NONE {
-            if *p == HW_PIX {
+            if Some(*p) == want {
                 return *p;
             }
             p = p.add(1);
@@ -394,6 +460,19 @@ pub fn use_hw(ctx: &mut codec::Context, dev: &Arc<HwDevice>) {
 pub fn is_hw_frame(f: &frame::Video) -> bool {
     // SAFETY: reads one field of a live frame.
     unsafe { !(*f.as_ptr()).hw_frames_ctx.is_null() }
+}
+
+/// The same picture again, without a copy: both keep its memory.
+pub fn shared(f: &frame::Video) -> Option<frame::Video> {
+    let mut same = frame::Video::empty();
+    // SAFETY: both frames are live, and the new one is empty.
+    (unsafe { av_frame_ref(same.as_mut_ptr(), f.as_ptr()) } >= 0).then_some(same)
+}
+
+/// Nothing else has the frame's memory.
+pub fn is_writable(f: &frame::Video) -> bool {
+    // SAFETY: the frame is live, and only looked at.
+    unsafe { av_frame_is_writable(f.as_ptr().cast_mut()) > 0 }
 }
 
 /// Copies a hardware frame to ordinary memory.
@@ -571,6 +650,9 @@ pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
                 AVSubtitleType::SUBTITLE_BITMAP
                     if (*rc).w > 0
                         && (*rc).h > 0
+                        && (*rc).w <= 8192
+                        && (*rc).h <= 4320
+                        && (*rc).linesize[0] >= (*rc).w
                         && !(*rc).data[0].is_null()
                         && !(*rc).data[1].is_null() =>
                 {
@@ -602,6 +684,38 @@ pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
         }
     }
     out
+}
+
+/// The most pixels a picture may have: past 8K nothing is real video, only a file made to eat memory.
+pub const MAX_PIXELS: u64 = 40_000_000;
+
+/// Stops a not yet opened video decoder from making pictures past [`MAX_PIXELS`].
+pub fn limit_pixels(ctx: &mut codec::Context) {
+    // SAFETY: the context is not open yet; one integer field is set.
+    unsafe { (*ctx.as_mut_ptr()).max_pixels = MAX_PIXELS as i64 };
+}
+
+/// The channels a sound stream says it has, without opening a decoder for it.
+pub fn stream_channels(st: &format::stream::Stream<'_>) -> u32 {
+    // SAFETY: the parameters belong to the stream and are valid while it is borrowed; one integer is read.
+    unsafe {
+        (*st.parameters().as_ptr())
+            .ch_layout
+            .nb_channels
+            .clamp(0, 64) as u32
+    }
+}
+
+/// Whether reading the file itself failed (a drive taken out, a share gone), as opposed to its end.
+pub fn read_failed(input: &format::context::Input) -> bool {
+    // SAFETY: the context is live, and its I/O context (null for a few formats) lives as long as it does.
+    unsafe {
+        let pb = (*input.as_ptr()).pb;
+        !pb.is_null()
+            && (*pb).error < 0
+            && (*pb).error != AVERROR_EOF
+            && (*pb).error != AVERROR_EXIT
+    }
 }
 
 /// Seconds of a timestamp in a time base.
@@ -706,7 +820,8 @@ mod tests {
         assert!(worth_it(&t(Id::VC1, 8, 1920, 1080)));
         assert!(worth_it(&t(Id::WMV3, 8, 1280, 720)));
         assert!(!worth_it(&t(Id::FFV1, 8, 1920, 1080)));
-        assert!(!worth_it(&t(Id::MPEG4, 8, 1920, 1080)));
+        assert!(worth_it(&t(Id::MPEG4, 8, 1920, 1080)));
+        assert!(!worth_it(&t(Id::MPEG4, 8, 640, 480)));
         let mut not420 = t(Id::H264, 8, 1920, 1080);
         not420.yuv420 = false;
         assert!(!worth_it(&not420), "4:2:2 and 4:4:4 are software");
@@ -716,15 +831,15 @@ mod tests {
     #[test]
     fn each_system_asks_for_its_own_hardware_decoder() {
         let want = if cfg!(target_vendor = "apple") {
-            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX)
+            AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX
         } else if cfg!(target_os = "android") {
-            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC)
+            AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC
         } else if cfg!(windows) {
-            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA)
+            AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA
         } else {
-            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI)
+            AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI
         };
-        assert_eq!(HW_TYPE, want);
+        assert_eq!(HW_TYPES[0].0, want);
         assert_eq!(HW_FRAMES_IN_MEMORY, cfg!(target_os = "android"));
         // MediaCodec's own decoders cover what worth_it sends to the hardware, where Android has a wrapper for it.
         for id in [Id::H264, Id::HEVC, Id::VP9, Id::AV1, Id::MPEG2VIDEO] {
@@ -742,4 +857,11 @@ mod tests {
         }
         assert_eq!(hw_decoder_name(Id::FFV1), None);
     }
+}
+
+/// Marks a picture as made of two half pictures, for a test.
+#[cfg(test)]
+pub fn mark_halves(f: &mut frame::Video) {
+    // SAFETY: the frame is live and only a flag of it is set.
+    unsafe { (*f.as_mut_ptr()).flags |= AV_FRAME_FLAG_INTERLACED }
 }

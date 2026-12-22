@@ -2,21 +2,25 @@
 title: WittyMediaPlayer
 action open-file: {"type":"command","op":"app.openFile"}
 action open-folder: {"type":"command","op":"app.openFolder"}
+action open-queue: {"type":"navigate","to":"/page/queue"}
 action drive-0-play: {"type":"command","item":"D:\\","op":"app.open","params":{"path":"D:\\"}}
 action drive-0-image: {"type":"command","item":"D:\\","op":"app.makeImage","params":{"path":"D:\\"}}
 action drive-1-play: {"type":"command","item":"E:\\","op":"app.open","params":{"path":"E:\\"}}
 action recent-0: {"type":"command","item":"C:\\Movies\\film.mkv","op":"app.open","params":{"path":"C:\\Movies\\film.mkv"}}
 action recent-2: {"type":"command","item":"plain.mkv","op":"app.open","params":{"path":"plain.mkv"}}
+action recent-1-out: {"type":"command","item":"/tmp/gone.iso","op":"app.recent.remove"}
 action recent-clear: {"type":"command","op":"app.clearRecent"}
 action dock-settings: {"type":"navigate","to":"/page/settings"}
 action dock-look: {"type":"navigate","to":"/page/look"}
+action dock-help: {"type":"navigate","to":"/page/help"}
 Page page: {"text":{},"buttons":[]}
 Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
-Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
-Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
+Button open-folder: {"text":{"title":"Open a folder"},"buttons":[]}
+Button open-queue: {"text":{"title":"Queue"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop files, a disc image or a folder on this window."},"buttons":[]}
 Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
@@ -31,51 +35,101 @@ List recent: {"text":{"title":"Recent"},"buttons":[]}
 ListItem recent-0: {"text":{"subtitle":"C:/Movies","title":"film.mkv"},"buttons":[]}
 ListItem recent-1: {"text":{"subtitle":"/tmp","title":"gone.iso","trailing":"not found"},"buttons":[]}
 ListItem recent-2: {"text":{"title":"plain.mkv"},"buttons":[]}
+Stack recent-tools: {"text":{},"buttons":[]}
+Button recent-1-out: {"text":{"title":"Forget gone.iso"},"buttons":[]}
 Button recent-clear: {"text":{"title":"Clear this list"},"buttons":[]}
-Dock dock: {"text":{},"buttons":["Settings","Look"]}
+Dock dock: {"text":{},"buttons":["Settings","Look","Help"]}
 Button dock-settings: {"text":{"title":"Settings"},"buttons":[]}
 Button dock-look: {"text":{"title":"Look"},"buttons":[]}
+Button dock-help: {"text":{"title":"Help"},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "open-file": ["open-file", "open-folder", "drive-0-play", "drive-0-image", "drive-1-play", "recent-0", "recent-2", "recent-clear", "dock-settings", "dock-look"]
+focus from "open-file": ["open-file", "open-folder", "open-queue", "drive-0-play", "drive-0-image", "drive-1-play", "recent-0", "recent-2", "recent-1-out", "recent-clear", "dock-settings", "dock-look", "dock-help"]
 == 1 settings at 1100
 title: Settings
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
-action obey-locks: {"type":"command","op":"app.disc.locks","params":{"on":false}}
-action forced: {"type":"command","op":"app.disc.forced","params":{"on":true}}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
+action history-clear: {"type":"command","op":"app.clearRecent"}
+action export: {"type":"command","op":"app.settings.export"}
+action import: {"type":"command","op":"app.settings.import"}
+action reset-all: {"type":"command","item":"all","op":"app.settings.reset"}
+action reset: {"type":"command","item":"settings","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
-List disc-options: {"text":{"title":"Discs"},"buttons":[]}
-ListItem obey-locks: {"text":{"subtitle":"Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.","title":"Obey the disc's restrictions","trailing":"On"},"buttons":[]}
-ListItem forced: {"text":{"title":"Show forced captions when subtitles are off","trailing":"Off"},"buttons":[]}
+List history: {"text":{"title":"History"},"buttons":[]}
+ListItem history-clear: {"text":{"subtitle":"The list on the start page, and where each one was left.","title":"Clear what was opened"},"buttons":[]}
+List file: {"text":{"title":"Settings as a file"},"buttons":[]}
+ListItem export: {"text":{"subtitle":"To take to another computer. What was opened and your folders are not in it.","title":"Save the settings to a file…"},"buttons":[]}
+ListItem import: {"text":{"title":"Use the settings of a file…"},"buttons":[]}
+ListItem reset-all: {"text":{"subtitle":"Every settings page, as in a new player. What was opened stays.","title":"Set everything back"},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "obey-locks", "forced"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "history-clear", "export", "import", "reset-all", "reset"]
 == 2 modules at 1100
-title: Disc modules
+title: Updates
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
-action at-start: {"type":"command","op":"app.modules.atStart","params":{"on":false}}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
 action check: {"type":"command","op":"app.modules.check"}
+action update-open: {"type":"command","op":"app.update.open"}
+action reset: {"type":"command","item":"modules","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Text modules-note: {"text":{"text":"WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."},"buttons":[]}
 List modules: {"text":{"title":"Built in"},"buttons":[]}
@@ -84,32 +138,54 @@ ListItem mod-wittyblurayplayer: {"text":{"subtitle":"built in","title":"WittyBlu
 List player-list: {"text":{"title":"Player"},"buttons":[]}
 ListItem player: {"text":{"subtitle":"Version 0.2.1 is ready. Get it from https://example.test/player","title":"WittyMediaPlayer","trailing":"0.2.0"},"buttons":[]}
 Notice modules-status: {"text":{"text":"Checked"},"buttons":[]}
-List updates: {"text":{"title":"Updates"},"buttons":[]}
-ListItem at-start: {"text":{"title":"Look when the player starts","trailing":"On"},"buttons":[]}
+Stack updates-row: {"text":{},"buttons":[]}
 Button check: {"text":{"title":"Look for updates now"},"buttons":[]}
+Button update-open: {"text":{"title":"Open its page in the browser"},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "at-start", "check"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "check", "update-open", "reset"]
 == 3 look at 1100
 title: Look
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
 action theme-my: {"type":"command","item":"my","op":"app.theme.set"}
 action theme-default: {"type":"command","item":"default","op":"app.theme.set"}
 action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
 action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
 action remove-my: {"type":"command","item":"my","op":"app.theme.remove"}
 action import: {"type":"command","op":"app.theme.import"}
+action reset: {"type":"command","item":"look","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Grid themes: {"text":{"title":"Themes"},"buttons":[]}
 Card theme-my: {"text":{"subtitle":"imported, light","title":"Mine"},"buttons":[]}
@@ -122,9 +198,11 @@ ListItem remove-my: {"text":{"subtitle":"Takes this imported theme off this comp
 Stack tools: {"text":{},"buttons":[]}
 Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
 Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import", "reset"]
 == 4 cd at 1100
 title: Album
 action name-album: {"type":"command","item":"album","op":"app.cd.album"}
@@ -325,17 +403,17 @@ focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle",
 == 9 about at 1100
 title: About
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
 action about-credits: {"type":"command","op":"app.credits"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
 Text about-title: {"text":{"text":"WittyMediaPlayer 0.2.0"},"buttons":[]}
 Text about-what: {"text":{"text":"A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."},"buttons":[]}
@@ -346,26 +424,30 @@ Stack about-more: {"text":{},"buttons":[]}
 Button about-credits: {"text":{"title":"Open-source credits"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "about-credits"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "about-credits"]
 == 10 start at 420
 title: WittyMediaPlayer
 action open-file: {"type":"command","op":"app.openFile"}
 action open-folder: {"type":"command","op":"app.openFolder"}
+action open-queue: {"type":"navigate","to":"/page/queue"}
 action drive-0-play: {"type":"command","item":"D:\\","op":"app.open","params":{"path":"D:\\"}}
 action drive-0-image: {"type":"command","item":"D:\\","op":"app.makeImage","params":{"path":"D:\\"}}
 action drive-1-play: {"type":"command","item":"E:\\","op":"app.open","params":{"path":"E:\\"}}
 action recent-0: {"type":"command","item":"C:\\Movies\\film.mkv","op":"app.open","params":{"path":"C:\\Movies\\film.mkv"}}
 action recent-2: {"type":"command","item":"plain.mkv","op":"app.open","params":{"path":"plain.mkv"}}
+action recent-1-out: {"type":"command","item":"/tmp/gone.iso","op":"app.recent.remove"}
 action recent-clear: {"type":"command","op":"app.clearRecent"}
 action dock-settings: {"type":"navigate","to":"/page/settings"}
 action dock-look: {"type":"navigate","to":"/page/look"}
+action dock-help: {"type":"navigate","to":"/page/help"}
 Page page: {"text":{},"buttons":[]}
 Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
-Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
-Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
+Button open-folder: {"text":{"title":"Open a folder"},"buttons":[]}
+Button open-queue: {"text":{"title":"Queue"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop files, a disc image or a folder on this window."},"buttons":[]}
 Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
@@ -380,51 +462,101 @@ List recent: {"text":{"title":"Recent"},"buttons":[]}
 ListItem recent-0: {"text":{"subtitle":"C:/Movies","title":"film.mkv"},"buttons":[]}
 ListItem recent-1: {"text":{"subtitle":"/tmp","title":"gone.iso","trailing":"not found"},"buttons":[]}
 ListItem recent-2: {"text":{"title":"plain.mkv"},"buttons":[]}
+Stack recent-tools: {"text":{},"buttons":[]}
+Button recent-1-out: {"text":{"title":"Forget gone.iso"},"buttons":[]}
 Button recent-clear: {"text":{"title":"Clear this list"},"buttons":[]}
-Dock dock: {"text":{},"buttons":["Settings","Look"]}
+Dock dock: {"text":{},"buttons":["Settings","Look","Help"]}
 Button dock-settings: {"text":{"title":"Settings"},"buttons":[]}
 Button dock-look: {"text":{"title":"Look"},"buttons":[]}
+Button dock-help: {"text":{"title":"Help"},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "open-file": ["open-file", "open-folder", "drive-0-play", "drive-0-image", "drive-1-play", "recent-0", "recent-2", "recent-clear", "dock-settings", "dock-look"]
+focus from "open-file": ["open-file", "open-folder", "open-queue", "drive-0-play", "drive-0-image", "drive-1-play", "recent-0", "recent-2", "recent-1-out", "recent-clear", "dock-settings", "dock-look", "dock-help"]
 == 11 settings at 420
 title: Settings
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
-action obey-locks: {"type":"command","op":"app.disc.locks","params":{"on":false}}
-action forced: {"type":"command","op":"app.disc.forced","params":{"on":true}}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
+action history-clear: {"type":"command","op":"app.clearRecent"}
+action export: {"type":"command","op":"app.settings.export"}
+action import: {"type":"command","op":"app.settings.import"}
+action reset-all: {"type":"command","item":"all","op":"app.settings.reset"}
+action reset: {"type":"command","item":"settings","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
-List disc-options: {"text":{"title":"Discs"},"buttons":[]}
-ListItem obey-locks: {"text":{"subtitle":"Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.","title":"Obey the disc's restrictions","trailing":"On"},"buttons":[]}
-ListItem forced: {"text":{"title":"Show forced captions when subtitles are off","trailing":"Off"},"buttons":[]}
+List history: {"text":{"title":"History"},"buttons":[]}
+ListItem history-clear: {"text":{"subtitle":"The list on the start page, and where each one was left.","title":"Clear what was opened"},"buttons":[]}
+List file: {"text":{"title":"Settings as a file"},"buttons":[]}
+ListItem export: {"text":{"subtitle":"To take to another computer. What was opened and your folders are not in it.","title":"Save the settings to a file…"},"buttons":[]}
+ListItem import: {"text":{"title":"Use the settings of a file…"},"buttons":[]}
+ListItem reset-all: {"text":{"subtitle":"Every settings page, as in a new player. What was opened stays.","title":"Set everything back"},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "obey-locks", "forced"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "history-clear", "export", "import", "reset-all", "reset"]
 == 12 modules at 420
-title: Disc modules
+title: Updates
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
-action at-start: {"type":"command","op":"app.modules.atStart","params":{"on":false}}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
 action check: {"type":"command","op":"app.modules.check"}
+action update-open: {"type":"command","op":"app.update.open"}
+action reset: {"type":"command","item":"modules","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Text modules-note: {"text":{"text":"WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."},"buttons":[]}
 List modules: {"text":{"title":"Built in"},"buttons":[]}
@@ -433,32 +565,54 @@ ListItem mod-wittyblurayplayer: {"text":{"subtitle":"built in","title":"WittyBlu
 List player-list: {"text":{"title":"Player"},"buttons":[]}
 ListItem player: {"text":{"subtitle":"Version 0.2.1 is ready. Get it from https://example.test/player","title":"WittyMediaPlayer","trailing":"0.2.0"},"buttons":[]}
 Notice modules-status: {"text":{"text":"Checked"},"buttons":[]}
-List updates: {"text":{"title":"Updates"},"buttons":[]}
-ListItem at-start: {"text":{"title":"Look when the player starts","trailing":"On"},"buttons":[]}
+Stack updates-row: {"text":{},"buttons":[]}
 Button check: {"text":{"title":"Look for updates now"},"buttons":[]}
+Button update-open: {"text":{"title":"Open its page in the browser"},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "at-start", "check"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "check", "update-open", "reset"]
 == 13 look at 420
 title: Look
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
 action theme-my: {"type":"command","item":"my","op":"app.theme.set"}
 action theme-default: {"type":"command","item":"default","op":"app.theme.set"}
 action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
 action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
 action remove-my: {"type":"command","item":"my","op":"app.theme.remove"}
 action import: {"type":"command","op":"app.theme.import"}
+action reset: {"type":"command","item":"look","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Grid themes: {"text":{"title":"Themes"},"buttons":[]}
 Card theme-my: {"text":{"subtitle":"imported, light","title":"Mine"},"buttons":[]}
@@ -471,9 +625,11 @@ ListItem remove-my: {"text":{"subtitle":"Takes this imported theme off this comp
 Stack tools: {"text":{},"buttons":[]}
 Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
 Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import", "reset"]
 == 14 cd at 420
 title: Album
 action name-album: {"type":"command","item":"album","op":"app.cd.album"}
@@ -650,17 +806,17 @@ focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle",
 == 19 about at 420
 title: About
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
 action about-credits: {"type":"command","op":"app.credits"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
 Text about-title: {"text":{"text":"WittyMediaPlayer 0.2.0"},"buttons":[]}
 Text about-what: {"text":{"text":"A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."},"buttons":[]}
@@ -671,40 +827,57 @@ Stack about-more: {"text":{},"buttons":[]}
 Button about-credits: {"text":{"title":"Open-source credits"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "about-credits"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "about-credits"]
 == 20 start at 0
 title: WittyMediaPlayer
 action open-file: {"type":"command","op":"app.openFile"}
 action open-folder: {"type":"command","op":"app.openFolder"}
+action open-queue: {"type":"navigate","to":"/page/queue"}
+action begin-file: {"type":"command","op":"app.openFile"}
+action begin-folder: {"type":"command","op":"app.openFolder"}
+action begin-look: {"type":"navigate","to":"/page/look"}
+action begin-help: {"type":"navigate","to":"/page/help"}
 action dock-settings: {"type":"navigate","to":"/page/settings"}
 action dock-look: {"type":"navigate","to":"/page/look"}
+action dock-help: {"type":"navigate","to":"/page/help"}
 Page page: {"text":{},"buttons":[]}
 Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
-Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
-Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
+Button open-folder: {"text":{"title":"Open a folder"},"buttons":[]}
+Button open-queue: {"text":{"title":"Queue"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop files, a disc image or a folder on this window."},"buttons":[]}
 List drives: {"text":{"title":"Disc drives"},"buttons":[]}
 ListItem no-drive: {"text":{"title":"No disc drive found"},"buttons":[]}
-List recent: {"text":{"title":"Recent"},"buttons":[]}
-ListItem recent-none: {"text":{"title":"Nothing opened yet"},"buttons":[]}
-Dock dock: {"text":{},"buttons":["Settings","Look"]}
+List begin: {"text":{"title":"How to begin"},"buttons":[]}
+ListItem begin-file: {"text":{"subtitle":"Choose it here, drop it on this window, or press Ctrl+O.","title":"Play a video or a song"},"buttons":[]}
+ListItem begin-folder: {"text":{"subtitle":"An album or a series plays one after another.","title":"Play a folder"},"buttons":[]}
+ListItem begin-disc: {"text":{"subtitle":"This computer has no disc drive. A disc image or a copied disc folder opens like a file.","title":"Play a DVD, a Blu-ray or a CD"},"buttons":[]}
+ListItem begin-look: {"text":{"subtitle":"The colours, the size of the text and the language.","title":"Make it yours"},"buttons":[]}
+ListItem begin-help: {"text":{"subtitle":"Help is always on F1.","title":"See every key"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Settings","Look","Help"]}
 Button dock-settings: {"text":{"title":"Settings"},"buttons":[]}
 Button dock-look: {"text":{"title":"Look"},"buttons":[]}
+Button dock-help: {"text":{"title":"Help"},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "open-file": ["open-file", "open-folder", "dock-settings", "dock-look"]
+focus from "open-file": ["open-file", "open-folder", "open-queue", "begin-file", "begin-folder", "begin-look", "begin-help", "dock-settings", "dock-look", "dock-help"]
 == 21 look at 1100
 title: Look
+action done: {"type":"command","op":"app.firstRun.next"}
+action skip: {"type":"command","op":"app.firstRun.done"}
 action theme-my: {"type":"command","item":"my","op":"app.theme.set"}
 action theme-default: {"type":"command","item":"default","op":"app.theme.set"}
 action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
 action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
 action remove-my: {"type":"command","item":"my","op":"app.theme.remove"}
 action import: {"type":"command","op":"app.theme.import"}
-action done: {"type":"command","op":"app.firstRun.done"}
 Page page: {"text":{},"buttons":[]}
+Text step: {"text":{"text":"Step 1 of 2"},"buttons":[]}
 Text welcome: {"text":{"text":"Choose how WittyMediaPlayer looks"},"buttons":[]}
-Text welcome-note: {"text":{"text":"You can change this any time in Settings, Look. Every theme here is one WittyMediaServer ships, and you can bring your own."},"buttons":[]}
+Text welcome-note: {"text":{"text":"You can change this any time in Settings, Look."},"buttons":[]}
+Stack first-run: {"text":{},"buttons":[]}
+Button done: {"text":{"title":"Use this look"},"buttons":[]}
+Button skip: {"text":{"title":"Skip both steps"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Notice theme-note: {"text":{"text":"Bad theme"},"buttons":[]}
 Grid themes: {"text":{"title":"Themes"},"buttons":[]}
@@ -718,28 +891,46 @@ ListItem remove-my: {"text":{"subtitle":"Takes this imported theme off this comp
 Stack tools: {"text":{},"buttons":[]}
 Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
 Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
-Stack first-run: {"text":{},"buttons":[]}
-Button done: {"text":{"title":"Use this look"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "theme-my": ["theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import", "done"]
+focus from "done": ["done", "skip", "theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import"]
 == 22 look at 1100
 title: Look
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
 action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
 action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
 action import: {"type":"command","op":"app.theme.import"}
+action reset: {"type":"command","item":"look","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Grid themes: {"text":{"title":"Themes"},"buttons":[]}
 List finish: {"text":{"title":"Finish"},"buttons":[]}
@@ -748,60 +939,109 @@ ListItem finish-flat: {"text":{"subtitle":"No gloss, glass or bevel anywhere","t
 Stack tools: {"text":{},"buttons":[]}
 Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
 Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "finish-theme", "finish-flat", "import"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "finish-theme", "finish-flat", "import", "reset"]
 == 23 settings at 1100
 title: Settings
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
-action obey-locks: {"type":"command","op":"app.disc.locks","params":{"on":true}}
-action forced: {"type":"command","op":"app.disc.forced","params":{"on":true}}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
+action history-clear: {"type":"command","op":"app.clearRecent"}
+action export: {"type":"command","op":"app.settings.export"}
+action import: {"type":"command","op":"app.settings.import"}
+action reset-all: {"type":"command","item":"all","op":"app.settings.reset"}
+action reset: {"type":"command","item":"settings","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
-List disc-options: {"text":{"title":"Discs"},"buttons":[]}
-ListItem obey-locks: {"text":{"subtitle":"Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.","title":"Obey the disc's restrictions","trailing":"Off"},"buttons":[]}
-ListItem forced: {"text":{"title":"Show forced captions when subtitles are off","trailing":"Off"},"buttons":[]}
+List history: {"text":{"title":"History"},"buttons":[]}
+ListItem history-clear: {"text":{"subtitle":"The list on the start page, and where each one was left.","title":"Clear what was opened"},"buttons":[]}
+List file: {"text":{"title":"Settings as a file"},"buttons":[]}
+ListItem export: {"text":{"subtitle":"To take to another computer. What was opened and your folders are not in it.","title":"Save the settings to a file…"},"buttons":[]}
+ListItem import: {"text":{"title":"Use the settings of a file…"},"buttons":[]}
+ListItem reset-all: {"text":{"subtitle":"Every settings page, as in a new player. What was opened stays.","title":"Set everything back"},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "obey-locks", "forced"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "history-clear", "export", "import", "reset-all", "reset"]
 == 24 modules at 1100
-title: Disc modules
+title: Updates
 action nav-start: {"type":"navigate","to":"/"}
+action nav-queue: {"type":"navigate","to":"/page/queue"}
 action nav-settings: {"type":"navigate","to":"/page/settings"}
-action nav-modules: {"type":"navigate","to":"/page/modules"}
-action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-help: {"type":"navigate","to":"/page/help"}
 action nav-about: {"type":"navigate","to":"/page/about"}
-action at-start: {"type":"command","op":"app.modules.atStart","params":{"on":false}}
+action settings-settings: {"type":"navigate","to":"/page/settings"}
+action settings-picture: {"type":"navigate","to":"/page/picture"}
+action settings-sound: {"type":"navigate","to":"/page/sound"}
+action settings-subtitles: {"type":"navigate","to":"/page/subtitles"}
+action settings-discs: {"type":"navigate","to":"/page/discs"}
+action settings-keys: {"type":"navigate","to":"/page/keys"}
+action settings-look: {"type":"navigate","to":"/page/look"}
+action settings-files: {"type":"navigate","to":"/page/files"}
+action settings-modules: {"type":"navigate","to":"/page/modules"}
 action check: {"type":"command","op":"app.modules.check"}
+action reset: {"type":"command","item":"modules","op":"app.settings.reset"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
-Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
-Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
-Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-queue: {"text":{"title":"Queue"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button nav-help: {"text":{"title":"Help"},"buttons":[]}
 Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Stack settings-nav: {"text":{},"buttons":[]}
+Button settings-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button settings-picture: {"text":{"title":"Picture"},"buttons":[]}
+Button settings-sound: {"text":{"title":"Sound"},"buttons":[]}
+Button settings-subtitles: {"text":{"title":"Subtitles"},"buttons":[]}
+Button settings-discs: {"text":{"title":"Discs"},"buttons":[]}
+Button settings-keys: {"text":{"title":"Keys"},"buttons":[]}
+Button settings-look: {"text":{"title":"Look"},"buttons":[]}
+Button settings-files: {"text":{"title":"File types"},"buttons":[]}
+Button settings-modules: {"text":{"title":"Updates"},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Text modules-note: {"text":{"text":"WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."},"buttons":[]}
 List modules: {"text":{"title":"Built in"},"buttons":[]}
 List player-list: {"text":{"title":"Player"},"buttons":[]}
 ListItem player: {"text":{"title":"WittyMediaPlayer","trailing":"0.2.0"},"buttons":[]}
 Notice modules-status: {"text":{"text":"Checked"},"buttons":[]}
-List updates: {"text":{"title":"Updates"},"buttons":[]}
-ListItem at-start: {"text":{"title":"Look when the player starts","trailing":"On"},"buttons":[]}
+Stack updates-row: {"text":{},"buttons":[]}
 Button check: {"text":{"title":"Look for updates now"},"buttons":[]}
+Stack reset-row: {"text":{},"buttons":[]}
+Button reset: {"text":{"title":"Set this page back"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "at-start", "check"]
+focus from "nav-start": ["nav-start", "nav-queue", "nav-settings", "nav-help", "nav-about", "settings-settings", "settings-picture", "settings-sound", "settings-subtitles", "settings-discs", "settings-keys", "settings-look", "settings-files", "settings-modules", "check", "reset"]
 == 25 cd at 1100
 title: Audio CD
 Page page: {"text":{},"buttons":[]}

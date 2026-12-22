@@ -9,6 +9,9 @@ use witty_scene::{
     Access, Axis, Focus, NodeId, Paint, Rect, Role, Scene, Scroller, TextStyle, When,
 };
 use witty_shell::{Ask, Viewport};
+use wmp_core::later;
+use wmp_core::say;
+use wmp_core::words::tr;
 use wmp_credits::{Credits, Entry, kind_words, line_of, title_of};
 
 use crate::app::Player;
@@ -17,8 +20,8 @@ use crate::chrome::{self, Ui, box_paint, solid};
 /// The op of every press here; the item says which.
 pub const OP: &str = "credits";
 pub const SEARCH: &str = "credits/search";
-pub const TITLE: &str = "Open-source credits";
-const FIND: &str = "Search by name or licence";
+pub const TITLE: &str = later!("Open-source credits");
+const FIND: &str = later!("Search by name or licence");
 const LIST: &str = "credits/list";
 const TEXT: &str = "credits/text";
 
@@ -48,7 +51,7 @@ impl Player {
         match Credits::open() {
             Ok(credits) => {
                 self.menu_close();
-                self.say_aloud(TITLE);
+                self.say_aloud(tr(TITLE));
                 self.credits = Some(Box::new(Open {
                     shown: credits.search(""),
                     credits,
@@ -58,7 +61,7 @@ impl Player {
                     part: None,
                 }));
             }
-            Err(why) => self.show_message("", &format!("The credits couldn't be read: {why}")),
+            Err(why) => self.show_message("", &say!("The credits couldn't be read: {why}", why)),
         }
     }
 
@@ -106,7 +109,7 @@ impl Player {
             }
             ("copy", Some(at)) => {
                 ask.copy(open.credits.text_of(at));
-                self.say_aloud("Copied");
+                self.say_aloud(tr("Copied"));
             }
             // Enter in the search goes to the first part found.
             ("search", None) => {
@@ -199,7 +202,7 @@ impl Sheet {
             ui,
             &mut scene,
             size,
-            ("credits/back", "Back", "Back"),
+            ("credits/back", tr("Back"), tr("Back")),
             back,
             (1_000_000, "credits/bar"),
         );
@@ -286,14 +289,16 @@ impl Open {
         before: Option<&Scene>,
     ) -> Scene {
         if !std::mem::take(&mut self.fresh)
-            && let Some(offset) = offset_of(before, TITLE, LIST)
+            && let Some(offset) = offset_of(before, tr(TITLE), LIST)
         {
             self.scrolled = offset;
         }
-        let (mut scene, mut page) = Sheet::new(ui, viewport, top, TITLE);
+        let (mut scene, mut page) = Sheet::new(ui, viewport, top, tr(TITLE));
         let size = page.size;
         let quiet = TextStyle::new(size * 0.9, ui.theme.text_secondary).lines(3);
-        let intro = "Everything this app is built from, and the licence each part is under. Open a part to read its licence.";
+        let intro = tr(
+            "Everything this app is built from, and the licence each part is under. Open a part to read its licence.",
+        );
         let access = Access::new(Role::Text, intro);
         page.words(ui, &mut scene, "credits/intro", intro, quiet, access);
 
@@ -304,7 +309,7 @@ impl Open {
         let paint = box_paint(solid(ui.theme.background), 10.0, border);
         chrome::nobody(&mut scene, field, None, paint);
         let (words, ink) = if self.query.is_empty() {
-            (FIND, ui.theme.text_secondary)
+            (tr(FIND), ui.theme.text_secondary)
         } else {
             (self.query.as_str(), ui.theme.text)
         };
@@ -317,7 +322,7 @@ impl Open {
             SEARCH,
             field,
             None,
-            Access::new(Role::SearchField, FIND).value(self.query.as_str()),
+            Access::new(Role::SearchField, tr(FIND)).value(self.query.as_str()),
             Some(chrome::command(OP, "search")),
             1000,
             "credits/search",
@@ -329,9 +334,13 @@ impl Open {
 
         let count = self.shown.len();
         let said = match (self.query.trim(), count) {
-            ("", all) => format!("{all} parts"),
-            (query, 0) => format!("No part matches “{query}”."),
-            (_, found) => format!("{found} of {} parts", self.credits.len()),
+            ("", all) => say!("{all} parts", all),
+            (query, 0) => say!("No part matches “{query}”.", query),
+            (_, found) => say!(
+                "{found} of {credits} parts",
+                found,
+                credits = self.credits.len()
+            ),
         };
         let access = Access::new(Role::Status, said.clone());
         page.words(ui, &mut scene, "credits/count", &said, quiet, access);
@@ -419,7 +428,11 @@ fn detail(
     let scrolled = offset_of(before, &title, TEXT).unwrap_or(0.0);
     let (mut scene, mut page) = Sheet::new(ui, viewport, top, &title);
     let size = page.size;
-    let mut facts = format!("{} · Licence: {}", kind_words(entry.kind), entry.licence);
+    let mut facts = say!(
+        "{kind_words} · Licence: {licence}",
+        kind_words = kind_words(entry.kind),
+        licence = entry.licence
+    );
     if !entry.note.is_empty() {
         facts.push('\n');
         facts.push_str(&entry.note);
@@ -428,7 +441,7 @@ fn detail(
     let access = Access::new(Role::Text, facts.clone());
     page.words(ui, &mut scene, "credits/facts", &facts, quiet, access);
     let style = TextStyle::new(size * 0.85, ui.theme.accent).lines(3);
-    let access = Access::new(Role::Text, format!("Source: {}", entry.source));
+    let access = Access::new(Role::Text, say!("Source: {source}", source = entry.source));
     page.words(
         ui,
         &mut scene,
@@ -441,12 +454,12 @@ fn detail(
 
     let mut buttons = Vec::new();
     if witty_shell::system::can_open() {
-        let spoken = format!("Open the source page of {}", entry.name);
-        buttons.push(("credits/source", "Open source page", spoken));
+        let spoken = say!("Open the source page of {name}", name = entry.name);
+        buttons.push(("credits/source", tr("Open source page"), spoken));
     }
     if witty_shell::system::can_copy() {
-        let spoken = format!("Copy the licence text of {}", entry.name);
-        buttons.push(("credits/copy", "Copy licence text", spoken));
+        let spoken = say!("Copy the licence text of {name}", name = entry.name);
+        buttons.push(("credits/copy", tr("Copy licence text"), spoken));
     }
     let gap = size * 0.5;
     let count = buttons.len().max(1) as f32;

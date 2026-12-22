@@ -8,11 +8,14 @@
 use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use wmp_core::later;
+use wmp_core::say;
 
 use serde_json::{Value, json};
 use witty_scene::Scene;
 use witty_shell::{Event, Key as Pressed, NamedKey};
 use wmp_core::keys::Key;
+use wmp_core::words::{tr, tr_any};
 use wmp_engine::drives;
 use wmp_engine::imaging;
 
@@ -43,8 +46,8 @@ pub struct ImageSource {
     pub label: String,
 }
 
-const LOOKING: &str = "Looking for discs…";
-const NO_DISC: &str = "There's no disc to copy. Put one in a drive and open this again.";
+const LOOKING: &str = later!("Looking for discs…");
+const NO_DISC: &str = later!("There's no disc to copy. Put one in a drive and open this again.");
 
 /// The Make disc image dialog.
 pub struct ImageDialog {
@@ -102,25 +105,29 @@ impl Sure {
     fn words(&self) -> (&'static str, &'static str, &'static str) {
         match self {
             Sure::History => (
-                "Clear what was opened?",
-                "The list of what was opened and where each one was left are forgotten. The files stay where they are.",
-                "Clear",
+                tr("Clear what was opened?"),
+                tr(
+                    "The list of what was opened and where each one was left are forgotten. The files stay where they are.",
+                ),
+                tr("Clear"),
             ),
             Sure::Reset(page) if page == "all" => (
-                "Set everything back?",
-                "Every settings page becomes as in a new player: the look, the keys and the folders you chose too. \
+                tr("Set everything back?"),
+                tr(
+                    "Every settings page becomes as in a new player: the look, the keys and the folders you chose too. \
                  What was opened and the queue stay.",
-                "Set back",
+                ),
+                tr("Set back"),
             ),
             Sure::Reset(_) => (
-                "Set this page back?",
-                "Everything on this page becomes as in a new player.",
-                "Set back",
+                tr("Set this page back?"),
+                tr("Everything on this page becomes as in a new player."),
+                tr("Set back"),
             ),
             Sure::Queue => (
-                "Empty the queue?",
-                "The files stay where they are, and what plays goes on.",
-                "Empty",
+                tr("Empty the queue?"),
+                tr("The files stay where they are, and what plays goes on."),
+                tr("Empty"),
             ),
         }
     }
@@ -134,16 +141,27 @@ pub enum Visuals {
 }
 
 /// The notice about flashing light.
-pub const FLASHING_TITLE: &str = "Before the visuals start";
-pub const FLASHING_BODY: &str = "The visuals are moving light that follows the music, and they can flash. Flashing light can harm \
+pub const FLASHING_TITLE: &str = later!("Before the visuals start");
+pub const FLASHING_BODY: &str = later!(
+    "The visuals are moving light that follows the music, and they can flash. Flashing light can harm \
      people with photosensitive epilepsy. A flash limiter keeps every picture under the limits of WCAG 2.3.1, and calm mode makes them \
-     slower and softer; it is in Settings too. This is asked once.";
+     slower and softer; it is in Settings too. This is asked once."
+);
 
 pub(crate) fn size_text(bytes: f64) -> String {
     if bytes >= 1024.0 * 1024.0 * 1024.0 {
         format!("{:.1} GB", bytes / (1024.0 * 1024.0 * 1024.0))
     } else {
         format!("{:.0} MB", bytes / (1024.0 * 1024.0))
+    }
+}
+
+/// Says that the thread of a disc copy is over when it goes, also when it broke off.
+struct Ending(crate::work::Work);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.post(Done::Image(json!({ "event": "end" })));
     }
 }
 
@@ -175,13 +193,13 @@ impl Player {
                 self.settings.clear_history();
                 self.disc_left = None;
                 self.save();
-                self.status("What was opened is forgotten.");
+                self.status(tr("What was opened is forgotten."));
             }
             Sure::Reset(page) => self.reset(&page),
             Sure::Queue => {
                 self.settings.queue.clear();
                 self.save();
-                self.status("The queue is empty.");
+                self.status(tr("The queue is empty."));
             }
         }
         self.pages.changed();
@@ -223,7 +241,7 @@ impl Player {
             } => {
                 let buttons = [
                     SheetButton {
-                        label: "Cancel",
+                        label: tr("Cancel"),
                         name: SHEET_CANCEL,
                         primary: false,
                         enabled: true,
@@ -251,7 +269,7 @@ impl Player {
                 let choices: Vec<(String, bool)> =
                     options.iter().map(|o| (o.clone(), false)).collect();
                 let buttons = [SheetButton {
-                    label: "Cancel",
+                    label: tr("Cancel"),
                     name: SHEET_CANCEL,
                     primary: false,
                     enabled: true,
@@ -260,8 +278,8 @@ impl Player {
                     ui,
                     scene,
                     &Sheet {
-                        title: "Which release is this?",
-                        body: "MusicBrainz knows this disc by several releases:",
+                        title: tr("Which release is this?"),
+                        body: tr("MusicBrainz knows this disc by several releases:"),
                         choices: &choices,
                         buttons: &buttons,
                         ..Sheet::default()
@@ -271,19 +289,19 @@ impl Player {
             Dialog::Flashing(_) => {
                 let buttons = [
                     SheetButton {
-                        label: "Not now",
+                        label: tr("Not now"),
                         name: SHEET_CANCEL,
                         primary: false,
                         enabled: true,
                     },
                     SheetButton {
-                        label: "Turn on, calm",
+                        label: tr("Turn on, calm"),
                         name: SHEET_CALM,
                         primary: false,
                         enabled: true,
                     },
                     SheetButton {
-                        label: "Turn on",
+                        label: tr("Turn on"),
                         name: SHEET_OK,
                         primary: true,
                         enabled: true,
@@ -293,8 +311,8 @@ impl Player {
                     ui,
                     scene,
                     &Sheet {
-                        title: FLASHING_TITLE,
-                        body: FLASHING_BODY,
+                        title: tr(FLASHING_TITLE),
+                        body: tr(FLASHING_BODY),
                         buttons: &buttons,
                         ..Sheet::default()
                     },
@@ -304,7 +322,7 @@ impl Player {
                 let (title, body, yes) = what.words();
                 let buttons = [
                     SheetButton {
-                        label: "Cancel",
+                        label: tr("Cancel"),
                         name: SHEET_CANCEL,
                         primary: false,
                         enabled: true,
@@ -329,7 +347,7 @@ impl Player {
             }
             Dialog::Key { name, note, .. } => {
                 let buttons = [SheetButton {
-                    label: "Cancel",
+                    label: tr("Cancel"),
                     name: SHEET_CANCEL,
                     primary: false,
                     enabled: true,
@@ -339,7 +357,7 @@ impl Player {
                     scene,
                     &Sheet {
                         title: name,
-                        body: "Press the key it should be on. Escape leaves it as it is.",
+                        body: tr("Press the key it should be on. Escape leaves it as it is."),
                         status: note,
                         buttons: &buttons,
                         ..Sheet::default()
@@ -356,13 +374,13 @@ impl Player {
                 let running = d.running.is_some();
                 let buttons = [
                     SheetButton {
-                        label: if running { "Stop" } else { "Close" },
+                        label: if running { tr("Stop") } else { tr("Close") },
                         name: SHEET_CANCEL,
                         primary: false,
                         enabled: true,
                     },
                     SheetButton {
-                        label: "Choose where to save…",
+                        label: tr("Choose where to save…"),
                         name: SHEET_CHOOSE,
                         primary: true,
                         enabled: !d.sources.is_empty() && !running,
@@ -372,8 +390,10 @@ impl Player {
                     ui,
                     scene,
                     &Sheet {
-                        title: "Make a disc image",
-                        body: "Copies a disc to one file you can keep, play later, or add to a WittyMediaServer library. Copy-protected discs can't be copied.",
+                        title: tr("Make a disc image"),
+                        body: tr(
+                            "Copies a disc to one file you can keep, play later, or add to a WittyMediaServer library. Copy-protected discs can't be copied.",
+                        ),
                         choices: &choices,
                         progress: d.progress,
                         status: &d.status,
@@ -444,8 +464,14 @@ impl Player {
             && let Some(running) = &d.running
         {
             running.store(true, Ordering::Release);
-            d.status = "Stopping…".into();
+            d.status = tr("Stopping…").into();
             return;
+        }
+        if matches!(self.dialog, Some(Dialog::Flashing(_))) && std::mem::take(&mut self.by_itself) {
+            // It wasn't asked for, so it isn't asked again with every song.
+            self.settings.choices.visuals = false;
+            self.save();
+            self.show_notice(tr("The visualizer stays off. V turns it on."));
         }
         self.dialog = None;
     }
@@ -538,7 +564,7 @@ impl Player {
         let open = source.filter(|p| !p.is_empty()).map(str::to_string);
         let (sources, picked) = self.image_sources(open.as_deref(), None);
         let status = self.image_status(&sources).to_string();
-        self.say_aloud("Make a disc image");
+        self.say_aloud(tr("Make a disc image"));
         self.dialog = Some(Dialog::Image(ImageDialog {
             open,
             sources,
@@ -596,8 +622,8 @@ impl Player {
     fn image_status(&self, sources: &[ImageSource]) -> &'static str {
         match (sources.is_empty(), self.listing) {
             (false, _) => "",
-            (true, true) => LOOKING,
-            (true, false) => NO_DISC,
+            (true, true) => tr(LOOKING),
+            (true, false) => tr(NO_DISC),
         }
     }
 
@@ -618,7 +644,7 @@ impl Player {
         d.sources = sources;
         d.picked = picked;
         // Anything else said (a name already taken) stays.
-        if [LOOKING, NO_DISC, ""].contains(&d.status.as_str()) && d.status != status {
+        if [tr(LOOKING), tr(NO_DISC), ""].contains(&d.status.as_str()) && d.status != status {
             d.status = status.into();
             if !status.is_empty() {
                 self.say_aloud(status);
@@ -656,14 +682,14 @@ impl Player {
             return;
         }
         if Path::new(out).exists() {
-            d.status = "A file with that name is already there, and copying a disc never overwrites anything. Pick another name.".into();
+            d.status = tr("A file with that name is already there, and copying a disc never overwrites anything. Pick another name.").into();
             return;
         }
         let cancel = Arc::new(AtomicBool::new(false));
         d.running = Some(cancel.clone());
         d.out = out.to_string();
         d.progress = Some(0.0);
-        d.status = "Checking the disc…".into();
+        d.status = tr("Checking the disc…").into();
         if let Some(dir) = Path::new(out).parent() {
             self.settings.image_dir = dir.display().to_string();
             self.save();
@@ -671,9 +697,9 @@ impl Player {
         let (work, checks, out) = (self.work.clone(), self.engine.checks(), out.to_string());
         std::thread::spawn(move || {
             let post = work.clone();
+            let _end = Ending(work); // told however the copy ends
             let mut lines = Lines::new(move |line| post.post(Done::Image(line)));
             imaging::run_image_with(&source.path, &out, &cancel, checks.as_ref(), &mut lines);
-            work.post(Done::Image(json!({ "event": "end" })));
         });
     }
 
@@ -693,31 +719,35 @@ impl Player {
                 } else {
                     0.0
                 });
-                let mut text = format!("{} of {}", size_text(done), size_text(total));
+                let mut text = say!(
+                    "{size_text} of {size_text2}",
+                    size_text = size_text(done),
+                    size_text2 = size_text(total)
+                );
                 let speed = line["bytesPerSec"].as_f64().unwrap_or(0.0);
                 if speed > 0.0 {
-                    text.push_str(&format!(
-                        ", about {} minutes left",
-                        (((total - done) / speed / 60.0) + 0.5).max(1.0) as i64
+                    text.push_str(&say!(
+                        ", about {max} minutes left",
+                        max = (((total - done) / speed / 60.0) + 0.5).max(1.0) as i64
                     ));
                 }
                 let bad = line["badSectors"].as_i64().unwrap_or(0);
                 if bad > 0 {
-                    text.push_str(&format!(". {bad} unreadable so far"));
+                    text.push_str(&say!(". {bad} unreadable so far", bad));
                 }
                 d.status = text;
             }
             "done" => {
                 d.progress = Some(1.0);
-                let mut text = format!("Saved {}.", d.out);
+                let mut text = say!("Saved {out}.", out = d.out);
                 let bad = line["badSectors"].as_i64().unwrap_or(0);
                 if bad > 0 {
-                    text.push_str(&format!(" {bad} sectors couldn't be read and are blank, so parts of it may not play."));
+                    text.push_str(&say!(" {bad} sectors couldn't be read and are blank, so parts of it may not play.", bad));
                 }
                 text.push_str(if line["verified"].as_bool().unwrap_or(false) {
-                    " WittyMediaServer's disc engines read it fine: put it in a folder your disc library watches and scan."
+                    tr(" WittyMediaServer's disc engines read it fine: put it in a folder your disc library watches and scan.")
                 } else {
-                    " The disc engines couldn't read it back, so a library may not be able to use it."
+                    tr(" The disc engines couldn't read it back, so a library may not be able to use it.")
                 });
                 d.status = text;
             }
@@ -725,10 +755,19 @@ impl Player {
                 d.progress = None;
                 d.status = line["message"]
                     .as_str()
-                    .unwrap_or("The image couldn't be made.")
+                    .map_or_else(|| tr("The image couldn't be made.").to_string(), tr_any)
                     .to_string();
             }
-            "end" => d.running = None,
+            "end" => {
+                d.running = None;
+                if d.progress.is_some_and(|p| p < 1.0) {
+                    d.progress = None;
+                    d.status = tr("The copy stopped unexpectedly.").into();
+                    let words = d.status.clone();
+                    self.say_aloud(&words);
+                    return;
+                }
+            }
             _ => {}
         }
         let words = d.status.clone();

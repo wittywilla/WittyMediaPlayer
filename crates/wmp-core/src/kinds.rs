@@ -1,6 +1,7 @@
 //! The kinds of file the player opens, by their names: what the Open dialog lists, what a folder is played from, and
 //! what the File types page says.
 
+use crate::later;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
@@ -18,10 +19,13 @@ pub const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "vtt"];
 
 /// The groups, as a page names them.
 pub const GROUPS: &[(&str, &[&str])] = &[
-    ("Video", VIDEO),
-    ("Audio", AUDIO),
-    ("Disc images", DISC_IMAGES),
-    ("Subtitles, beside a video or dropped on it", SUBTITLES),
+    (later!("Video"), VIDEO),
+    (later!("Audio"), AUDIO),
+    (later!("Disc images"), DISC_IMAGES),
+    (
+        later!("Subtitles, beside a video or dropped on it"),
+        SUBTITLES,
+    ),
 ];
 
 fn one_of(path: &Path, kinds: &[&str]) -> bool {
@@ -68,27 +72,25 @@ pub fn is_disc_folder(folder: &Path) -> bool {
 
 /// The video and audio files in a folder, in the order a person counts: 2 before 10. Not what is in its folders.
 pub fn media_in(folder: &Path) -> Vec<PathBuf> {
-    let mut found: Vec<PathBuf> = std::fs::read_dir(folder)
+    let mut found: Vec<(String, PathBuf)> = std::fs::read_dir(folder)
         .into_iter()
         .flatten()
         .flatten()
-        .map(|e| e.path())
-        .filter(|p| {
-            let hidden = p
-                .file_name()
-                .is_some_and(|n| n.to_string_lossy().starts_with('.'));
-            !hidden && is_media(p) && p.is_file()
+        .filter_map(|e| {
+            let name = e.file_name().to_string_lossy().to_lowercase();
+            // The folder's own list says what most are, which spares a look at each of a large one.
+            let file = |e: &std::fs::DirEntry| match e.file_type() {
+                Ok(kind) if kind.is_symlink() => e.path().is_file(),
+                kind => kind.is_ok_and(|k| k.is_file()),
+            };
+            let takes = !name.starts_with('.') && is_media(Path::new(&name)) && file(&e);
+            takes.then(|| (name, e.path()))
         })
         .collect();
-    found.sort_by(|a, b| {
-        let name = |p: &Path| {
-            p.file_name()
-                .map(|n| n.to_string_lossy().to_lowercase())
-                .unwrap_or_default()
-        };
-        counted(&name(a), &name(b)).then_with(|| a.cmp(b))
-    });
-    found
+    found.sort_by(|a, b| counted(&a.0, &b.0).then_with(|| a.1.cmp(&b.1)));
+    // No more than the queue holds: the rest would only take memory.
+    found.truncate(crate::queue::MOST);
+    found.into_iter().map(|f| f.1).collect()
 }
 
 /// Compares names with the numbers in them as numbers.

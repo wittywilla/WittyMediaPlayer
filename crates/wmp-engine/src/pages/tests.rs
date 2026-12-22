@@ -947,3 +947,107 @@ fn every_property_is_one_the_catalogue_gives_the_component() {
         "properties the catalogue doesn't have: {bad:?}"
     );
 }
+
+fn with(page: &str, change: impl FnOnce(&mut Request)) -> Document {
+    let mut req = request(page);
+    change(&mut req);
+    decode_req(&req)
+}
+
+fn ops(doc: &Document) -> Vec<String> {
+    commands(doc).into_iter().map(|c| c.0).collect()
+}
+
+#[test]
+fn an_empty_start_page_says_how_to_begin_and_a_used_one_does_not() {
+    let empty = with(PAGE_START, |r| r.state.recent.clear());
+    assert!(texts_of(&empty).contains("How to begin"));
+    assert!(!texts_of(&decode(PAGE_START)).contains("How to begin"));
+}
+
+#[test]
+fn every_failure_has_a_page_with_what_to_do_next() {
+    use wmp_core::trouble::Trouble as Kind;
+    let all = [
+        Kind::Gone,
+        Kind::NotAllowed,
+        Kind::Unsupported,
+        Kind::Protected,
+        Kind::NoDisc,
+        Kind::TakenOut,
+        Kind::Unreadable,
+        Kind::NotVideo,
+        Kind::EmptyFolder,
+        Kind::NoSound,
+        Kind::Other,
+    ];
+    for kind in all {
+        let doc = with(PAGE_TROUBLE, |r| {
+            r.state.trouble = Trouble {
+                kind: kind.id().into(),
+                path: "/films/film.mkv".into(),
+                ..Trouble::default()
+            };
+        });
+        let said = serde_json::to_string(&doc).unwrap();
+        assert!(said.contains(kind.title()), "{said}");
+        assert!(!kind.steps().is_empty());
+        for step in kind.steps() {
+            let step = serde_json::to_string(step).unwrap();
+            assert!(said.contains(step.trim_matches('"')), "{step}: {said}");
+        }
+        assert!(
+            !commands(&doc).is_empty(),
+            "{}: nothing to press",
+            kind.id()
+        );
+    }
+}
+
+#[test]
+fn music_that_plays_on_can_be_paused_from_every_page_with_the_row() {
+    let now = Now {
+        title: "One".into(),
+        artist: "Somebody".into(),
+        playing: true,
+        steps: true,
+    };
+    for page in [PAGE_START, PAGE_SETTINGS, PAGE_HELP] {
+        let doc = with(page, |r| r.state.now = Some(now.clone()));
+        assert!(texts_of(&doc).contains("One, Somebody"), "{page}");
+        let ops = ops(&doc);
+        for op in ["app.now.play", "app.now.next", "app.now.show"] {
+            assert_eq!(ops.iter().filter(|o| *o == op).count(), 1, "{page}: {op}");
+        }
+    }
+    let alone = with(PAGE_START, |r| {
+        r.state.now = Some(Now {
+            steps: false,
+            ..now.clone()
+        });
+    });
+    assert!(!ops(&alone).contains(&"app.now.next".to_string()));
+}
+
+#[test]
+fn an_album_lists_its_songs_and_how_long_they_are() {
+    let song = |n: u32, here| Song {
+        title: format!("Song {n}"),
+        number: n,
+        seconds: 90.0,
+        here,
+        ..Song::default()
+    };
+    let doc = with(PAGE_ALBUM, |r| {
+        r.state.album = Album {
+            title: "Made here".into(),
+            songs: vec![song(1, false), song(2, true)],
+            ..Album::default()
+        };
+    });
+    let said = serde_json::to_string(&doc).unwrap();
+    for words in ["Made here", "Song 1", "Song 2", "2 songs", "3:00"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    assert!(ops(&doc).contains(&"app.album.play".to_string()));
+}

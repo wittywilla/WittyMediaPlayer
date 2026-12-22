@@ -12,6 +12,8 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
+use wmp_core::say;
+use wmp_core::words::{tr, tr_any};
 
 use serde_json::{Value, json};
 use witty_paint::Pictures;
@@ -23,6 +25,7 @@ use wmp_core::cd::{
 use wmp_core::keys::Focus;
 use wmp_core::menus::{ControlBarModel, ControlId};
 use wmp_core::rip::{RipOptions, rip_format, rip_formats, rip_relative_path};
+use wmp_core::trouble::Trouble;
 use wmp_engine::cd::{self as disc_cd, ripsum};
 use wmp_engine::pages::{self, CD, CDTrack};
 use wmp_media::{
@@ -207,12 +210,12 @@ pub(crate) fn known_from(toc: &ripsum::RipToc, answer: &Value) -> Result<ripsum:
     ripsum::look_up(toc, &mut |host, _| {
         let at = ripsum::VERIFY_HOSTS.iter().position(|h| *h == host);
         let Some(one) = at.and_then(|i| answer["answers"].get(i)) else {
-            return Err("The updater program's answer couldn't be read.".into());
+            return Err(tr("The updater program's answer couldn't be read.").into());
         };
         match (one["body"].as_str(), one["error"].as_str()) {
             (Some(b), _) => from_base64(b)
                 .map(Some)
-                .ok_or_else(|| "The updater program's answer couldn't be read.".into()),
+                .ok_or_else(|| tr("The updater program's answer couldn't be read.").into()),
             (None, Some(why)) => Err(why.to_string()),
             (None, None) => Ok(None),
         }
@@ -246,19 +249,22 @@ impl Compare {
     /// What there is to say of a track that has been read.
     fn verdict(&mut self, sums: Option<ripsum::TrackSums>) -> RipEvent {
         if let Some(asking) = self.asking.take() {
-            let gone = |_| Err("The databases couldn't be asked.".to_string());
+            let gone = |_| Err(tr("The databases couldn't be asked.").to_string());
             self.known = Some(asking.join().unwrap_or_else(gone));
         }
         let (same, words) = match (&self.known, sums) {
             (Some(Ok(known)), Some(s)) => {
                 let v = known.compare(&self.toc, &[s]);
                 v.tracks.first().map_or_else(
-                    || (None, "Neither database knows this track.".into()),
+                    || (None, tr("Neither database knows this track.").into()),
                     |t| (t.matches(), t.text()),
                 )
             }
-            (Some(Err(why)), _) => (None, format!("Not compared. {why}")),
-            _ => (None, "Not compared: the databases leave this out.".into()),
+            (Some(Err(why)), _) => (None, say!("Not compared. {why}", why)),
+            _ => (
+                None,
+                tr("Not compared: the databases leave this out.").into(),
+            ),
         };
         RipEvent::Copies { same, words }
     }
@@ -362,7 +368,7 @@ impl EngineRip {
         let info = src.info().clone();
         for &n in numbers {
             let Some(t) = info.audio_track(n) else {
-                return fail(n, "failed", format!("This disc has no audio track {n}."));
+                return fail(n, "failed", say!("This disc has no audio track {n}.", n));
             };
             if tx.send(RipEvent::Track(n as u32)).is_err() {
                 return;
@@ -394,7 +400,7 @@ impl EngineRip {
                     s.feed(bytes);
                 }
                 tx.send(RipEvent::Pcm(bytes.to_vec()))
-                    .map_err(|_| io::Error::other("the copy was given up"))
+                    .map_err(|_| io::Error::other(tr("the copy was given up")))
             };
             match disc_cd::rip_track(src.as_mut(), &t, opt, cancel, Some(&mut progress), &mut pcm) {
                 Ok(rep) => {
@@ -524,12 +530,7 @@ impl Player {
             info.path = path.to_string();
         }
         if info.tracks.is_empty() {
-            self.status("");
-            self.go_home();
-            self.show_message(
-                "",
-                "This disc has no music on it that this player can read.",
-            );
+            self.show_trouble(Trouble::NotVideo, path, "");
             return;
         }
         let status = if info.warnings.is_empty() {
@@ -538,7 +539,10 @@ impl Player {
             info.warnings.join(" ")
         };
         let label = if info.drive {
-            format!("Audio CD in {}", drive_name(&info.path))
+            say!(
+                "Audio CD in {drive_name}",
+                drive_name = drive_name(&info.path)
+            )
         } else {
             Path::new(&info.path)
                 .file_name()
@@ -632,7 +636,7 @@ impl Player {
             .work
             .spawn("drive-eject", move || Done::Ejected(probe.eject(&path)))
         {
-            self.status("The drive couldn't be opened.");
+            self.status(tr("The drive couldn't be opened."));
         }
         true
     }
@@ -702,7 +706,7 @@ impl Player {
             status: cd.status.clone(),
             lookup: cd.lookup_note.clone(),
             report: if cd.report {
-                "A report of this copy is in the folder.".into()
+                tr("A report of this copy is in the folder.").into()
             } else {
                 String::new()
             },
@@ -735,8 +739,8 @@ impl Player {
                         cd.sheet.rows[r].title.clone(),
                     );
                     self.ask_text(
-                        format!("Name of track {number}"),
-                        "Name".into(),
+                        say!("Name of track {number}", number),
+                        tr("Name").into(),
                         title,
                         TextFor::Track(number),
                     );
@@ -746,15 +750,20 @@ impl Player {
                 let (field, title, label, value) = match item {
                     "artist" => (
                         "artist",
-                        "Change the artist",
-                        "Artist",
+                        tr("Change the artist"),
+                        tr("Artist"),
                         cd.sheet.artist.clone(),
                     ),
-                    "year" => ("year", "Change the year", "Year", cd.sheet.year.clone()),
+                    "year" => (
+                        "year",
+                        tr("Change the year"),
+                        tr("Year"),
+                        cd.sheet.year.clone(),
+                    ),
                     _ => (
                         "album",
-                        "Change the album's name",
-                        "Album",
+                        tr("Change the album's name"),
+                        tr("Album"),
                         cd.sheet.album.clone(),
                     ),
                 };
@@ -784,15 +793,15 @@ impl Player {
             "app.cd.offset" => {
                 let value = cd.opts.offset.to_string();
                 self.ask_text(
-                    "Drive offset".into(),
-                    "Samples (most drives: 0)".into(),
+                    tr("Drive offset").into(),
+                    tr("Samples (most drives: 0)").into(),
                     value,
                     TextFor::Offset,
                 );
             }
             "app.cd.template" => {
                 let value = cd.opts.template.clone();
-                self.ask_text("How files are named".into(), "You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder.".into(), value, TextFor::Template);
+                self.ask_text(tr("How files are named").into(), tr("You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder.").into(), value, TextFor::Template);
             }
             other => log::debug!("the CD screen has nothing for {other}"),
         }
@@ -823,7 +832,7 @@ impl Player {
             }
             TextFor::Offset => match text.parse::<i32>() {
                 Ok(n) if (-5000..=5000).contains(&n) => cd.opts.offset = n,
-                _ => return Err("Type a whole number between -5000 and 5000.".into()),
+                _ => return Err(tr("Type a whole number between -5000 and 5000.").into()),
             },
         }
         self.cd_save_options();
@@ -901,6 +910,10 @@ impl Player {
 
     // ---------------------------------------------------------------- the now-playing strip and the bar
 
+    pub(crate) fn cd_bar_model(&self) -> Option<ControlBarModel> {
+        self.cd_bar().map(|b| b.bar)
+    }
+
     fn cd_bar(&self) -> Option<CdBar> {
         let cd = self.cd.as_ref()?;
         let index = cd.current;
@@ -967,7 +980,7 @@ impl Player {
             duration: b.length,
             volume: self.pb.volume,
             muted: self.pb.muted,
-            seek_name: say::SEEK,
+            seek_name: tr(say::SEEK),
         };
         chrome::control_bar(&mut ui, scene, &view, &mut |icon, colour| {
             iconpic::ensure(pictures, icon, 48, colour)
@@ -1097,16 +1110,17 @@ impl Player {
             return;
         }
         if cd.drive_in_use() {
-            return self.cd_say(say::DRIVE_BUSY);
+            return self.cd_say(tr(say::DRIVE_BUSY));
         }
         cd.current = index;
         let at = cd.sheet.info.start_of(index);
         cd.seek_target = Some((at, 0));
         let (path, words) = (
             cd.sheet.info.path.clone(),
-            format!(
-                "Track {}: {}",
-                cd.sheet.info.tracks[index].number, cd.sheet.rows[index].title
+            say!(
+                "Track {number}: {title}",
+                number = cd.sheet.info.tracks[index].number,
+                title = cd.sheet.rows[index].title
             ),
         );
         if cd.streaming && self.pb.has_media {
@@ -1215,9 +1229,11 @@ impl Player {
             return false;
         }
         self.cd_stop_playing();
-        self.status("");
-        self.go_home();
-        self.show_message("", wmp_core::menus::say::DISC_TAKEN_OUT);
+        let path = self
+            .cd
+            .as_ref()
+            .map_or_else(String::new, |c| c.sheet.info.path.clone());
+        self.show_trouble(Trouble::TakenOut, &path, "");
         true
     }
 
@@ -1235,7 +1251,7 @@ impl Player {
             return false;
         }
         self.cd_stop_playing();
-        self.cd_say(say::END_OF_DISC);
+        self.cd_say(tr(say::END_OF_DISC));
         true
     }
 
@@ -1248,10 +1264,10 @@ impl Player {
         }
         let job = cd.sheet.build_job(&cd.opts);
         if job.tracks.is_empty() {
-            return self.cd_say(say::TICK_FIRST);
+            return self.cd_say(tr(say::TICK_FIRST));
         }
         if job.folder.is_empty() || !Path::new(&job.folder).is_dir() {
-            return self.cd_say(say::CHOOSE_FOLDER);
+            return self.cd_say(tr(say::CHOOSE_FOLDER));
         }
         let drive = cd.sheet.info.drive;
         if drive && cd.streaming {
@@ -1269,7 +1285,7 @@ impl Player {
         for (row, sheet_row) in cd.rows.iter_mut().zip(&cd.sheet.rows) {
             row.percent = None;
             row.result = if sheet_row.checked {
-                "Waiting".into()
+                tr("Waiting").into()
             } else {
                 String::new()
             };
@@ -1286,7 +1302,7 @@ impl Player {
                 compare.then(|| match updater {
                     Some(u) => ask_copies(u, stop),
                     None => Box::new(|_: &ripsum::RipToc| {
-                        Err(crate::updates::MISSING_FOR_NAMES.to_string())
+                        Err(tr(crate::updates::MISSING_FOR_NAMES).to_string())
                     }),
                 })
             },
@@ -1312,7 +1328,7 @@ impl Player {
         }
         let busy = cd.busy();
         if busy {
-            self.cd_say(say::STOPPING);
+            self.cd_say(tr(say::STOPPING));
         }
     }
 
@@ -1320,7 +1336,7 @@ impl Player {
     pub(crate) fn cd_rip_notice(&mut self, notice: RipNotice) {
         let Some(cd) = &mut self.cd else { return };
         match notice {
-            RipNotice::TrackStarted(n) => cd.mark(n, 0, "Reading…"),
+            RipNotice::TrackStarted(n) => cd.mark(n, 0, tr("Reading…")),
             RipNotice::TrackProgress { number, percent } => {
                 cd.mark(number, i64::from(percent), &format!("{percent}%"));
                 cd.overall = if cd.rip_total > 0 {
@@ -1334,19 +1350,19 @@ impl Player {
                 if let Some(row) = cd.row_of(r.number as i32).and_then(|i| cd.rows.get_mut(i)) {
                     row.percent = None;
                     row.result = if !r.ok {
-                        "Not copied".into()
+                        tr("Not copied").into()
                     } else if r.unreadable == 0 {
                         if r.same == Some(true) {
-                            "Done, same as other copies".into()
+                            tr("Done, same as other copies").into()
                         } else if r.same == Some(false) {
-                            "Done, unlike other copies".into()
+                            tr("Done, unlike other copies").into()
                         } else if r.verified {
-                            "Done, checked".into()
+                            tr("Done, checked").into()
                         } else {
-                            "Done".into()
+                            tr("Done").into()
                         }
                     } else {
-                        format!("{} bad sectors", r.unreadable)
+                        say!("{unreadable} bad sectors", unreadable = r.unreadable)
                     };
                 }
                 cd.results.push(r);
@@ -1431,7 +1447,7 @@ impl Player {
             disc_cd::run_cd_image_with(&source, &cue, secure, offset, &cancel, &mut out);
             work.post(Done::CdImage(generation, json!({ "event": "end" })));
         });
-        self.cd_say(say::MAKING_IMAGE);
+        self.cd_say(tr(say::MAKING_IMAGE));
     }
 
     /// One line of an image's progress.
@@ -1445,17 +1461,17 @@ impl Player {
             "done" => {
                 let path = line["path"].as_str().unwrap_or_default();
                 let fine = if line["verified"].as_bool().unwrap_or(false) {
-                    "It opens and matches the disc."
+                    tr("It opens and matches the disc.")
                 } else {
-                    "It didn't match the disc when opened, so check it before relying on it."
+                    tr("It didn't match the disc when opened, so check it before relying on it.")
                 };
-                let words = format!("Image made: {path}. {fine}");
+                let words = say!("Image made: {path}. {fine}", path, fine);
                 self.cd_say(&words);
             }
             "error" => {
                 let words = line["message"]
                     .as_str()
-                    .unwrap_or("The image couldn't be made.")
+                    .map_or_else(|| tr("The image couldn't be made.").to_string(), tr_any)
                     .to_string();
                 self.cd_say(&words);
             }
@@ -1491,7 +1507,7 @@ impl Player {
             return;
         }
         let Some(updater) = self.updater.clone() else {
-            return self.cd_say(crate::updates::MISSING_FOR_NAMES);
+            return self.cd_say(tr(crate::updates::MISSING_FOR_NAMES));
         };
         cd.looking = true;
         let info = &cd.sheet.info;
@@ -1508,7 +1524,7 @@ impl Player {
                 run_updater_until(&updater, &args, LOOKUP_LIMIT, &stop),
             ))
         });
-        self.cd_say(say::LOOKING_UP);
+        self.cd_say(tr(say::LOOKING_UP));
     }
 
     /// The updater's answer to a lookup.
@@ -1525,8 +1541,8 @@ impl Player {
             .and_then(Value::as_array)
             .cloned();
         match matches {
-            None => self.cd_say(say::LOOKUP_UNREACHABLE),
-            Some(m) if m.is_empty() => self.cd_say(say::LOOKUP_UNKNOWN),
+            None => self.cd_say(tr(say::LOOKUP_UNREACHABLE)),
+            Some(m) if m.is_empty() => self.cd_say(tr(say::LOOKUP_UNKNOWN)),
             Some(m) if m.len() == 1 => self.cd_apply_match(&m[0]),
             Some(m) => {
                 let options = m
@@ -1564,7 +1580,7 @@ impl Player {
     pub(crate) fn cd_apply_match(&mut self, found: &Value) {
         let Some(cd) = &mut self.cd else { return };
         cd.sheet.apply_match(found);
-        cd.lookup_note = "Names from MusicBrainz.".into();
+        cd.lookup_note = tr("Names from MusicBrainz.").into();
         let release = cd.sheet.cover_release.clone();
         let (generation, stop) = (cd.generation, cd.asking.clone());
         if let (Some(release), Some(updater)) = (release, self.updater.clone()) {
@@ -1580,12 +1596,12 @@ impl Player {
                     v["cover"]
                         .as_str()
                         .and_then(from_base64)
-                        .ok_or_else(|| "There was no cover.".to_string())
+                        .ok_or_else(|| tr("There was no cover.").to_string())
                 });
                 work.post(Done::Cover(generation, answer));
             });
         }
-        self.cd_say(say::NAMES_APPLIED);
+        self.cd_say(tr(say::NAMES_APPLIED));
     }
 
     pub(crate) fn cd_cover(&mut self, generation: u64, answer: Result<Vec<u8>, String>) {
@@ -1600,7 +1616,7 @@ impl Player {
             self.pictures.insert(url.clone(), picture);
             cd.cover_url = Some(url);
             cd.cover = bytes;
-            cd.lookup_note = "Names and cover from MusicBrainz.".into();
+            cd.lookup_note = tr("Names and cover from MusicBrainz.").into();
             self.pages.changed();
         }
     }
@@ -1702,11 +1718,11 @@ fn drive_in_use(busy: bool, drive: bool) -> bool {
 fn finish_rows(rows: &mut [Row], stopped: bool) {
     for row in rows
         .iter_mut()
-        .filter(|r| r.percent.is_some() || r.result == "Waiting")
+        .filter(|r| r.percent.is_some() || r.result == tr("Waiting"))
     {
         row.percent = None;
         row.result = if stopped {
-            "Stopped".into()
+            tr("Stopped").into()
         } else {
             String::new()
         };

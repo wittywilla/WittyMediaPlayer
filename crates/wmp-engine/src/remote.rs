@@ -19,6 +19,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde_json::{Value, json};
 use witty_disc_wire::{Frame, Header, read_frame, write_frame};
@@ -102,7 +104,7 @@ pub fn serve(mut input: impl Read, output: impl Write + Send + 'static, cfg: Con
 }
 
 fn bdj_answer(bdj: Option<Arc<dyn Bdj>>, op: &str, p: &Value) -> Result<Reply, CallError> {
-    let gone = || CallError::plain("no Java menus are running");
+    let gone = || CallError::plain(tr("no Java menus are running"));
     let bdj = bdj.ok_or_else(gone)?;
     if op == "bdj-poll" {
         let since = p["since"].as_i64().unwrap_or_default();
@@ -248,7 +250,7 @@ impl Helper {
         let mut child = wmp_sandbox::spawn(program, &[], &limits).map_err(|e| {
             log::error!("{} wouldn't start: {e}", program.display());
             CallError::plain(
-                "The part of WittyMediaPlayer that plays discs is missing or can't run. Install WittyMediaPlayer again.",
+                tr("The part of WittyMediaPlayer that plays discs is missing or can't run. Install WittyMediaPlayer again."),
             )
         })?;
         let pipes = child
@@ -298,7 +300,7 @@ impl Helper {
         r.json["kind"]
             .as_str()
             .and_then(Kind::parse)
-            .ok_or_else(|| CallError::plain("the disc helper gave no kind"))
+            .ok_or_else(|| CallError::plain(tr("the disc helper gave no kind")))
     }
 
     /// Opens a disc of a known kind.
@@ -374,7 +376,7 @@ impl Helper {
         }
         read_body(body).ok_or_else(|| {
             self.stop();
-            Guarded::Panicked("an answer that can't be read".into()).into()
+            Guarded::Panicked(tr("an answer that can't be read").into()).into()
         })
     }
 
@@ -385,8 +387,8 @@ impl Helper {
             .and_then(|mut c| c.wait_timeout(Duration::from_secs(2)));
         self.stop();
         Guarded::Panicked(match how {
-            Some(e) => format!("the disc helper ended: {e:?}"),
-            None => "the disc helper hung up".into(),
+            Some(e) => say!("the disc helper ended: {e}", e = format_args!("{:?}", e)),
+            None => tr("the disc helper hung up").into(),
         })
     }
 

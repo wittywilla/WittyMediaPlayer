@@ -17,6 +17,8 @@ use sha2::{Digest, Sha256};
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 use std::fmt::Write as _;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 /// The public half of the key that signs this project's releases.
 pub const RELEASE_KEY: &str = "VsPm/CW2lhxXrMSbWZJYwAGtT420DWVEbTB3ub47CHE=";
@@ -98,7 +100,7 @@ pub fn default_keys() -> Vec<VerifyingKey> {
 
 /// Checks a signature against the exact bytes of a checksum list.
 pub fn verify_sums(sums: &[u8], sig: &[u8], keys: &[VerifyingKey]) -> Result<(), Error> {
-    let bad = || Error::new("its signature is not valid");
+    let bad = || Error::new(tr("its signature is not valid"));
     let text = std::str::from_utf8(sig).map_err(|_| bad())?;
     let raw = base64::engine::general_purpose::STANDARD
         .decode(text.trim())
@@ -127,12 +129,12 @@ pub fn parse_sums(b: &[u8]) -> Result<BTreeMap<String, String>, Error> {
             && bytes[64] == b' '
             && matches!(bytes[65], b' ' | b'*');
         if !ok {
-            return Err(Error::new("its checksum list is unreadable"));
+            return Err(Error::new(tr("its checksum list is unreadable")));
         }
         out.insert(line[66..].to_string(), line[..64].to_ascii_lowercase());
     }
     if out.is_empty() {
-        return Err(Error::new("its checksum list is empty"));
+        return Err(Error::new(tr("its checksum list is empty")));
     }
     Ok(out)
 }
@@ -176,7 +178,7 @@ pub struct GhRelease {
 
 /// Reads GitHub's list of releases.
 pub fn parse_releases(b: &[u8]) -> Result<Vec<GhRelease>, Error> {
-    serde_json::from_slice(b).map_err(|_| Error::new("GitHub's answer is unreadable"))
+    serde_json::from_slice(b).map_err(|_| Error::new(tr("GitHub's answer is unreadable")))
 }
 
 /// Whether an address is one releases come from: HTTPS, and GitHub.
@@ -307,11 +309,11 @@ impl<F: Fetch> Checker<F> {
 
     fn get(&self, url: &str, limit: u64) -> Result<Vec<u8>, Error> {
         if !self.any_host && !allowed(url) {
-            return Err(Error::new("that address isn't one releases come from"));
+            return Err(Error::new(tr("that address isn't one releases come from")));
         }
         let b = self.fetch.get(url, limit).map_err(Error)?;
         if b.len() as u64 > limit {
-            return Err(Error::new("that file is bigger than it should be"));
+            return Err(Error::new(tr("that file is bigger than it should be")));
         }
         Ok(b)
     }
@@ -321,7 +323,7 @@ impl<F: Fetch> Checker<F> {
         let name = sums_name(version);
         let find = |n: &str| g.assets.iter().find(|a| a.name == n);
         let (Some(sums_a), Some(sig_a)) = (find(&name), find(&format!("{name}.sig"))) else {
-            return Err(Error::new("its files are incomplete"));
+            return Err(Error::new(tr("its files are incomplete")));
         };
         let sums = self.get(&sums_a.url, MAX_SUMS)?;
         let sig = self.get(&sig_a.url, MAX_SIG)?;
@@ -329,7 +331,7 @@ impl<F: Fetch> Checker<F> {
         let list = parse_sums(&sums)?;
         let label = self.platform.label();
         if !list.keys().any(|n| n.contains(&label)) {
-            return Err(Error::new("it has no build for this computer"));
+            return Err(Error::new(tr("it has no build for this computer")));
         }
         Ok(())
     }
@@ -353,7 +355,7 @@ impl<F: Fetch> Checker<F> {
         {
             Ok(a) => a,
             Err(e) => {
-                out.note = format!("Couldn't look for updates: {e}");
+                out.note = say!("Couldn't look for updates: {e}", e);
                 return out;
             }
         };
@@ -382,7 +384,7 @@ impl<F: Fetch> Checker<F> {
                     return out;
                 }
                 Err(e) if out.note.is_empty() => {
-                    out.note = format!("Version {v} can't be used: {e}.")
+                    out.note = say!("Version {v} can't be used: {e}.", v, e)
                 }
                 Err(_) => {}
             }

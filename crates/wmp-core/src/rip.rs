@@ -1,6 +1,8 @@
 //! What an audio CD copy writes: the formats and qualities on offer, how files get named (safely, and
 //! never over something already there), and the choices the CD screen remembers.
 
+use crate::say;
+use crate::words::tr;
 use std::path::{Path, PathBuf};
 
 use crate::settings::CdSettings;
@@ -58,7 +60,7 @@ pub fn suggested_image_name(label: &str, extension: &str) -> String {
         name.pop();
     }
     if name.is_empty() {
-        name = "Disc".to_string();
+        name = tr("Disc").to_string();
     }
     format!("{name}.{extension}")
 }
@@ -94,12 +96,15 @@ pub fn rip_relative_path(template: &str, n: &RipNames, extension: &str) -> Strin
         }
     };
     let track_no = format!("{:02}", n.track);
-    let album_artist = or_else(&n.album_artist, &or_else(&n.artist, "Unknown artist"));
+    let album_artist = or_else(&n.album_artist, &or_else(&n.artist, tr("Unknown artist")));
     let tokens: Vec<(&str, String)> = vec![
         ("{albumartist}", album_artist.clone()),
         ("{artist}", or_else(&n.artist, &album_artist)),
-        ("{album}", or_else(&n.album, "Unknown album")),
-        ("{title}", or_else(&n.title, &format!("Track {track_no}"))),
+        ("{album}", or_else(&n.album, tr("Unknown album"))),
+        (
+            "{title}",
+            or_else(&n.title, &say!("Track {track_no}", track_no)),
+        ),
         ("{track}", track_no.clone()),
         ("{tracks}", n.tracks.to_string()),
         (
@@ -129,7 +134,7 @@ pub fn rip_relative_path(template: &str, n: &RipNames, extension: &str) -> Strin
         }
     }
     if parts.is_empty() {
-        parts.push(format!("Track {track_no}"));
+        parts.push(say!("Track {track_no}", track_no));
     }
     format!("{}.{extension}", parts.join("/"))
 }
@@ -214,9 +219,9 @@ pub fn rip_formats() -> Vec<RipFormat> {
             codec: "flac",
             lossless: true,
             qualities: vec![
-                q("5", "Balanced", 0, None, Some(5)),
-                q("8", "Smallest files, slower", 0, None, Some(8)),
-                q("0", "Fastest, bigger files", 0, None, Some(0)),
+                q("5", tr("Balanced"), 0, None, Some(5)),
+                q("8", tr("Smallest files, slower"), 0, None, Some(8)),
+                q("0", tr("Fastest, bigger files"), 0, None, Some(0)),
             ],
             default_quality: 0,
         },
@@ -227,7 +232,7 @@ pub fn rip_formats() -> Vec<RipFormat> {
             muxer: "ipod",
             codec: "alac",
             lossless: true,
-            qualities: vec![q("", "Lossless", 0, None, None)],
+            qualities: vec![q("", tr("Lossless"), 0, None, None)],
             default_quality: 0,
         },
         RipFormat {
@@ -237,7 +242,7 @@ pub fn rip_formats() -> Vec<RipFormat> {
             muxer: "wav",
             codec: "pcm_s16le",
             lossless: true,
-            qualities: vec![q("", "Exactly as on the disc", 0, None, None)],
+            qualities: vec![q("", tr("Exactly as on the disc"), 0, None, None)],
             default_quality: 0,
         },
         RipFormat {
@@ -252,8 +257,8 @@ pub fn rip_formats() -> Vec<RipFormat> {
                 kbit("256", "256 kbit/s", 256_000),
                 kbit("192", "192 kbit/s", 192_000),
                 kbit("128", "128 kbit/s", 128_000),
-                q("v0", "Variable, about 245 kbit/s", 0, Some(0), None),
-                q("v2", "Variable, about 190 kbit/s", 0, Some(2), None),
+                q("v0", tr("Variable, about 245 kbit/s"), 0, Some(0), None),
+                q("v2", tr("Variable, about 190 kbit/s"), 0, Some(2), None),
             ],
             default_quality: 0,
         },
@@ -273,7 +278,7 @@ pub fn rip_formats() -> Vec<RipFormat> {
         },
         RipFormat {
             id: "opus",
-            name: "Opus",
+            name: tr("Opus"),
             extension: "opus",
             muxer: "ogg",
             codec: "libopus",
@@ -287,15 +292,15 @@ pub fn rip_formats() -> Vec<RipFormat> {
         },
         RipFormat {
             id: "vorbis",
-            name: "Ogg Vorbis",
+            name: tr("Ogg Vorbis"),
             extension: "ogg",
             muxer: "ogg",
             codec: "libvorbis",
             lossless: false,
             qualities: vec![
-                q("q8", "Quality 8, about 256 kbit/s", 0, Some(8), None),
-                q("q6", "Quality 6, about 192 kbit/s", 0, Some(6), None),
-                q("q4", "Quality 4, about 128 kbit/s", 0, Some(4), None),
+                q("q8", tr("Quality 8, about 256 kbit/s"), 0, Some(8), None),
+                q("q6", tr("Quality 6, about 192 kbit/s"), 0, Some(6), None),
+                q("q4", tr("Quality 4, about 128 kbit/s"), 0, Some(4), None),
             ],
             default_quality: 1,
         },

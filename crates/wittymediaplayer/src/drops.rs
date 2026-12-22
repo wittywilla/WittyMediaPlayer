@@ -2,7 +2,10 @@
 //! opens it, and a subtitle file goes with the video that plays.
 
 use std::path::{Path, PathBuf};
+use wmp_core::say;
+use wmp_core::words::tr;
 
+use wmp_core::trouble::Trouble;
 use wmp_core::{kinds, subtitles};
 
 use crate::app::Player;
@@ -20,8 +23,8 @@ impl Player {
     /// The words over the window while they are.
     pub(crate) fn drop_words(&self) -> Option<&'static str> {
         Some(match self.dragged? {
-            0 | 1 => "Drop it here to play it",
-            _ => "Drop them here to play them one after another",
+            0 | 1 => tr("Drop it here to play it"),
+            _ => tr("Drop them here to play them one after another"),
         })
     }
 
@@ -44,8 +47,10 @@ impl Player {
         }
         self.open_path(&path.to_string_lossy());
         // Subtitles beside the video are found by their names.
-        if paths.iter().filter(|p| !subtitle(p)).count() > 1 && self.shown_message().is_none() {
-            self.show_notice("One thing plays at a time, so only the first was opened.");
+        if paths.iter().filter(|p| !subtitle(p)).count() > 1 && self.is_opening() {
+            self.show_notice(tr(
+                "One thing plays at a time, so only the first was opened.",
+            ));
         }
     }
 
@@ -54,7 +59,7 @@ impl Player {
         if matches!(&self.dialog, Some(Dialog::Image(image)) if image.running.is_some()) {
             return self.show_message(
                 "",
-                "A disc is being copied to an image. Open this again when the copy has finished.",
+                tr("A disc is being copied to an image. Open this again when the copy has finished."),
             );
         }
         // A question about what was open before goes with it.
@@ -70,19 +75,16 @@ impl Player {
         if self.refuse_address(name) {
             return;
         }
-        self.show_message(
-            "",
-            &format!("{name} can't be found. It may have been moved, or the disc taken out."),
-        );
+        self.show_trouble(Trouble::Gone, name, "");
     }
 
     pub(crate) fn drop_subtitles(&mut self, path: &Path) {
         let film = self.pb.has_media && self.disc.is_none() && self.cd.is_none();
         if !film || self.pb.is_audio_only() {
             let why = if self.disc.is_some() {
-                "A disc has its own subtitles. Subtitle files go with a video file."
+                tr("A disc has its own subtitles. Subtitle files go with a video file.")
             } else {
-                "Open the video first, then add its subtitles or drop them on it."
+                tr("Open the video first, then add its subtitles or drop them on it.")
             };
             return self.show_message("", why);
         }
@@ -110,9 +112,9 @@ impl Player {
         match file {
             Some(file) => {
                 self.pb.add_subtitles(file);
-                self.show_notice(&format!("Subtitles: {name}"));
+                self.show_notice(&say!("Subtitles: {name}", name));
             }
-            None => self.show_message("", &format!("There are no subtitles to read in {name}.")),
+            None => self.show_message("", &say!("There are no subtitles to read in {name}.", name)),
         }
     }
 }

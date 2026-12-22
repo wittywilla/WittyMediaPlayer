@@ -2,6 +2,9 @@
 //! screen. The window turns its own key events into [`Key`], asks [`action_for`] (or [`cd_action_for`]
 //! while the CD screen is up) and carries out the [`Action`].
 
+use crate::later;
+use crate::say;
+use crate::words::tr;
 use std::collections::BTreeMap;
 
 /// A key, by what it means rather than by the toolkit's code. Letters are lower case.
@@ -21,6 +24,8 @@ pub enum Key {
     PageUp,
     PageDown,
     Backspace,
+    /// The help page, everywhere.
+    F1,
     /// Renames the track the list is on.
     F2,
     MediaPlayPause,
@@ -58,26 +63,106 @@ const fn on(id: &'static str, name: &'static str, key: char) -> Bindable {
 }
 
 pub const BINDABLE: &[Bindable] = &[
-    on("play", "Play or pause (Space does too)", 'k'),
-    on("fullscreen", "Full screen", 'f'),
-    on("mute", "Mute, or a disc's menu", 'm'),
-    on("audio", "Next audio track", 'a'),
-    on("subtitles", "Next subtitles; stop on the CD screen", 's'),
-    on("next", "Next chapter, file or track", 'n'),
-    on("previous", "Previous chapter, file or track", 'p'),
-    on("title", "A disc's title menu", 't'),
-    on("visualizer", "Visualizer", 'v'),
-    on("slower", "Slower", '['),
-    on("faster", "Faster", ']'),
-    on("normal", "Usual speed", '\\'),
-    on("subtitlesEarlier", "Subtitles earlier", 'g'),
-    on("subtitlesLater", "Subtitles later", 'h'),
-    on("shape", "Picture shape", 'z'),
-    on("keep", "Keep this picture", 'c'),
-    on("small", "Small window", 'b'),
-    on("onTop", "Window over the others", 'o'),
-    on("queue", "Queue", 'u'),
-    on("details", "Details of the file", 'i'),
+    on("play", later!("Play or pause (Space does too)"), 'k'),
+    on("fullscreen", later!("Full screen"), 'f'),
+    on("mute", later!("Mute, or a disc's menu"), 'm'),
+    on("audio", later!("Next audio track"), 'a'),
+    on(
+        "subtitles",
+        later!("Next subtitles; stop on the CD screen"),
+        's',
+    ),
+    on("next", later!("Next chapter, file or track"), 'n'),
+    on("previous", later!("Previous chapter, file or track"), 'p'),
+    on("title", later!("A disc's title menu"), 't'),
+    on("visualizer", later!("Visualizer"), 'v'),
+    on("slower", later!("Slower"), '['),
+    on("faster", later!("Faster"), ']'),
+    on("normal", later!("Usual speed"), '\\'),
+    on("subtitlesEarlier", later!("Subtitles earlier"), 'g'),
+    on("subtitlesLater", later!("Subtitles later"), 'h'),
+    on("shape", later!("Picture shape"), 'z'),
+    on("keep", later!("Keep this picture"), 'c'),
+    on("small", later!("Small window"), 'b'),
+    on("onTop", later!("Window over the others"), 'o'),
+    on("queue", later!("Queue"), 'u'),
+    on("details", later!("Details of the file"), 'i'),
+];
+
+/// The keys that are always the same, by what they are for: the key, and what it does. The Keys and Help pages show them.
+pub const FIXED: &[(&str, &[(&str, &str)])] = &[
+    (
+        later!("Always the same"),
+        &[
+            (later!("Space"), later!("Play or pause")),
+            (later!("Left and Right"), later!("Back and forward")),
+            (later!("Up and Down"), later!("Volume")),
+            (
+                later!("Numbers"),
+                later!("A tenth of the way per number, or a disc's chapter"),
+            ),
+            (
+                later!("Page Down, Page Up"),
+                later!("Next and previous, as N and P"),
+            ),
+            (
+                later!("Escape"),
+                later!("Leave full screen, close, go back"),
+            ),
+            (later!("Two presses on the picture"), later!("Full screen")),
+            ("F1", later!("This help")),
+            (
+                later!("Ctrl+O, Ctrl+Shift+O"),
+                later!("Open a file, a folder"),
+            ),
+            (later!("Ctrl+I"), later!("Make a disc image")),
+            (later!("Ctrl+R"), "WittyRemote"),
+            (later!("Ctrl+Comma"), later!("Settings")),
+            (later!("Ctrl+W, Ctrl+Q"), later!("Close what plays, quit")),
+        ],
+    ),
+    (
+        later!("In a disc's menu"),
+        &[
+            (later!("Arrows and Enter"), later!("Choose")),
+            (later!("Backspace"), later!("Back")),
+            (later!("Numbers"), later!("The disc's own numbers")),
+        ],
+    ),
+    (
+        later!("On the CD screen"),
+        &[
+            ("S", later!("Stop")),
+            ("E", later!("Visuals under the tracks")),
+            ("F2", later!("Change the name of a track")),
+        ],
+    ),
+    (
+        later!("With the visualizer over the whole screen"),
+        &[
+            (later!("Left and Right"), later!("Another effect")),
+            ("R", later!("Any effect")),
+            ("S", later!("Keep this one as a favourite")),
+            ("+ and -", later!("Stronger and weaker")),
+        ],
+    ),
+    (
+        later!("On a controller"),
+        &[
+            (
+                later!("Left button"),
+                later!("To the controls and the menus"),
+            ),
+            (
+                later!("Top button"),
+                later!("Next subtitles, a disc's menu, or letters to type"),
+            ),
+            (later!("Shoulder buttons"), later!("Next and previous")),
+            (later!("Triggers"), later!("Back and forward")),
+            (later!("Start"), later!("Play or pause")),
+            (later!("Right stick"), later!("Full screen")),
+        ],
+    ),
 ];
 
 /// Keys that are something else's for good: the visualizer's and the CD screen's own.
@@ -93,18 +178,18 @@ pub fn bind(chosen: &mut BTreeMap<String, char>, id: &str, key: char) -> Result<
     let what = BINDABLE
         .iter()
         .find(|b| b.id == id)
-        .ok_or("There is no such key to change.")?;
+        .ok_or(tr("There is no such key to change."))?;
     let key = key.to_lowercase().next().unwrap_or(key);
     if key.is_whitespace() || key.is_control() || key.is_ascii_digit() || TAKEN.contains(key) {
-        return Err("That key has its own use in the player. Press another one.".into());
+        return Err(tr("That key has its own use in the player. Press another one.").into());
     }
     if let Some(other) = BINDABLE
         .iter()
         .find(|b| b.id != id && key_of(chosen, b) == key)
     {
-        return Err(format!(
-            "That key is for \"{}\". Press another one, or change that one first.",
-            other.name
+        return Err(say!(
+            "That key is for \"{name}\". Press another one, or change that one first.",
+            name = tr(other.name)
         ));
     }
     if key == what.key {
@@ -285,6 +370,7 @@ pub enum Action {
     ToggleOnTop,
     ShowQueue,
     ShowDetails,
+    ShowHelp,
     // Menu shortcuts.
     OpenFile,
     OpenFolder,
@@ -339,6 +425,9 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
     if mods.any_command() {
         // Menu accelerators.
         return shortcut_action(key, mods);
+    }
+    if key == Key::F1 {
+        return (ctx.focus != Focus::Message).then_some(Action::ShowHelp);
     }
     if ctx.screen == Screen::Cd {
         return cd_action_for(key, mods, ctx);
@@ -563,7 +652,7 @@ pub fn remote_command(key: &str) -> Option<RemoteCommand> {
 
 /// The status line when the remote has no use for a key.
 pub fn remote_unusable(key: &str) -> String {
-    format!("This player can't send the {key} key to a disc.")
+    say!("This player can't send the {key} key to a disc.", key)
 }
 
 #[cfg(test)]
