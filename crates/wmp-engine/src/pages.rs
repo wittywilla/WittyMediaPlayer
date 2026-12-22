@@ -306,6 +306,7 @@ pub const ACTIONS: &[&str] = &[
     "app.cd.quality",
     "app.cd.folder",
     "app.cd.secure",
+    "app.cd.compare",
     "app.cd.offset",
     "app.cd.template",
     "app.disc.choose",

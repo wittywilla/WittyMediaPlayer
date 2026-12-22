@@ -42,6 +42,10 @@ pub struct RipResult {
     pub verified: bool,
     pub retries: u32,
     pub unreadable: u32,
+    /// Whether it is the same as other people's copies, when that was asked and somebody has one.
+    pub same: Option<bool>,
+    /// What comparing it said, in words.
+    pub copies: String,
 }
 
 /// What a source (the engine reading the disc) tells the ripper, in order.
@@ -52,6 +56,17 @@ pub enum RipEvent {
     Progress {
         number: u32,
         percent: u32,
+    },
+    /// What the disc holds just before the current track and just after it, where its sound goes on. It comes before
+    /// the track's own audio, and only makes the copies join well.
+    Edges {
+        before: Vec<u8>,
+        after: Vec<u8>,
+    },
+    /// How the current track compares with other people's copies. It comes before `Done`.
+    Copies {
+        same: Option<bool>,
+        words: String,
     },
     /// 16-bit stereo 44.1 kHz audio of the current track.
     Pcm(Vec<u8>),
@@ -179,6 +194,7 @@ fn core_job(job: &RipJob) -> wmp_core::cd::RipJob {
         name_template: String::new(),
         secure: job.secure,
         offset: job.offset,
+        compare: false,
         album: job.album.clone(),
     }
 }
@@ -196,6 +212,7 @@ fn core_results(results: &[RipResult]) -> Vec<wmp_core::cd::RipResult> {
             verified: r.verified,
             retries: r.retries as i32,
             unreadable: r.unreadable as i32,
+            copies: r.copies.clone(),
         })
         .collect()
 }
@@ -293,6 +310,7 @@ fn run(
     let (mut final_path, mut part_path) = (PathBuf::new(), PathBuf::new());
     let mut current = RipResult::default();
     let mut open = false;
+    let mut after = Vec::new();
     let mut trouble = String::new();
 
     let drop_partial = |encoder: &mut AudioEncoder, part: &mut PathBuf, open: &mut bool| {
@@ -342,6 +360,18 @@ fn run(
                     break;
                 }
                 open = true;
+                after.clear();
+            }
+            RipEvent::Edges { before, after: a } => {
+                if open && let Err(e) = encoder.lead_in(&before) {
+                    trouble = format!("Track {}: {e}", current.number);
+                    break;
+                }
+                after = a;
+            }
+            RipEvent::Copies { same, words } => {
+                current.same = same;
+                current.copies = words;
             }
             RipEvent::Progress { number, percent } => {
                 notify(RipNotice::TrackProgress { number, percent })
@@ -372,7 +402,7 @@ fn run(
                     trouble = format!("Track {}: {}", current.number, "Nothing is open.");
                     break;
                 }
-                if let Err(e) = encoder.finish() {
+                if let Err(e) = encoder.finish_before(&after) {
                     trouble = format!("Track {}: {e}", current.number);
                     break;
                 }

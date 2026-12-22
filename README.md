@@ -243,6 +243,14 @@ visualizer, WittyVisualizer's effects (with a graphics card) and off.
 **Copying:** tick the tracks, choose a format, a quality and a folder, then press **Copy ticked tracks**. A file takes
 its real name only when it's finished, so a stopped copy leaves nothing behind, and nothing is overwritten: a second
 copy gets `(2)` in its name. A report in the same folder gives each track's checksum and how its reading went.
+Copies of tracks that follow each other join to the sample, and an MP3, AAC, Opus or Vorbis file says how much of it is
+the encoder's own silence, so a player that knows of gapless playing leaves no gap.
+
+**Hidden audio:** what some discs hold before track 1 is track 00. It plays and copies like any other.
+
+**Comparing copies:** with **Compare with other people's copies** on (it is off until you turn it on), each copied
+track's checksum is compared with the ones in the AccurateRip and CUETools databases, and the report says how many
+copies are the same. Only the disc's table of contents is sent: the checksums are compared on this computer.
 
 **Names:** the box takes `{albumartist}`, `{artist}`, `{album}`, `{title}`, `{track}`, `{tracks}`, `{disc}` and `{year}`,
 and a slash makes a folder. The default is `{albumartist}/{album}/{track} {title}`.

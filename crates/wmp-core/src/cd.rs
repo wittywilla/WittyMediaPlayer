@@ -33,7 +33,7 @@ pub struct CdInfo {
     pub date: String,
     pub disc_id: String,
     pub toc: String,
-    /// The tracks with sound.
+    /// The tracks with sound. Sound hidden before track 1 is the first of them, number 0.
     pub tracks: Vec<CdTrack>,
     pub warnings: Vec<String>,
 }
@@ -49,6 +49,16 @@ fn int(o: &Value, k: &str) -> i32 {
 impl CdInfo {
     pub fn from_json(o: &Value) -> CdInfo {
         let flag = |v: &Value, k: &str| v.get(k).and_then(Value::as_bool).unwrap_or(false);
+        let audio = o.get("tracks").and_then(Value::as_array);
+        let audio = audio.and_then(|a| a.iter().find(|t| flag(t, "audio")));
+        let hidden = audio.filter(|_| flag(o, "hidden")).map(|t| CdTrack {
+            number: 0,
+            start: int(t, "pregap"),
+            end: int(t, "start"),
+            title: say::HIDDEN_TRACK.into(),
+            pre_emphasis: flag(t, "preEmphasis"),
+            ..CdTrack::default()
+        });
         CdInfo {
             path: s(o, "path"),
             drive: flag(o, "drive"),
@@ -70,9 +80,10 @@ impl CdInfo {
                 .get("tracks")
                 .and_then(Value::as_array)
                 .map(|a| {
-                    a.iter()
-                        .filter(|t| flag(t, "audio"))
-                        .map(|t| CdTrack {
+                    let tracks = a.iter().filter(|t| flag(t, "audio"));
+                    hidden
+                        .into_iter()
+                        .chain(tracks.map(|t| CdTrack {
                             number: int(t, "number"),
                             start: int(t, "start"),
                             end: int(t, "end"),
@@ -80,11 +91,21 @@ impl CdInfo {
                             performer: s(t, "performer"),
                             isrc: s(t, "isrc"),
                             pre_emphasis: flag(t, "preEmphasis"),
-                        })
+                        }))
                         .collect()
                 })
                 .unwrap_or_default(),
         }
+    }
+
+    /// The track a disc starts on: the first the disc itself lists, not one hidden before it.
+    pub fn first_track(&self) -> usize {
+        self.tracks.iter().position(|t| t.number > 0).unwrap_or(0)
+    }
+
+    /// How many tracks the disc lists.
+    pub fn listed(&self) -> usize {
+        self.tracks.iter().filter(|t| t.number > 0).count()
     }
 
     /// Where a track starts, in seconds from the first one.
@@ -149,11 +170,13 @@ impl CdSheet {
             .map(|a| a.as_slice())
             .unwrap_or(&[])
         {
-            let position = int(t, "number") - 1;
-            if position < 0 || position as usize >= self.info.tracks.len() {
+            let Ok(position) = usize::try_from(int(t, "number") - 1) else {
+                continue;
+            };
+            let i = self.info.first_track() + position;
+            if i >= self.info.tracks.len() {
                 continue;
             }
-            let i = position as usize;
             self.rows[i].title = s(t, "title");
             self.info.tracks[i].performer = s(t, "artist");
         }
@@ -198,7 +221,7 @@ impl CdSheet {
         let album_artist = self.artist.trim().to_string();
         let year = self.year.trim().to_string();
         let wanted = self.checked_tracks();
-        let total = self.info.tracks.len() as u32;
+        let total = self.info.listed() as u32;
         let tracks = self
             .info
             .tracks
@@ -250,6 +273,7 @@ impl CdSheet {
             name_template: opts.template.trim().to_string(),
             secure: opts.secure && self.info.drive,
             offset: if self.info.drive { opts.offset } else { 0 },
+            compare: opts.compare,
             album,
         }
     }
@@ -284,6 +308,8 @@ pub struct RipJob {
     pub name_template: String,
     pub secure: bool,
     pub offset: i32,
+    /// Compare the copies with other people's.
+    pub compare: bool,
     /// For the report.
     pub album: String,
 }
@@ -299,6 +325,8 @@ pub struct RipResult {
     pub verified: bool,
     pub retries: i32,
     pub unreadable: i32,
+    /// What comparing it with other people's copies said, when it was compared.
+    pub copies: String,
 }
 
 /// The copy report's file name: `Album - copy report.txt`.
@@ -332,6 +360,9 @@ pub fn report_text(job: &RipJob, results: &[RipResult], version: &str, when: &st
                 "Track {:02}: {}. CRC {}, {} retries, {} unreadable sectors. {}",
                 r.number, r.quality, r.crc, r.retries, r.unreadable, name
             ));
+            if !r.copies.is_empty() {
+                l.push(format!("    Other people's copies: {}", r.copies));
+            }
         } else {
             l.push(format!("Track {:02}: not copied. {}", r.number, r.error));
         }
@@ -428,6 +459,8 @@ pub mod say {
     pub fn tracks(n: usize) -> String {
         format!("{}.", count(n))
     }
+    /// The name of the sound before track 1.
+    pub const HIDDEN_TRACK: &str = "Hidden track";
     pub const END_OF_DISC: &str = "The end of the disc.";
     pub const TICK_FIRST: &str = "Tick the tracks to copy first.";
     pub const CHOOSE_FOLDER: &str = "Choose a folder that exists to copy to.";
@@ -523,6 +556,7 @@ mod tests {
                 path: "/out/02 Song 2.m4a".into(),
                 crc: "ab12".into(),
                 quality: "Lossless".into(),
+                copies: "The same as 3 other copies.".into(),
                 ..RipResult::default()
             },
             RipResult {
@@ -538,9 +572,42 @@ mod tests {
         assert!(report.contains(
             "Track 02: Lossless. CRC ab12, 0 retries, 0 unreadable sectors. 02 Song 2.m4a"
         ));
+        assert!(report.contains("Other people's copies: The same as 3 other copies."));
         assert!(report.contains("Track 03: not copied. Unreadable."));
         assert_eq!(report_file_name("A/B"), "A_B - copy report.txt");
         assert_eq!(say::copied(1, 1, "/out"), "Copied 1 of 1 track to /out.");
+    }
+
+    #[test]
+    fn sound_before_track_one_is_track_zero() {
+        let info = CdInfo::from_json(&json!({"title":"Made Here","hidden":true,"tracks":[
+            {"number":1,"audio":true,"pregap":0,"start":7500,"end":9000,"title":"Song 1"},{"number":2,"audio":true,"pregap":9000,"start":9000,"end":12000}]}));
+        let shown: Vec<_> = info
+            .tracks
+            .iter()
+            .map(|t| (t.number, t.start, t.end))
+            .collect();
+        assert_eq!(shown, [(0, 0, 7500), (1, 7500, 9000), (2, 9000, 12000)]);
+        assert_eq!((info.first_track(), info.listed()), (1, 2));
+        assert_eq!(info.start_of(1), 100.0, "the stream starts with it");
+        let mut sheet = CdSheet::new(info);
+        // Names from a lookup know nothing of it.
+        sheet.apply_match(&json!({"title":"A","tracks":[{"number":1,"title":"One"},{"number":2,"title":"Two"},{"number":3,"title":"None"}]}));
+        let names: Vec<_> = sheet.rows.iter().map(|r| r.title.as_str()).collect();
+        assert_eq!(names, ["Hidden track", "One", "Two"]);
+        let job = sheet.build_job(&RipOptions::from_settings(&CdSettings::default(), "/m"));
+        assert_eq!(
+            (job.tracks[0].number, job.tracks[0].tags.track_total),
+            (0, 2)
+        );
+        assert!(
+            !job.compare,
+            "nobody is asked anything unless that is turned on"
+        );
+        assert_eq!(
+            crate::rip::rip_relative_path("{track} {title}", &job.tracks[0].names, "flac"),
+            "00 Hidden track.flac"
+        );
     }
 
     // 0.9 said "1 tracks." and "Copying 1 tracks…".

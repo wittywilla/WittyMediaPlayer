@@ -14,14 +14,16 @@ use std::time::Duration;
 use serde_json::{Value, json};
 use wmp_core::cd::say;
 use wmp_core::keys::Key;
-use wmp_engine::cd::{self as disc_cd, CdError, CdSource, Info, ReadResult, SECTOR_BYTES, Track};
+use wmp_engine::cd::{
+    self as disc_cd, CdError, CdSource, Info, ReadResult, SECTOR_BYTES, Track, ripsum,
+};
 use wmp_engine::pages::CD;
 use wmp_media::{
     CdRipper, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob, TrackTags,
 };
 
 use crate::app::Screen;
-use crate::cd::EngineRip;
+use crate::cd::{EngineRip, known_from};
 use crate::sheets::{Dialog, TextFor};
 use crate::tests::{Rig, cd_rig, find, message_of, names, rig};
 
@@ -206,7 +208,8 @@ fn shape(events: &[RipEvent]) -> Vec<String> {
         .iter()
         .filter_map(|e| match e {
             RipEvent::Track(n) => Some(format!("track {n}")),
-            RipEvent::Progress { .. } | RipEvent::Pcm(_) => None,
+            RipEvent::Progress { .. } | RipEvent::Pcm(_) | RipEvent::Edges { .. } => None,
+            RipEvent::Copies { .. } => Some("copies".to_string()),
             RipEvent::Done { .. } => Some("done".to_string()),
             RipEvent::Error { number, code, .. } => Some(format!("error {number} {code}")),
             RipEvent::Finished => Some("finished".to_string()),
@@ -1073,7 +1076,13 @@ fn an_unreadable_track_or_a_disc_taken_out_is_said_in_the_status_and_the_rows() 
     w.player.cd_expect_copy(2);
     let notices = run_ripper(
         wav_job(out.path(), &[1, 2]),
-        Box::new(EngineRip::start_source(Box::new(bad), vec![1, 2], false, 0)),
+        Box::new(EngineRip::start_source(
+            Box::new(bad),
+            vec![1, 2],
+            false,
+            0,
+            None,
+        )),
     );
     for n in notices {
         w.player.cd_rip_notice(n);
@@ -1119,6 +1128,7 @@ fn an_unreadable_track_or_a_disc_taken_out_is_said_in_the_status_and_the_rows() 
             vec![1, 2],
             false,
             0,
+            None,
         )),
     );
     for n in notices {
@@ -1684,6 +1694,14 @@ fn the_copy_options_are_chosen_and_kept_and_an_image_ignores_the_drive_ones() {
         assert_eq!(w.player.cd.as_ref().unwrap().opts.secure, kept);
         assert!(!page(&w).secure, "an image has nothing to check twice");
     }
+    // Comparing with other people's copies: off until it is turned on, for an image too.
+    assert!(!page(&w).compare);
+    w.player
+        .cd_command("app.cd.compare", "", &json!({"on": true}));
+    assert!(page(&w).compare && w.player.settings.cd.compare);
+    w.player
+        .cd_command("app.cd.compare", "", &json!({"on": false}));
+    assert!(!w.player.settings.cd.compare);
     // The offset: asked for in words, refused when no drive has it, kept when it is fine, and 0 for an image.
     w.player.cd_command("app.cd.offset", "", &Value::Null);
     match &w.player.dialog {
@@ -1732,6 +1750,7 @@ fn the_engine_reads_an_image_in_the_order_asked_and_hands_over_the_discs_samples
         vec![2, 1],
         true,
         0,
+        |_| None,
     ));
     assert_eq!(
         shape(&events),
@@ -1763,6 +1782,72 @@ fn the_engine_reads_an_image_in_the_order_asked_and_hands_over_the_discs_samples
     }
 }
 
+/// The databases' answers for a disc whose AccurateRip checksums are these, as the updater gives them.
+fn copies_known(path: String, sums: &[u32]) -> Value {
+    let mut b = vec![sums.len() as u8];
+    let ids = path.trim_end_matches(".bin").split('-').skip(2);
+    for id in ids {
+        b.extend(u32::from_str_radix(id, 16).unwrap().to_le_bytes());
+    }
+    for s in sums {
+        b.push(4);
+        b.extend(s.to_le_bytes());
+        b.extend([0; 4]);
+    }
+    // Base64, whole groups of three bytes at a time.
+    b.resize(b.len().next_multiple_of(3), 0);
+    const T: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let body: String = b
+        .chunks(3)
+        .flat_map(|c| {
+            let n = c.iter().fold(0, |n, &v| n << 8 | usize::from(v));
+            [18, 12, 6, 0].map(|s| char::from(T[n >> s & 63]))
+        })
+        .collect();
+    json!({"answers": [{"body": body}, {}]})
+}
+
+// A copy is compared only when that was asked for; then each track says how it compares, before it says it is done.
+#[test]
+fn copies_are_compared_with_other_peoples() {
+    let src = tempfile::tempdir().unwrap();
+    let (cue, pcm) = wmp_engine::cd::testing::cd_image(src.path(), &[150, 200]);
+    let path = cue.display().to_string();
+    let toc = disc_cd::open(&path).unwrap().rip_toc().unwrap();
+    let spans = toc.spans();
+    let mut sums: Vec<u32> = Vec::new();
+    for s in &spans {
+        let mut t = ripsum::TrackSummer::new(*s);
+        t.feed(&pcm[s.start as usize * 2352..s.end as usize * 2352]);
+        sums.push(t.finish().unwrap().accurate_rip_2);
+    }
+    sums[1] ^= 1;
+    let events = events_of(EngineRip::start(path.clone(), vec![1, 2], false, 0, |_| {
+        Some(Box::new(move |toc: &ripsum::RipToc| {
+            known_from(toc, &copies_known(toc.accurate_rip_path(), &sums))
+        }))
+    }));
+    assert_eq!(
+        shape(&events),
+        [
+            "track 1", "copies", "done", "track 2", "copies", "done", "finished"
+        ]
+    );
+    let same: Vec<_> = events
+        .iter()
+        .filter_map(|e| match e {
+            RipEvent::Copies { same, .. } => Some(*same),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(same, [Some(true), Some(false)]);
+    // Databases that can't be reached don't spoil the copy.
+    let events = events_of(EngineRip::start(path, vec![1], false, 0, |_| {
+        Some(Box::new(|_: &ripsum::RipToc| Err("no network".to_string())))
+    }));
+    assert_eq!(shape(&events), ["track 1", "copies", "done", "finished"]);
+}
+
 // C103, C127: a disc that can't be opened, a track it hasn't, a data track, and a track with no audio each end the copy with a
 // reason, in words.
 #[test]
@@ -1775,6 +1860,7 @@ fn the_engine_says_why_it_cant_read_what_was_asked() {
         vec![1],
         false,
         0,
+        |_| None,
     ));
     assert_eq!(shape(&events), ["error 0 failed"]);
     // The first track is read, the second isn't there: the copy ends with a word about it.
@@ -1783,6 +1869,7 @@ fn the_engine_says_why_it_cant_read_what_was_asked() {
         vec![1, 9],
         false,
         0,
+        |_| None,
     ));
     assert_eq!(shape(&events), ["track 1", "done", "error 9 failed"]);
     match events.last() {
@@ -1799,6 +1886,7 @@ fn the_engine_says_why_it_cant_read_what_was_asked() {
         vec![2],
         false,
         0,
+        None,
     ));
     assert_eq!(shape(&events), ["error 2 failed"]);
     // A track that ends where it starts has no audio.
@@ -1807,6 +1895,7 @@ fn the_engine_says_why_it_cant_read_what_was_asked() {
         vec![1],
         false,
         0,
+        None,
     ));
     assert_eq!(shape(&events), ["track 1", "error 1 failed"]);
     match events.last() {
@@ -1832,7 +1921,13 @@ fn the_engine_says_why_it_cant_read_what_was_asked() {
 fn an_unreadable_track_carries_on_and_a_missing_disc_ends_the_copy() {
     let mut bad = Fake::new(&[(0, 3000), (3000, 3100)]);
     bad.bad = 0..3000;
-    let events = events_of(EngineRip::start_source(Box::new(bad), vec![1, 2], false, 0));
+    let events = events_of(EngineRip::start_source(
+        Box::new(bad),
+        vec![1, 2],
+        false,
+        0,
+        None,
+    ));
     assert_eq!(
         shape(&events),
         [
@@ -1866,6 +1961,7 @@ fn an_unreadable_track_carries_on_and_a_missing_disc_ends_the_copy() {
         vec![1, 2],
         false,
         0,
+        None,
     ));
     assert_eq!(shape(&events), ["track 1", "error 1 failed"]);
     match events.last() {
@@ -1879,7 +1975,7 @@ fn an_unreadable_track_carries_on_and_a_missing_disc_ends_the_copy() {
 // C110, C123: stopping ends the reading between reads, with a cancel and nothing more, long before the track is done.
 #[test]
 fn cancelling_stops_the_reading_with_a_cancel_and_nothing_after_it() {
-    let rip = EngineRip::start_source(Box::new(Fake::new(&[(0, 40000)])), vec![1], false, 0);
+    let rip = EngineRip::start_source(Box::new(Fake::new(&[(0, 40000)])), vec![1], false, 0, None);
     let stop = AtomicBool::new(true);
     let mut rip = rip;
     let mut seen = Vec::new();
@@ -1917,7 +2013,13 @@ fn progress_counts_two_passes_for_a_careful_read_and_one_for_an_ordinary_one() {
         Box::new(f)
     };
     // A drive (not exact), read carefully: twenty steps, a pass is half, and the samples arrive once.
-    let events = events_of(EngineRip::start_source(source(false), vec![1], true, 0));
+    let events = events_of(EngineRip::start_source(
+        source(false),
+        vec![1],
+        true,
+        0,
+        None,
+    ));
     assert_eq!(
         percents(&events),
         (1..=20).map(|i| i * 5).collect::<Vec<u32>>()
@@ -1930,7 +2032,13 @@ fn progress_counts_two_passes_for_a_careful_read_and_one_for_an_ordinary_one() {
     );
     // The same drive read once, and an image whatever is asked: ten steps.
     for (exact, secure) in [(false, false), (true, true)] {
-        let events = events_of(EngineRip::start_source(source(exact), vec![1], secure, 0));
+        let events = events_of(EngineRip::start_source(
+            source(exact),
+            vec![1],
+            secure,
+            0,
+            None,
+        ));
         assert_eq!(
             percents(&events),
             (1..=10).map(|i| i * 10).collect::<Vec<u32>>(),

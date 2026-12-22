@@ -23,7 +23,7 @@ use wmp_core::cd::{
 use wmp_core::keys::Focus;
 use wmp_core::menus::{ControlBarModel, ControlId};
 use wmp_core::rip::{RipOptions, rip_format, rip_formats, rip_relative_path};
-use wmp_engine::cd as disc_cd;
+use wmp_engine::cd::{self as disc_cd, ripsum};
 use wmp_engine::pages::{self, CD, CDTrack};
 use wmp_media::{
     CdPcmSource, CdRipper, RipEvent, RipJob, RipNotice, RipSource, RipTrackJob, TrackTags,
@@ -185,6 +185,85 @@ fn pcm_opener(path: String, gone: Arc<AtomicBool>) -> wmp_media::player::CdOpene
     })
 }
 
+/// Asks what is known of other people's copies of a disc, given how its table of contents reads to them.
+pub type AskCopies = Box<dyn FnOnce(&ripsum::RipToc) -> Result<ripsum::Known, String> + Send>;
+
+/// Asks through the updater program. Only the table of contents leaves the computer; the checksums that come back are
+/// compared here.
+fn ask_copies(updater: std::path::PathBuf, stop: Arc<AtomicBool>) -> AskCopies {
+    Box::new(move |toc| {
+        let args = [
+            "--cd-copies".to_string(),
+            toc.accurate_rip_path(),
+            toc.ctdb_path(),
+        ];
+        let answer = run_updater_until(&updater, &args, LOOKUP_LIMIT, &stop)?;
+        known_from(toc, &answer)
+    })
+}
+
+/// The updater's answer, read.
+pub(crate) fn known_from(toc: &ripsum::RipToc, answer: &Value) -> Result<ripsum::Known, String> {
+    ripsum::look_up(toc, &mut |host, _| {
+        let at = ripsum::VERIFY_HOSTS.iter().position(|h| *h == host);
+        let Some(one) = at.and_then(|i| answer["answers"].get(i)) else {
+            return Err("The updater program's answer couldn't be read.".into());
+        };
+        match (one["body"].as_str(), one["error"].as_str()) {
+            (Some(b), _) => from_base64(b)
+                .map(Some)
+                .ok_or_else(|| "The updater program's answer couldn't be read.".into()),
+            (None, Some(why)) => Err(why.to_string()),
+            (None, None) => Ok(None),
+        }
+    })
+}
+
+/// Comparing a copy with other people's: the databases are asked while the first track is read.
+struct Compare {
+    toc: ripsum::RipToc,
+    asking: Option<std::thread::JoinHandle<Result<ripsum::Known, String>>>,
+    known: Option<Result<ripsum::Known, String>>,
+}
+
+impl Compare {
+    fn start(toc: ripsum::RipToc, ask: AskCopies) -> Compare {
+        let theirs = toc.clone();
+        Compare {
+            toc,
+            asking: Some(std::thread::spawn(move || ask(&theirs))),
+            known: None,
+        }
+    }
+
+    /// Works out a track's checksums as it is read. Sound hidden before track 1 has none: the databases leave it out.
+    fn summer(&self, number: i32) -> Option<ripsum::TrackSummer> {
+        let spans = self.toc.spans();
+        let span = spans.iter().find(|s| s.number == i64::from(number))?;
+        Some(ripsum::TrackSummer::new(*span))
+    }
+
+    /// What there is to say of a track that has been read.
+    fn verdict(&mut self, sums: Option<ripsum::TrackSums>) -> RipEvent {
+        if let Some(asking) = self.asking.take() {
+            let gone = |_| Err("The databases couldn't be asked.".to_string());
+            self.known = Some(asking.join().unwrap_or_else(gone));
+        }
+        let (same, words) = match (&self.known, sums) {
+            (Some(Ok(known)), Some(s)) => {
+                let v = known.compare(&self.toc, &[s]);
+                v.tracks.first().map_or_else(
+                    || (None, "Neither database knows this track.".into()),
+                    |t| (t.matches(), t.text()),
+                )
+            }
+            (Some(Err(why)), _) => (None, format!("Not compared. {why}")),
+            _ => (None, "Not compared: the databases leave this out.".into()),
+        };
+        RipEvent::Copies { same, words }
+    }
+}
+
 /// The tracks of a copy, read by the engine on a thread of its own and handed to the ripper one event at a time.
 pub struct EngineRip {
     events: mpsc::Receiver<RipEvent>,
@@ -192,15 +271,24 @@ pub struct EngineRip {
 }
 
 impl EngineRip {
-    pub fn start(path: String, numbers: Vec<i32>, secure: bool, offset: i32) -> EngineRip {
+    /// Copies the tracks of the disc at `path`. With `ask`, each is compared with other people's copies.
+    pub fn start(
+        path: String,
+        numbers: Vec<i32>,
+        secure: bool,
+        offset: i32,
+        ask: impl FnOnce(Arc<AtomicBool>) -> Option<AskCopies>,
+    ) -> EngineRip {
         let (tx, events) = mpsc::sync_channel(16);
         let cancel = Arc::new(AtomicBool::new(false));
         let stop = cancel.clone();
+        let ask = ask(cancel.clone());
         std::thread::spawn(move || {
             Self::read(
                 &path,
                 &numbers,
                 disc_cd::Options { secure, offset },
+                ask,
                 &stop,
                 &tx,
             )
@@ -215,6 +303,7 @@ impl EngineRip {
         numbers: Vec<i32>,
         secure: bool,
         offset: i32,
+        ask: Option<AskCopies>,
     ) -> EngineRip {
         let (tx, events) = mpsc::sync_channel(16);
         let cancel = Arc::new(AtomicBool::new(false));
@@ -224,6 +313,7 @@ impl EngineRip {
                 src,
                 &numbers,
                 disc_cd::Options { secure, offset },
+                ask,
                 &stop,
                 &tx,
             )
@@ -235,11 +325,12 @@ impl EngineRip {
         path: &str,
         numbers: &[i32],
         opt: disc_cd::Options,
+        ask: Option<AskCopies>,
         cancel: &AtomicBool,
         tx: &mpsc::SyncSender<RipEvent>,
     ) {
         match disc_cd::open(path) {
-            Ok(src) => Self::read_from(src, numbers, opt, cancel, tx),
+            Ok(src) => Self::read_from(src, numbers, opt, ask, cancel, tx),
             Err(e) => {
                 let _ = tx.send(RipEvent::Error {
                     number: 0,
@@ -254,9 +345,13 @@ impl EngineRip {
         mut src: Box<dyn disc_cd::CdSource>,
         numbers: &[i32],
         opt: disc_cd::Options,
+        ask: Option<AskCopies>,
         cancel: &AtomicBool,
         tx: &mpsc::SyncSender<RipEvent>,
     ) {
+        let mut compare = ask
+            .zip(src.rip_toc())
+            .map(|(ask, toc)| Compare::start(toc, ask));
         let fail = |number: i32, code: &str, message: String| {
             let _ = tx.send(RipEvent::Error {
                 number: number as u32,
@@ -266,12 +361,23 @@ impl EngineRip {
         };
         let info = src.info().clone();
         for &n in numbers {
-            let Some(t) = info.tracks.iter().find(|t| t.number == n && t.audio) else {
+            let Some(t) = info.audio_track(n) else {
                 return fail(n, "failed", format!("This disc has no audio track {n}."));
             };
             if tx.send(RipEvent::Track(n as u32)).is_err() {
                 return;
             }
+            match disc_cd::edges(src.as_mut(), &t, opt.offset, cancel) {
+                Ok((before, after)) => {
+                    if tx.send(RipEvent::Edges { before, after }).is_err() {
+                        return;
+                    }
+                }
+                Err(disc_cd::CdError::Cancelled) => return fail(n, "cancelled", String::new()),
+                // Reading the track itself says what is wrong.
+                Err(_) => {}
+            }
+            let mut sums = compare.as_ref().and_then(|c| c.summer(n));
             let mut last = -1i64;
             let mut progress = |done: usize, total: usize| {
                 let percent = (done * 100 / total.max(1)) as i64;
@@ -284,11 +390,20 @@ impl EngineRip {
                 }
             };
             let mut pcm = |bytes: &[u8]| {
+                if let Some(s) = &mut sums {
+                    s.feed(bytes);
+                }
                 tx.send(RipEvent::Pcm(bytes.to_vec()))
                     .map_err(|_| io::Error::other("the copy was given up"))
             };
-            match disc_cd::rip_track(src.as_mut(), t, opt, cancel, Some(&mut progress), &mut pcm) {
+            match disc_cd::rip_track(src.as_mut(), &t, opt, cancel, Some(&mut progress), &mut pcm) {
                 Ok(rep) => {
+                    if let Some(c) = &mut compare {
+                        let sums = sums.take().and_then(ripsum::TrackSummer::finish);
+                        if tx.send(c.verdict(sums)).is_err() {
+                            return;
+                        }
+                    }
                     let quality = rep.quality();
                     let done = RipEvent::Done {
                         crc: rep.crc,
@@ -418,7 +533,7 @@ impl Player {
             return;
         }
         let status = if info.warnings.is_empty() {
-            say::tracks(info.tracks.len())
+            say::tracks(info.listed())
         } else {
             info.warnings.join(" ")
         };
@@ -431,6 +546,7 @@ impl Player {
         };
         let opts = RipOptions::from_settings(&self.settings.cd, &music_folder());
         let rows = vec![Row::default(); info.tracks.len()];
+        let current = info.first_track();
         self.cd_generation += 1;
         // An image is opened again from the recent list; a drive is in the drive list already.
         if !info.drive {
@@ -441,7 +557,7 @@ impl Player {
             sheet: CdSheet::new(info),
             opts,
             rows,
-            current: 0,
+            current,
             streaming: false,
             seek_target: None,
             status: status.clone(),
@@ -580,6 +696,7 @@ impl Player {
             } else {
                 0
             },
+            compare: cd.opts.compare,
             busy: cd.busy(),
             percent: if cd.show_overall { cd.overall } else { 0 },
             status: cd.status.clone(),
@@ -658,6 +775,10 @@ impl Player {
             "app.cd.folder" => self.cd_choose_folder(),
             "app.cd.secure" => {
                 cd.opts.secure = params.get("on").and_then(Value::as_bool).unwrap_or(false);
+                self.cd_save_options();
+            }
+            "app.cd.compare" => {
+                cd.opts.compare = params.get("on").and_then(Value::as_bool).unwrap_or(false);
                 self.cd_save_options();
             }
             "app.cd.offset" => {
@@ -1150,7 +1271,22 @@ impl Player {
             };
         }
         let numbers: Vec<i32> = job.tracks.iter().map(|t| t.number).collect();
-        let source = EngineRip::start(job.source.clone(), numbers, job.secure, job.offset);
+        let updater = self.updater.clone();
+        let compare = job.compare;
+        let source = EngineRip::start(
+            job.source.clone(),
+            numbers,
+            job.secure,
+            job.offset,
+            move |stop| {
+                compare.then(|| match updater {
+                    Some(u) => ask_copies(u, stop),
+                    None => Box::new(|_: &ripsum::RipToc| {
+                        Err(crate::updates::MISSING_FOR_NAMES.to_string())
+                    }),
+                })
+            },
+        );
         let (work, generation) = (self.work.clone(), cd.generation);
         cd.ripper.start(
             media_job(&job, &cd.cover),
@@ -1196,7 +1332,11 @@ impl Player {
                     row.result = if !r.ok {
                         "Not copied".into()
                     } else if r.unreadable == 0 {
-                        if r.verified {
+                        if r.same == Some(true) {
+                            "Done, same as other copies".into()
+                        } else if r.same == Some(false) {
+                            "Done, unlike other copies".into()
+                        } else if r.verified {
                             "Done, checked".into()
                         } else {
                             "Done".into()
@@ -1355,7 +1495,7 @@ impl Player {
             "--cd-lookup".to_string(),
             info.disc_id.clone(),
             info.toc.clone(),
-            info.tracks.len().to_string(),
+            info.listed().to_string(),
         ];
         let (work, generation, stop) = (self.work.clone(), cd.generation, cd.asking.clone());
         std::thread::spawn(move || {

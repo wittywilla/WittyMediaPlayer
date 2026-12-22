@@ -35,6 +35,8 @@ pub struct CD {
     pub secure: bool,
     /// The drive's offset.
     pub offset: i64,
+    /// Compare copies with other people's.
+    pub compare: bool,
     /// A copy or an image is being made.
     pub busy: bool,
     /// How far along.
@@ -301,6 +303,18 @@ impl Builder {
                 Some(command("app.cd.offset", "", None)),
             ));
         }
+        opts.push(item(
+            "compare",
+            "Compare with other people's copies",
+            crate::cd::ripsum::VERIFY_NOTICE,
+            on_off(c.compare),
+            "check",
+            Some(command(
+                "app.cd.compare",
+                "",
+                Some(props(json!({ "on": !c.compare }))),
+            )),
+        ));
         self.add(list("options", "Copy", opts));
         let mut copy = button(
             "copy",
