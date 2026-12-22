@@ -24,8 +24,8 @@ rspolib = "0.1"
 
 [dev-dependencies]
 tempfile.workspace = true
-# The same naga wgpu 29 uses, to check every WGSL shader at test time.
-naga = { version = "29", default-features = false, features = ["wgsl-in"] }
+# The same naga wgpu 30 uses, to check every WGSL shader at test time.
+naga = { version = "30", default-features = false, features = ["wgsl-in"] }
 
 [lints]
 workspace = true

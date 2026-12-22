@@ -1592,7 +1592,8 @@ fn the_window_is_saved_where_it_was_and_opens_there() {
             own_keys: true,
             size: Some((1120.0, 720.0)),
             position: Some((40, 60)),
-            fullscreen: false
+            fullscreen: false,
+            own_frame: false
         }
     );
     // Closed in full screen: the size and place stay, and that it was full screen is kept.
@@ -1612,7 +1613,8 @@ fn the_window_is_saved_where_it_was_and_opens_there() {
             own_keys: true,
             size: None,
             position: None,
-            fullscreen: false
+            fullscreen: false,
+            own_frame: false
         }
     );
 }
@@ -2491,4 +2493,38 @@ fn a_picture_at_a_time_stands_still() {
     let at = w.player.playback().position();
     w.key(Key::Char(','));
     assert!(w.settle(5000, |p| p.playback().position() < at), "one back");
+}
+
+#[test]
+fn the_title_bar_is_solid_and_reads_in_every_theme() {
+    use wmp_core::color::{Rgba as Colour, contrast_ratio};
+    let of = |c: witty_scene::Rgba| Colour::new(c.0[0], c.0[1], c.0[2], c.0[3]);
+    let themes = || wmp_core::theme::Themes::new(std::env::temp_dir().join("wmp-no-such-themes"));
+    for id in wmp_core::theme::Themes::ids() {
+        for flat in [false, true] {
+            let look = crate::look::Look::load(themes(), id, flat);
+            let (dark, colours) = crate::chrome::title_bar(&look.scene, &look.finish());
+            let system = if dark {
+                Colour::new(255, 255, 255, 255)
+            } else {
+                Colour::new(0, 0, 0, 255)
+            };
+            assert!(
+                colours.iter().all(|c| c.0[3] == 255),
+                "{id}: nothing shows through"
+            );
+            for words in [system, of(colours[1])] {
+                let reads = contrast_ratio(of(colours[0]), words);
+                assert!(reads >= 4.5, "{id}, flat {flat}: {reads:.1}");
+            }
+        }
+    }
+}
+
+#[test]
+fn the_title_bar_gets_its_colours_when_the_window_opens() {
+    let mut w = rig();
+    assert!(w.player.alarm().is_some_and(|at| at <= Instant::now()));
+    w.player.wake(&mut witty_shell::Ask::default());
+    assert!(w.player.title_look.is_some());
 }

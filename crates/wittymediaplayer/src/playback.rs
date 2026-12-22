@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use wmp_core::words::tr;
 
-use witty_paint::{Fit, Hdr, Pixels, Placement, Planes, Primaries, Transfer, Video};
+use witty_paint::{Fit, Hdr, Matrix, Pixels, Placement, Planes, Primaries, Transfer, Video};
 use witty_shell::Waker;
 use wmp_core::menus::{ControlBarModel, Part, Track, TrackState};
 use wmp_media::{
@@ -684,6 +684,7 @@ pub const AS_PLACED: Placement = Placement {
     fit: Fit::Stretch,
     zoom: 1.0,
     anaglyph: None,
+    effects: None,
 };
 
 /// A decoded picture as the drawing side takes it: the planes or RGBA as they are, with their HDR and range tags.
@@ -715,6 +716,11 @@ pub fn as_video(f: &wmp_media::VideoFrame) -> Video<'_> {
             },
             peak_nits: h.peak_nits,
         }),
+        matrix: match f.matrix {
+            wmp_media::Matrix::Bt601 => Matrix::Bt601,
+            wmp_media::Matrix::Bt709 => Matrix::Bt709,
+            wmp_media::Matrix::Bt2020 => Matrix::Bt2020,
+        },
         full_range: f.full_range,
         serial: f.serial,
         placement: AS_PLACED,

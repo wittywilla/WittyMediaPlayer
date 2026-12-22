@@ -309,7 +309,7 @@ fn by_card(
         view_formats: &[],
     });
     let view = target.create_view(&wgpu::TextureViewDescriptor::default());
-    let mut gpu = Gpu::new(device, format, width, height);
+    let mut gpu = Gpu::new(device, queue, format, width, height);
     // A few pictures go up with each frame.
     let mut frames = 0;
     loop {
@@ -326,6 +326,7 @@ fn by_card(
             &view,
             None,
             &Views::default(),
+            1.0,
         )?;
         queue.submit([encoder.finish()]);
         if !more {
@@ -367,7 +368,11 @@ fn by_card(
         .recv()
         .map_err(|why| why.to_string())?
         .map_err(|why| why.to_string())?;
-    let bytes = copy.slice(..).get_mapped_range().to_vec();
+    let bytes = copy
+        .slice(..)
+        .get_mapped_range()
+        .map_err(|why| why.to_string())?
+        .to_vec();
     Pictures::from_rgba(width, height, &bytes)
         .and_then(std::sync::Arc::into_inner)
         .ok_or_else(|| "it couldn't be read back".into())

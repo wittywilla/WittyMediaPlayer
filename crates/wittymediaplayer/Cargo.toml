@@ -25,7 +25,7 @@ wmp-visual.workspace = true
 png = "0.18"
 # `--check-start` draws the start page on the graphics card with no window, and asks FFmpeg for its filters. The same
 # wgpu as WittyMediaClient's, the same FFmpeg as wmp-media's.
-wgpu = { version = "29", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "gles", "dx12"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "gles", "dx12"] }
 pollster = "1"
 ffmpeg-next = { version = "9.1", default-features = false, features = ["filter"] }
 # The media keys and the card that says what plays.

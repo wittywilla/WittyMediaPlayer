@@ -13,8 +13,8 @@ serde_json.workspace = true
 thiserror.workspace = true
 log.workspace = true
 # Same wgpu as WittyMediaClient. The effects are GLSL; naga turns them into WGSL here.
-wgpu = { version = "29", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "gles", "dx12"] }
-naga = { version = "29", features = ["glsl-in", "wgsl-out"] }
+wgpu = { version = "30", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "gles", "dx12"] }
+naga = { version = "30", features = ["glsl-in", "wgsl-out"] }
 
 [dev-dependencies]
 tempfile.workspace = true

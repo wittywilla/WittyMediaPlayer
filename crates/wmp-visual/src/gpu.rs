@@ -714,7 +714,9 @@ impl GpuRenderer {
             .map_err(|e| GpuError::Readback(e.to_string()))?
             .map_err(|e| GpuError::Readback(e.to_string()))?;
         {
-            let data = slice.get_mapped_range();
+            let data = slice
+                .get_mapped_range()
+                .map_err(|e| GpuError::Readback(e.to_string()))?;
             out.clear();
             out.reserve((w * h * 4) as usize);
             for row in 0..h as usize {

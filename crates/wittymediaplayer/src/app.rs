@@ -104,6 +104,7 @@ pub fn window_options(settings: &Settings) -> Options {
         size: settings.window.map(|w| (w.width as f32, w.height as f32)),
         position: settings.window.map(|w| (w.x, w.y)),
         fullscreen: settings.window.is_some_and(|w| w.fullscreen),
+        own_frame: false,
     }
 }
 
@@ -211,6 +212,8 @@ pub struct Player {
     pub(crate) title: String,
     /// The title the shell was last given.
     title_sent: String,
+    /// The title bar's colours the shell was told last; none before the first time.
+    pub(crate) title_look: Option<(bool, [Rgba; 3])>,
     /// The scene on the screen has the film's picture in it.
     picture_known: bool,
     pub(crate) desktop: Desktop,
@@ -365,6 +368,7 @@ impl Player {
             focus_start: None,
             title: String::new(),
             title_sent: APP_TITLE.into(),
+            title_look: None,
             picture_known: false,
             desktop: Desktop::new(waker),
             small: false,
@@ -547,6 +551,7 @@ impl Player {
             reduce_motion: c.reduce_motion,
             high_contrast: c.high_contrast,
             bold_text: c.bold_text,
+            reduce_transparency: c.reduce_transparency,
         }
     }
 
@@ -583,6 +588,11 @@ impl Player {
         if self.title_sent != title {
             self.title_sent = title.to_string();
             ask.title(title);
+        }
+        let look = chrome::title_bar(&self.scene_theme(), &self.look.finish());
+        if self.title_look != Some(look) {
+            self.title_look = Some(look);
+            ask.dark_window(look.0, look.1);
         }
         if let Some(id) = self.focus_want.take() {
             ask.focus(id);
@@ -2330,6 +2340,8 @@ impl App for Player {
                     height: f.height,
                     pixels: Pixels::Rgba(f.pixels),
                     hdr: None,
+                    // Colours already: there is nothing to turn into them.
+                    matrix: witty_paint::Matrix::Bt709,
                     full_range: false,
                     serial: f.serial,
                     placement: crate::playback::AS_PLACED,
@@ -2558,7 +2570,8 @@ impl App for Player {
 
     fn wake(&mut self, ask: &mut Ask) {
         let heard = self.pb.hear();
-        let mut changed = false;
+        // The window has just opened: its title bar gets its colours.
+        let mut changed = self.title_look.is_none();
         for event in heard.events {
             changed = true;
             match event {
@@ -2662,6 +2675,7 @@ impl App for Player {
 
     fn alarm(&self) -> Option<Instant> {
         [
+            self.title_look.is_none().then(Instant::now),
             self.tick_at,
             self.disc_alarm(),
             self.notice.as_ref().map(|(_, t)| *t),
