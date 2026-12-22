@@ -7,6 +7,8 @@ license.workspace = true
 publish = false
 
 [dependencies]
+# The settings pages' rows.
+wmp-core.workspace = true
 # The page model, catalogue and validator; no drawing code (no `scene` feature).
 witty-screens = { workspace = true, features = ["scene"] }
 serde.workspace = true
