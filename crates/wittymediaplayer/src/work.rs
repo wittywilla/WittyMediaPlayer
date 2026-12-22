@@ -203,10 +203,20 @@ mod tests {
 
     #[cfg(unix)]
     fn script(dir: &Path, body: &str) -> PathBuf {
-        use std::os::unix::fs::PermissionsExt;
+        // Written by a program of its own: were it open for writing here while another test starts a program, that
+        // program would hold it open too, and the system refuses to run a file that is ("text file busy").
         let path = dir.join("updater");
-        std::fs::write(&path, format!("#!/bin/sh\n{body}\n")).unwrap();
-        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).unwrap();
+        let ok = std::process::Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '#!/bin/sh\\n%s\\n' \"$2\" > \"$1\" && chmod 755 \"$1\"",
+                "sh",
+            ])
+            .arg(&path)
+            .arg(body)
+            .status()
+            .unwrap();
+        assert!(ok.success());
         path
     }
 
