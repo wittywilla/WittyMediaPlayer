@@ -98,7 +98,6 @@ each platform's hardware decoder. The Windows checks still to run are in the han
 
 ## Known limits
 
-- **Blu-ray Java menus** don't run. The disc plays its titles instead, and the window says so.
 - **Sound outside the main stream** (a slideshow's music) isn't played.
 - **Built-in sound is stereo.** Surround tracks are mixed down.
 - **DVD subtitles** use FFmpeg's decoder; colour changes within a subtitle that the engine's own decoder handles aren't shown.

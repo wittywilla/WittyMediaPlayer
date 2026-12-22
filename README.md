@@ -25,7 +25,7 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
   subtitle track choice. Subtitle files beside a video (`Movie.srt`, `Movie.en.srt`) are found by themselves.
 - **Plays DVDs and Blu-rays with their real menus,** from a drive, `.iso` and `.img` images, or `VIDEO_TS` and `BDMV`
   folders: arrows, Enter and the mouse work the disc's own buttons, with title, chapter and angle controls, using the
-  same engines as WittyMediaServer.
+  same engines as WittyMediaServer. Blu-ray menus that are Java programs run too: the Java for them comes with the player.
 - **Finds the film on a disc that hides it** among decoy titles, or cut into pieces, from the disc's index alone.
   **Disc, Why this title** says how sure it is and why; a film's other cuts and a TV disc's episodes are in the **Disc** menu.
 - **Makes disc images:** copies a disc to one `.iso` or `.img` file to keep, play later, or add to a WittyMediaServer library.
@@ -45,7 +45,6 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
 
 It doesn't do these yet:
 
-- Blu-ray menus written in Java run where Java is found. Without it the disc plays its titles instead, and the window says so.
 - Sound is stereo with the built-in playback. Surround tracks are mixed down.
 - Packages are for Windows, and an AppImage for Linux that hasn't been tried on Linux yet. None for macOS. Nothing in
   the design stops other systems: see [DESIGN.md](DESIGN.md).

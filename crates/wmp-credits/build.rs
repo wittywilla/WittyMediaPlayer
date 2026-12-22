@@ -272,14 +272,8 @@ impl Made {
             }
         }
         if let Some(exception) = exception {
-            // Some texts of a licence come with the exception at their end.
-            let word = exception.split('-').next().unwrap_or(exception);
-            if !texts
-                .iter()
-                .any(|t| t.contains(&format!("{word} Exception")))
-            {
-                texts.push(read(&self.texts.join(format!("{exception}.txt"))).ok()?);
-            }
+            // Also when it is somewhere in the licence's own file, as OpenJDK's is: it is what a reader looks for.
+            texts.push(read(&self.texts.join(format!("{exception}.txt"))).ok()?);
         }
         Some(texts.into_iter().map(|t| self.text(t)).collect())
     }
@@ -366,13 +360,15 @@ impl Made {
         let desktop = !["android", "ios", "tvos"]
             .iter()
             .any(|os| self.target.contains(os));
+        // The desktop systems there are packages for, which is what scripts/java-runtime.lock has a Java for.
+        let packaged = windows || linux || self.target.contains("apple-darwin");
         match linked {
             // Cargo knows these better, and a sysroot isn't shipped.
             "rust" | "cross-sysroot" => false,
             "cross-static" => token.split_whitespace().any(|t| self.target.starts_with(t)),
             "cd-helper" => desktop && !self.store && !(windows && name.starts_with("libcdio")),
             // The Java runtime, for Blu-rays' menus; its fonts are for Linux, where there may be none.
-            "java-runtime" => desktop && (linux || !token.contains(".ttf")),
+            "java-runtime" => packaged && (linux || !token.contains(".ttf")),
             // What these cross systems have of their own is another row, or the system's.
             "ffmpeg-static" if name == "zlib" => !self.target.starts_with("aarch64-pc-windows"),
             "bundled-static" => linux,

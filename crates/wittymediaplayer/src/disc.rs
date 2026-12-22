@@ -415,7 +415,7 @@ impl Player {
         })
     }
 
-    /// Tells the engines where Java is, and looks whether it is there.
+    /// Tells the engines which Java to run, the viewer's own or the player's, and looks whether it is there.
     pub(crate) fn apply_java(&mut self) {
         let folder = self.settings.java_folder.clone();
         let data_dir = self
@@ -432,7 +432,7 @@ impl Player {
         self.engine.set_java(self.java_found.then_some(&place));
         self.pages.java_status = match found {
             Ok(program) => {
-                format!("Java found: {program}. Blu-ray menus that are Java programs run.")
+                format!("Java: {program}. Blu-ray menus that are Java programs run.")
             }
             Err(why) => {
                 format!("{why}. Blu-rays with Java menus play from their playlists instead.")

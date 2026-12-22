@@ -145,7 +145,7 @@ pub struct State {
     pub forced_subs: bool,
     /// The visualizer is on.
     pub visualizer: bool,
-    /// Where Java is, for a Blu-ray's Java menus. `None` leaves the choice off the Settings page.
+    /// Which Java runs a Blu-ray's Java menus. `None` leaves the choice off the Settings page.
     pub java: Option<Java>,
     /// The visualizer's calm mode is on. `None` leaves the choice off the Settings page.
     pub calm: Option<bool>,
@@ -158,9 +158,9 @@ pub struct State {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Java {
-    /// The folder the viewer chose, empty to look for Java.
+    /// The folder of a Java of the viewer's own, empty for the one that comes with the player.
     pub folder: String,
-    /// What was found there, or why nothing was.
+    /// Which one runs, or why none can.
     pub status: String,
 }
 
