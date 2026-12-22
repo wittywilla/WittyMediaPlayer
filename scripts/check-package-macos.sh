@@ -48,6 +48,9 @@ else
   if [ -e "$H" ] && otool -L "$H" | grep -q "libcdio"; then say "witty-cd-drive needs a libcdio from the computer"; fi
 fi
 
+# The Java that Blu-rays' Java menus run on.
+bash "$(dirname "$0")/check-java-runtime.sh" macos "$APP/Contents/Resources/java" "$APP/Contents/Resources/licenses/THIRD-PARTY.tsv" || fail=1
+
 # The programs, the plist and the signature.
 for f in Contents/MacOS/wittymediaplayer Contents/Helpers/wittymediaplayer-updater Contents/Helpers/wmp-disc-helper; do [ -x "$APP/$f" ] || say "$f is missing or can't run"; done
 for f in Contents/Info.plist Contents/Resources/WittyMediaPlayer.icns; do [ -s "$APP/$f" ] || say "$f is missing"; done
@@ -58,7 +61,7 @@ if find "$APP" -iname "*QtCore*" | grep -q .; then say "Qt must not ship"; fi
 
 # The licences have to go with it.
 D="$APP/Contents/Resources"
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/GPL-2.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$D/$f" ] || say "$f is missing"
 done
 

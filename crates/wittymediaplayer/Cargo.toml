@@ -8,6 +8,7 @@ publish = false
 
 [dependencies]
 wmp-core.workspace = true
+wmp-credits.workspace = true
 wmp-engine.workspace = true
 wmp-media.workspace = true
 serde.workspace = true

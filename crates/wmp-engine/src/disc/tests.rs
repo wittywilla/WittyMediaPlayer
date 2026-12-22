@@ -705,3 +705,70 @@ fn built_in_dvd_menu_is_timed_and_forces_an_action() {
         "the forced button's command ran: {p:?}"
     );
 }
+
+/// The package's Java is found from the window's program and from the disc helper's, where each package has them.
+#[test]
+fn the_packages_java_is_found_from_both_programs() {
+    use super::bluray::bundled_beside;
+    let dir = tempfile::tempdir().unwrap();
+    // As on this system: the window, the helper, and the Java.
+    let (window, helper, java) = if cfg!(windows) {
+        ("app.exe", "bin/helper.exe", "java/bin/java.exe")
+    } else if cfg!(target_os = "macos") {
+        (
+            "Contents/MacOS/app",
+            "Contents/Helpers/helper",
+            "Contents/Resources/java/bin/java",
+        )
+    } else {
+        (
+            "usr/bin/app",
+            "usr/bin/bin/helper",
+            "usr/lib/wittymediaplayer/java/bin/java",
+        )
+    };
+    let (window, helper, java) = (
+        dir.path().join(window),
+        dir.path().join(helper),
+        dir.path().join(java),
+    );
+    touch(&window);
+    touch(&helper);
+    assert_eq!(bundled_beside(&window), None, "a copy without one");
+    touch(&java);
+    for program in [&window, &helper] {
+        let found = bundled_beside(program).unwrap();
+        assert_eq!(
+            found.canonicalize().unwrap(),
+            java.canonicalize().unwrap(),
+            "{}",
+            program.display()
+        );
+    }
+}
+
+/// The package's Java runs unless the viewer names one, and one that isn't there is never swapped for another.
+#[test]
+fn a_java_the_viewer_names_comes_first() {
+    use super::bluray::choose_java;
+    let dir = tempfile::tempdir().unwrap();
+    let name = if cfg!(windows) { "java.exe" } else { "java" };
+    let (own, bundled) = (
+        dir.path().join("own/bin").join(name),
+        dir.path().join("bundled").join(name),
+    );
+    touch(&own);
+    touch(&bundled);
+    let folder = dir.path().join("own");
+    assert_eq!(choose_java("", Some(bundled.clone())), Ok(bundled.clone()));
+    for named in [&folder, &own] {
+        assert_eq!(
+            choose_java(named.to_str().unwrap(), Some(bundled.clone())),
+            Ok(own.clone())
+        );
+    }
+    let gone = dir.path().join("gone");
+    assert!(choose_java(gone.to_str().unwrap(), Some(bundled)).is_err());
+    // With neither, nothing on the computer is looked for.
+    assert!(choose_java("", None).is_err());
+}

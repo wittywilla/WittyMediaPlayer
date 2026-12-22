@@ -44,6 +44,9 @@ bash "$(dirname "$0")/check-third-party.sh" "$PKG/licenses/THIRD-PARTY.tsv" "$PK
 # runtime, no MinGW runtime that isn't shipped).
 bash "$(dirname "$0")/check-pe-imports.sh" "$PKG" || fail=1
 
+# The Java that Blu-rays' Java menus run on.
+bash "$(dirname "$0")/check-java-runtime.sh" windows "$PKG/java" "$PKG/licenses/THIRD-PARTY.tsv" || fail=1
+
 # Only what a person opens goes at the top. Every other program does one job, and is named for it.
 want_exes="Uninstall WittyMediaPlayer.exe
 wittymediaplayer.exe"
@@ -65,7 +68,7 @@ else
 fi
 
 # The licences have to go with it.
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/GPL-2.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$PKG/$f" ] || say "$f is missing"
 done
 

@@ -10,7 +10,7 @@
 # The result lands in .build/macos/ , which Git ignores:
 #   WittyMediaPlayer.app                              the bundle
 #   WittyMediaPlayer-<version>-macos-<arch>.dmg       the bundle in a disk image, to share
-#   source/                                           FFmpeg's source, to go beside it
+#   source/                                           FFmpeg's, libcdio's and Java's source, to go beside it
 #
 # The bundle is signed ad hoc (codesign -s -): it runs, and Gatekeeper asks once. Signing with a
 # Developer ID and notarising are a step for when there is a certificate: set CODESIGN_IDENTITY.
@@ -72,6 +72,10 @@ rm "$ICONSET/icon_64x64.png"
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/WittyMediaPlayer.icns"
 rm -rf "$ICONSET"
 
+# The Java that Blu-rays' Java menus run on (crates/wmp-engine/src/disc/bluray.rs looks for it here).
+case "$ARCH" in x86_64) JAVA_ARCH=x64 ;; *) JAVA_ARCH="$ARCH" ;; esac
+sh "$HERE/scripts/java-runtime.sh" macos "$JAVA_ARCH" "$APP/Contents/Resources/java"
+
 if [ -d "$HERE/resources/themes" ]; then
   cp -R "$HERE/resources/themes" "$HERE/resources/tokens.json" "$APP/Contents/Resources/"
 fi
@@ -85,11 +89,19 @@ cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T
 if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
   cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"
 fi
+# GPL: so does the Java runtime's, with how it is made.
+sh "$HERE/scripts/java-runtime.sh" sources "$OUT/source"
+cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 # Ad-hoc signed, libraries first. (Apple Silicon refuses to run an unsigned program at all.)
 IDENTITY="${CODESIGN_IDENTITY:--}"
 for f in "$APP"/Contents/Frameworks/*.dylib "$APP"/Contents/Helpers/*; do codesign --force --sign "$IDENTITY" "$f"; done
+# Java's programs and libraries too. (With the hardened runtime, java would also need the entitlements
+# com.apple.security.cs.allow-jit and allow-unsigned-executable-memory; these signatures don't turn it on.)
+while IFS= read -r f; do
+  case "$(file -b "$f")" in *Mach-O*) codesign --force --sign "$IDENTITY" "$f" ;; esac
+done < <(find "$APP/Contents/Resources/java" -type f \( -name '*.dylib' -o -perm -u+x \))
 codesign --force --sign "$IDENTITY" "$APP"
 codesign --verify --strict "$APP"
 

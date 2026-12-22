@@ -10,7 +10,7 @@
 # The result lands in .build/linux/ , which Git ignores:
 #   WittyMediaPlayer-<version>-linux-<arch>.AppDir/      the folder the image is made from
 #   WittyMediaPlayer-<version>-linux-<arch>.AppImage     the image, to share
-#   source/                                             FFmpeg's and libcdio's source, to go beside it
+#   source/                                             FFmpeg's, libcdio's and Java's source, to go beside it
 #
 # APPIMAGETOOL=<program> uses your own appimagetool instead of the pinned download in
 # packaging/linux/tools.lock. The window needs the desktop's own libasound, X11 or Wayland and
@@ -65,6 +65,9 @@ done
 for lib in libva.so.2 libva-drm.so.2; do
   cp -L "$FF/lib/$lib" "$APP/usr/lib/"
 done
+# The Java that Blu-rays' Java menus run on (crates/wmp-engine/src/disc/bluray.rs looks for it here).
+case "$ARCH" in amd64) JAVA_ARCH=x64 ;; *) JAVA_ARCH="$ARCH" ;; esac
+sh "$HERE/scripts/java-runtime.sh" linux "$JAVA_ARCH" "$APP/usr/lib/wittymediaplayer/java"
 if [ -d "$HERE/resources/themes" ]; then
   mkdir -p "$APP/usr/share/wittymediaplayer"
   cp -R "$HERE/resources/themes" "$HERE/resources/tokens.json" "$APP/usr/share/wittymediaplayer/"
@@ -88,6 +91,9 @@ cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T
 if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
   cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"
 fi
+# GPL: so does the Java runtime's, with how it is made.
+sh "$HERE/scripts/java-runtime.sh" sources "$OUT/source"
+cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 bash "$HERE/scripts/check-package-linux.sh" "$APP"

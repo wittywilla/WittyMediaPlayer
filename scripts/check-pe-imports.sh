@@ -17,8 +17,17 @@ if [ -z "$OBJDUMP" ]; then
 fi
 [ -n "$OBJDUMP" ] || { say "no objdump or llvm-objdump to read the imports with"; exit 1; }
 
+# What the package carries, in lower case as Windows compares names.
+CARRIED="$(cd "$PKG" && find . -type f | tr A-Z a-z)"
+# A library is the package's own when it is at the top, beside the file that wants it, or one folder up from it (Java's
+# jvm.dll is in bin/server, and what it needs is beside java.exe in bin).
+carried() { # <file> <dll, in lower case>
+  local rel dir up
+  rel="$(printf '%s' "./${1#"$PKG"/}" | tr A-Z a-z)"; dir="${rel%/*}"; up="${dir%/*}"
+  grep -qxF -e "./$2" -e "$dir/$2" -e "$up/$2" <<<"$CARRIED"
+}
 # What every Windows install has (lower case, without .dll), plus api-ms-win-core-*.
-ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 dwrite windowscodecs hid wtsapi32 uiautomationcore combase shcore propsys dcomp msimg32 iphlpapi mswsock mmdevapi "
+ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 dwrite windowscodecs hid wtsapi32 uiautomationcore combase shcore propsys dcomp msimg32 iphlpapi mswsock mmdevapi winspool.drv powrprof dsound winhttp "
 while IFS= read -r f; do
   base="$(basename "$f")"
   for dll in $("$OBJDUMP" -p "$f" 2>/dev/null | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r'); do
@@ -27,9 +36,9 @@ while IFS= read -r f; do
     # Never from outside: the C and C++ runtimes aren't on a clean Windows.
     case "$low" in
       vcruntime*|msvcp*|ucrtbase*|api-ms-win-crt-*|libgcc_s*|libwinpthread*|libstdc++*)
-        [ -e "$PKG/$dll" ] || { say "$base needs $dll, which a clean Windows hasn't and the package doesn't carry"; continue; } ;;
+        carried "$f" "$low" || { say "$base needs $dll, which a clean Windows hasn't and the package doesn't carry"; continue; } ;;
     esac
-    [ -e "$PKG/$dll" ] && continue
+    carried "$f" "$low" && continue
     case "$low" in api-ms-win-core-*) continue ;; esac
     case "$ALLOWED" in *" $stem "*) continue ;; esac
     say "$base imports $dll, which is neither in the package nor on the list of DLLs every Windows has"

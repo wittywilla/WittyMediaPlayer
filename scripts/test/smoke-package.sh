@@ -27,18 +27,21 @@ say() { echo "smoke-package: $*" >&2; fail=1; }
 case "$OS" in
   linux)
     PROG="$ROOT/usr/bin/wittymediaplayer"
+    JAVA="$ROOT/usr/lib/wittymediaplayer/java"
     DRIVE_HELPER="$ROOT/usr/bin/bin/witty-cd-drive"
     LIBDIR="$ROOT/usr/lib"
     DOC="$ROOT/usr/share/doc/wittymediaplayer/licenses"
     ;;
   macos)
     PROG="$ROOT/Contents/MacOS/wittymediaplayer"
+    JAVA="$ROOT/Contents/Resources/java"
     DRIVE_HELPER="$ROOT/Contents/Helpers/witty-cd-drive"
     LIBDIR="$ROOT/Contents/Frameworks"
     DOC="$ROOT/Contents/Resources/licenses"
     ;;
   windows)
     PROG="$ROOT/wittymediaplayer.exe"
+    JAVA="$ROOT/java"
     DRIVE_HELPER="$ROOT/bin/witty-cd-drive.exe"
     LIBDIR="$ROOT"
     DOC="$ROOT/licenses"
@@ -121,6 +124,8 @@ esac
 # ---- The licences and the third-party list.
 bash "$HERE/scripts/check-no-disc-decryption.sh" "$ROOT" || fail=1
 bash "$HERE/scripts/check-third-party.sh" "$DOC/THIRD-PARTY.tsv" "$LIBDIR" "$PROFILE" || fail=1
+# The Java that Blu-rays' Java menus run on starts, whatever Java the computer has or hasn't.
+bash "$HERE/scripts/check-java-runtime.sh" "$OS" "$JAVA" "$DOC/THIRD-PARTY.tsv" --run || fail=1
 
 # ---- Start it, with no help from the environment, and play the clip.
 run_clean() {
