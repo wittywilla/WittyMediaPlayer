@@ -59,6 +59,14 @@ for f in Contents/MacOS/wittymediaplayer Contents/Helpers/wittymediaplayer-updat
 for f in Contents/Info.plist Contents/Resources/WittyMediaPlayer.icns; do [ -s "$APP/$f" ] || say "$f is missing"; done
 if grep -q "@VERSION@\|@BUILD@" "$APP/Contents/Info.plist" 2>/dev/null; then say "Info.plist has no version"; fi
 codesign --verify --strict "$APP" 2>/dev/null || say "the bundle's signature doesn't verify"
+# The player and its helpers ask for no entitlements (only the bundled Java does).
+for f in "$APP/Contents/MacOS/wittymediaplayer" "$APP"/Contents/Helpers/*; do
+  if codesign -d --entitlements - "$f" 2>/dev/null | grep -q "com\.apple\."; then say "${f#$APP/} has entitlements"; fi
+done
+# Every kind of file is offered under Open With and none is taken over.
+P="$APP/Contents/Info.plist"
+[ "$(grep -c "<key>CFBundleTypeName</key>" "$P")" = "$(grep -c "<key>LSHandlerRank</key><string>Alternate</string>" "$P")" ] \
+  || say "a document type in Info.plist is not an alternate opener"
 # No Qt: this is a Rust program.
 if find "$APP" -iname "*QtCore*" | grep -q .; then say "Qt must not ship"; fi
 
