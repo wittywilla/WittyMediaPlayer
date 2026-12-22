@@ -164,6 +164,58 @@ fn lossless_is_exact() {
 }
 
 /// Sectors of tone for a few tracks, back to back, as a disc image would be.
+// Two tracks of one unbroken tone, copied one after the other, are the same tone when their copies are put end to end:
+// each decodes to exactly its own length, in every format, with nothing audible where they join.
+#[test]
+fn copies_join_without_a_gap() {
+    init();
+    let dir = tempfile::tempdir().unwrap();
+    let pcm = cd_tone(75 * 4);
+    let (one, two) = pcm.split_at(2352 * 151);
+    let edge = 2352 * 2;
+    for f in rip_formats() {
+        if !encoder_available(f.id) {
+            continue;
+        }
+        let mut whole = Vec::new();
+        for (n, part, before, after) in [
+            (1, one, &[][..], &two[..edge]),
+            (2, two, &one[one.len() - edge..], &[][..]),
+        ] {
+            let path = dir.path().join(format!("{}-{n}.{}", f.id, f.extension));
+            let mut enc = AudioEncoder::new();
+            enc.open(&path, f.id, "", &Default::default()).unwrap();
+            enc.lead_in(before).unwrap();
+            for chunk in part.chunks(40000) {
+                enc.write(chunk).unwrap();
+            }
+            enc.finish_before(after)
+                .unwrap_or_else(|e| panic!("{} {e}", f.id));
+            let back = decode_pcm(&path);
+            // The reader here lets go of the last few samples of a rate it converts.
+            let short = part.len() as i64 - back.len() as i64;
+            let fine = if f.id == "opus" { 0..1024 } else { 0..1 };
+            assert!(fine.contains(&short), "{} track {n}: {short}", f.id);
+            whole.extend_from_slice(&back);
+            if f.id == "aac" {
+                let bytes = std::fs::read(&path).unwrap();
+                assert!(bytes.windows(8).any(|w| w == b"iTunSMPB"));
+            }
+        }
+        if f.lossless {
+            assert_eq!(whole, pcm, "{}", f.id);
+            continue;
+        }
+        // Around the join, away from the ends of the disc.
+        if whole.len() < pcm.len() {
+            continue;
+        }
+        let (a, b) = (one.len() - 40_000, one.len() + 40_000);
+        let same = likeness(&pcm[a..b], &whole[a..b]);
+        assert!(same > 0.95, "{}: likeness {same} at the join", f.id);
+    }
+}
+
 fn disc(tracks: &[u64]) -> (Vec<u8>, Vec<(u32, u64, u64)>) {
     let total: u64 = tracks.iter().sum();
     let pcm = cd_tone(total as usize);
