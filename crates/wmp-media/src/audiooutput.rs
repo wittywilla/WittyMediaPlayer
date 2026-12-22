@@ -107,6 +107,10 @@ impl SampleTap {
     }
 }
 
+/// A device with nothing to play is paused after this long, so an app that sits still doesn't keep the sound card and a
+/// processor awake. Long enough that a pause, a seek or the gap between two songs doesn't stop it.
+const REST_AFTER: Duration = Duration::from_secs(2);
+
 struct Mark {
     /// Frames through the ring when this time begins.
     at: u64,
@@ -131,6 +135,35 @@ struct Ring {
     /// picture's.
     music: VecDeque<i16>,
     music_generation: u64,
+    /// Frames of silence given to the device since it last had something to play.
+    quiet: u64,
+    /// The device is, or is about to be, paused: there has been nothing to play for [`REST_AFTER`].
+    resting: bool,
+    /// Wakes the device's thread when `resting` changes. The null sink rests by itself.
+    device_thread: Option<std::sync::mpsc::Sender<()>>,
+}
+
+impl Ring {
+    fn has_something(&self) -> bool {
+        !self.paused && !(self.samples.is_empty() && self.music.is_empty())
+    }
+
+    fn rest(&mut self, resting: bool) {
+        self.quiet = 0;
+        if self.resting != resting
+            && let Some(thread) = &self.device_thread
+        {
+            self.resting = resting;
+            let _ = thread.send(());
+        }
+    }
+
+    /// Something may have come to play: a device that rests goes on.
+    fn stir(&mut self) {
+        if self.resting && self.has_something() {
+            self.rest(false);
+        }
+    }
 }
 
 struct Shared {
@@ -222,6 +255,9 @@ impl Shared {
     fn pull(&self, out: &mut [i16]) {
         let mut r = lock(&self.ring);
         let want = out.len();
+        if r.has_something() {
+            r.quiet = 0;
+        }
         if !r.paused && r.samples.is_empty() && !r.music.is_empty() {
             // Only the music: the picture's clock has nothing to follow.
             out.fill(0);
@@ -239,6 +275,10 @@ impl Shared {
             }
             r.moving = false;
             r.idle = true;
+            r.quiet += (want / self.channels) as u64;
+            if r.quiet >= u64::from(self.rate) * REST_AFTER.as_secs() {
+                r.rest(true);
+            }
             return;
         }
         r.idle = false;
@@ -342,6 +382,9 @@ impl AudioOutput {
                 idle: true,
                 music: VecDeque::new(),
                 music_generation: 0,
+                quiet: 0,
+                resting: false,
+                device_thread: None,
             }),
             room: Condvar::new(),
             data: Condvar::new(),
@@ -379,6 +422,7 @@ impl AudioOutput {
         stop: std::sync::mpsc::Sender<()>,
         thread: std::thread::JoinHandle<()>,
     ) {
+        lock(&self.shared.ring).device_thread = Some(stop.clone());
         *lock(&self.stop_thread) = Some(stop);
         *lock(&self.thread) = Some(thread);
     }
@@ -505,6 +549,7 @@ impl AudioOutput {
             self.shared
                 .frames_written
                 .fetch_add((n / ch) as i64, Ordering::Relaxed);
+            r.stir();
             self.shared.data.notify_all();
         }
         drop(r);
@@ -538,6 +583,7 @@ impl AudioOutput {
             let n = room.min(stereo.len() - at);
             r.music.extend(&stereo[at..at + n]);
             at += n;
+            r.stir();
             self.shared.data.notify_all();
         }
         drop(r);
@@ -593,6 +639,7 @@ impl AudioOutput {
         if paused {
             r.moving = false;
         }
+        r.stir();
         drop(r);
         if !paused {
             self.shared.null_begin();
@@ -722,6 +769,18 @@ impl PullHandle {
         );
         self.0.pull(out);
     }
+
+    /// Whether there is nothing to play, and the device is to be paused.
+    #[cfg(feature = "device")]
+    pub(crate) fn resting(&self) -> bool {
+        lock(&self.0.ring).resting
+    }
+
+    /// Whether the output has ended.
+    #[cfg(feature = "device")]
+    pub(crate) fn stopped(&self) -> bool {
+        self.0.stopped.load(Ordering::Acquire)
+    }
 }
 
 impl AudioOutput {
@@ -765,6 +824,43 @@ mod music_tests {
         out.clear_music(2);
         assert!(!out.write_music(&[1; 2], 1, &stop));
         assert_eq!(out.music_queued_sec(), 0.0);
+    }
+
+    #[test]
+    fn a_device_with_nothing_to_play_rests_until_there_is_something_again() {
+        let out = NullSink::manual(2);
+        let (thread, told) = std::sync::mpsc::channel();
+        lock(&out.shared.ring).device_thread = Some(thread);
+        let resting = || lock(&out.shared.ring).resting;
+        let stop = AtomicBool::new(false);
+        let second = NULL_RATE as usize * 2;
+        out.clear(1);
+        // A gap shorter than the wait is not a rest, and sound starts the wait again.
+        pulled(&out, second);
+        assert!(out.write(&[1; 4], 0.0, 1, &stop));
+        pulled(&out, 4);
+        pulled(&out, second);
+        assert!(!resting() && told.try_recv().is_err());
+        pulled(&out, second);
+        assert!(resting() && told.try_recv().is_ok());
+        pulled(&out, second);
+        assert!(told.try_recv().is_err(), "told once");
+        // Sound written while paused doesn't wake it; going on does.
+        out.set_paused(true);
+        assert!(out.write(&[1; 4], 0.0, 1, &stop));
+        assert!(resting() && told.try_recv().is_err());
+        out.set_paused(false);
+        assert!(!resting() && told.try_recv().is_ok());
+        // Paused with sound waiting is nothing to play, too, and music alone is something.
+        out.set_paused(true);
+        pulled(&out, second * 2);
+        assert!(resting() && told.try_recv().is_ok());
+        out.clear(2);
+        out.clear_music(1);
+        out.set_paused(false);
+        assert!(resting(), "there is still nothing to play");
+        assert!(out.write_music(&[1; 4], 1, &stop));
+        assert!(!resting() && told.try_recv().is_ok());
     }
 
     // Was: the null sink counted 10 ms per tick, and Windows wakes a 10 ms wait after 15.6 ms or more, so its clock

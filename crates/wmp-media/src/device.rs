@@ -3,7 +3,7 @@
 //!
 //! The sound follows the system's usual output. When the one it plays on goes away (a headset unplugged, a screen
 //! turned off), the stream is opened again on the next, in the layout the player already mixes to: every system
-//! converts that for its device. On Linux the sound server (PulseAudio, or PipeWire by the same protocol) is asked
+//! converts that for its device. With nothing to play for a while the stream is paused, and the device sleeps. On Linux the sound server (PulseAudio, or PipeWire by the same protocol) is asked
 //! over its socket, with no library, and says what speakers there are; ALSA is for computers without one.
 
 use crate::audiooutput::{AudioOutput, PullHandle};
@@ -202,17 +202,36 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             };
             let _ = started_tx.send(Ok(()));
             drop(device);
+            let mut playing = true;
             loop {
-                // Asleep while there is a stream; without one, a look every so often.
-                let word = if stream.is_some() {
+                let resting = pull.resting();
+                // Asleep while there is a stream, or nothing to play; otherwise a look for a device every so often.
+                let word = if stream.is_some() || resting {
                     stop_rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
                 } else {
                     stop_rx.recv_timeout(LOOK_AGAIN)
                 };
-                match word {
-                    Ok(()) if lost.flag.swap(false, Ordering::AcqRel) => stream = None,
-                    Err(RecvTimeoutError::Timeout) => {}
-                    Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
+                if pull.stopped() || word == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
+                if lost.flag.swap(false, Ordering::AcqRel) {
+                    stream = None;
+                }
+                // What it is to do now, whatever the word was about.
+                let play = !pull.resting();
+                if let Some(open) = &stream
+                    && play != playing
+                {
+                    let done = if play { open.play() } else { open.pause() };
+                    if let Err(e) = done {
+                        // Not every device can be paused. It is closed, and opened again when there is sound.
+                        log::debug!("the sound device doesn't pause or go on: {e}");
+                        stream = None;
+                    }
+                }
+                playing = play;
+                if stream.is_some() || !play {
+                    continue;
                 }
                 if let Some(device) = host.default_output_device() {
                     if let Ok(usual) = device.default_output_config() {
