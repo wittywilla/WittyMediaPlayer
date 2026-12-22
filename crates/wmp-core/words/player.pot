@@ -2225,6 +2225,9 @@ msgstr ""
 msgid "The drive isn't there any more."
 msgstr ""
 
+msgid "The drive or network share doesn't answer: waiting for it."
+msgstr ""
+
 msgid "The drive stopped answering."
 msgstr ""
 
@@ -2498,6 +2501,9 @@ msgstr ""
 msgid "This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."
 msgstr ""
 
+msgid "This computer can't keep up with this picture, so parts of it are skipped."
+msgstr ""
+
 msgid "This computer has no disc drive. A disc image or a copied disc folder opens like a file."
 msgstr ""
 
@@ -2586,6 +2592,9 @@ msgid "This file is empty."
 msgstr ""
 
 msgid "This file is gone: was its drive or network share taken away?"
+msgstr ""
+
+msgid "This file is still being written: waiting for more of it."
 msgstr ""
 
 msgid "This file uses a format WittyMediaPlayer can't decode."

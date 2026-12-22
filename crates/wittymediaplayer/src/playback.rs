@@ -242,10 +242,18 @@ impl Playback {
         self.ff.state().notice.filter(|_| self.has_media)
     }
 
-    /// The same, when it hasn't been said yet.
-    pub fn new_notice(&self) -> Option<String> {
-        self.noticed()
-            .filter(|words| self.said.as_ref() != Some(words))
+    /// The same, when it hasn't been said yet. One that was over and comes again is new.
+    pub fn new_notice(&mut self) -> Option<String> {
+        let now = self.noticed();
+        if now.is_none() {
+            self.said = None;
+        }
+        now.filter(|words| self.said.as_ref() != Some(words))
+    }
+
+    /// Whether anyone can see the window. While not, a film's pictures aren't decoded; its sound goes on.
+    pub fn set_seen(&self, seen: bool) {
+        self.ff.set_picture_wanted(seen);
     }
 
     pub fn notice_said(&mut self, words: String) {
@@ -744,6 +752,7 @@ mod tests {
                 peak_nits: Some(1000.0),
             }),
             full_range: true,
+            matrix: wmp_media::Matrix::Bt709,
             serial: 7,
             pts: 0.0,
             sar: (2, 1),

@@ -2,6 +2,11 @@
 //! (`Movie.srt`, `Movie.en.srt`), naming languages, and laying subtitle text out over the picture.
 
 use crate::words::tr;
+use chardetng::{EncodingDetector, Iso2022JpDetection, Utf8Detection};
+use encoding_rs::{
+    BIG5, EUC_KR, Encoding, GBK, WINDOWS_874, WINDOWS_1250, WINDOWS_1251, WINDOWS_1252,
+    WINDOWS_1253, WINDOWS_1254, WINDOWS_1255, WINDOWS_1256, WINDOWS_1257, WINDOWS_1258,
+};
 use std::path::{Path, PathBuf};
 
 /// More than this many cues in one file is cut, and a file larger than this is not read.
@@ -28,33 +33,66 @@ pub fn active_cues(cues: &[SubtitleCue], at: f64) -> Vec<&SubtitleCue> {
 
 // ------------------------------------------------------------------ reading
 
-/// A subtitle file's text: UTF-8 (with or without a mark), UTF-16 with a mark, else each byte as
-/// the Latin-1 letter it is.
-pub fn decode_text(bytes: &[u8]) -> String {
-    if let Some(rest) = bytes.strip_prefix(&[0xEF, 0xBB, 0xBF]) {
-        return String::from_utf8_lossy(rest).into_owned();
-    }
-    for (mark, be) in [([0xFF, 0xFE], false), ([0xFE, 0xFF], true)] {
-        if let Some(rest) = bytes.strip_prefix(&mark) {
-            let units: Vec<u16> = rest
-                .as_chunks::<2>()
-                .0
-                .iter()
-                .map(|p| {
-                    if be {
-                        u16::from_be_bytes([p[0], p[1]])
-                    } else {
-                        u16::from_le_bytes([p[0], p[1]])
-                    }
-                })
-                .collect();
-            return String::from_utf16_lossy(&units);
-        }
-    }
-    match std::str::from_utf8(bytes) {
-        Ok(s) => s.to_string(),
-        Err(_) => bytes.iter().map(|&b| b as char).collect(),
-    }
+/// A subtitle file's text. A byte order mark says which Unicode it is; without one it is UTF-8 if it reads as
+/// that; else the encoding files in `language` are usually written in (`pl`, `gre`, `zh-TW`, or empty); and where
+/// there is none, or more than one, the text itself is looked at.
+pub fn decode_text(bytes: &[u8], language: &str) -> String {
+    let (encoding, mark) = match Encoding::for_bom(bytes) {
+        Some(marked) => marked,
+        None => match std::str::from_utf8(bytes) {
+            Ok(s) => return s.to_string(),
+            Err(_) => (
+                usual_encoding(language).unwrap_or_else(|| detect(bytes, language)),
+                0,
+            ),
+        },
+    };
+    encoding
+        .decode_without_bom_handling(&bytes[mark..])
+        .0
+        .into_owned()
+}
+
+/// The one encoding older files in a language are written in. `None` when there are several, or it isn't known.
+fn usual_encoding(language: &str) -> Option<&'static Encoding> {
+    let tag = language.to_ascii_lowercase();
+    let (language, rest) = tag.split_once('-').unwrap_or((&tag, ""));
+    Some(match language {
+        "en" | "eng" | "fr" | "fre" | "fra" | "de" | "ger" | "deu" | "es" | "spa" | "it"
+        | "ita" | "pt" | "por" | "nl" | "dut" | "nld" | "da" | "dan" | "sv" | "swe" | "no"
+        | "nor" | "nb" | "nob" | "nn" | "nno" | "fi" | "fin" | "is" | "ice" | "isl" | "ca"
+        | "cat" | "eu" | "baq" | "eus" | "gl" | "glg" | "id" | "ind" | "ms" | "may" | "msa"
+        | "sq" | "alb" | "sqi" => WINDOWS_1252,
+        "pl" | "pol" | "cs" | "cze" | "ces" | "sk" | "slo" | "slk" | "hu" | "hun" | "sl"
+        | "slv" | "hr" | "hrv" | "bs" | "bos" | "ro" | "rum" | "ron" => WINDOWS_1250,
+        "bg" | "bul" | "uk" | "ukr" | "be" | "bel" | "mk" | "mac" | "mkd" => WINDOWS_1251,
+        "el" | "gre" | "ell" => WINDOWS_1253,
+        "tr" | "tur" | "az" | "aze" => WINDOWS_1254,
+        "he" | "heb" | "iw" => WINDOWS_1255,
+        "ar" | "ara" | "fa" | "per" | "fas" | "ur" | "urd" => WINDOWS_1256,
+        "lt" | "lit" | "lv" | "lav" | "et" | "est" => WINDOWS_1257,
+        "vi" | "vie" => WINDOWS_1258,
+        "th" | "tha" => WINDOWS_874,
+        "ko" | "kor" => EUC_KR,
+        "zh" | "chi" | "zho" if ["tw", "hk", "mo", "hant"].contains(&rest) => BIG5,
+        "zh" | "chi" | "zho" if ["cn", "sg", "hans"].contains(&rest) => GBK,
+        _ => return None,
+    })
+}
+
+/// The encoding the text looks like, helped by the language where it is one with several.
+fn detect(bytes: &[u8], language: &str) -> &'static Encoding {
+    let language = language.to_ascii_lowercase();
+    let country: Option<&[u8]> = match language.split('-').next().unwrap_or_default() {
+        "ru" | "rus" => Some(b"ru"),
+        "ja" | "jpn" => Some(b"jp"),
+        "zh" | "chi" | "zho" => Some(b"cn"),
+        "sr" | "srp" => Some(b"rs"),
+        _ => None,
+    };
+    let mut detector = EncodingDetector::new(Iso2022JpDetection::Deny);
+    detector.feed(bytes, true);
+    detector.guess(country, Utf8Detection::Deny)
 }
 
 /// `1:02:03,450`, `02:03.450`, `0:00:01.50` (ASS centiseconds) as seconds.
@@ -216,8 +254,8 @@ pub fn parse_ass(text: &str) -> Vec<SubtitleCue> {
 }
 
 /// A subtitle file by its extension (`srt`, `vtt`, `ass`, `ssa`).
-pub fn parse_by_extension(ext: &str, bytes: &[u8]) -> Vec<SubtitleCue> {
-    let text = decode_text(bytes);
+pub fn parse_by_extension(ext: &str, bytes: &[u8], language: &str) -> Vec<SubtitleCue> {
+    let text = decode_text(bytes, language);
     match ext.to_ascii_lowercase().as_str() {
         "ass" | "ssa" => parse_ass(&text),
         "srt" | "vtt" => parse_srt_or_vtt(&text),
@@ -286,7 +324,10 @@ pub fn find_sidecars(video: &Path) -> Vec<SidecarTrack> {
         let Some(language) = sidecar_language(&base, &name) else {
             continue;
         };
-        out.extend(read_file(&dir.join(&name)).map(|track| SidecarTrack { language, ..track }));
+        out.extend(
+            read_file_in(&dir.join(&name), &language)
+                .map(|track| SidecarTrack { language, ..track }),
+        );
     }
     out
 }
@@ -302,12 +343,17 @@ pub fn is_subtitle_file(path: &Path) -> bool {
 
 /// A subtitle file, with no language. `None` when it can't be read, is too large or has no lines.
 pub fn read_file(path: &Path) -> Option<SidecarTrack> {
+    read_file_in(path, "")
+}
+
+/// [`read_file`], for a file whose name says what language it is in.
+fn read_file_in(path: &Path, language: &str) -> Option<SidecarTrack> {
     if std::fs::metadata(path).map_or(true, |m| m.len() > MAX_SIDECAR_BYTES) {
         return None;
     }
     let bytes = std::fs::read(path).ok()?;
     let ext = path.extension().unwrap_or_default().to_string_lossy();
-    let cues = parse_by_extension(&ext, &bytes);
+    let cues = parse_by_extension(&ext, &bytes, language);
     (!cues.is_empty()).then(|| SidecarTrack {
         path: path.to_path_buf(),
         language: String::new(),
@@ -478,6 +524,7 @@ pub fn layout_subtitle(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use encoding_rs::{EUC_JP, KOI8_R, SHIFT_JIS};
 
     // Was: tests/tst_core.cpp:readsSidecarSubtitles (the file lookup and parsing; playback is wmp-media's)
     #[test]
@@ -561,11 +608,67 @@ mod tests {
         assert_eq!((cues[0].start, cues[0].end), (1.0, 3.5));
     }
 
+    /// `text` as a file in `encoding` would hold it.
+    fn written(encoding: &'static Encoding, text: &str) -> Vec<u8> {
+        let (bytes, _, lost) = encoding.encode(text);
+        assert!(!lost, "{text} doesn't fit {}", encoding.name());
+        bytes.into_owned()
+    }
+
+    #[test]
+    fn windows_quotes_dashes_and_the_euro_read() {
+        let bytes = b"\x93So\x94 \x96 it\x92s \x805\x85";
+        let text = "\u{201c}So\u{201d} \u{2013} it\u{2019}s \u{20ac}5\u{2026}";
+        assert_eq!(decode_text(bytes, "en"), text);
+        assert_eq!(decode_text(bytes, "pt-BR"), text);
+    }
+
+    #[test]
+    fn each_language_reads_in_its_usual_encoding() {
+        for (language, encoding, text) in [
+            ("fr", WINDOWS_1252, "Voil\u{e0}, c\u{2019}est \u{e9}t\u{e9}"),
+            ("pl", WINDOWS_1250, "Zażółć gęślą jaźń"),
+            ("cze", WINDOWS_1250, "Příliš žluťoučký kůň"),
+            ("bg", WINDOWS_1251, "Здравей, свят"),
+            ("el", WINDOWS_1253, "Καλημέρα κόσμε"),
+            ("tr", WINDOWS_1254, "Şişli İğne ışık"),
+            ("he", WINDOWS_1255, "שלום עולם"),
+            ("ar", WINDOWS_1256, "مرحبا بالعالم"),
+            ("lt", WINDOWS_1257, "Ąžuolas šiaurėje"),
+            ("vi", WINDOWS_1258, "Đă ơư êô"),
+            ("th", WINDOWS_874, "สวัสดี"),
+            ("ko", EUC_KR, "안녕하세요"),
+            ("zh-CN", GBK, "你好，世界"),
+            ("zh-TW", BIG5, "你好，世界"),
+        ] {
+            assert_eq!(
+                decode_text(&written(encoding, text), language),
+                text,
+                "{language}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_text_with_no_usual_encoding_is_looked_at() {
+        let russian = "Я не знаю, где он сейчас. Мы должны найти его до того, как стемнеет, иначе будет поздно.";
+        for encoding in [WINDOWS_1251, KOI8_R] {
+            assert_eq!(decode_text(&written(encoding, russian), "ru"), russian);
+        }
+        let japanese = "彼が今どこにいるのか分かりません。暗くなる前に見つけなければなりません。";
+        for encoding in [SHIFT_JIS, EUC_JP] {
+            assert_eq!(decode_text(&written(encoding, japanese), "ja"), japanese);
+        }
+        let french = "Je ne sais pas où il est. Nous devons le retrouver avant la nuit, sinon ce sera trop tard \u{2013} déjà.";
+        assert_eq!(decode_text(&written(WINDOWS_1252, french), ""), french);
+    }
+
     #[test]
     fn odd_encodings_and_junk_read() {
-        assert_eq!(decode_text(b"\xEF\xBB\xBFhi"), "hi");
-        assert_eq!(decode_text(&[0xFF, 0xFE, b'h', 0, b'i', 0]), "hi");
-        assert_eq!(decode_text(b"caf\xE9"), "café");
+        assert_eq!(decode_text(b"\xEF\xBB\xBFhi", "pl"), "hi");
+        assert_eq!(decode_text(&[0xFF, 0xFE, b'h', 0, b'i', 0], ""), "hi");
+        assert_eq!(decode_text(&[0xFE, 0xFF, 0, b'h', 0, b'i'], ""), "hi");
+        assert_eq!(decode_text("zażółć".as_bytes(), "en"), "zażółć");
         assert!(parse_srt_or_vtt("nothing here").is_empty());
         assert!(parse_srt_or_vtt("1\n00:00:01,000 --> nonsense\nx\n").is_empty());
         // Too many cues are cut.

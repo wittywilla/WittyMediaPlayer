@@ -1028,6 +1028,7 @@ mod tests {
             pixels: wmp_media::Pixels::Rgba(vec![200; 32]),
             hdr: None,
             full_range: true,
+            matrix: wmp_media::Matrix::Bt709,
             serial: 1,
             pts: 0.0,
             sar: (2, 1),

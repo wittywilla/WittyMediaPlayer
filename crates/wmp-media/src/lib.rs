@@ -23,6 +23,8 @@ pub mod music;
 pub mod picture;
 pub mod player;
 pub mod ripper;
+mod room;
+mod steady;
 pub mod subs;
 pub mod tags;
 pub mod timeline;
@@ -43,9 +45,9 @@ pub fn hardware_decoding_available() -> bool {
 }
 
 pub use player::{
-    ByteSource, Bytes, Chapter, CoverArt, Event, Hdr, HwTest, MAX_SPEED, MIN_SPEED, MediaSource,
-    OpenOptions, Pixels, Planes, Player, PlayerState, PlayerStats, Primaries, Status, Transfer,
-    VideoFrame,
+    ByteSource, Bytes, Chapter, CoverArt, Event, Hdr, HwTest, MAX_SPEED, MIN_SPEED, Matrix,
+    MediaSource, OpenOptions, Pixels, Planes, Player, PlayerState, PlayerStats, Primaries, Status,
+    Transfer, VideoFrame,
 };
 pub use ripper::{
     CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob,

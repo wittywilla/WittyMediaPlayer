@@ -2408,10 +2408,12 @@ impl App for Player {
             }
             Event::Hidden => {
                 self.hidden = true;
+                self.pb.set_seen(false);
                 return false;
             }
             Event::Shown => {
                 self.hidden = false;
+                self.pb.set_seen(true);
                 self.viz_due = Some(Instant::now());
                 // The time went on meanwhile, and nothing was made of it.
                 ask.refresh();
@@ -2598,7 +2600,8 @@ impl App for Player {
         if self.disc_wake(now) {
             changed = true;
         }
-        if self.tick_at.is_some_and(|t| t <= now) {
+        let ticked = self.tick_at.is_some_and(|t| t <= now);
+        if ticked {
             self.tick_at = self.pb.playing().then(|| now + self.next_tick());
             self.cd_tick();
             if self.keep_at.is_none_or(|t| t <= now) {
@@ -2618,8 +2621,9 @@ impl App for Player {
             self.notice = None;
             changed = true;
         }
-        // Asked only when something was heard, or there is room again.
-        if changed {
+        // Asked when something was heard, when there is room again, and while time goes on: a drive that keeps what
+        // plays waiting tells nobody.
+        if changed || ticked {
             changed |= self.notice_new();
         }
         if self.picture_pressed.is_some_and(|t| t + TWICE <= now) {
