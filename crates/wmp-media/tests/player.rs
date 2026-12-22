@@ -115,6 +115,36 @@ fn plays_a_clip() {
     assert_eq!(p.title(), "A Test Clip");
 }
 
+/// Anamorphic video: stored 320 by 240 with samples 16:11 wide (as a widescreen DVD is), shown at about 16:9.
+#[test]
+fn an_anamorphic_picture_says_its_shape() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("wide.mkv");
+    make_shaped_clip(&path, 2, &[], Some((16, 11)));
+    let (p, c) = player();
+    p.open(MediaSource::File(path));
+    assert!(wait_until(|| c.frames.load(Ordering::Relaxed) > 0));
+    let frame = p.latest_frame().expect("a picture");
+    assert_eq!((frame.width, frame.height), (320, 240));
+    assert_eq!(frame.sar, (16, 11));
+    let shown = frame.display_aspect();
+    assert!(
+        (shown - 320.0 * 16.0 / (240.0 * 11.0)).abs() < 1e-9,
+        "{shown}"
+    );
+    p.stop();
+
+    // Square samples say so, and show at the stored shape.
+    let square = dir.path().join("square.mkv");
+    make_clip(&square, 1);
+    let (p, c) = player();
+    p.open(MediaSource::File(square));
+    assert!(wait_until(|| c.frames.load(Ordering::Relaxed) > 0));
+    let frame = p.latest_frame().expect("a picture");
+    assert_eq!(frame.sar, (1, 1));
+    assert!((frame.display_aspect() - 4.0 / 3.0).abs() < 1e-9);
+}
+
 // Was: tests/tst_core.cpp:pausesAndResumes
 #[test]
 fn pauses_and_resumes() {

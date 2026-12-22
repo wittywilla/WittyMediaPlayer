@@ -429,13 +429,13 @@ impl Playback {
         self.frame.as_deref().map(as_video)
     }
 
-    /// The picture's shape, width over height.
+    /// The picture's shape, width over height, as it is shown: with the samples' own shape for anamorphic video.
     pub fn aspect(&self) -> Option<f64> {
         self.display_aspect.or_else(|| {
             self.frame
                 .as_ref()
-                .filter(|f| f.height > 0)
-                .map(|f| f64::from(f.width) / f64::from(f.height))
+                .map(|f| f.display_aspect())
+                .filter(|a| *a > 0.0)
         })
     }
 
@@ -511,7 +511,10 @@ mod tests {
             full_range: true,
             serial: 7,
             pts: 0.0,
+            sar: (2, 1),
         };
+        // Its samples are twice as wide as they are tall: shown at 4:1, not 2:1.
+        assert_eq!(frame.display_aspect(), 4.0);
         let v = as_video(&frame);
         let Pixels::P010(p) = v.pixels else {
             panic!("P010 expected")

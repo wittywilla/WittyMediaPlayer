@@ -115,6 +115,34 @@ pub struct VideoFrame {
     pub serial: u64,
     /// When it belongs, in seconds.
     pub pts: f64,
+    /// The shape of one sample, width over height, in lowest terms: `(1, 1)` for square samples. Anamorphic video
+    /// (DVD, many broadcast and older files) is stored narrower or wider than it is shown. Taken from the frame, else
+    /// from the stream (a container's display size), else square.
+    pub sar: (u32, u32),
+}
+
+impl VideoFrame {
+    /// The shape the picture is shown at, width over height, with its sample shape applied. 0 for an empty frame.
+    pub fn display_aspect(&self) -> f64 {
+        if self.height == 0 || self.sar.1 == 0 {
+            return 0.0;
+        }
+        f64::from(self.width) * f64::from(self.sar.0)
+            / (f64::from(self.height) * f64::from(self.sar.1))
+    }
+}
+
+/// A sample shape as `(width, height)` in lowest terms, or `None` when it's unknown (0 or negative).
+fn sar_of(r: Rational) -> Option<(u32, u32)> {
+    let (n, d) = (r.numerator(), r.denominator());
+    if n <= 0 || d <= 0 {
+        return None;
+    }
+    let (mut a, mut b) = (n as u32, d as u32);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    Some((n as u32 / a, d as u32 / a))
 }
 
 /// How a [`VideoFrame`]'s bytes are laid out. Mirrors what the drawing side takes, without depending on it.
@@ -1407,10 +1435,15 @@ impl Demux {
         if let Some((v, tb)) = vdec {
             let s = sh.clone();
             let start_us = self.start_us;
+            let stream_sar = self
+                .input
+                .stream(self.v_index as usize)
+                // SAFETY: the stream is the input's own, alive for this borrow; only a plain field is read.
+                .and_then(|st| sar_of(unsafe { (*st.as_ptr()).sample_aspect_ratio }.into()));
             children.push(
                 std::thread::Builder::new()
                     .name("wmp-video".into())
-                    .spawn(move || video_loop(s, v, tb, start_us, place, hw_watch)),
+                    .spawn(move || video_loop(s, v, tb, start_us, place, hw_watch, stream_sar)),
             );
         }
         {
@@ -1542,6 +1575,8 @@ struct Presenter {
     scaler: Option<(scaling::Context, format::Pixel, u32, u32, bool)>,
     out: frame::Video,
     spare: Option<Arc<VideoFrame>>,
+    /// The stream's sample shape, for frames that don't carry one.
+    stream_sar: Option<(u32, u32)>,
     convert_secs: f64,
     was_late: bool,
     /// The seek this thread has caught up with: the last flush it took from its queue. A frame decoded while a
@@ -1815,6 +1850,9 @@ impl Presenter {
             full_range,
             serial,
             pts: t,
+            sar: sar_of(f.aspect_ratio())
+                .or(self.stream_sar)
+                .unwrap_or((1, 1)),
         })
     }
 }
@@ -2049,6 +2087,7 @@ fn video_loop(
     start_us: i64,
     first: Place,
     mut watch: Option<HwWatch>,
+    stream_sar: Option<(u32, u32)>,
 ) {
     let mut p = Presenter {
         sh: sh.clone(),
@@ -2057,6 +2096,7 @@ fn video_loop(
         scaler: None,
         out: frame::Video::empty(),
         spare: None,
+        stream_sar,
         convert_secs: 0.003,
         was_late: false,
         place: first,
