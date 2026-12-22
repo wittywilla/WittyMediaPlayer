@@ -62,7 +62,7 @@ pub struct RemoteTable {
 
 /// Reads the catalogue's remote table.
 pub fn load_remote() -> Result<RemoteTable, PageError> {
-    serde_json::from_value(witty_screens::catalogue::catalogue().remote.clone())
+    RemoteTable::deserialize(&*witty_screens::catalogue::catalogue().remote)
         .map_err(|e| PageError::RemoteTable(e.to_string()))
 }
 
