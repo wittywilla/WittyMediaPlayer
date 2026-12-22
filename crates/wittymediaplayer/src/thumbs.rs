@@ -1,5 +1,5 @@
-//! Pictures of a disc's chapters for the seek bar: one frame of a chapter, made on a session of its own so the disc
-//! that is playing is never disturbed. They are made when the pointer is over a chapter, one at a time, and kept.
+//! Small pictures for the seek bar: one frame of a disc's chapter, or of a place in a file, made on a session of its own
+//! so what is playing is never disturbed. They are made when the pointer is there, one at a time, and kept.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -26,8 +26,10 @@ pub struct Thumb {
     pub rgba: Vec<u8>,
 }
 
-/// Which chapter of which title.
+/// Which chapter of which title, or [`FILE`] and which part of the time line.
 pub type Key = (i64, i64);
+/// In the place of a title: a file has none.
+pub const FILE: i64 = -1;
 
 enum State {
     Making,
@@ -35,7 +37,7 @@ enum State {
 }
 
 /// What the worker leaves for the window.
-type Inbox = Arc<Mutex<Vec<(Key, Option<Thumb>)>>>;
+type Inbox = Arc<Mutex<Vec<(u64, Key, Option<Thumb>)>>>;
 
 /// The pictures made so far, and the one being made.
 pub struct Thumbs {
@@ -45,6 +47,8 @@ pub struct Thumbs {
     /// The chapter the pointer is over now: what is made next.
     pub want: Option<Key>,
     busy: bool,
+    /// How many times everything was forgotten: a picture that was being made then is of something else.
+    turn: u64,
 }
 
 impl Thumbs {
@@ -55,16 +59,15 @@ impl Thumbs {
             waker,
             want: None,
             busy: false,
+            turn: 0,
         }
     }
 
-    /// Forgets everything (another disc).
+    /// Forgets everything (another disc, or file).
     pub fn clear(&mut self) {
         self.states.clear();
         self.want = None;
-        if let Ok(mut inbox) = self.inbox.lock() {
-            inbox.clear();
-        }
+        self.turn += 1;
     }
 
     pub fn get(&self, key: Key) -> Option<&Thumb> {
@@ -76,14 +79,17 @@ impl Thumbs {
 
     /// Takes what the worker made. Returns the keys that got a picture.
     pub fn collect(&mut self) -> Vec<Key> {
-        let made: Vec<(Key, Option<Thumb>)> = self
+        let made: Vec<(u64, Key, Option<Thumb>)> = self
             .inbox
             .lock()
             .map(|mut v| std::mem::take(&mut *v))
             .unwrap_or_default();
         let mut got = Vec::new();
-        for (key, thumb) in made {
+        for (turn, key, thumb) in made {
             self.busy = false;
+            if turn != self.turn {
+                continue;
+            }
             if thumb.is_some() {
                 got.push(key);
             }
@@ -101,24 +107,42 @@ impl Thumbs {
         drive: bool,
         prefs: &Prefs,
     ) -> bool {
+        let (path, prefs) = (path.to_string(), prefs.clone());
+        self.start(move |key| make(&peeker, &path, kind, drive, &prefs, key))
+    }
+
+    /// The same for the place `at` seconds into a file.
+    pub fn start_file(&mut self, path: &str, at: f64) -> bool {
+        let path = std::path::PathBuf::from(path);
+        self.start(move |_| {
+            frame_of(
+                MediaSource::File(path),
+                OpenOptions {
+                    hardware: false,
+                    start_sec: at,
+                    ..OpenOptions::default()
+                },
+            )
+        })
+    }
+
+    fn start(&mut self, make: impl FnOnce(Key) -> Option<Thumb> + Send + 'static) -> bool {
         let Some(key) = self.want else { return false };
         if self.busy || self.states.contains_key(&key) {
             return false;
         }
         self.busy = true;
         self.states.insert(key, State::Making);
-        let (path, prefs) = (path.to_string(), prefs.clone());
+        let turn = self.turn;
         let (inbox, waker) = (self.inbox.clone(), self.waker.clone());
         let spawned = std::thread::Builder::new()
             .name("wmp-chapter-picture".into())
             .spawn(move || {
-                let made = guard::call(LIMIT + Duration::from_secs(20), move || {
-                    make(&peeker, &path, kind, drive, &prefs, key)
-                })
-                .ok()
-                .flatten();
+                let made = guard::call(LIMIT + Duration::from_secs(20), move || make(key))
+                    .ok()
+                    .flatten();
                 if let Ok(mut inbox) = inbox.lock() {
-                    inbox.push((key, made));
+                    inbox.push((turn, key, made));
                 }
                 waker.wake();
             });
@@ -144,13 +168,12 @@ fn make(
         return None;
     }
     let reader = reader_for(&media)?;
-    let player = Player::new(NullSink::new());
     let name = if media.container == "mpegts" {
         "chapter.m2ts"
     } else {
         "chapter.vob"
     };
-    player.open_with(
+    frame_of(
         MediaSource::Stream {
             io: Box::new(reader),
             name: name.into(),
@@ -171,13 +194,22 @@ fn make(
             ),
             ..OpenOptions::default()
         },
-    );
+    )
+}
+
+/// The first picture something shows, without its sound.
+fn frame_of(source: MediaSource, options: OpenOptions) -> Option<Thumb> {
+    let player = Player::new(NullSink::new());
+    player.open_with(source, options);
     player.set_paused(true);
     let end = Instant::now() + LIMIT;
     let mut shown = None;
     while Instant::now() < end {
         if let Some(frame) = player.latest_frame() {
             shown = Some(frame);
+            break;
+        }
+        if player.state().error.is_some() || player.is_audio_only() {
             break;
         }
         std::thread::sleep(Duration::from_millis(15));

@@ -76,6 +76,54 @@ pub enum Dialog {
     Image(ImageDialog),
     /// The notice about flashing light, before any visuals first start; then where they show.
     Flashing(Visuals),
+    /// Something that can't be taken back, asked first.
+    Sure(Sure),
+    /// The next key pressed is the one something is on.
+    Key {
+        id: &'static str,
+        name: &'static str,
+        note: String,
+    },
+}
+
+/// What is asked before it is done.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Sure {
+    /// What was opened is forgotten.
+    History,
+    /// A settings page is set back, or `all` of them.
+    Reset(String),
+    /// The queue is emptied.
+    Queue,
+}
+
+impl Sure {
+    /// The question, what it means, and the button that does it.
+    fn words(&self) -> (&'static str, &'static str, &'static str) {
+        match self {
+            Sure::History => (
+                "Clear what was opened?",
+                "The list of what was opened and where each one was left are forgotten. The files stay where they are.",
+                "Clear",
+            ),
+            Sure::Reset(page) if page == "all" => (
+                "Set everything back?",
+                "Every settings page becomes as in a new player: the look, the keys and the folders you chose too. \
+                 What was opened and the queue stay.",
+                "Set back",
+            ),
+            Sure::Reset(_) => (
+                "Set this page back?",
+                "Everything on this page becomes as in a new player.",
+                "Set back",
+            ),
+            Sure::Queue => (
+                "Empty the queue?",
+                "The files stay where they are, and what plays goes on.",
+                "Empty",
+            ),
+        }
+    }
 }
 
 /// Where visuals show: over the whole window, or on the CD screen under its page.
@@ -91,7 +139,7 @@ pub const FLASHING_BODY: &str = "The visuals are moving light that follows the m
      people with photosensitive epilepsy. A flash limiter keeps every picture under the limits of WCAG 2.3.1, and calm mode makes them \
      slower and softer; it is in Settings too. This is asked once.";
 
-fn size_text(bytes: f64) -> String {
+pub(crate) fn size_text(bytes: f64) -> String {
     if bytes >= 1024.0 * 1024.0 * 1024.0 {
         format!("{:.1} GB", bytes / (1024.0 * 1024.0 * 1024.0))
     } else {
@@ -111,6 +159,32 @@ impl Player {
             note: String::new(),
             then,
         });
+    }
+
+    /// Asks before something that can't be taken back.
+    pub(crate) fn ask_first(&mut self, what: Sure) {
+        self.menu_close();
+        let (title, body, _) = what.words();
+        self.say_aloud(&format!("{title} {body}"));
+        self.dialog = Some(Dialog::Sure(what));
+    }
+
+    fn sure(&mut self, what: Sure) {
+        match what {
+            Sure::History => {
+                self.settings.clear_history();
+                self.disc_left = None;
+                self.save();
+                self.status("What was opened is forgotten.");
+            }
+            Sure::Reset(page) => self.reset(&page),
+            Sure::Queue => {
+                self.settings.queue.clear();
+                self.save();
+                self.status("The queue is empty.");
+            }
+        }
+        self.pages.changed();
     }
 
     #[allow(dead_code)]
@@ -226,6 +300,52 @@ impl Player {
                     },
                 );
             }
+            Dialog::Sure(what) => {
+                let (title, body, yes) = what.words();
+                let buttons = [
+                    SheetButton {
+                        label: "Cancel",
+                        name: SHEET_CANCEL,
+                        primary: false,
+                        enabled: true,
+                    },
+                    SheetButton {
+                        label: yes,
+                        name: SHEET_OK,
+                        primary: true,
+                        enabled: true,
+                    },
+                ];
+                chrome::sheet(
+                    ui,
+                    scene,
+                    &Sheet {
+                        title,
+                        body,
+                        buttons: &buttons,
+                        ..Sheet::default()
+                    },
+                );
+            }
+            Dialog::Key { name, note, .. } => {
+                let buttons = [SheetButton {
+                    label: "Cancel",
+                    name: SHEET_CANCEL,
+                    primary: false,
+                    enabled: true,
+                }];
+                chrome::sheet(
+                    ui,
+                    scene,
+                    &Sheet {
+                        title: name,
+                        body: "Press the key it should be on. Escape leaves it as it is.",
+                        status: note,
+                        buttons: &buttons,
+                        ..Sheet::default()
+                    },
+                );
+            }
             Dialog::Image(d) => {
                 let choices: Vec<(String, bool)> = d
                     .sources
@@ -300,6 +420,9 @@ impl Player {
             self.save();
             return self.visuals_start(then);
         }
+        if let Some(Dialog::Sure(what)) = self.dialog.take_if(|d| matches!(d, Dialog::Sure(_))) {
+            return self.sure(what);
+        }
         let Some(Dialog::Text { value, then, .. }) = &self.dialog else {
             return;
         };
@@ -331,6 +454,20 @@ impl Player {
     pub(crate) fn dialog_event(&mut self, event: &Event) -> Option<bool> {
         self.dialog.as_ref()?;
         let editing = matches!(self.dialog, Some(Dialog::Text { .. }));
+        if let (
+            Some(Dialog::Key { id, .. }),
+            Event::Key {
+                key: Pressed::Char(c),
+                ctrl: false,
+                alt: false,
+                ..
+            },
+        ) = (&self.dialog, event)
+        {
+            let (id, c) = (*id, *c);
+            self.key_chosen(id, c);
+            return Some(true);
+        }
         match event {
             Event::Type(_, words) if editing => {
                 if let Some(Dialog::Text { value, note, .. }) = &mut self.dialog {
@@ -380,7 +517,10 @@ impl Player {
                 }
             }
             Key::Char(c) => {
-                if let Some(Dialog::Text { value, .. }) = &mut self.dialog {
+                if let Some(Dialog::Key { id, .. }) = &self.dialog {
+                    let id = *id;
+                    self.key_chosen(id, c);
+                } else if let Some(Dialog::Text { value, .. }) = &mut self.dialog {
                     value.push(c);
                 }
             }

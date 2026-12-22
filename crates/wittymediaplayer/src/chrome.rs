@@ -919,15 +919,104 @@ pub fn control_bar(
         for i in 0..=10 {
             let w = rect.w / 11.0;
             let n = scene.push(
-                "",
+                &format!("volume-slice-{i}"),
                 Rect::new(rect.x + w * i as f32, rect.y, w + 0.5, rect.h),
                 None,
                 Paint::None,
             );
-            n.id = NodeId(0);
             n.action = Some(command("volume", (i * 10).to_string()));
         }
     }
+}
+
+/// The small window's own bar, over the foot of its picture: play or pause, the time line, back to the window as it was,
+/// and close.
+pub fn small_bar(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    view: &BarView<'_>,
+    icons: &mut dyn FnMut(Icon, [u8; 4]) -> String,
+) {
+    let (width, height) = scene.size;
+    let white = Rgba([255, 255, 255, 255]);
+    let strip = Rect::new(0.0, height - 44.0, width, 44.0);
+    let dark = box_paint(solid(Rgba([0, 0, 0, 170])), 0.0, None);
+    nobody(scene, strip, None, dark);
+    let group = scene.push("controls", strip, None, Paint::None);
+    group.access = Some(access(Role::Toolbar, "Playback controls"));
+    let play = view.model.button(ControlId::PlayPause);
+    let buttons = [
+        (
+            10.0,
+            "ctl:play-pause",
+            play.icon,
+            play.name.clone(),
+            command("control", "play-pause"),
+        ),
+        (
+            width - 88.0,
+            "small-back",
+            Icon::ExitFullscreen,
+            "Back to the window as it was".to_string(),
+            command("small", ""),
+        ),
+        (
+            width - 46.0,
+            "ctl:stop",
+            Icon::Stop,
+            "Close what plays".to_string(),
+            command("control", "stop"),
+        ),
+    ];
+    for (i, (x, key, icon, name, action)) in buttons.into_iter().enumerate() {
+        let rect = Rect::new(x, strip.y + 4.0, 36.0, 36.0);
+        let paint = Paint::Image {
+            url: icons(icon, white.0),
+            fill: false,
+            radius: 0.0,
+            placeholder: Rgba::TRANSPARENT,
+        };
+        let at = Rect::new(rect.x + 7.0, rect.y + 7.0, 22.0, 22.0);
+        nobody(scene, at, None, paint);
+        let a = access(Role::Button, &name);
+        let order = 60 + i as u32;
+        control(
+            ui,
+            scene,
+            key,
+            rect,
+            None,
+            a,
+            Some(action),
+            order,
+            "controls",
+            8.0,
+        );
+    }
+    let track = Rect::new(56.0, strip.y + 10.0, (width - 154.0).max(20.0), 24.0);
+    let line_rect = Rect::new(track.x, track.y + 9.0, track.w, 6.0);
+    let gone = if view.duration > 0.0 {
+        (view.position / view.duration).clamp(0.0, 1.0) as f32
+    } else {
+        0.0
+    };
+    let rest = box_paint(solid(white.with_opacity(0.35)), 3.0, None);
+    nobody(scene, line_rect, None, rest);
+    let done = Rect::new(line_rect.x, line_rect.y, line_rect.w * gone, 6.0);
+    nobody(scene, done, None, box_paint(solid(white), 3.0, None));
+    let seekable = view.model.seekable() && view.duration > 0.0;
+    let mut a = access(Role::Slider, view.seek_name);
+    a.value = Some(format!(
+        "{} of {}",
+        wmp_core::video::format_time(view.position),
+        wmp_core::video::format_time(view.duration)
+    ));
+    if seekable {
+        let at = view.position.clamp(0.0, view.duration);
+        a.range = Some(Range::new(0.0, view.duration, at));
+    }
+    let action = seekable.then(|| command("seek", "key"));
+    control(ui, scene, "seek", track, None, a, action, 50, "seek", 8.0);
 }
 
 // ------------------------------------------------------------------ the CD screen's now playing
@@ -1188,9 +1277,34 @@ pub fn centred(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, area: Rect, size
     n.access = Some(access(Role::Text, words));
 }
 
-/// Subtitle text at the foot of the picture, in white with a dark edge.
-pub fn subtitle(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, picture: Rect, slot: usize) {
-    let size = (picture.h * 0.045).clamp(16.0, 44.0);
+/// How the viewer wants subtitles that are text.
+#[derive(Clone, Copy, Debug)]
+pub struct TextLook {
+    /// Times the usual size.
+    pub scale: f32,
+    pub colour: Rgba,
+    /// What is behind the words. `None` is only their dark edge.
+    pub back: Option<Rgba>,
+    pub place: TextPlace,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TextPlace {
+    Low,
+    Raised,
+    Top,
+}
+
+/// Subtitle text on the picture, with a dark edge.
+pub fn subtitle(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    words: &str,
+    picture: Rect,
+    slot: usize,
+    look: &TextLook,
+) {
+    let size = (picture.h * 0.045).clamp(16.0, 44.0) * look.scale;
     let measured = ui.text.measure(
         words,
         &style(size, Rgba::TRANSPARENT).lines(3),
@@ -1198,9 +1312,21 @@ pub fn subtitle(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, picture: Rect, 
     );
     let (w, h) = (measured.width.max(10.0), measured.height.max(size));
     let x = picture.x + (picture.w - picture.w * 0.86) / 2.0;
-    let y = picture.bottom() - picture.h * 0.07 - h - slot as f32 * (h + 4.0);
+    let y = match look.place {
+        TextPlace::Top => picture.y + picture.h * 0.07 + slot as f32 * (h + 4.0),
+        TextPlace::Raised => picture.bottom() - picture.h * 0.18 - h - slot as f32 * (h + 4.0),
+        TextPlace::Low => picture.bottom() - picture.h * 0.07 - h - slot as f32 * (h + 4.0),
+    };
     let rect = Rect::new(x, y, picture.w * 0.86, h);
-    let _ = w;
+    if let Some(back) = look.back {
+        let behind = Rect::new(
+            picture.x + (picture.w - w) / 2.0 - 10.0,
+            y - 3.0,
+            w + 20.0,
+            h + 6.0,
+        );
+        nobody(scene, behind, None, box_paint(solid(back), 6.0, None));
+    }
     for (dx, dy) in [(-1.5, 0.0), (1.5, 0.0), (0.0, -1.5), (0.0, 1.5), (1.5, 1.5)] {
         nobody(
             scene,
@@ -1218,7 +1344,7 @@ pub fn subtitle(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, picture: Rect, 
         None,
         Paint::Text {
             text: words.to_string(),
-            style: style(size, Rgba([255, 255, 255, 255])).centered().lines(3),
+            style: style(size, look.colour).centered().lines(3),
         },
     );
     let n = scene.push("subtitle", rect, None, Paint::None);

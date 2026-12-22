@@ -1,0 +1,222 @@
+//! The settings pages' presses: a choice made, a page set back, the settings saved to a file and taken from one, and
+//! the keys. What each choice may be is in [`wmp_core::options`].
+
+use std::path::Path;
+
+use serde_json::Value;
+use wmp_core::keys;
+use wmp_core::kinds;
+use wmp_core::options;
+use wmp_engine::pages::{FileKind, KeyRow};
+
+use crate::app::Player;
+use crate::dialogs;
+use crate::pages::Command;
+use crate::sheets::{Dialog, Sure};
+
+/// More than any file of settings has.
+const MOST: u64 = 1 << 20;
+
+/// The letters that can be changed, as they are now.
+pub fn key_rows(chosen: &std::collections::BTreeMap<String, char>) -> Vec<KeyRow> {
+    keys::BINDABLE
+        .iter()
+        .map(|b| KeyRow {
+            id: b.id.into(),
+            name: b.name.into(),
+            key: keys::key_name(keys::key_of(chosen, b)),
+            changed: chosen.contains_key(b.id),
+        })
+        .collect()
+}
+
+/// What the player opens.
+pub fn file_kinds() -> Vec<FileKind> {
+    kinds::GROUPS
+        .iter()
+        .map(|(name, endings)| FileKind {
+            name: (*name).into(),
+            endings: endings.join(", "),
+        })
+        .collect()
+}
+
+impl Player {
+    /// A line at the top of the page on show, and said.
+    pub(crate) fn page_note(&mut self, words: &str) {
+        self.pages.notice = words.into();
+        self.pages.changed();
+        self.status(words);
+    }
+
+    /// What a press on a settings page asks for.
+    pub(crate) fn settings_command(&mut self, command: Command) {
+        match command {
+            Command::Set { key, value } => self.choose(&key, &value),
+            Command::Reset(page) => {
+                if page == "all" || options::PAGES.contains(&page.as_str()) {
+                    self.ask_first(Sure::Reset(page));
+                }
+            }
+            Command::Export => {
+                if let Some(to) = dialogs::save_settings(&self.settings.last_dir) {
+                    self.settings_save_to(&to);
+                }
+            }
+            Command::Import => {
+                if let Some(from) = dialogs::settings_file(&self.settings.last_dir) {
+                    self.settings_take_from(&from);
+                }
+            }
+            Command::PicturesFolder => {
+                let now = self.pictures_folder().display().to_string();
+                if let Some(folder) = dialogs::pictures_folder(&now) {
+                    self.settings.choices.pictures = folder.display().to_string();
+                    self.save();
+                }
+            }
+            Command::KeyChange(id) => self.key_ask(&id),
+            Command::FilesSystem => {
+                if let Err(why) = crate::desktop::open_default_apps() {
+                    self.page_note(&why);
+                }
+            }
+            Command::JavaOwn => {
+                self.settings.java_folder.clear();
+                self.apply_java();
+                self.save();
+            }
+            _ => {}
+        }
+    }
+
+    fn choose(&mut self, key: &str, value: &Value) {
+        match options::set(&mut self.settings, key, value) {
+            Ok(()) => {
+                self.save();
+                self.apply_choices();
+            }
+            Err(why) => self.page_note(&why),
+        }
+    }
+
+    /// Makes the player as the settings say. Doing it again changes nothing.
+    pub(crate) fn apply_choices(&mut self) {
+        if self.pb.volume != self.settings.volume {
+            self.pb.set_volume(self.settings.volume);
+            self.settings.muted = self.pb.muted;
+        }
+        self.pb.hardware = self.settings.choices.hardware;
+        self.apply_delays();
+        if self.look.flat != self.settings.flat_look {
+            self.look.set_flat(self.settings.flat_look);
+        }
+        if self.look.theme.id != self.settings.theme {
+            self.look.choose(&self.settings.theme);
+            self.settings.theme = self.look.theme.id.clone();
+        }
+        self.disc_forced_changed();
+        if !self.settings.choices.previews {
+            self.time_forget();
+        }
+        if !self.settings.choices.resume {
+            self.disc_left = None;
+        }
+        self.on_top_apply();
+        self.pages.changed();
+    }
+
+    /// Sets a page back, or all of them. The viewer has said yes.
+    pub(crate) fn reset(&mut self, page: &str) {
+        let java = self.settings.java_folder.clone();
+        if page == "all" {
+            for page in options::PAGES {
+                options::reset(&mut self.settings, page);
+            }
+        } else {
+            options::reset(&mut self.settings, page);
+        }
+        if java != self.settings.java_folder {
+            self.apply_java();
+        }
+        self.save();
+        self.apply_choices();
+        self.page_note(if page == "all" {
+            "Every setting is as in a new player."
+        } else {
+            "This page is as in a new player."
+        });
+    }
+
+    pub(crate) fn settings_save_to(&mut self, to: &Path) {
+        let words = match std::fs::write(to, options::export(&self.settings)) {
+            Ok(()) => format!("The settings are saved in {}.", to.display()),
+            Err(why) => format!("The settings couldn't be saved there: {why}."),
+        };
+        self.page_note(&words);
+    }
+
+    pub(crate) fn settings_take_from(&mut self, from: &Path) {
+        let text = match std::fs::metadata(from) {
+            Ok(m) if m.len() > MOST => Err("That file has no settings of WittyMediaPlayer in it."),
+            _ => std::fs::read_to_string(from).map_err(|_| "That file couldn't be read."),
+        };
+        let taken = text
+            .map_err(String::from)
+            .and_then(|text| options::import(&mut self.settings, &text));
+        let words = match taken {
+            Ok(left) => {
+                self.save();
+                self.apply_choices();
+                match left {
+                    0 => "The settings of that file are in use.".to_string(),
+                    n => format!(
+                        "The settings of that file are in use, but for {n} this player doesn't know."
+                    ),
+                }
+            }
+            Err(why) => format!("{why} Nothing was changed."),
+        };
+        self.page_note(&words);
+    }
+
+    /// Asks which key something should be on.
+    fn key_ask(&mut self, id: &str) {
+        let Some(what) = keys::BINDABLE.iter().find(|b| b.id == id) else {
+            return;
+        };
+        self.menu_close();
+        self.say_aloud(&format!("Press a key for {}", what.name));
+        self.dialog = Some(Dialog::Key {
+            id: what.id,
+            name: what.name,
+            note: String::new(),
+        });
+    }
+
+    /// A key was pressed for it.
+    pub(crate) fn key_chosen(&mut self, id: &str, key: char) {
+        match keys::bind(&mut self.settings.choices.keys, id, key) {
+            Ok(()) => {
+                self.dialog = None;
+                self.save();
+                self.pages.changed();
+            }
+            Err(why) => {
+                if let Some(Dialog::Key { note, .. }) = &mut self.dialog {
+                    note.clone_from(&why);
+                }
+                self.say_aloud(&why);
+            }
+        }
+    }
+
+    /// Opens the page of a newer player in the browser. Only the project's own.
+    pub(crate) fn update_open(&mut self) {
+        let url = self.pages.player_update.as_ref().map(|u| u.url.clone());
+        match url.filter(|u| u.starts_with("https://github.com/")) {
+            Some(url) => self.link = Some(url),
+            None => self.page_note("There is no page to open."),
+        }
+    }
+}

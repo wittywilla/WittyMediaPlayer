@@ -46,6 +46,8 @@ pub enum Done {
     Ejected(Result<(), String>),
     /// What the viewer chose is open, or won't.
     Opened(Box<Opened>),
+    /// A picture of the film, kept there, or why not.
+    Picture(Result<PathBuf, String>),
 }
 
 /// An engine that went to a thread of its own to open something, back with its answer.
@@ -54,6 +56,8 @@ pub struct Opened {
     pub number: u64,
     pub engine: Engine,
     pub answer: Result<Reply, CallError>,
+    /// It is a folder that is no disc: what there is to play in it. `None` for anything else.
+    pub files: Option<Vec<PathBuf>>,
 }
 
 impl std::fmt::Debug for Opened {

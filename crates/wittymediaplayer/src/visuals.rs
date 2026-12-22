@@ -99,7 +99,7 @@ impl Player {
     }
 
     fn less_motion(&self) -> bool {
-        self.space_of((0.0, 0.0)).reduce_motion
+        self.comfort().reduce_motion
     }
 
     fn viz_make(&mut self) -> Visualizer {
