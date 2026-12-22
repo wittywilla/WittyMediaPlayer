@@ -5335,7 +5335,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=a0afa8f#a0afa8f41fb25d0c44314d885c67197e3b54ef95"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=35bb909#35bb9098b49e1dd3e57d4d81a71701eac87b1512"
 dependencies = [
  "fast_image_resize",
  "png",

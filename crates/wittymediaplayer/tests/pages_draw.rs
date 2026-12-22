@@ -26,7 +26,7 @@ fn draw(name: &str, req: &Request) -> Vec<witty_screens::Action> {
         serde_json::from_slice(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
     let mut actions = Vec::new();
     fn walk(n: &witty_screens::Node, out: &mut Vec<witty_screens::Action>) {
-        out.extend(n.action.clone());
+        out.extend(n.action.as_deref().cloned());
         n.children.iter().for_each(|c| walk(c, out));
     }
     walk(&doc.root, &mut actions);

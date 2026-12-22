@@ -21,7 +21,7 @@ base64 = "0.22"
 
 # disc, pages, helper
 witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "93f0a65" }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "a0afa8f" }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "35bb909" }
 witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
 witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
 # remote: the disc helper, and what it is asked in
@@ -40,7 +40,7 @@ windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage
 testing = []
 
 [dev-dependencies]
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "a0afa8f", features = ["testkit"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "35bb909", features = ["testkit"] }
 tempfile.workspace = true
 
 [lints]
