@@ -313,7 +313,7 @@ pub trait DiscEngine: Send + Sync {
 /// Where a Blu-ray engine finds Java and keeps what it writes for it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JavaPlace {
-    /// The viewer's Java folder, or a program; empty looks for Java.
+    /// The viewer's own Java, a folder or a program; empty is the one that comes with the player.
     pub folder: String,
     /// A folder the engine may write to: the Java runtime's files and each session's working folder.
     pub data_dir: std::path::PathBuf,

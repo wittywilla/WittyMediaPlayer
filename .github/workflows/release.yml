@@ -5,6 +5,8 @@
 # After each package is built, a clean-machine job on a fresh runner downloads only that package,
 # installs it the way a person does (nothing else: no Rust, no FFmpeg, no development packages),
 # and starts it with --self-test on a clip from the repository: scripts/test/smoke-package.sh.
+# Each build script also makes the Java runtime for Blu-rays' Java menus (scripts/java-runtime.sh), from the pinned
+# OpenJDK build of scripts/java-runtime.lock; the runner's own Java is never used.
 # The FFmpeg profile is "desktop" here (WMP_FFMPEG_PROFILE, scripts/ffmpeg-components.sh).
 # The player isn't installed through a server, so it holds no module key. Signing the program
 # itself (Authenticode on Windows, Developer ID and notarisation on macOS) is a step for when
@@ -72,7 +74,7 @@ jobs:
         shell: bash
         run: |
           cd .build
-          # What the licences of FFmpeg and LAME ask to go with the program (see licenses/THIRD-PARTY.txt).
+          # What the licences of FFmpeg, LAME and OpenJDK ask to go with the program (see licenses/THIRD-PARTY.txt).
           powershell.exe -NoProfile -Command "Compress-Archive -Path source -DestinationPath WittyMediaPlayer-$VERSION-third-party-source.zip"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -113,7 +115,7 @@ jobs:
         run: bash scripts/build-linux.sh
       - name: Pack the third-party source
         run: |
-          # What the licences of FFmpeg and LAME ask to go with the program (see licenses/THIRD-PARTY.txt).
+          # What the licences of FFmpeg, LAME and OpenJDK ask to go with the program (see licenses/THIRD-PARTY.txt).
           tar -C .build/linux -czf ".build/linux/WittyMediaPlayer-$(bash scripts/version.sh)-linux-third-party-source.tar.gz" source
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:

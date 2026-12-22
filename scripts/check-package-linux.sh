@@ -85,6 +85,9 @@ else
   fi
 fi
 
+# The Java that Blu-rays' Java menus run on.
+bash "$(dirname "$0")/check-java-runtime.sh" linux "$APP/usr/lib/wittymediaplayer/java" "$APP/usr/share/doc/wittymediaplayer/licenses/THIRD-PARTY.tsv" || fail=1
+
 # The menu entry, its icon and its description.
 APP_ID=com.wittywilla.WittyMediaPlayer
 for f in "$APP_ID.desktop" "$APP_ID.png" .DirIcon usr/share/applications/$APP_ID.desktop usr/share/metainfo/$APP_ID.metainfo.xml \
@@ -95,7 +98,7 @@ if grep -q "@VERSION@" "$APP/usr/share/metainfo/$APP_ID.metainfo.xml" 2>/dev/nul
 
 # The licences have to go with it.
 D="$APP/usr/share/doc/wittymediaplayer"
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/GPL-2.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$D/$f" ] || say "$f is missing"
 done
 

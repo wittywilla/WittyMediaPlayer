@@ -1,0 +1,19 @@
+[package]
+name = "wmp-credits"
+description = "The open-source credits: every crate and native library the player ships, with its licence's full text, made from the real dependency graph when it is built."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+witty-credits.workspace = true
+
+[build-dependencies]
+witty-credits.workspace = true
+serde_json.workspace = true
+
+[lints]
+workspace = true

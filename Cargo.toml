@@ -13,6 +13,7 @@ repository = "https://github.com/wittywilla/WittyMediaPlayer"
 publish = false
 
 [workspace.dependencies]
+wmp-credits = { path = "crates/wmp-credits" }
 wmp-core = { path = "crates/wmp-core" }
 wmp-winres = { path = "crates/wmp-winres" }
 wmp-engine = { path = "crates/wmp-engine" }
@@ -32,6 +33,7 @@ witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2
 witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
 witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
 witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
+witty-credits = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
 
 # ffmpeg-sys-next 9.1.1 with its bindgen restricted to FFmpeg's own API: vendor/ffmpeg-sys-next/PATCH.md.
 [patch.crates-io]

@@ -10,7 +10,7 @@
 # The result lands in .build/ , which Git ignores:
 #   WittyMediaPlayer-<version>-windows-amd64/       run wittymediaplayer.exe from here
 #   WittyMediaPlayer-<version>-windows-amd64.zip    the same folder, to share
-#   source/                                         FFmpeg's source, to go beside the zip
+#   source/                                         FFmpeg's and Java's source, to go beside the zip
 #
 # packaging/windows/build-msi.ps1 then makes the installer from that folder.
 set -euo pipefail
@@ -58,6 +58,10 @@ copy_runtime() { # <dll or exe>
 }
 for f in "$PKG"/*.exe "$PKG"/bin/*.exe "$PKG"/*.dll; do copy_runtime "$f"; done
 
+# The Java that Blu-rays' Java menus run on (crates/wmp-engine/src/disc/bluray.rs looks for it here). It comes with
+# the Visual C++ runtime files it needs.
+sh "$HERE/scripts/java-runtime.sh" windows x64 "$PKG/java"
+
 # Themes and design tokens the window reads, if it reads them from files.
 if [ -d "$HERE/resources/themes" ]; then
   mkdir -p "$PKG/resources"
@@ -71,6 +75,9 @@ cp "$HERE/licenses/"* "$PKG/licenses/"
 mkdir -p "$OUT/source"
 cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$OUT/source/"
 cp "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
+# GPL: so does the Java runtime's, with how it is made.
+sh "$HERE/scripts/java-runtime.sh" sources "$OUT/source"
+cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 # The list of what's in the package is how the uninstaller knows the folder is ours, and what in it
