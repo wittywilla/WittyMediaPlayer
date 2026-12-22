@@ -848,17 +848,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ctrlc"
-version = "3.5.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "9e3856ec917bc75acd6f710368fe26b352b5d274c20642d2c0a3ee620e27f818"
-dependencies = [
- "dispatch2",
- "nix",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "cursor-icon"
 version = "1.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5463,7 +5452,6 @@ dependencies = [
 name = "wittymediaplayer"
 version = "0.10.0-alpha"
 dependencies = [
- "ctrlc",
  "log",
  "png",
  "rfd",
@@ -5495,7 +5483,6 @@ dependencies = [
  "serde",
  "serde_json",
  "tempfile",
- "thiserror 2.0.21",
  "zip",
 ]
 
@@ -5516,6 +5503,7 @@ version = "0.10.0-alpha"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
+ "libc",
  "log",
  "serde",
  "serde_json",
