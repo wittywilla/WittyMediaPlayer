@@ -75,7 +75,7 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             };
             match stream {
                 Ok(s) => {
-                    if let Err(e) = s.play() {
+                    if let Err(e) = s.start() {
                         log::warn!("audio device: {e}");
                     }
                     // Hold the stream until told to stop.
