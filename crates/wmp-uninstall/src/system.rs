@@ -41,6 +41,20 @@ pub fn here(user_sid: &str) -> Env {
     }
 }
 
+/// The language Windows is set to for this person, as a tag; empty where that can't be told.
+#[cfg(windows)]
+pub fn language() -> String {
+    winreg::RegKey::predef(winreg::enums::HKEY_CURRENT_USER)
+        .open_subkey("Control Panel\\International")
+        .and_then(|key| key.get_value("LocaleName"))
+        .unwrap_or_default()
+}
+
+#[cfg(not(windows))]
+pub fn language() -> String {
+    String::new()
+}
+
 /// Runs a program with no window and waits. A failure says `exit status N`, and what the program
 /// printed if it did.
 pub(crate) fn run_program(name: &str, args: &[&str]) -> Result<String, String> {

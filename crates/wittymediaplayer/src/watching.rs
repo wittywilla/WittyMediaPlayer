@@ -10,6 +10,7 @@ use wmp_core::words::tr;
 use witty_paint::Pictures;
 use witty_scene::{NodeId, Rect, Rgba, Scene};
 use witty_shell::Ask;
+use wmp_core::keys;
 use wmp_core::menus::{self, say};
 use wmp_core::options::{DELAY_MOST, SHAPES};
 use wmp_core::queue::Repeat;
@@ -31,6 +32,8 @@ const KEEP_EVERY: Duration = Duration::from_secs(30);
 const LONG_SOUND: f64 = 20.0 * 60.0;
 /// A disc's title shorter than this isn't what the viewer came for.
 const LONG_TITLE: f64 = 10.0 * 60.0;
+/// What the player noticed about a file stays this long: there is more to read than in other words over the picture.
+const NOTICED_FOR: Duration = Duration::from_secs(8);
 /// Previous goes to the start of what plays when it is further in than this.
 const INTO: f64 = 3.0;
 
@@ -260,6 +263,72 @@ impl Player {
             self.pb.set_speed(speed);
             self.show_notice(&menus::speed_text(self.pb.speed()));
         }
+    }
+
+    /// One picture on or back, standing still, to look at it closely.
+    pub(crate) fn frame_step(&mut self, forward: bool) {
+        let menu = self.disc.is_some() && self.key_context().in_menu;
+        if !self.pb.has_media || self.cd.is_some() || self.pb.is_audio_only() || menu {
+            return;
+        }
+        self.pb.step_frame(forward);
+        self.sync_bar();
+    }
+
+    /// The part that is repeated starts here.
+    pub(crate) fn part_from(&mut self) {
+        if !self.file_plays() {
+            return;
+        }
+        let at = self.pb.position();
+        self.pb.set_part((Some(at), None));
+        self.show_notice(&say!(
+            "Repeat from {time}. Press {key} again where it ends.",
+            time = format_time(at),
+            key = self.part_key()
+        ));
+    }
+
+    /// And ends here.
+    pub(crate) fn part_to(&mut self) {
+        let Some(from) = self.pb.part().0.filter(|_| self.file_plays()) else {
+            return;
+        };
+        let part = (Some(from), Some(self.pb.position()));
+        if self.pb.set_part(part) {
+            let words = menus::part_text(part).unwrap_or_default();
+            let words = say!("{words}. {key} stops that.", words, key = self.part_key());
+            self.show_notice(&words);
+        } else {
+            self.show_notice(tr("The part has to end after it starts."));
+        }
+    }
+
+    pub(crate) fn part_off(&mut self) {
+        self.pb.set_part((None, None));
+        self.show_notice(tr("No part is repeated any more."));
+    }
+
+    fn part_key(&self) -> String {
+        let part = keys::BINDABLE.iter().find(|b| b.id == "part");
+        part.map_or_else(String::new, |b| {
+            keys::key_name(keys::key_of(&self.settings.choices.keys, b))
+        })
+    }
+
+    /// What the player noticed about the file is said once, calmly over the picture: after anything else that is said
+    /// there, and never over a disc's menu. The details keep it. Whether it is said now.
+    pub(crate) fn notice_new(&mut self) -> bool {
+        let menu = self.disc.is_some() && self.key_context().in_menu;
+        if self.notice.is_some() || menu {
+            return false;
+        }
+        let Some(words) = self.pb.new_notice() else {
+            return false;
+        };
+        self.notice_for(&words, NOTICED_FOR);
+        self.pb.notice_said(words);
+        true
     }
 
     /// The next of the menu's speeds up or down.
@@ -631,6 +700,7 @@ impl Player {
                         n => n.to_string(),
                     },
                 ),
+                (tr("Good to know"), self.pb.noticed().unwrap_or_default()),
             ],
         );
         if let Some(frame) = self.pb.picture() {

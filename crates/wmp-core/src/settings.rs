@@ -120,9 +120,9 @@ pub struct Settings {
     pub forced_subs: bool,
     /// The first-run look has been chosen.
     pub look_chosen: bool,
-    /// A Java of the viewer's own, for a Blu-ray's menus that are Java programs (BD-J). Empty is the one that comes
-    /// with the player.
-    pub java_folder: String,
+    /// Whether a Blu-ray's menus that are Java programs (BD-J) run: `auto` (where their sandbox has been proven), `on` or
+    /// `off`.
+    pub java_menus: String,
     /// Look for disc module updates at start (default off: then the player never touches the network).
     pub check_modules: bool,
     pub recent: Vec<String>,
@@ -153,7 +153,7 @@ impl Default for Settings {
             obey_locks: true,
             forced_subs: true,
             look_chosen: false,
-            java_folder: String::new(),
+            java_menus: "auto".into(),
             check_modules: false,
             recent: Vec::new(),
             last_dir: String::new(),

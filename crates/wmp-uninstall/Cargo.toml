@@ -25,6 +25,8 @@ windows-sys = { version = "0.101", features = [
 ] }
 
 [build-dependencies]
+# Reads the player's translations while this is built; none of it is in the program.
+rspolib = "0.1"
 wmp-winres.workspace = true
 
 [dev-dependencies]

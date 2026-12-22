@@ -92,6 +92,15 @@ pub(super) fn choose_java(folder: &str, bundled: Option<PathBuf>) -> Result<Path
     }
 }
 
+/// What is recommended for this computer, and why.
+pub use witty_bluray::bdj::{Here, Why};
+
+/// What is recommended for this computer. It answers before any Java starts, and is WittyBluray's own answer: on only
+/// where a disc's program has been tested to stay inside, with the system's box round it.
+pub fn java_here() -> Here {
+    witty_bluray::bdj::here()
+}
+
 /// Which Java would run (its program), or why none can. `folder` is the viewer's own; empty is the package's.
 pub fn find_java(folder: &str) -> Result<String, String> {
     choose_java(folder, bundled_java()).map(|j| j.display().to_string())

@@ -1531,7 +1531,7 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
         notice = Some(tr("The picture is too large to play, so there is only sound.").to_string());
     }
     // Such Dolby Vision (profile 5) comes out green and purple without its own mapping: it is refused with words
-    // rather than shown wrong. The window doesn't show `notice` yet, so a notice alone wouldn't be seen.
+    // rather than shown wrong.
     if v_index >= 0
         && input
             .stream(v_index as usize)

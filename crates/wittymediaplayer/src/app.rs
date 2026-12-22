@@ -25,11 +25,11 @@ use wmp_core::menus::{self, Command as Menu, Cycle, MenuState};
 use wmp_core::options::DELAY_STEP;
 use wmp_core::settings::{Place, Settings, WindowGeometry};
 use wmp_core::theme::Themes;
-use wmp_core::trouble::Trouble;
+use wmp_core::trouble::{Trouble, said};
 use wmp_core::words::{self, tr};
-use wmp_engine::disc::Engines;
 use wmp_engine::drives::Drive;
-use wmp_engine::helper::{Config, Engine};
+use wmp_engine::helper::Engine;
+use wmp_engine::pages::{PAGE_SETTINGS, SETTINGS_SEARCH};
 use wmp_media::{AudioOutput, Event as Media, NullSink};
 use wmp_visual::Visualizer;
 
@@ -156,6 +156,10 @@ pub struct Player {
     pub(crate) focus_want: Option<NodeId>,
     pub(crate) art_fetched: usize,
     pub(crate) java_found: bool,
+    /// The Java for them. Empty is the one that comes with the player; only a test names another.
+    pub(crate) java_folder: String,
+    /// The choice about them the engines were last told of.
+    pub(crate) java_told: String,
     pub(crate) screen: Screen,
     pub(crate) cd: Option<CdScreen>,
     pub(crate) cd_generation: u64,
@@ -174,7 +178,7 @@ pub struct Player {
     list_again: bool,
     message: Option<Message>,
     status: String,
-    notice: Option<(String, Instant)>,
+    pub(crate) notice: Option<(String, Instant)>,
     /// Said to people who can't see the screen, at the next chance.
     say: Vec<String>,
     fullscreen: bool,
@@ -182,7 +186,7 @@ pub struct Player {
     fullscreen_asked: Option<bool>,
     controls_until: Option<Instant>,
     pub(crate) tick_at: Option<Instant>,
-    focused: Option<NodeId>,
+    pub(crate) focused: Option<NodeId>,
     /// On the CD screen, what the focus is on as far as keys care, and the track when it is on one.
     pub(crate) cd_focus: (Focus, Option<String>),
     pub(crate) viz: Option<Visualizer>,
@@ -265,15 +269,11 @@ impl Player {
             silent = true;
             NullSink::new()
         });
-        let mut config = Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin());
-        // Discs are read in a program of their own, never here (see `wmp_engine::remote`).
-        config.helper = Some(crate::work::program(wmp_engine::remote::PROGRAM));
-        let engine = Engine::new(config);
         let mut player = Player::with(Parts {
             waker,
             audio,
             sound: Some(AudioOutput::device),
-            engine,
+            engine: work::engine(),
             settings: Settings::load_default(),
             settings_path: Some(Settings::default_path()),
             themes: Themes::at_default_location(),
@@ -327,6 +327,8 @@ impl Player {
             focus_want: None,
             art_fetched: 0,
             java_found: false,
+            java_folder: String::new(),
+            java_told: String::new(),
             screen: Screen::Pages,
             cd: None,
             cd_generation: 0,
@@ -454,7 +456,11 @@ impl Player {
 
     /// A line over the picture for a moment, and said.
     pub(crate) fn show_notice(&mut self, words: &str) {
-        self.notice = Some((words.to_string(), Instant::now() + NOTICE_FOR));
+        self.notice_for(words, NOTICE_FOR);
+    }
+
+    pub(crate) fn notice_for(&mut self, words: &str, long: Duration) {
+        self.notice = Some((words.to_string(), Instant::now() + long));
         self.status(words);
     }
 
@@ -694,7 +700,7 @@ impl Player {
             None => {}
         }
         match answer {
-            Err(why) => self.wont_open(path, &why.code, &why.message),
+            Err(why) => self.wont_open(path, &why.code, &said(&why.code, &why.message)),
             Ok(reply) => match reply.json["kind"].as_str().unwrap_or_default() {
                 "file" => self.play_file(path),
                 "audiocd" => self.open_cd(path, &reply.json["cd"]),
@@ -1009,6 +1015,7 @@ impl Player {
                 chapters: self.pb.chapters.clone(),
                 sound_delay: self.settings.choices.sound_delay,
                 subtitle_delay: self.settings.choices.subtitle_delay,
+                part: self.pb.part(),
             }),
             picture: self.pb.aspect().is_some(),
             steps: self.steps(),
@@ -1048,6 +1055,11 @@ impl Player {
             Menu::ShowQueue => self.show_page(wmp_engine::pages::PAGE_QUEUE),
             Menu::ShowDetails => self.show_page(wmp_engine::pages::PAGE_DETAILS),
             Menu::Speed(speed) => self.speed_set(speed),
+            Menu::FrameBack => self.frame_step(false),
+            Menu::FrameForward => self.frame_step(true),
+            Menu::RepeatFrom => self.part_from(),
+            Menu::RepeatTo => self.part_to(),
+            Menu::RepeatOff => self.part_off(),
             Menu::SoundBy(by) => self.delay_by(true, by),
             Menu::SubtitlesBy(by) => self.delay_by(false, by),
             Menu::AddSubtitles => {
@@ -1055,7 +1067,7 @@ impl Player {
                     self.drop_subtitles(&path);
                 }
             }
-            Menu::SubtitleLook => self.show_page(wmp_engine::pages::PAGE_SUBTITLES),
+            Menu::SubtitleLook => self.settings_find("section", wmp_core::options::SUBTITLES),
             Menu::KeepPicture => self.picture_keep(),
             Menu::Shape(id) => self.shape_set(&id),
             Menu::SmallWindow => self.small_set(!self.small),
@@ -1278,16 +1290,9 @@ impl Player {
             | Command::Import
             | Command::PicturesFolder
             | Command::KeyChange(_)
-            | Command::FilesSystem
-            | Command::JavaOwn) => self.settings_command(command),
+            | Command::FilesSystem) => self.settings_command(command),
             Command::Forget => self.disc_forget_main(),
-            Command::JavaFolder => {
-                if let Some(folder) = dialogs::java_folder(&self.settings.java_folder) {
-                    self.settings.java_folder = folder.display().to_string();
-                    self.apply_java();
-                    self.save();
-                }
-            }
+            Command::Find { what, item } => self.settings_find(&what, &item),
             Command::ModulesCheck => self.check_for_updates(true),
             Command::ThemeSet(id) => self.choose_theme(&id),
             Command::ThemeImport => {
@@ -1345,7 +1350,7 @@ impl Player {
 
     // ---------------------------------------------------------------- keys
 
-    fn key_context(&self) -> Context {
+    pub(crate) fn key_context(&self) -> Context {
         let on_pages = self.screen == Screen::Pages;
         let cd = self.cd.is_some() && matches!(self.screen, Screen::Cd | Screen::Visualizer);
         Context {
@@ -1591,6 +1596,12 @@ impl Player {
             A::Slower => self.speed_step(false),
             A::Faster => self.speed_step(true),
             A::NormalSpeed => self.speed_set(1.0),
+            A::Frame { forward } => self.frame_step(forward),
+            A::RepeatPart => match self.pb.part() {
+                (None, _) => self.part_from(),
+                (Some(_), None) => self.part_to(),
+                _ => self.part_off(),
+            },
             A::SubtitlesEarlier => self.delay_by(false, Some(-DELAY_STEP)),
             A::SubtitlesLater => self.delay_by(false, Some(DELAY_STEP)),
             A::NextShape => self.shape_next(),
@@ -1635,6 +1646,10 @@ impl Player {
             return true;
         }
         if self.screen == Screen::Pages && self.pages.close_options() {
+            return true;
+        }
+        if self.settings_searching() && !self.pages.find.words.is_empty() {
+            self.settings_search(String::new());
             return true;
         }
         match self.screen {
@@ -1996,6 +2011,8 @@ impl Player {
                     let page = scene.nodes.len();
                     self.cd_chrome(&mut scene, text);
                     after(&mut scene.nodes[page..], 1_000_000);
+                } else if pages.current == PAGE_SETTINGS {
+                    settings_field(&mut scene, &pages.find.words);
                 }
                 // The menu bar comes before the page, for the keys.
                 after(&mut scene.nodes, 1000);
@@ -2076,6 +2093,21 @@ impl Player {
             comfort: witty_shell::Comfort::USUAL,
         };
         self.scene(&viewport, None, text)
+    }
+}
+
+/// The settings page's search is a field to the keyboard and to a screen reader, which also hears how many were found.
+fn settings_field(scene: &mut Scene, words: &str) {
+    let [field, count] = [SETTINGS_SEARCH, "settings-count"].map(NodeId::of);
+    for node in &mut scene.nodes {
+        if node.id == field {
+            let name = tr("Search the settings");
+            node.access = Some(Access::new(Role::SearchField, name).value(words));
+        } else if node.id == count
+            && let Some(access) = &mut node.access
+        {
+            access.role = Role::Status;
+        }
     }
 }
 
@@ -2376,10 +2408,12 @@ impl App for Player {
             }
             Event::Hidden => {
                 self.hidden = true;
+                self.pb.set_seen(false);
                 return false;
             }
             Event::Shown => {
                 self.hidden = false;
+                self.pb.set_seen(true);
                 self.viz_due = Some(Instant::now());
                 // The time went on meanwhile, and nothing was made of it.
                 ask.refresh();
@@ -2460,6 +2494,10 @@ impl App for Player {
         }
         if self.remote.is_some() && matches!(event, Event::Back) {
             self.hide_remote();
+            self.flush(ask);
+            return true;
+        }
+        if self.settings_typing(&event) {
             self.flush(ask);
             return true;
         }
@@ -2562,7 +2600,8 @@ impl App for Player {
         if self.disc_wake(now) {
             changed = true;
         }
-        if self.tick_at.is_some_and(|t| t <= now) {
+        let ticked = self.tick_at.is_some_and(|t| t <= now);
+        if ticked {
             self.tick_at = self.pb.playing().then(|| now + self.next_tick());
             self.cd_tick();
             if self.keep_at.is_none_or(|t| t <= now) {
@@ -2581,6 +2620,11 @@ impl App for Player {
         if self.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
             self.notice = None;
             changed = true;
+        }
+        // Asked when something was heard, when there is room again, and while time goes on: a drive that keeps what
+        // plays waiting tells nobody.
+        if changed || ticked {
+            changed |= self.notice_new();
         }
         if self.picture_pressed.is_some_and(|t| t + TWICE <= now) {
             self.picture_pressed = None;

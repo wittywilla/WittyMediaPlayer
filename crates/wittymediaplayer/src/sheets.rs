@@ -94,7 +94,7 @@ pub enum Dialog {
 pub enum Sure {
     /// What was opened is forgotten.
     History,
-    /// A settings page is set back, or `all` of them.
+    /// A section of the settings is set back, or `all` of them.
     Reset(String),
     /// The queue is emptied.
     Queue,
@@ -114,14 +114,14 @@ impl Sure {
             Sure::Reset(page) if page == "all" => (
                 tr("Set everything back?"),
                 tr(
-                    "Every settings page becomes as in a new player: the look, the keys and the folders you chose too. \
+                    "Every setting becomes as in a new player: the look, the keys and the folders you chose too. \
                  What was opened and the queue stay.",
                 ),
                 tr("Set back"),
             ),
             Sure::Reset(_) => (
-                tr("Set this page back?"),
-                tr("Everything on this page becomes as in a new player."),
+                tr("Set this section back?"),
+                tr("Everything in this section becomes as in a new player."),
                 tr("Set back"),
             ),
             Sure::Queue => (

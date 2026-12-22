@@ -12,6 +12,8 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
+use wmp_core::say;
+use wmp_core::trouble::said;
 use wmp_core::words::tr;
 
 use witty_disc_drive::{
@@ -53,13 +55,13 @@ pub enum DriveError {
     /// No helper beside the player: a build without drive support.
     #[error("This copy of the player can't use disc drives: its drive helper is missing.")]
     Missing,
-    #[error("The drive helper wouldn't start: {0}.")]
+    #[error("{}", say!("The drive helper wouldn't start: {why}.", why = _0))]
     Start(String),
     /// The helper died, hung or answered nonsense. The next request starts another.
     #[error("The drive stopped answering.")]
     Stopped,
     /// The helper's own refusal (`witty_disc_drive::codes`).
-    #[error("{message}")]
+    #[error("{}", said(code, message))]
     Refused { code: String, message: String },
 }
 

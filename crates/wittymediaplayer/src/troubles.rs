@@ -79,7 +79,9 @@ impl Player {
         if self.pass_over(&path) {
             return;
         }
-        let kind = if path.is_empty() {
+        let kind = if let Some(kind) = Trouble::of_playing(why) {
+            kind
+        } else if path.is_empty() {
             Trouble::Unreadable
         } else {
             trouble_of_file(Path::new(&path))

@@ -79,6 +79,13 @@ pub const BINDABLE: &[Bindable] = &[
     on("slower", later!("Slower"), '['),
     on("faster", later!("Faster"), ']'),
     on("normal", later!("Usual speed"), '\\'),
+    on("frameBack", later!("One picture back"), ','),
+    on("frameForward", later!("One picture forward"), '.'),
+    on(
+        "part",
+        later!("Repeat a part: from here, to here, stop"),
+        'l',
+    ),
     on("subtitlesEarlier", later!("Subtitles earlier"), 'g'),
     on("subtitlesLater", later!("Subtitles later"), 'h'),
     on("shape", later!("Picture shape"), 'z'),
@@ -361,6 +368,12 @@ pub enum Action {
     Slower,
     Faster,
     NormalSpeed,
+    /// One picture on or back, standing still.
+    Frame {
+        forward: bool,
+    },
+    /// From here, to here, and no more: the part that is played over and over.
+    RepeatPart,
     SubtitlesEarlier,
     SubtitlesLater,
     /// The next of the picture's shapes.
@@ -459,6 +472,9 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
         Key::Char('[') => file.then_some(Action::Slower),
         Key::Char(']') => file.then_some(Action::Faster),
         Key::Char('\\') => file.then_some(Action::NormalSpeed),
+        Key::Char(',') => ctx.has_media.then_some(Action::Frame { forward: false }),
+        Key::Char('.') => ctx.has_media.then_some(Action::Frame { forward: true }),
+        Key::Char('l') => file.then_some(Action::RepeatPart),
         Key::Char('g') => file.then_some(Action::SubtitlesEarlier),
         Key::Char('h') => file.then_some(Action::SubtitlesLater),
         Key::Char('z') => ctx.has_media.then_some(Action::NextShape),
@@ -1022,6 +1038,10 @@ mod tests {
         assert_eq!(go('[', &file()), Some(Action::Slower));
         assert_eq!(go('\\', &file()), Some(Action::NormalSpeed));
         assert_eq!(go('h', &file()), Some(Action::SubtitlesLater));
+        assert_eq!(go('.', &file()), Some(Action::Frame { forward: true }));
+        assert_eq!(go(',', &disc()), Some(Action::Frame { forward: false }));
+        assert_eq!(go('l', &file()), Some(Action::RepeatPart));
+        assert_eq!(go('l', &disc()), None);
         assert_eq!(go('[', &disc()), None, "a disc has its own time");
         assert_eq!(go('c', &disc()), Some(Action::KeepPicture));
         assert_eq!(go('c', &Context::default()), None);

@@ -1,34 +1,283 @@
-//! The settings pages, the queue and the details of what plays. The choices are rows the window makes from
+//! The settings page, the queue and the details of what plays. The choices are rows the window makes from
 //! `wmp_core::options`; what the rows look like, and what a press on one asks for, is here.
 
+use serde::{Deserialize, Serialize};
 use serde_json::json;
 use wmp_core::later;
-use wmp_core::options::Row;
+use wmp_core::options::{
+    CDS, DISCS, KEYS, LOOK, PICTURE, PLAYBACK, Row, SECTIONS, SOUND, SUBTITLES, UPDATES, finds,
+    is_section,
+};
 use wmp_core::say;
-use wmp_core::words::tr;
+use wmp_core::words::{tr, tr_any};
 
 use super::screens::{base_name, dir_name, on_off};
 use super::sdui::Node;
 use super::*;
 
-/// The settings pages, in the order their buttons stand in.
-const SETTINGS: &[(&str, &str)] = &[
-    (PAGE_SETTINGS, later!("Playback")),
-    (PAGE_PICTURE, later!("Picture")),
-    (PAGE_SOUND, later!("Sound")),
-    (PAGE_SUBTITLES, later!("Subtitles")),
-    (PAGE_DISCS, later!("Discs")),
-    (PAGE_KEYS, later!("Keys")),
-    (PAGE_LOOK, later!("Look")),
-    (PAGE_FILES, later!("File types")),
-    (PAGE_MODULES, later!("Updates")),
-];
+/// The settings page, and the pages it leads to.
+const SETTINGS: &[&str] = &[PAGE_SETTINGS, PAGE_LOOK, PAGE_FILES, PAGE_MODULES];
+
+/// The last section: what is for the settings as a whole.
+const WHOLE: &str = "whole";
+/// The section of what opens with the player.
+const FILES: &str = "files";
+
+/// A choice with more to pick from than this shows them when it is opened.
+const PICKS_SHOWN: usize = 8;
+
+/// What is looked for on the settings page.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Find {
+    /// The words of the search.
+    pub words: String,
+    /// The one section on show. Empty is all of them.
+    pub section: String,
+    /// The choice whose long list is open, by its key.
+    pub open: String,
+}
+
+/// Where copies of CDs go, and what they are called.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CdCopies {
+    /// The folder.
+    pub folder: String,
+    /// How the files are named.
+    pub template: String,
+    /// The drive's read offset, in samples.
+    pub offset: i32,
+}
+
+/// One line of the settings page: a choice of the table, or something that does more than choose.
+enum Line {
+    Choice(Row),
+    Item {
+        id: String,
+        title: String,
+        note: String,
+        trailing: String,
+        icon: &'static str,
+        action: Action,
+    },
+}
+
+impl Line {
+    fn found(&self, words: &str, section: &str) -> bool {
+        match self {
+            Line::Choice(r) => {
+                let mut texts = vec![section, &r.title, &r.note, &r.english];
+                texts.extend(r.picks.iter().map(|p| p.1.as_str()));
+                finds(words, &texts)
+            }
+            Line::Item {
+                title,
+                note,
+                trailing,
+                ..
+            } => finds(words, &[section, title, note, trailing]),
+        }
+    }
+
+    /// The control of it that focus goes to first.
+    fn first(&self) -> String {
+        match self {
+            Line::Choice(r) if r.on.is_some() || long(r) => format!("opt-{}", r.key),
+            Line::Choice(r) if r.number.is_some() => format!("opt-{}-less", r.key),
+            Line::Choice(r) => format!("opt-{}-0", r.key),
+            Line::Item { id, .. } => id.clone(),
+        }
+    }
+}
+
+fn long(r: &Row) -> bool {
+    r.picks.len() > PICKS_SHOWN
+}
+
+fn line(
+    id: &str,
+    title: &str,
+    note: &str,
+    trailing: &str,
+    icon: &'static str,
+    action: Action,
+) -> Line {
+    Line::Item {
+        id: id.into(),
+        title: title.into(),
+        note: note.into(),
+        trailing: trailing.into(),
+        icon,
+        action,
+    }
+}
+
+/// The sections of the settings page and their lines, those a search leaves.
+fn sections(st: &State) -> Vec<(&'static str, &'static str, Vec<Line>)> {
+    let last = [
+        (FILES, later!("Files")),
+        (WHOLE, later!("All the settings")),
+    ];
+    SECTIONS
+        .iter()
+        .chain(&last)
+        .filter(|(id, _)| st.find.section.is_empty() || st.find.section == *id)
+        .filter_map(|(id, name)| {
+            let mut lines: Vec<Line> = Vec::new();
+            if *id == LOOK {
+                let theme = st.themes.iter().find(|t| t.id == st.theme);
+                lines.push(line(
+                    "theme",
+                    tr("Theme"),
+                    tr("Colours and finish, dark and light, and themes of your own."),
+                    &theme.map_or_else(String::new, |t| tr_any(&t.name)),
+                    "palette",
+                    navigate(&format!("/page/{PAGE_LOOK}")),
+                ));
+            }
+            let rows = st.options.iter().filter(|r| r.section == *id);
+            lines.extend(rows.cloned().map(Line::Choice));
+            more_lines(st, id, &mut lines);
+            lines.retain(|l| l.found(&st.find.words, tr(name)));
+            (!lines.is_empty()).then_some((*id, *name, lines))
+        })
+        .collect()
+}
+
+/// What a section has besides its choices.
+fn more_lines(st: &State, section: &str, lines: &mut Vec<Line>) {
+    let act = |op: &str, item: &str| command(op, item, None);
+    match section {
+        PLAYBACK => lines.push(line(
+            "history-clear",
+            tr("Clear what was opened"),
+            tr("The list on the start page, and where each one was left."),
+            "",
+            "trash",
+            act("app.clearRecent", ""),
+        )),
+        PICTURE => lines.push(line(
+            "kept-folder",
+            tr("Folder for the pictures you keep"),
+            &st.pictures_folder,
+            tr("Choose…"),
+            "folder",
+            act("app.pictures.folder", ""),
+        )),
+        SOUND => {
+            if let Some(calm) = st.calm {
+                let to = Some(props(json!({ "on": !calm })));
+                lines.push(line(
+                    "calm",
+                    tr("Calm visualizer"),
+                    tr("Slower and softer light, and only the gentle effects."),
+                    on_off(calm),
+                    "",
+                    command("app.visuals.calm", "", to),
+                ));
+            }
+        }
+        CDS => {
+            let copies = &st.cd_copies;
+            lines.push(line(
+                "cds-folder",
+                tr("Folder for copies of CDs"),
+                &copies.folder,
+                tr("Choose…"),
+                "folder",
+                act("app.cd.folder", ""),
+            ));
+            lines.push(line(
+                "cds-template",
+                tr("How copied files are named"),
+                &copies.template,
+                tr("Change…"),
+                "",
+                act("app.cd.template", ""),
+            ));
+            lines.push(line(
+                "cds-offset",
+                tr("Drive offset"),
+                tr("How many samples off the CD drive reads; leave it at 0 unless you know your drive's."),
+                &copies.offset.to_string(),
+                "",
+                act("app.cd.offset", ""),
+            ));
+        }
+        KEYS => {
+            lines.extend(st.keys.iter().map(|k| {
+                let note = if k.changed { tr("Changed") } else { "" };
+                let id = format!("key-{}", k.id);
+                line(&id, &k.name, note, &k.key, "", act("app.key.change", &k.id))
+            }));
+            lines.push(line(
+                "keys-all",
+                tr("Every key"),
+                tr("Also those that are always the same, and a controller's buttons."),
+                "",
+                "info",
+                navigate(&format!("/page/{PAGE_HELP}")),
+            ));
+        }
+        UPDATES => lines.push(line(
+            "updates-page",
+            tr("Look for updates now"),
+            tr("And see which version this is."),
+            &st.version,
+            "refresh",
+            navigate(&format!("/page/{PAGE_MODULES}")),
+        )),
+        FILES => lines.push(line(
+            "files-page",
+            tr("Which files open"),
+            tr("And how to have them open with this player by themselves."),
+            "",
+            "folder",
+            navigate(&format!("/page/{PAGE_FILES}")),
+        )),
+        WHOLE => lines.extend([
+            line(
+                "export",
+                tr("Save the settings to a file…"),
+                tr("To take to another computer. What was opened and your folders are not in it."),
+                "",
+                "",
+                act("app.settings.export", ""),
+            ),
+            line(
+                "import",
+                tr("Use the settings of a file…"),
+                tr("One that was saved here or on another computer."),
+                "",
+                "",
+                act("app.settings.import", ""),
+            ),
+            line(
+                "reset-all",
+                tr("Set everything back"),
+                tr("Every section, as in a new player. What was opened stays."),
+                "",
+                "refresh",
+                act("app.settings.reset", "all"),
+            ),
+        ]),
+        _ => {}
+    }
+}
+
+/// How many lines the settings page shows, and the first one's control.
+pub fn settings_found(st: &State) -> (usize, Option<String>) {
+    let all = sections(st);
+    let lines = || all.iter().flat_map(|s| &s.2);
+    (lines().count(), lines().next().map(Line::first))
+}
 
 /// How many of the queue its page shows.
 const QUEUE_SHOWN: usize = 100;
 
 pub(super) fn is_settings(id: &str) -> bool {
-    SETTINGS.iter().any(|(p, _)| *p == id)
+    SETTINGS.contains(&id)
 }
 
 fn choose(key: &str, value: Value) -> Option<Action> {
@@ -51,288 +300,214 @@ fn said(id: &str, label: &str, spoken: &str, variant: &str, a: Option<Action>) -
 }
 
 impl Builder {
-    /// The buttons that move between the settings pages.
-    pub(super) fn settings_nav(&mut self, current: &str) {
-        let kids = SETTINGS
-            .iter()
-            .map(|(id, label)| {
-                let label = tr(label);
-                let here = *id == current;
-                let variant = if here { "secondary" } else { "ghost" };
-                let spoken = if here {
-                    say!("{label} settings, this page", label)
-                } else {
-                    say!("{label} settings", label)
-                };
-                said(
-                    &format!("settings-{id}"),
-                    label,
-                    &spoken,
-                    variant,
-                    Some(navigate(&format!("/page/{id}"))),
-                )
-            })
-            .collect();
-        self.add(row("settings-nav", kids));
-    }
-
-    /// The page's choices.
+    /// The choices of a page that shows a few of them: the first run's.
     pub(super) fn options(&mut self) {
-        let rows = self.st().options.clone();
-        let (switches, others): (Vec<Row>, Vec<Row>) =
-            rows.into_iter().partition(|r| r.on.is_some());
-        let items: Vec<Node> = switches
-            .iter()
-            .map(|r| {
-                let on = r.on.unwrap_or_default();
-                item(
-                    &format!("opt-{}", r.key),
-                    &r.title,
-                    &r.note,
-                    on_off(on),
-                    "",
-                    choose(&r.key, json!(!on)),
-                )
-            })
-            .collect();
-        if !items.is_empty() {
-            self.add(list("switches", "", items));
-        }
-        for r in others {
-            let id = format!("opt-{}", r.key);
-            self.add(text(&id, &r.title, "heading"));
-            if !r.note.is_empty() {
-                self.add(caption(&format!("{id}-note"), &r.note));
-            }
-            let mut kids = Vec::new();
-            for (i, (value, words, on)) in r.picks.iter().enumerate() {
-                let (variant, spoken) = if *on {
-                    ("primary", format!("{}: {words}, chosen", r.title))
-                } else {
-                    ("ghost", format!("{}: {words}", r.title))
-                };
-                kids.push(said(
-                    &format!("{id}-{i}"),
-                    words,
-                    &spoken,
-                    variant,
-                    choose(&r.key, json!(value)),
-                ));
-            }
-            if let Some((shown, less, more)) = &r.number {
-                let to = |n: &Option<i64>| n.and_then(|n| choose(&r.key, json!(n)));
-                kids.push(said(
-                    &format!("{id}-less"),
-                    tr("Less"),
-                    &format!("{}, now {shown}: less", r.title),
-                    "ghost",
-                    to(less),
-                ));
-                kids.push(para(&format!("{id}-now"), shown));
-                kids.push(said(
-                    &format!("{id}-more"),
-                    tr("More"),
-                    &format!("{}, now {shown}: more", r.title),
-                    "ghost",
-                    to(more),
-                ));
-            }
-            self.add(row(&format!("{id}-row"), kids));
-        }
+        let lines = self.st().options.clone().into_iter().map(Line::Choice);
+        self.lines("first", lines.collect());
     }
 
-    /// The button that sets a page back, and the dock.
-    pub(super) fn settings_end(&mut self, page: &str) {
-        let back = button(
-            "reset",
-            tr("Set this page back"),
-            "ghost",
-            Some(command("app.settings.reset", page, None)),
-        );
-        self.add(row("reset-row", vec![back]));
-        self.add(dock("dock", &["select", "back"], vec![]));
-    }
-
-    fn settings_page(&mut self, id: &str, title: &str, icon: &str) {
-        self.page(title, icon);
-        self.nav(id);
-        self.page_notice();
-    }
-
-    /// Settings, Playback: also the visualizer's calm mode, and the settings as a file.
-    pub(super) fn settings(&mut self) {
-        self.settings_page(PAGE_SETTINGS, tr("Settings"), "settings");
-        self.options();
-        if let Some(calm) = self.st().calm {
-            self.add(list(
-                "visuals",
-                tr("Visualizer"),
-                vec![item(
-                    "calm",
-                    tr("Calm mode"),
-                    tr("Slower and softer light, and only the gentle effects."),
-                    on_off(calm),
-                    "",
-                    Some(command(
-                        "app.visuals.calm",
-                        "",
-                        Some(props(json!({ "on": !calm }))),
-                    )),
-                )],
-            ));
-        }
-        self.add(list(
-            "history",
-            tr("History"),
-            vec![item(
-                "history-clear",
-                tr("Clear what was opened"),
-                tr("The list on the start page, and where each one was left."),
-                "",
-                "trash",
-                Some(command("app.clearRecent", "", None)),
-            )],
-        ));
-        self.add(list(
-            "file",
-            tr("Settings as a file"),
-            vec![
-                item(
-                    "export",
-                    tr("Save the settings to a file…"),
-                    tr("To take to another computer. What was opened and your folders are not in it."),
-                    "",
-                    "",
-                    Some(command("app.settings.export", "", None)),
-                ),
-                item(
-                    "import",
-                    tr("Use the settings of a file…"),
-                    "",
-                    "",
-                    "",
-                    Some(command("app.settings.import", "", None)),
-                ),
-                item(
-                    "reset-all",
-                    tr("Set everything back"),
-                    tr("Every settings page, as in a new player. What was opened stays."),
-                    "",
-                    "refresh",
-                    Some(command("app.settings.reset", "all", None)),
-                ),
-            ],
-        ));
-        self.settings_end(PAGE_SETTINGS);
-    }
-
-    /// Settings, Picture: also where pictures of the film are kept.
-    pub(super) fn picture(&mut self) {
-        self.settings_page(PAGE_PICTURE, tr("Picture"), "video");
-        self.options();
-        let folder = self.st().pictures_folder.clone();
-        self.add(list(
-            "kept",
-            tr("Pictures you keep"),
-            vec![item(
-                "kept-folder",
-                tr("Folder"),
-                &folder,
-                tr("Choose…"),
-                "folder",
-                Some(command("app.pictures.folder", "", None)),
-            )],
-        ));
-        self.settings_end(PAGE_PICTURE);
-    }
-
-    pub(super) fn sound(&mut self) {
-        self.settings_page(PAGE_SOUND, tr("Sound"), "settings");
-        self.options();
-        self.settings_end(PAGE_SOUND);
-    }
-
-    pub(super) fn subtitles(&mut self) {
-        self.settings_page(PAGE_SUBTITLES, tr("Subtitles"), "subtitles");
-        self.add(caption(
-            "subtitles-note",
-            tr("Subtitles that are pictures, as on most discs, look and stand as the disc has them."),
-        ));
-        self.options();
-        self.settings_end(PAGE_SUBTITLES);
-    }
-
-    /// Settings, Discs: also the Java of Blu-ray menus.
-    pub(super) fn discs(&mut self) {
-        self.settings_page(PAGE_DISCS, tr("Discs"), "disc");
-        self.options();
-        if let Some(java) = self.st().java.clone() {
-            let own = java.folder.is_empty();
-            let folder = if own {
-                tr("The one that comes with the player").to_string()
-            } else {
-                java.folder.clone()
+    /// Lines, one under the other: what can be pressed whole in lists, a choice of several with its words over it.
+    fn lines(&mut self, section: &str, lines: Vec<Line>) {
+        let open = self.st().find.open.clone();
+        let mut items: Vec<Node> = Vec::new();
+        let mut lists = 0;
+        for l in lines {
+            let r = match l {
+                Line::Item {
+                    id,
+                    title,
+                    note,
+                    trailing,
+                    icon,
+                    action,
+                } => {
+                    items.push(item(&id, &title, &note, &trailing, icon, Some(action)));
+                    continue;
+                }
+                Line::Choice(r) => r,
             };
-            let mut rows = vec![item(
-                "java-folder",
-                tr("Use another Java"),
-                &folder,
-                tr("Choose…"),
-                "folder",
-                Some(command("app.java.folder", "", None)),
-            )];
-            if !own {
-                rows.push(item(
-                    "java-own",
-                    tr("Use the one that comes with the player"),
-                    "",
-                    "",
-                    "",
-                    Some(command("app.java.own", "", None)),
-                ));
+            let id = format!("opt-{}", r.key);
+            if let Some(on) = r.on {
+                let to = choose(&r.key, json!(!on));
+                items.push(item(&id, &r.title, &r.note, on_off(on), "", to));
+                continue;
             }
-            self.add(list(
-                "java",
-                tr("Java, for Blu-ray menus that are programs"),
-                rows,
-            ));
-            if !java.status.is_empty() {
-                self.add(notice("java-status", "info", "", &java.status));
+            if long(&r) {
+                let now = r.picks.iter().find(|p| p.2).map_or("", |p| p.1.as_str());
+                let to = if open == r.key { "" } else { &r.key };
+                let to = Some(command("app.settings.open", to, None));
+                items.push(item(&id, &r.title, &r.note, now, "", to));
+                if open != r.key {
+                    continue;
+                }
+                self.flush(section, &mut lists, &mut items);
+            } else {
+                self.flush(section, &mut lists, &mut items);
+                self.add(text(&id, &r.title, "heading"));
+                if !r.note.is_empty() {
+                    self.add(caption(&format!("{id}-note"), &r.note));
+                }
             }
+            self.picks(&id, &r);
         }
-        self.settings_end(PAGE_DISCS);
+        self.flush(section, &mut lists, &mut items);
     }
 
-    /// Settings, Keys: the letters, which can be changed, and the rest, which can't.
-    pub(super) fn keys(&mut self) {
-        self.settings_page(PAGE_KEYS, tr("Keys"), "settings");
-        self.add(caption(
-            "keys-note",
-            tr("Choose one and press the key it should have."),
-        ));
-        let rows = self
-            .st()
-            .keys
-            .iter()
-            .map(|k| {
-                item(
-                    &format!("key-{}", k.id),
-                    &k.name,
-                    if k.changed { tr("Changed") } else { "" },
-                    &k.key,
-                    "",
-                    Some(command("app.key.change", &k.id, None)),
-                )
-            })
-            .collect();
-        self.add(list("keys", tr("Letters"), rows));
-        self.fixed_keys();
-        self.settings_end(PAGE_KEYS);
+    /// The items so far, as a list.
+    fn flush(&mut self, section: &str, lists: &mut usize, items: &mut Vec<Node>) {
+        if !items.is_empty() {
+            let id = format!("list-{section}-{lists}");
+            self.add(list(&id, "", std::mem::take(items)));
+            *lists += 1;
+        }
+    }
+
+    /// The buttons of a choice of several, or of a number.
+    fn picks(&mut self, id: &str, r: &Row) {
+        let title = &r.title;
+        let mut kids = Vec::new();
+        for (i, (value, words, on)) in r.picks.iter().enumerate() {
+            let (variant, spoken) = if *on {
+                ("primary", say!("{title}: {words}, chosen", title, words))
+            } else {
+                ("ghost", format!("{title}: {words}"))
+            };
+            kids.push(said(
+                &format!("{id}-{i}"),
+                words,
+                &spoken,
+                variant,
+                choose(&r.key, json!(value)),
+            ));
+        }
+        if let Some((now, less, more)) = &r.number {
+            let to = |n: &Option<i64>| n.and_then(|n| choose(&r.key, json!(n)));
+            kids.push(said(
+                &format!("{id}-less"),
+                tr("Less"),
+                &say!("{title}, now {now}: less", title, now),
+                "ghost",
+                to(less),
+            ));
+            kids.push(para(&format!("{id}-now"), now));
+            kids.push(said(
+                &format!("{id}-more"),
+                tr("More"),
+                &say!("{title}, now {now}: more", title, now),
+                "ghost",
+                to(more),
+            ));
+        }
+        self.add(row(&format!("{id}-row"), kids));
+    }
+
+    /// Settings: every option of the player, by section, and a search over them.
+    pub(super) fn settings(&mut self) {
+        self.page(tr("Settings"), "settings");
+        self.nav(PAGE_SETTINGS);
+        self.page_notice();
+        let find = self.st().find.clone();
+        let label = if find.words.is_empty() {
+            tr("Search the settings")
+        } else {
+            &find.words
+        };
+        // The window makes this one a search field, which text typed anywhere on the page goes to.
+        let mut field = button(
+            SETTINGS_SEARCH,
+            label,
+            "secondary",
+            Some(command("app.settings.find", "", None)),
+        );
+        set(&mut field, "icon", json!("search"));
+        let mut tools = vec![
+            field,
+            said(
+                "settings-letters",
+                tr("Letters"),
+                tr("Letters on the screen"),
+                "ghost",
+                Some(command("app.settings.letters", "", None)),
+            ),
+        ];
+        if !find.words.is_empty() {
+            tools.push(button(
+                "settings-clear",
+                tr("Clear the search"),
+                "ghost",
+                Some(command("app.settings.clear", "", None)),
+            ));
+        }
+        self.add(row("settings-tools", tools));
+
+        // One section, or all of them.
+        let mut kids = Vec::new();
+        for (id, name) in [("", later!("Everything"))].iter().chain(SECTIONS) {
+            let here = *id == find.section;
+            let name = tr(name);
+            let spoken = if here {
+                say!("{name}, on show", name)
+            } else {
+                name.to_string()
+            };
+            kids.push(said(
+                &format!("section-{id}"),
+                name,
+                &spoken,
+                if here { "secondary" } else { "ghost" },
+                Some(command("app.settings.section", id, None)),
+            ));
+        }
+        self.add(row("settings-sections", kids));
+
+        let all = sections(self.st());
+        if !find.words.is_empty() {
+            let n: usize = all.iter().map(|s| s.2.len()).sum();
+            let words = match n {
+                0 => tr("Nothing in the settings has these words.").to_string(),
+                1 => tr("1 found").to_string(),
+                n => say!("{n} found", n),
+            };
+            self.add(caption("settings-count", &words));
+        }
+        for (id, name, lines) in all {
+            let title = tr(name);
+            self.add(text(&format!("title-{id}"), title, "title"));
+            match id {
+                SUBTITLES => self.add(caption(
+                    "subtitles-note",
+                    tr("Subtitles that are pictures, as on most discs, look and stand as the disc has them."),
+                )),
+                KEYS => self.add(caption(
+                    "keys-note",
+                    tr("Choose one and press the key it should have."),
+                )),
+                _ => {}
+            }
+            self.lines(id, lines);
+            if id == DISCS && !self.st().java.is_empty() {
+                let words = self.st().java.clone();
+                self.add(caption("java-status", &words));
+            }
+            if is_section(id) {
+                let back = said(
+                    &format!("reset-{id}"),
+                    tr("Back to the usual"),
+                    &say!("{title}: back to the usual", title),
+                    "ghost",
+                    Some(command("app.settings.reset", id, None)),
+                );
+                self.add(row(&format!("reset-{id}-row"), vec![back]));
+            }
+        }
+        self.add(dock("dock", &["select", "back"], vec![]));
     }
 
     /// Settings, File types: what the player opens, and the way to the system's own choice of program.
     pub(super) fn file_types(&mut self) {
-        self.settings_page(PAGE_FILES, tr("File types"), "folder");
+        self.page(tr("File types"), "folder");
+        self.nav(PAGE_FILES);
+        self.page_notice();
         self.add(para(
             "files-what",
             tr("What WittyMediaPlayer opens. Disc folders, and DVDs, Blu-rays and audio CDs in a drive, open too. \

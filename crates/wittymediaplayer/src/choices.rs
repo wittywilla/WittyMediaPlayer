@@ -1,4 +1,4 @@
-//! The settings pages' presses: a choice made, a page set back, the settings saved to a file and taken from one, and
+//! The settings page's presses: a choice made, a section set back, the search, the settings saved to a file and taken from one, and
 //! the keys. What each choice may be is in [`wmp_core::options`].
 
 use std::path::Path;
@@ -10,15 +10,20 @@ use wmp_core::keys;
 use wmp_core::kinds;
 use wmp_core::options;
 use wmp_core::words;
-use wmp_engine::pages::{FileKind, KeyRow};
+use wmp_engine::pages::{FileKind, KeyRow, PAGE_SETTINGS, SETTINGS_SEARCH, settings_found};
 
-use crate::app::Player;
+use witty_scene::NodeId;
+use witty_shell::{Event, Key as Pressed, NamedKey};
+
+use crate::app::{Player, Screen};
 use crate::dialogs;
 use crate::pages::Command;
 use crate::sheets::{Dialog, Sure};
 
 /// More than any file of settings has.
 const MOST: u64 = 1 << 20;
+/// The longest search, in characters.
+const SEARCH_MOST: usize = 60;
 
 /// The letters that can be changed, as they are now.
 pub fn key_rows(chosen: &std::collections::BTreeMap<String, char>) -> Vec<KeyRow> {
@@ -57,7 +62,7 @@ impl Player {
         match command {
             Command::Set { key, value } => self.choose(&key, &value),
             Command::Reset(page) => {
-                if page == "all" || options::PAGES.contains(&page.as_str()) {
+                if page == "all" || options::is_section(&page) {
                     self.ask_first(Sure::Reset(page));
                 }
             }
@@ -83,11 +88,6 @@ impl Player {
                 if let Err(why) = crate::desktop::open_default_apps() {
                     self.page_note(&why);
                 }
-            }
-            Command::JavaOwn => {
-                self.settings.java_folder.clear();
-                self.apply_java();
-                self.save();
             }
             _ => {}
         }
@@ -129,28 +129,94 @@ impl Player {
             self.disc_left = None;
         }
         self.on_top_apply();
+        if self.java_told != self.settings.java_menus {
+            self.apply_java();
+        }
+        self.cd_options_again();
         self.pages.changed();
     }
 
-    /// Sets a page back, or all of them. The viewer has said yes.
+    // ---------------------------------------------------------------- finding a setting
+
+    /// The settings page is on show with nothing over it: what is typed goes to its search.
+    pub(crate) fn settings_searching(&self) -> bool {
+        self.screen == Screen::Pages && self.pages.current == PAGE_SETTINGS && !self.covered()
+    }
+
+    pub(crate) fn settings_search(&mut self, words: String) {
+        self.pages.find.words = words.chars().take(SEARCH_MOST).collect();
+        self.pages.changed();
+    }
+
+    /// A press on the settings page that changes what it shows.
+    pub(crate) fn settings_find(&mut self, what: &str, item: &str) {
+        match what {
+            // From another page, or from the menu, too.
+            "section" => {
+                if self.screen != Screen::Pages || self.pages.current != PAGE_SETTINGS {
+                    self.show_page(PAGE_SETTINGS);
+                }
+                self.pages.find.section = item.into();
+                self.pages.find.open.clear();
+            }
+            "open" => self.pages.find.open = item.into(),
+            "clear" => self.settings_search(String::new()),
+            "letters" => {
+                self.letters_open();
+            }
+            // Enter in the search goes to the first one found.
+            _ => {
+                let state = self.pages.state(&self.settings, &self.look, &self.drives);
+                self.focus_want = settings_found(&state).1.map(|id| NodeId::of(&id));
+            }
+        }
+        self.pages.changed();
+    }
+
+    /// A key on the settings page that is text goes to its search, wherever the focus is. `false` for the others.
+    pub(crate) fn settings_typing(&mut self, event: &Event) -> bool {
+        if !self.settings_searching() {
+            return false;
+        }
+        let field = NodeId::of(SETTINGS_SEARCH);
+        let empty = self.pages.find.words.is_empty();
+        match event {
+            // Space presses what has the focus, unless that is the search with words in it.
+            Event::Key {
+                key: Pressed::Char(c),
+                ctrl: false,
+                alt: false,
+                ..
+            } if !c.is_control() && (*c != ' ' || (!empty && self.focused == Some(field))) => {
+                self.field_type(&c.to_string());
+            }
+            Event::Key {
+                key: Pressed::Named(NamedKey::Backspace),
+                ..
+            } if !empty => {
+                self.field_erase();
+            }
+            _ => return false,
+        }
+        self.focus_want = Some(field);
+        true
+    }
+
+    /// Sets a section back, or all of them. The viewer has said yes.
     pub(crate) fn reset(&mut self, page: &str) {
-        let java = self.settings.java_folder.clone();
         if page == "all" {
-            for page in options::PAGES {
+            for (page, _) in options::SECTIONS {
                 options::reset(&mut self.settings, page);
             }
         } else {
             options::reset(&mut self.settings, page);
-        }
-        if java != self.settings.java_folder {
-            self.apply_java();
         }
         self.save();
         self.apply_choices();
         self.page_note(if page == "all" {
             tr("Every setting is as in a new player.")
         } else {
-            tr("This page is as in a new player.")
+            tr("This section is as in a new player.")
         });
     }
 

@@ -93,10 +93,7 @@ fn state() -> State {
             name: "Picture".into(),
             rows: vec![("Size".into(), "1920 by 1080".into())],
         }],
-        java: Some(Java {
-            folder: "/java".into(),
-            status: "Java 21".into(),
-        }),
+        java: "Java 21".into(),
         player_update: Some(PlayerUpdate {
             version: "0.2.1".into(),
             url: "https://github.com/example/releases/v0.2.1".into(),
@@ -176,7 +173,11 @@ fn request(page: &str) -> Request {
         width: 1100,
         height: 760,
         state: State {
-            options: wmp_core::options::rows(&wmp_core::settings::Settings::default(), page),
+            options: if page == PAGE_SETTINGS {
+                wmp_core::options::rows(&wmp_core::settings::Settings::default())
+            } else {
+                Vec::new()
+            },
             ..state()
         },
         modules: vec![Module {
@@ -839,39 +840,82 @@ fn commands(doc: &Document) -> Vec<(String, String)> {
 }
 
 #[test]
-fn every_choice_is_on_its_page_and_every_page_can_be_set_back() {
-    use wmp_core::options::{CHOICES, PAGES};
-    for page in PAGES {
-        let doc = decode(page);
-        let commands = commands(&doc);
-        for c in CHOICES.iter().filter(|c| c.page == *page) {
+fn every_choice_is_on_the_settings_page_and_every_section_can_be_set_back() {
+    use wmp_core::options::{CHOICES, SECTIONS};
+    // The long lists are closed: opening one is its command.
+    let commands = commands(&decode(PAGE_SETTINGS));
+    for c in CHOICES {
+        assert!(
+            commands.contains(&("app.set".into(), c.key.into()))
+                || commands.contains(&("app.settings.open".into(), c.key.into())),
+            "{} can be changed",
+            c.key
+        );
+    }
+    for (section, _) in SECTIONS {
+        for op in ["app.settings.reset", "app.settings.section"] {
             assert!(
-                commands.contains(&("app.set".into(), c.key.into())),
-                "{page} changes {}",
-                c.key
+                commands.contains(&(op.into(), section.to_string())),
+                "{op} {section}"
             );
         }
-        assert!(
-            commands.contains(&("app.settings.reset".into(), page.to_string())),
-            "{page} can be set back"
-        );
-        // Every settings page is reached from every other.
-        let mut to = Vec::new();
-        walk(&doc.root, &mut |n| {
-            to.extend(n.action.as_ref().map(|a| a.to.clone()));
-        });
-        for other in PAGES {
-            assert!(to.contains(&format!("/page/{other}")), "{page} to {other}");
-        }
     }
-    let first = commands(&decode(PAGE_SETTINGS));
     for op in [
         "app.settings.export",
         "app.settings.import",
         "app.clearRecent",
+        "app.pictures.folder",
+        "app.cd.folder",
+        "app.key.change",
     ] {
-        assert!(first.iter().any(|c| c.0 == op), "{op}");
+        assert!(commands.iter().any(|c| c.0 == op), "{op}");
     }
+}
+
+#[test]
+fn a_search_leaves_what_has_its_words_and_a_section_only_its_own() {
+    let find = |words: &str, section: &str| {
+        let mut req = request(PAGE_SETTINGS);
+        req.state.find = Find {
+            words: words.into(),
+            section: section.into(),
+            ..Find::default()
+        };
+        let set: Vec<String> = commands(&decode_req(&req))
+            .into_iter()
+            .filter(|c| c.0 == "app.set")
+            .map(|c| c.1)
+            .collect();
+        (settings_found(&req.state), set)
+    };
+    let ((n, first), set) = find("subtitle COLOUR", "");
+    assert_eq!((n, first.as_deref()), (1, Some("opt-subtitles.colour-0")));
+    assert!(!set.is_empty() && set.iter().all(|k| k == "subtitles.colour"));
+    // By what can be picked, too.
+    assert_eq!(
+        find("ogg vorbis", "").0.1.as_deref(),
+        Some("opt-cds.format-0")
+    );
+    assert_eq!(find("no such thing at all", "").0, (0, None));
+    let (_, set) = find("", "picture");
+    assert!(!set.is_empty() && set.iter().all(|k| k.starts_with("picture.")));
+    // The search is within the section.
+    assert_eq!(find("colour", "discs").0.0, 0);
+}
+
+#[test]
+fn a_long_list_opens_in_its_place_and_closes_again() {
+    let mut req = request(PAGE_SETTINGS);
+    let languages = |req: &Request| {
+        commands(&decode_req(req))
+            .iter()
+            .filter(|c| **c == ("app.set".into(), "sound.language".into()))
+            .count()
+    };
+    assert_eq!(languages(&req), 0);
+    req.state.find.open = "sound.language".into();
+    assert!(languages(&req) > 8);
+    assert!(commands(&decode_req(&req)).contains(&("app.settings.open".into(), String::new())));
 }
 
 #[test]

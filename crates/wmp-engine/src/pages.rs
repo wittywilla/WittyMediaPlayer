@@ -31,6 +31,7 @@ use sdui::{
 };
 
 pub use cd::{CD, CDTrack};
+pub use choices::{CdCopies, Find, settings_found};
 pub use disc::{Choice, Disc, Guide, format_time};
 pub use help::Trouble;
 pub use music::{Album, Now, Song};
@@ -39,19 +40,11 @@ pub use wmp_core::options::Row;
 
 /// Page ids.
 pub const PAGE_START: &str = "start";
-/// Settings, Playback.
+/// Settings: every option.
 pub const PAGE_SETTINGS: &str = "settings";
-/// Settings, Picture.
-pub const PAGE_PICTURE: &str = "picture";
-/// Settings, Sound.
-pub const PAGE_SOUND: &str = "sound";
-/// Settings, Subtitles.
-pub const PAGE_SUBTITLES: &str = "subtitles";
-/// Settings, Discs.
-pub const PAGE_DISCS: &str = "discs";
-/// Settings, Keys.
-pub const PAGE_KEYS: &str = "keys";
-/// Settings, File types.
+/// The settings page's search field.
+pub const SETTINGS_SEARCH: &str = "settings-search";
+/// What the player opens.
 pub const PAGE_FILES: &str = "files";
 /// What plays one after another.
 pub const PAGE_QUEUE: &str = "queue";
@@ -87,11 +80,6 @@ pub const PAGE_ALBUM: &str = "album";
 pub const ALL_PAGES: &[&str] = &[
     PAGE_START,
     PAGE_SETTINGS,
-    PAGE_PICTURE,
-    PAGE_SOUND,
-    PAGE_SUBTITLES,
-    PAGE_DISCS,
-    PAGE_KEYS,
     PAGE_FILES,
     PAGE_QUEUE,
     PAGE_DETAILS,
@@ -150,9 +138,14 @@ pub struct State {
     pub version: String,
     /// Opened lately.
     pub recent: Vec<Recent>,
-    /// The choices of the settings page on show, as they are now.
+    /// The choices the page on show has, as they are now.
     pub options: Vec<Row>,
-    /// The letters that can be changed, for the Keys page.
+    /// What is looked for on the settings page.
+    pub find: Find,
+    /// Where copies of CDs go, for the settings page.
+    #[serde(rename = "cdCopies")]
+    pub cd_copies: CdCopies,
+    /// The letters that can be changed, for the settings and Help.
     pub keys: Vec<KeyRow>,
     /// What the player opens, for the File types page.
     #[serde(rename = "fileKinds")]
@@ -206,8 +199,8 @@ pub struct State {
     pub album: Album,
     /// The visualizer is on.
     pub visualizer: bool,
-    /// Which Java runs a Blu-ray's Java menus. `None` leaves the choice off the Settings page.
-    pub java: Option<Java>,
+    /// Whether a Blu-ray's menus that are programs run here, and why or why not, in words.
+    pub java: String,
     /// The visualizer's calm mode is on. `None` leaves the choice off the Settings page.
     pub calm: Option<bool>,
     /// Theme import is offered.
@@ -215,17 +208,7 @@ pub struct State {
     pub theme_import: bool,
 }
 
-/// What the Settings page says of Java, which runs a Blu-ray's menus that are programs.
-#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Java {
-    /// The folder of a Java of the viewer's own, empty for the one that comes with the player.
-    pub folder: String,
-    /// Which one runs, or why none can.
-    pub status: String,
-}
-
-/// A letter that does something, on the Keys page.
+/// A letter that does something.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct KeyRow {
@@ -376,11 +359,6 @@ pub fn render(req: &Request) -> Result<Document, PageError> {
     match req.page.as_str() {
         PAGE_START => b.start(),
         PAGE_SETTINGS => b.settings(),
-        PAGE_PICTURE => b.picture(),
-        PAGE_SOUND => b.sound(),
-        PAGE_SUBTITLES => b.subtitles(),
-        PAGE_DISCS => b.discs(),
-        PAGE_KEYS => b.keys(),
         PAGE_FILES => b.file_types(),
         PAGE_QUEUE => b.queue(),
         PAGE_DETAILS => b.details(),
@@ -419,6 +397,11 @@ pub const ACTIONS: &[&str] = &[
     "app.recent.remove",
     "app.set",
     "app.settings.reset",
+    "app.settings.find",
+    "app.settings.letters",
+    "app.settings.clear",
+    "app.settings.section",
+    "app.settings.open",
     "app.settings.export",
     "app.settings.import",
     "app.pictures.folder",
@@ -431,8 +414,6 @@ pub const ACTIONS: &[&str] = &[
     "app.queue.remove",
     "app.queue.mix",
     "app.queue.clear",
-    "app.java.folder",
-    "app.java.own",
     "app.modules.check",
     "app.update.open",
     "app.theme.set",

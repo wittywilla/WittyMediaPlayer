@@ -23,6 +23,7 @@ mod playback;
 mod remote;
 mod selftest;
 mod sheets;
+mod startcheck;
 mod thumbs;
 mod troubles;
 mod updates;

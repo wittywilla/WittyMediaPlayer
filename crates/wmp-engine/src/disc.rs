@@ -17,7 +17,7 @@ mod guide;
 #[cfg(any(test, feature = "testing"))]
 pub mod fake;
 
-pub use bluray::{Bluray, find_java};
+pub use bluray::{Bluray, Here, Why, find_java, java_here};
 pub use dvd::Dvd;
 
 #[cfg(test)]
