@@ -13,6 +13,8 @@ use souvlaki::{
 use witty_shell::{RawWindowHandle, Waker};
 use wmp_engine::pages::DefaultApps;
 
+use crate::moving::Place;
+
 const NAME: &str = "WittyMediaPlayer";
 #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 const ID: &str = "com.wittywilla.wittymediaplayer";
@@ -52,6 +54,9 @@ pub struct Desktop {
     said: Option<(Now, Instant)>,
     #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     awake: Option<(bool, keepawake::KeepAwake)>,
+    /// The connection the window is asked about and moved with, kept from the first time that is wanted.
+    #[cfg(target_os = "linux")]
+    x: std::cell::OnceCell<Option<x11rb::rust_connection::RustConnection>>,
 }
 
 fn heard(event: MediaControlEvent) -> Option<Heard> {
@@ -87,6 +92,8 @@ impl Desktop {
             said: None,
             #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             awake: None,
+            #[cfg(target_os = "linux")]
+            x: std::cell::OnceCell::new(),
         }
     }
 
@@ -209,6 +216,169 @@ impl Desktop {
             Some(window) => on_top(window, on),
         }
     }
+}
+
+/// Where the window is, and moving it. `None`, or nothing done, where a program can't know (Wayland leaves windows to the
+/// desktop) and in a test.
+#[cfg(windows)]
+impl Desktop {
+    fn hwnd(&self) -> Option<windows_sys::Win32::Foundation::HWND> {
+        match self.window? {
+            RawWindowHandle::Win32(w) => Some(w.hwnd.get() as _),
+            _ => None,
+        }
+    }
+
+    pub fn place(&self) -> Option<Place> {
+        use windows_sys::Win32::Foundation::RECT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetWindowRect;
+        let mut r = RECT {
+            left: 0,
+            top: 0,
+            right: 0,
+            bottom: 0,
+        };
+        // SAFETY: the player's own window, and a rectangle to write in.
+        (unsafe { GetWindowRect(self.hwnd()?, &mut r) } != 0).then(|| Place {
+            x: r.left.into(),
+            y: r.top.into(),
+            w: (r.right - r.left).into(),
+            h: (r.bottom - r.top).into(),
+        })
+    }
+
+    pub fn pointer(&self) -> Option<(f64, f64)> {
+        use windows_sys::Win32::Foundation::POINT;
+        use windows_sys::Win32::UI::WindowsAndMessaging::GetCursorPos;
+        let mut p = POINT { x: 0, y: 0 };
+        // SAFETY: a point to write in.
+        (unsafe { GetCursorPos(&mut p) } != 0).then(|| (p.x.into(), p.y.into()))
+    }
+
+    pub fn set_place(&self, to: Place) {
+        use windows_sys::Win32::UI::WindowsAndMessaging::{
+            SWP_NOACTIVATE, SWP_NOZORDER, SetWindowPos,
+        };
+        let Some(hwnd) = self.hwnd() else { return };
+        // SAFETY: the player's own window.
+        unsafe {
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                to.x.round() as i32,
+                to.y.round() as i32,
+                to.w.round() as i32,
+                to.h.round() as i32,
+                SWP_NOZORDER | SWP_NOACTIVATE,
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Desktop {
+    fn ns_window(&self) -> Option<objc2::rc::Retained<objc2_app_kit::NSWindow>> {
+        let RawWindowHandle::AppKit(w) = self.window? else {
+            return None;
+        };
+        // SAFETY: the shell's own view, on the main thread, which is where the app is called.
+        let view: &objc2_app_kit::NSView = unsafe { w.ns_view.cast().as_ref() };
+        view.window()
+    }
+
+    /// The Mac counts from the foot of the screen; a place is counted down from there.
+    pub fn place(&self) -> Option<Place> {
+        let f = self.ns_window()?.frame();
+        Some(Place {
+            x: f.origin.x,
+            y: -(f.origin.y + f.size.height),
+            w: f.size.width,
+            h: f.size.height,
+        })
+    }
+
+    pub fn pointer(&self) -> Option<(f64, f64)> {
+        self.window?;
+        let p = objc2_app_kit::NSEvent::mouseLocation();
+        Some((p.x, -p.y))
+    }
+
+    pub fn set_place(&self, to: Place) {
+        use objc2_foundation::{NSPoint, NSRect, NSSize};
+        if let Some(window) = self.ns_window() {
+            let at = NSPoint::new(to.x, -(to.y + to.h));
+            window.setFrame_display(NSRect::new(at, NSSize::new(to.w, to.h)), true);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Desktop {
+    /// The window's own number and the connection to ask about it.
+    fn x(&self) -> Option<(u32, &x11rb::rust_connection::RustConnection)> {
+        let id = match self.window? {
+            RawWindowHandle::Xlib(w) => u32::try_from(w.window).ok()?,
+            RawWindowHandle::Xcb(w) => w.window.get(),
+            _ => return None,
+        };
+        let x = self.x.get_or_init(|| {
+            x11rb::connect(None)
+                .map_err(|why| log::info!("the window can't be moved: {why}"))
+                .ok()
+                .map(|(x, _)| x)
+        });
+        Some((id, x.as_ref()?))
+    }
+
+    pub fn place(&self) -> Option<Place> {
+        use x11rb::protocol::xproto::ConnectionExt;
+        let (id, x) = self.x()?;
+        let size = x.get_geometry(id).ok()?.reply().ok()?;
+        let at = x.translate_coordinates(id, size.root, 0, 0).ok()?;
+        let at = at.reply().ok()?;
+        Some(Place {
+            x: at.dst_x.into(),
+            y: at.dst_y.into(),
+            w: size.width.into(),
+            h: size.height.into(),
+        })
+    }
+
+    pub fn pointer(&self) -> Option<(f64, f64)> {
+        use x11rb::protocol::xproto::ConnectionExt;
+        let (id, x) = self.x()?;
+        let p = x.query_pointer(id).ok()?.reply().ok()?;
+        Some((p.root_x.into(), p.root_y.into()))
+    }
+
+    pub fn set_place(&self, to: Place) {
+        use x11rb::connection::Connection;
+        use x11rb::protocol::xproto::{ConfigureWindowAux, ConnectionExt};
+        let Some((id, x)) = self.x() else { return };
+        let whole = |v: f64| v.round() as i32;
+        let how = ConfigureWindowAux::new()
+            .x(whole(to.x))
+            .y(whole(to.y))
+            .width(whole(to.w).max(1) as u32)
+            .height(whole(to.h).max(1) as u32);
+        let sent = x.configure_window(id, &how).map(drop);
+        if let Err(why) = sent.and_then(|()| x.flush()) {
+            log::info!("the window wasn't moved: {why}");
+        }
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
+impl Desktop {
+    pub fn place(&self) -> Option<Place> {
+        None
+    }
+
+    pub fn pointer(&self) -> Option<(f64, f64)> {
+        None
+    }
+
+    pub fn set_place(&self, _to: Place) {}
 }
 
 fn news(said: Option<&(Now, Instant)>, now: Option<&Now>) -> bool {

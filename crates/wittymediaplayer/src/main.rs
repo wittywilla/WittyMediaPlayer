@@ -16,6 +16,7 @@ mod iconpic;
 mod keys;
 mod letters;
 mod look;
+mod moving;
 mod pages;
 mod playback;
 mod remote;

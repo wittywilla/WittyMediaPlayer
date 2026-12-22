@@ -50,6 +50,148 @@ pub struct Ui<'a> {
     pub theme: &'a Theme,
     pub finish: &'a Finish,
     pub text: &'a mut dyn TextMeasure,
+    /// Everything stands the other way round, for a language read from the right.
+    pub rtl: bool,
+    /// How much larger than usual this is drawn ([`Zoom`]).
+    pub zoom: f32,
+}
+
+/// The narrowest and lowest window the bars fit in, and a dialog: larger text makes them larger up to that.
+const BARS_NEED: (f32, f32) = (620.0, 300.0);
+const SMALL_NEED: (f32, f32) = (300.0, 130.0);
+const DIALOG_NEED: (f32, f32) = (330.0, 260.0);
+
+/// What is drawn larger, or smaller, because the viewer's text is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Bars,
+    SmallBar,
+    Dialog,
+}
+
+/// How much larger a part is drawn in a window of this size.
+pub fn zoom_of(part: Part, text_scale: f32, size: (f32, f32)) -> f32 {
+    let need = match part {
+        Part::Bars => BARS_NEED,
+        Part::SmallBar => SMALL_NEED,
+        Part::Dialog => DIALOG_NEED,
+    };
+    let room = (size.0 / need.0).min(size.1 / need.1);
+    text_scale.min(room.max(1.0)).max(0.5)
+}
+
+/// Draws a part of a scene larger. Between [`Zoom::begin`] and [`Zoom::end`] the scene is as much smaller, so what draws
+/// knows nothing of it: words, boxes, lines and the room between them all grow alike.
+pub struct Zoom {
+    zoom: f32,
+    size: (f32, f32),
+    nodes: usize,
+    scrollers: usize,
+}
+
+impl Zoom {
+    pub fn begin(scene: &mut Scene, zoom: f32) -> Zoom {
+        let size = scene.size;
+        scene.size = (size.0 / zoom, size.1 / zoom);
+        Zoom {
+            zoom,
+            size,
+            nodes: scene.nodes.len(),
+            scrollers: scene.scrollers.len(),
+        }
+    }
+
+    /// A place of the window, as it is while the part is drawn.
+    pub fn inside(&self, r: Rect) -> Rect {
+        times(r, 1.0 / self.zoom)
+    }
+
+    pub fn end(self, scene: &mut Scene) {
+        let z = self.zoom;
+        scene.size = self.size;
+        if z == 1.0 {
+            return;
+        }
+        for node in &mut scene.nodes[self.nodes..] {
+            node.rect = times(node.rect, z);
+            match &mut node.paint {
+                Paint::Box { radius, border, .. } => {
+                    *radius *= z;
+                    if let Some((width, _)) = border {
+                        *width *= z;
+                    }
+                }
+                Paint::Text { style, .. } => {
+                    style.size *= z;
+                    style.line *= z;
+                }
+                Paint::Image { radius, .. } => *radius *= z,
+                _ => {}
+            }
+        }
+        for s in &mut scene.scrollers[self.scrollers..] {
+            s.viewport = times(s.viewport, z);
+            s.content *= z;
+            s.offset *= z;
+            s.margin *= z;
+            s.covers = (s.covers.0 * z, s.covers.1 * z);
+        }
+    }
+}
+
+fn times(r: Rect, by: f32) -> Rect {
+    Rect::new(r.x * by, r.y * by, r.w * by, r.h * by)
+}
+
+/// Where a part of a scene begins, to turn it round when it is drawn.
+#[derive(Clone, Copy)]
+struct Mark {
+    node: usize,
+    scroller: usize,
+}
+
+fn from_here(scene: &Scene) -> Mark {
+    Mark {
+        node: scene.nodes.len(),
+        scroller: scene.scrollers.len(),
+    }
+}
+
+/// Turns what was drawn since `from` round, for a language read from the right.
+fn turn(ui: &Ui<'_>, scene: &mut Scene, from: Mark) {
+    if !ui.rtl {
+        return;
+    }
+    let width = scene.size.0;
+    let Scene {
+        nodes, scrollers, ..
+    } = scene;
+    for node in &mut nodes[from.node..] {
+        let across = node.scroller.map_or(width, |s| scrollers[s].viewport.w);
+        node.rect.x = across - node.rect.right();
+        if let Paint::Text { style, .. } = &mut node.paint {
+            style.align = match style.align {
+                Align::Start | Align::Left => Align::Right,
+                Align::Right => Align::Left,
+                Align::Center => Align::Center,
+            };
+        }
+    }
+    for s in &mut scrollers[from.scroller..] {
+        s.viewport.x = width - s.viewport.right();
+    }
+}
+
+/// Moves what was drawn since `from`, which is as wide as `block`, to the other side, but leaves it as it is inside: a
+/// time line and a volume go from the left in every language.
+fn move_over(ui: &Ui<'_>, scene: &mut Scene, from: Mark, block: Rect) {
+    if !ui.rtl {
+        return;
+    }
+    let by = scene.size.0 - block.right() - block.x;
+    for node in &mut scene.nodes[from.node..] {
+        node.rect.x += by;
+    }
 }
 
 pub(crate) fn nobody(scene: &mut Scene, rect: Rect, scroller: Option<usize>, paint: Paint) {
@@ -203,6 +345,7 @@ pub fn menu_bar(
     open: Option<usize>,
     width: f32,
 ) -> Vec<Title> {
+    let from = from_here(scene);
     let bar = Rect::new(0.0, 0.0, width, MENU_H);
     let fill = bar_fill(ui);
     nobody(scene, bar, None, box_paint(fill, 0.0, None));
@@ -255,6 +398,7 @@ pub fn menu_bar(
         titles.push(Title { x });
         x += w + 2.0;
     }
+    turn(ui, scene, from);
     titles
 }
 
@@ -356,6 +500,7 @@ pub fn dropdown(
     before: Option<&Scene>,
 ) {
     let (width, height) = scene.size;
+    let from = from_here(scene);
     let mut rows = Vec::new();
     rows_of(&menu.entries, &index.to_string(), 0, &mut rows);
     // The closing sheet.
@@ -420,7 +565,7 @@ pub fn dropdown(
                     .iter()
                     .find(|s| s.id == NodeId::of("menu-scroll"))
             })
-            .map_or(0.0, |s| s.offset);
+            .map_or(0.0, |s| s.offset / ui.zoom);
         scene.scrollers.push(Scroller {
             id: NodeId::of("menu-scroll"),
             parent: None,
@@ -555,6 +700,7 @@ pub fn dropdown(
             }
         }
     }
+    turn(ui, scene, from);
 }
 
 // ------------------------------------------------------------------ the control bar
@@ -777,6 +923,7 @@ pub fn control_bar(
     }
 
     // The buttons.
+    let from = from_here(scene);
     let buttons: Vec<ControlButton> = view
         .model
         .buttons()
@@ -858,8 +1005,10 @@ pub fn control_bar(
             8.0,
         );
     }
+    turn(ui, scene, from);
     // The volume: ten places to click.
     if let Some(x) = volume_at {
+        let from = from_here(scene);
         let rect = Rect::new(x + 2.0, by + 6.0, 100.0, 26.0);
         let level = if view.muted {
             0
@@ -926,6 +1075,7 @@ pub fn control_bar(
             );
             n.action = Some(command("volume", (i * 10).to_string()));
         }
+        move_over(ui, scene, from, rect);
     }
 }
 
@@ -1032,6 +1182,7 @@ pub fn now_playing(
 ) {
     use wmp_core::cd::say;
     let (width, height) = scene.size;
+    let from = from_here(scene);
     let top = height - CONTROLS_H - NOW_H;
     let strip = Rect::new(0.0, top, width, NOW_H);
     nobody(scene, strip, None, box_paint(bar_fill(ui), 0.0, None));
@@ -1195,6 +1346,7 @@ pub fn now_playing(
             Paint::None,
         )
         .access = Some(words);
+    turn(ui, scene, from);
 }
 
 /// The CD screen's visuals: the visualizer's picture across the window, over the now-playing strip. A press, or Enter,
@@ -1459,6 +1611,7 @@ pub fn message(
     before: Option<&Scene>,
 ) {
     let (width, height) = scene.size;
+    let from = from_here(scene);
     nobody(
         scene,
         Rect::new(0.0, 0.0, width, height),
@@ -1515,7 +1668,7 @@ pub fn message(
         let id = NodeId::of("message-scroll");
         let offset = before
             .and_then(|b| b.scrollers.iter().find(|s| s.id == id))
-            .map_or(0.0, |s| s.offset);
+            .map_or(0.0, |s| s.offset / ui.zoom);
         scene.scrollers.push(Scroller {
             id,
             parent: None,
@@ -1581,6 +1734,7 @@ pub fn message(
         8.0,
     );
     scene.default_focus = Some(id);
+    turn(ui, scene, from);
 }
 
 /// An outline around the window and words in its middle, while files are dragged over it.
@@ -1672,6 +1826,7 @@ pub struct Sheet<'a> {
 /// Draws a sheet. Whatever was under it is already without focus.
 pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
     let (width, height) = scene.size;
+    let from = from_here(scene);
     nobody(
         scene,
         Rect::new(0.0, 0.0, width, height),
@@ -1954,6 +2109,7 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
         }
     }
     scene.default_focus = first.or(Some(NodeId::of("sheet-button-0")));
+    turn(ui, scene, from);
 }
 
 /// Takes focus, actions and words away from what is under a message or a menu, so only what is over it can be reached.
@@ -1969,6 +2125,96 @@ pub fn inert(scene: &mut Scene) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Letters;
+
+    impl TextMeasure for Letters {
+        fn measure(&mut self, text: &str, style: &TextStyle, _: f32) -> witty_scene::TextSize {
+            witty_scene::TextSize {
+                width: text.chars().count() as f32 * style.size * 0.5,
+                height: style.size * 1.2,
+                lines: 1,
+            }
+        }
+    }
+
+    /// The control bar and an open menu, with larger text and from either side.
+    fn drawn(zoom: f32, rtl: bool) -> Scene {
+        let theme = Theme::default();
+        let finish = Finish::default();
+        let mut scene = Scene::new("test", (1000.0, 700.0), &theme);
+        let around = Zoom::begin(&mut scene, zoom);
+        let mut ui = Ui {
+            theme: &theme,
+            finish: &finish,
+            text: &mut Letters,
+            rtl,
+            zoom,
+        };
+        let menus = wmp_core::menus::menu_bar(&wmp_core::menus::MenuState::default());
+        let titles = menu_bar(&mut ui, &mut scene, &menus, Some(0), 1000.0 / zoom);
+        dropdown(&mut ui, &mut scene, &menus[0], 0, titles[0], None);
+        let mut model = ControlBarModel::default();
+        model.set_position(30.0, 60.0);
+        let view = BarView {
+            model: &model,
+            position: 30.0,
+            duration: 60.0,
+            volume: 50,
+            muted: false,
+            seek_name: "Seek",
+        };
+        control_bar(&mut ui, &mut scene, &view, &mut |_, _| String::new());
+        around.end(&mut scene);
+        scene
+    }
+
+    fn at(scene: &Scene, key: &str) -> Rect {
+        scene.node(NodeId::of(key)).expect(key).rect
+    }
+
+    #[test]
+    fn larger_text_makes_the_bars_larger_and_keeps_them_in_the_window() {
+        let (usual, large) = (drawn(1.0, false), drawn(1.5, false));
+        assert_eq!(large.size, (1000.0, 700.0));
+        assert_eq!(at(&large, "menu:0").h, at(&usual, "menu:0").h * 1.5);
+        assert_eq!(at(&large, "controls").h, CONTROLS_H * 1.5);
+        assert!((at(&large, "controls").bottom() - 700.0).abs() < 0.1);
+        for node in large.nodes.iter().filter(|n| n.scroller.is_none()) {
+            assert!(node.rect.right() <= 1004.0, "{:?}", node.rect);
+        }
+        let sizes = |s: &Scene| {
+            s.nodes
+                .iter()
+                .find_map(|n| match &n.paint {
+                    Paint::Text { style, .. } => Some(style.size),
+                    _ => None,
+                })
+                .unwrap()
+        };
+        assert_eq!(sizes(&large), sizes(&usual) * 1.5);
+    }
+
+    #[test]
+    fn a_part_grows_only_as_far_as_the_window_has_room() {
+        assert_eq!(zoom_of(Part::Bars, 2.0, (2000.0, 1200.0)), 2.0);
+        assert_eq!(zoom_of(Part::Bars, 2.0, (930.0, 700.0)), 1.5);
+        assert_eq!(zoom_of(Part::Bars, 2.0, (300.0, 200.0)), 1.0);
+        assert!(zoom_of(Part::Dialog, 2.0, (930.0, 700.0)) == 2.0);
+    }
+
+    #[test]
+    fn from_the_right_everything_is_turned_but_time_and_volume() {
+        let (left, right) = (drawn(1.0, false), drawn(1.0, true));
+        for key in ["menu:0", "ctl:play-pause", "ctl:fullscreen", "menu-list:0"] {
+            let (a, b) = (at(&left, key), at(&right, key));
+            assert!((b.x - (1000.0 - a.right())).abs() < 0.1, "{key}");
+        }
+        assert_eq!(at(&left, "seek"), at(&right, "seek"));
+        assert!(at(&right, "seek-slice-1").x > at(&right, "seek-slice-0").x);
+        assert!(at(&right, "volume-slice-9").x > at(&right, "volume-slice-0").x);
+        assert!(at(&right, "volume").x > 500.0, "it stays beside Mute");
+    }
 
     #[test]
     fn controls_are_found_by_name() {

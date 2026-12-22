@@ -340,6 +340,8 @@ impl Player {
         }
         self.small = on;
         self.small_asked = Some(on);
+        self.small_fits = false;
+        self.held = None;
         // The shell puts the window back as it was, full screen too.
         let full = if on {
             self.full_before = self.is_fullscreen();
@@ -917,5 +919,44 @@ mod tests {
         // A folder that can't be made is said, with a way out.
         let why = keep_picture(&frame, 4.0, &one, "x").unwrap_err();
         assert!(why.contains("Settings, Picture"), "{why}");
+    }
+
+    #[test]
+    fn every_choice_of_the_subtitle_look_is_drawn_differently() {
+        use wmp_core::options::Choices;
+        let look = |f: fn(&mut Choices)| {
+            let mut c = Choices::default();
+            f(&mut c);
+            subtitle_look(&c)
+        };
+        let usual = look(|_| {});
+        assert_eq!(
+            (usual.scale, usual.colour, usual.back, usual.place),
+            (
+                1.0,
+                Rgba([255, 255, 255, 255]),
+                None,
+                chrome::TextPlace::Low
+            )
+        );
+        assert_eq!(look(|c| c.subtitle_size = 150).scale, 1.5);
+        let colours = [
+            look(|c| c.subtitle_colour = "yellow".into()).colour,
+            look(|c| c.subtitle_colour = "cyan".into()).colour,
+            look(|c| c.subtitle_colour = "green".into()).colour,
+            usual.colour,
+        ];
+        for (i, a) in colours.iter().enumerate() {
+            assert!(!colours[i + 1..].contains(a), "two are the same");
+        }
+        let shade = look(|c| c.subtitle_back = "shade".into()).back.unwrap();
+        let solid = look(|c| c.subtitle_back = "solid".into()).back.unwrap();
+        assert!(shade.0[3] < 255 && solid.0[3] == 255);
+        let raised = look(|c| c.subtitle_place = "raised".into()).place;
+        let top = look(|c| c.subtitle_place = "top".into()).place;
+        assert_eq!(
+            (raised, top),
+            (chrome::TextPlace::Raised, chrome::TextPlace::Top)
+        );
     }
 }
