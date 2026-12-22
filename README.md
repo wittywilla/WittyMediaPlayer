@@ -308,7 +308,7 @@ This was built on a laptop with no disc drive, so a real disc is yours to try:
 ### Its icon
 
 The icon (the family's ring with a play button inside and a sky-blue dot) and the Windows installer's pictures are
-drawn by WittyMediaServer's `scripts/genicon`, the one generator for every logo of the family (its `docs/BRAND.md`).
+drawn by WittyMediaServer's `crates/witty-icons`, the one generator for every logo of the family (its `docs/BRAND.md`).
 Run `scripts/sync-brand.sh` with a WittyMediaServer checkout beside this one to redraw them, or with `--check` to see
 whether they are up to date. Never edit `resources/WittyMediaPlayer.ico`, `resources/icon.svg`, `resources/icon-256.png`
 or `resources/windows/*.bmp` by hand.
