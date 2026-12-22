@@ -1958,6 +1958,9 @@ msgstr ""
 msgid "The audio couldn't be converted."
 msgstr ""
 
+msgid "The colours of this file can't be shown correctly yet, so it isn't played."
+msgstr ""
+
 msgid "The colours, the size of the text and the language."
 msgstr ""
 

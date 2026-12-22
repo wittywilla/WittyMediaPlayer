@@ -718,6 +718,104 @@ pub fn read_failed(input: &format::context::Input) -> bool {
     }
 }
 
+/// The player's mix (16-bit, FFmpeg's usual layout for its number of channels) for a device that takes another
+/// rate or has fewer speakers: FFmpeg's swresample, which folds with the centre and the surrounds 3 dB down, leaves
+/// the bass effects channel out, and scales the whole so it can't pass full scale.
+pub struct Remix {
+    ctx: *mut SwrContext,
+    from: usize,
+    to: usize,
+    out: Vec<i16>,
+}
+
+// SAFETY: the context is used by one thread at a time (`&mut self`) and belongs to nobody else.
+unsafe impl Send for Remix {}
+
+impl Drop for Remix {
+    fn drop(&mut self) {
+        // SAFETY: the context is ours.
+        unsafe { swr_free(&mut self.ctx) };
+    }
+}
+
+impl Remix {
+    pub fn new(from_rate: u32, from: usize, to_rate: u32, to: usize) -> Option<Remix> {
+        let mut ctx: *mut SwrContext = ptr::null_mut();
+        // SAFETY: the layouts are filled by FFmpeg before they are read, and copied into the context; the out
+        // pointer is valid. A context that doesn't start is freed.
+        unsafe {
+            let mut before: AVChannelLayout = std::mem::zeroed();
+            let mut after: AVChannelLayout = std::mem::zeroed();
+            av_channel_layout_default(&mut before, from as c_int);
+            av_channel_layout_default(&mut after, to as c_int);
+            let rc = swr_alloc_set_opts2(
+                &mut ctx,
+                &after,
+                AVSampleFormat::AV_SAMPLE_FMT_S16,
+                to_rate as c_int,
+                &before,
+                AVSampleFormat::AV_SAMPLE_FMT_S16,
+                from_rate as c_int,
+                0,
+                ptr::null_mut(),
+            );
+            if rc < 0 || ctx.is_null() {
+                return None;
+            }
+            av_opt_set_double(ctx.cast(), c"rematrix_maxval".as_ptr(), 1.0, 0);
+            if swr_init(ctx) < 0 {
+                swr_free(&mut ctx);
+                return None;
+            }
+        }
+        Some(Remix {
+            ctx,
+            from,
+            to,
+            out: Vec::new(),
+        })
+    }
+
+    /// Takes `input` (whole frames) and appends what is ready to `ready`.
+    pub fn push(&mut self, input: &[i16], ready: &mut std::collections::VecDeque<i16>) {
+        let frames = (input.len() / self.from) as c_int;
+        // SAFETY: the output has room for as many frames as swresample says it may give, and `input` holds `frames`
+        // whole frames; packed sound has one plane each way.
+        unsafe {
+            let most = swr_get_out_samples(self.ctx, frames).max(0);
+            self.out.resize(most as usize * self.to, 0);
+            let out = [self.out.as_mut_ptr().cast::<u8>()];
+            let inp = [input.as_ptr().cast::<u8>()];
+            let got = swr_convert(self.ctx, out.as_ptr(), most, inp.as_ptr(), frames);
+            if got > 0 {
+                ready.extend(&self.out[..got as usize * self.to]);
+            }
+        }
+    }
+}
+
+/// Whether a video stream is Dolby Vision with no ordinary picture underneath (profile 5, and profile 10 whose base
+/// layer is compatible with nothing), so that its colours need Dolby's own mapping.
+pub fn dolby_vision_only(st: &format::stream::Stream<'_>) -> bool {
+    // SAFETY: the parameters belong to the stream and are valid while it is borrowed; its side data is an array of
+    // the length given. The configuration record is bytes: the third is the profile, the eighth what the base layer
+    // is compatible with.
+    unsafe {
+        let p = st.parameters().as_ptr();
+        for i in 0..(*p).nb_coded_side_data.max(0) as usize {
+            let side = &*(*p).coded_side_data.add(i);
+            if side.type_ == AVPacketSideDataType::AV_PKT_DATA_DOVI_CONF
+                && side.size > 7
+                && !side.data.is_null()
+            {
+                let (profile, compatible) = (*side.data.add(2), *side.data.add(7));
+                return profile == 5 || (profile == 10 && compatible == 0);
+            }
+        }
+    }
+    false
+}
+
 /// Seconds of a timestamp in a time base.
 pub fn seconds(ts: i64, tb: Rational) -> f64 {
     ts as f64 * f64::from(tb.numerator()) / f64::from(tb.denominator().max(1))
