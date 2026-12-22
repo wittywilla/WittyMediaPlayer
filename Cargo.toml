@@ -28,11 +28,11 @@ tempfile = "3"
 witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c", default-features = false }
 
 # WittyMediaClient's drawing stack, so the player looks like the client on every platform. Pinned by commit.
-witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2011669a6650d6723d1396f950f2fde41b" }
-witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2011669a6650d6723d1396f950f2fde41b" }
-witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2011669a6650d6723d1396f950f2fde41b" }
-witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2011669a6650d6723d1396f950f2fde41b" }
-witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2011669a6650d6723d1396f950f2fde41b" }
+witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2455f7db71395bf2d4b947f1a3e2aba48dc8ddf9" }
+witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2455f7db71395bf2d4b947f1a3e2aba48dc8ddf9" }
+witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2455f7db71395bf2d4b947f1a3e2aba48dc8ddf9" }
+witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2455f7db71395bf2d4b947f1a3e2aba48dc8ddf9" }
+witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "2455f7db71395bf2d4b947f1a3e2aba48dc8ddf9" }
 
 # ffmpeg-sys-next 9.1.1 with its bindgen restricted to FFmpeg's own API: vendor/ffmpeg-sys-next/PATCH.md.
 [patch.crates-io]
