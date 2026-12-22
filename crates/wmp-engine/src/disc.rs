@@ -27,6 +27,8 @@ use std::fmt;
 use std::io;
 use std::path::Path;
 use std::sync::Arc;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use sha2::{Digest, Sha256};
 
@@ -154,7 +156,7 @@ fn open_image(p: &Path) -> io::Result<fs::ImageFs> {
         }
         data = data.or(Some(found));
     }
-    data.ok_or_else(|| io::Error::other("no track of this image holds files"))
+    data.ok_or_else(|| io::Error::other(tr("no track of this image holds files")))
 }
 
 /// Whether a folder has an entry called `name` (a path with `/` between parts), ignoring case.
@@ -288,7 +290,7 @@ impl DiscError {
     pub fn plain(&self) -> String {
         match self {
             DiscError::Refused(r) => r.message.clone(),
-            DiscError::Failed(m) => format!("This part of the disc could not be read: {m}"),
+            DiscError::Failed(m) => say!("This part of the disc could not be read: {m}", m),
         }
     }
 }
@@ -344,11 +346,11 @@ impl DiscSession for Plain {
     }
 
     fn guide(&mut self) -> Result<Guide, DiscError> {
-        Err(DiscError::refuse(session::CODE_MISSING, "no such call"))
+        Err(DiscError::refuse(session::CODE_MISSING, tr("no such call")))
     }
 
     fn choose(&mut self, _id: &str) -> Result<Presentation, DiscError> {
-        Err(DiscError::refuse(session::CODE_MISSING, "no such call"))
+        Err(DiscError::refuse(session::CODE_MISSING, tr("no such call")))
     }
 }
 
@@ -463,7 +465,7 @@ impl Engines {
             Kind::Dvd | Kind::Bluray => self.get(kind).ok_or_else(|| {
                 DiscError::refuse(
                     session::CODE_UNREADABLE,
-                    &format!("This player was built without its {kind} engine."),
+                    &say!("This player was built without its {kind} engine.", kind),
                 )
             })?,
             Kind::File | Kind::Data => {
@@ -504,7 +506,7 @@ fn open_fs(path: &Path) -> Result<Box<dyn DiscFs>, DiscError> {
     opened.map_err(|e| {
         DiscError::refuse(
             session::CODE_UNREADABLE,
-            &format!("This disc couldn't be read: {e}"),
+            &say!("This disc couldn't be read: {e}", e),
         )
     })
 }

@@ -14,6 +14,8 @@ use std::fmt;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
@@ -369,7 +371,7 @@ struct Disc {
 
 impl Disc {
     fn kind(&self) -> Result<Kind, CallError> {
-        Kind::parse(&self.kind).ok_or_else(|| CallError::plain("no such kind of disc"))
+        Kind::parse(&self.kind).ok_or_else(|| CallError::plain(tr("no such kind of disc")))
     }
 }
 
@@ -415,7 +417,7 @@ impl Engine {
                 let path = params
                     .get("path")
                     .and_then(Value::as_str)
-                    .ok_or_else(|| CallError::plain("open needs a path"))?;
+                    .ok_or_else(|| CallError::plain(tr("open needs a path")))?;
                 let prefs = params.get("prefs").cloned().unwrap_or(Value::Null);
                 self.open(path, &prefs)
             }
@@ -697,7 +699,7 @@ impl Engine {
             return r;
         }
         let Some(session) = self.session.clone() else {
-            return Err(CallError::plain("no disc is open"));
+            return Err(CallError::plain(tr("no disc is open")));
         };
         let out = guard::call(self.cfg.call_limit, move || {
             let mut s = session
@@ -728,7 +730,7 @@ fn classify(path: &str) -> Result<Kind, CallError> {
         if e.kind() == std::io::ErrorKind::NotFound {
             DiscError::refuse(
                 session::CODE_UNREADABLE,
-                "This can't be found. It may have been moved, or the disc taken out.",
+                tr("This can't be found. It may have been moved, or the disc taken out."),
             )
             .into()
         } else {
@@ -749,7 +751,7 @@ fn taller(png: &[u8], tall: u32) -> Option<(u32, u32)> {
 }
 
 fn missing(what: &str) -> CallError {
-    CallError::coded(session::CODE_MISSING, format!("no such {what}"))
+    CallError::coded(session::CODE_MISSING, say!("no such {what}", what))
 }
 
 fn json_of<T: serde::Serialize>(v: &T) -> Result<Reply, CallError> {
@@ -851,7 +853,12 @@ impl Op {
             "subpic" => Op::SubPic(arg::<In>(p)?.key),
             "guide" => Op::Guide,
             "choose" => Op::Choose(arg::<Choose>(p)?.id),
-            other => return Err(CallError::plain(format!("unknown call {other:?}"))),
+            other => {
+                return Err(CallError::plain(say!(
+                    "unknown call {other}",
+                    other = format_args!("{:?}", other)
+                )));
+            }
         })
     }
 

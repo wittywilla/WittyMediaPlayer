@@ -10,6 +10,8 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use witty_bluray::bdj::LocalJava;
 use witty_bluray::session::{self as bd, BluraySession};
@@ -75,7 +77,7 @@ pub(super) fn bundled_beside(program: &Path) -> Option<PathBuf> {
 pub(super) fn choose_java(folder: &str, bundled: Option<PathBuf>) -> Result<PathBuf, String> {
     if folder.is_empty() {
         return bundled.ok_or_else(|| {
-            "The Java that comes with WittyMediaPlayer is missing from this copy".to_owned()
+            tr("The Java that comes with WittyMediaPlayer is missing from this copy").to_owned()
         });
     }
     let mut java = PathBuf::from(folder);
@@ -86,7 +88,7 @@ pub(super) fn choose_java(folder: &str, bundled: Option<PathBuf>) -> Result<Path
     if java.is_file() {
         Ok(java)
     } else {
-        Err(format!("There is no Java at {folder}"))
+        Err(say!("There is no Java at {folder}", folder))
     }
 }
 

@@ -27,6 +27,7 @@ use std::sync::atomic::{
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
+use wmp_core::words::tr;
 
 /// Only what a media file is. Playlist and reference formats (which can point anywhere) aren't built into the
 /// release's FFmpeg at all, and this list is a second check on any other build.
@@ -925,9 +926,9 @@ fn open_input(
             Err(e) => {
                 log::debug!("open {}: {e}", path.display());
                 Err(if path.exists() {
-                    "WittyMediaPlayer can't read this kind of file.".to_string()
+                    tr("WittyMediaPlayer can't read this kind of file.").to_string()
                 } else {
-                    "This file can't be found.".to_string()
+                    tr("This file can't be found.").to_string()
                 })
             }
         },
@@ -935,7 +936,7 @@ fn open_input(
             let source = opener()?;
             let stream = CdStream::new(source)?;
             let io = StreamIo::from_read_seek(stream)
-                .map_err(|_| "This CD couldn't be read.".to_string())?;
+                .map_err(|_| tr("This CD couldn't be read.").to_string())?;
             format::input_from_stream_with_interrupt(
                 io,
                 Some("cd.wav"),
@@ -943,11 +944,11 @@ fn open_input(
                 interrupt,
             )
             .map(|i| (i, None, true))
-            .map_err(|_| "This CD couldn't be read.".to_string())
+            .map_err(|_| tr("This CD couldn't be read.").to_string())
         }
         MediaSource::Stream { io, name } => {
             let io = StreamIo::from_read_seek(io)
-                .map_err(|_| "This part of the disc couldn't be read.".to_string())?;
+                .map_err(|_| tr("This part of the disc couldn't be read.").to_string())?;
             format::input_from_stream_with_interrupt(
                 io,
                 Some(&name),
@@ -955,7 +956,7 @@ fn open_input(
                 interrupt,
             )
             .map(|i| (i, None, false))
-            .map_err(|_| "This part of the disc couldn't be read.".to_string())
+            .map_err(|_| tr("This part of the disc couldn't be read.").to_string())
         }
     }
 }
@@ -1312,7 +1313,7 @@ fn open_session(
     }
     if v_index < 0 && a_index < 0 {
         return Err(
-            "This file has no picture or sound that WittyMediaPlayer can play.".to_string(),
+            tr("This file has no picture or sound that WittyMediaPlayer can play.").to_string(),
         );
     }
     let (need_video, need_audio) = (v_index >= 0, a_index >= 0);
@@ -1357,9 +1358,9 @@ fn open_session(
     }
     if v_index < 0 && a_index < 0 {
         return Err(if need_video || need_audio {
-            "This file uses a format WittyMediaPlayer can't decode."
+            tr("This file uses a format WittyMediaPlayer can't decode.")
         } else {
-            "This file has nothing to play."
+            tr("This file has nothing to play.")
         }
         .to_string());
     }
@@ -1397,9 +1398,9 @@ fn open_session(
         info.stats.hw_decode = false;
         if sh.opts.hardware && hw_wanted && !hw_used {
             let why = if hw.is_none() {
-                "no hardware decoder could be started: decoding in software"
+                tr("no hardware decoder could be started: decoding in software")
             } else {
-                "the hardware decoder wouldn't open this video: decoding in software"
+                tr("the hardware decoder wouldn't open this video: decoding in software")
             };
             log::info!("{why}");
             info.stats.hw_note = why.to_string();
@@ -2413,9 +2414,9 @@ fn leave_hardware(
     tb: Rational,
 ) -> bool {
     let why = if w.unsupported {
-        "the graphics hardware can't decode this video: decoding in software"
+        tr("the graphics hardware can't decode this video: decoding in software")
     } else {
-        "the hardware decoder stopped: decoding in software"
+        tr("the hardware decoder stopped: decoding in software")
     };
     let Some((ctx, _)) = open_decoder(w.params.clone(), None, true) else {
         return false;
@@ -3262,7 +3263,7 @@ impl Player {
             .spawn(move || demux_main(s2, source))
         {
             Ok(h) => *lock(&sh.thread) = Some(h),
-            Err(_) => sh.fail("WittyMediaPlayer couldn't start playing."),
+            Err(_) => sh.fail(tr("WittyMediaPlayer couldn't start playing.")),
         }
         let s3 = sh.clone();
         let _ = std::thread::Builder::new()

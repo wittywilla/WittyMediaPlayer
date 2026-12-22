@@ -1,6 +1,7 @@
 //! The kinds of file the player opens, by their names: what the Open dialog lists, what a folder is played from, and
 //! what the File types page says.
 
+use crate::later;
 use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
@@ -18,10 +19,13 @@ pub const SUBTITLES: &[&str] = &["srt", "ass", "ssa", "vtt"];
 
 /// The groups, as a page names them.
 pub const GROUPS: &[(&str, &[&str])] = &[
-    ("Video", VIDEO),
-    ("Audio", AUDIO),
-    ("Disc images", DISC_IMAGES),
-    ("Subtitles, beside a video or dropped on it", SUBTITLES),
+    (later!("Video"), VIDEO),
+    (later!("Audio"), AUDIO),
+    (later!("Disc images"), DISC_IMAGES),
+    (
+        later!("Subtitles, beside a video or dropped on it"),
+        SUBTITLES,
+    ),
 ];
 
 fn one_of(path: &Path, kinds: &[&str]) -> bool {

@@ -1,6 +1,8 @@
 //! The disc engine's guide to an open disc, as the helper sends it with "open": which title (DVD) or
 //! playlist (Blu-ray) it picked as the film, why, how sure it is, and what else there is to choose.
 
+use crate::say;
+use crate::words::tr;
 use serde_json::Value;
 
 use crate::theme::json_int;
@@ -50,7 +52,7 @@ impl DiscChoice {
             text.push_str(&format!(", {}", format_time(self.duration)));
         }
         if self.main {
-            text.push_str(" (main feature)");
+            text.push_str(tr(" (main feature)"));
         } else if !self.detail.is_empty() {
             text.push_str(&format!(" ({})", self.detail));
         }
@@ -201,18 +203,18 @@ impl DiscGuide {
     /// "title" on a DVD, "playlist" on a Blu-ray.
     pub fn unit(&self) -> &'static str {
         if self.kind == "bluray" {
-            "playlist"
+            tr("playlist")
         } else {
-            "title"
+            tr("title")
         }
     }
 
     /// What a disc's other cuts are called: "Editions" on a Blu-ray, "Versions" on a DVD.
     pub fn versions_name(&self) -> &'static str {
         if self.kind == "bluray" {
-            "Editions"
+            tr("Editions")
         } else {
-            "Versions"
+            tr("Versions")
         }
     }
 
@@ -256,7 +258,7 @@ impl DiscGuide {
             && self.feature.titles.len() > 1
             && let Some(i) = self.feature.titles.iter().position(|&t| t == title)
         {
-            return format!("part {} of the main feature", i + 1);
+            return say!("part {i} of the main feature", i = i + 1);
         }
         self.others
             .iter()
@@ -275,17 +277,17 @@ impl DiscGuide {
         if !self.present || !self.feature.valid() {
             return String::new();
         }
-        let mut t = format!(
-            "The main feature is {}, {}.",
-            self.feature_phrase(),
-            format_time(self.feature.duration)
+        let mut t = say!(
+            "The main feature is {feature_phrase}, {format_time}.",
+            feature_phrase = self.feature_phrase(),
+            format_time = format_time(self.feature.duration)
         );
         match self.level.as_str() {
-            "high" => t.push_str(" The disc engine is sure of it."),
-            "medium" => t.push_str(" The disc engine is fairly sure of it."),
-            _ => t.push_str(&format!(
-                " The disc engine isn't sure of it: see Disc, Why this {}.",
-                self.unit()
+            "high" => t.push_str(tr(" The disc engine is sure of it.")),
+            "medium" => t.push_str(tr(" The disc engine is fairly sure of it.")),
+            _ => t.push_str(&say!(
+                " The disc engine isn't sure of it: see Disc, Why this {unit}.",
+                unit = self.unit()
             )),
         }
         t

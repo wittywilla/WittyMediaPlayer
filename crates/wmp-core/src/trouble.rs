@@ -23,6 +23,8 @@ pub enum Trouble {
     Other,
 }
 
+use crate::later;
+use crate::words::tr;
 use Trouble::*;
 
 impl Trouble {
@@ -73,46 +75,46 @@ impl Trouble {
 
     pub fn title(self) -> &'static str {
         match self {
-            Gone => "This isn't there any more",
-            NotAllowed => "The player isn't allowed to read this",
-            Unsupported => "The player can't read this kind of file",
-            Protected => "This disc is copy-protected",
-            NoDisc => "There is no disc in the drive",
-            TakenOut => "The disc was taken out of the drive",
-            Unreadable => "This disc can't be read",
-            NotVideo => "There is nothing to play on this disc",
-            EmptyFolder => "There is nothing to play in this folder",
-            NoSound => "No sound device was found",
-            Other => "This couldn't be opened",
+            Gone => tr("This isn't there any more"),
+            NotAllowed => tr("The player isn't allowed to read this"),
+            Unsupported => tr("The player can't read this kind of file"),
+            Protected => tr("This disc is copy-protected"),
+            NoDisc => tr("There is no disc in the drive"),
+            TakenOut => tr("The disc was taken out of the drive"),
+            Unreadable => tr("This disc can't be read"),
+            NotVideo => tr("There is nothing to play on this disc"),
+            EmptyFolder => tr("There is nothing to play in this folder"),
+            NoSound => tr("No sound device was found"),
+            Other => tr("This couldn't be opened"),
         }
     }
 
     /// What it means.
     pub fn what(self) -> &'static str {
         match self {
-            Gone => {
-                "It was moved, renamed or deleted, or the disk it is on isn't connected to this computer."
-            }
+            Gone => tr(
+                "It was moved, renamed or deleted, or the disk it is on isn't connected to this computer.",
+            ),
             NotAllowed => {
-                "The file is there, but this computer keeps it from you or from the player."
+                tr("The file is there, but this computer keeps it from you or from the player.")
             }
-            Unsupported => {
-                "It isn't video or sound the player knows, only a part of it was copied, or a shop or service has locked it."
-            }
-            Protected => {
-                "WittyMediaPlayer doesn't play or copy protected discs, and it never unlocks one."
-            }
-            NoDisc => "The drive is empty, or it hasn't finished looking at its disc.",
-            TakenOut => "What played has stopped. Nothing is wrong with the disc.",
-            Unreadable => {
-                "It may be dirty, scratched or damaged, or a kind of disc this drive doesn't read."
-            }
-            NotVideo => "It holds files, and isn't a DVD, a Blu-ray or an audio CD.",
+            Unsupported => tr(
+                "It isn't video or sound the player knows, only a part of it was copied, or a shop or service has locked it.",
+            ),
+            Protected => tr(
+                "WittyMediaPlayer doesn't play or copy protected discs, and it never unlocks one.",
+            ),
+            NoDisc => tr("The drive is empty, or it hasn't finished looking at its disc."),
+            TakenOut => tr("What played has stopped. Nothing is wrong with the disc."),
+            Unreadable => tr(
+                "It may be dirty, scratched or damaged, or a kind of disc this drive doesn't read.",
+            ),
+            NotVideo => tr("It holds files, and isn't a DVD, a Blu-ray or an audio CD."),
             EmptyFolder => {
-                "This folder isn't a DVD or Blu-ray, and there is no video or audio in it."
+                tr("This folder isn't a DVD or Blu-ray, and there is no video or audio in it.")
             }
-            NoSound => "Everything plays, but nothing will be heard until there is one.",
-            Other => "Something went wrong on the way.",
+            NoSound => tr("Everything plays, but nothing will be heard until there is one."),
+            Other => tr("Something went wrong on the way."),
         }
     }
 
@@ -120,45 +122,51 @@ impl Trouble {
     pub fn steps(self) -> &'static [&'static str] {
         match self {
             Gone => &[
-                "Connect the disk or the network folder it is on, then try again.",
-                "If it was moved, open it from its new place.",
+                later!("Connect the disk or the network folder it is on, then try again."),
+                later!("If it was moved, open it from its new place."),
             ],
             NotAllowed => &[
-                "Copy it to a folder of your own and open the copy.",
-                "Or let yourself read it, in the file's own settings on this computer.",
+                later!("Copy it to a folder of your own and open the copy."),
+                later!("Or let yourself read it, in the file's own settings on this computer."),
             ],
             Unsupported => &[
-                "Copy it again if it came from elsewhere, and check that both are the same size.",
-                "See which files the player opens: Settings, File types.",
-                "Play something from a shop or a service in its own program.",
+                later!(
+                    "Copy it again if it came from elsewhere, and check that both are the same size."
+                ),
+                later!("See which files the player opens: Settings, File types."),
+                later!("Play something from a shop or a service in its own program."),
             ],
             Protected => &[
-                "Play it in a disc player made for protected discs.",
-                "Discs you made yourself, and others without protection, play here.",
+                later!("Play it in a disc player made for protected discs."),
+                later!("Discs you made yourself, and others without protection, play here."),
             ],
             NoDisc => &[
-                "Put the disc in with its printed side up, and close the drive.",
-                "Wait until the drive's light stays off. That can take up to a minute.",
-                "Then try again.",
+                later!("Put the disc in with its printed side up, and close the drive."),
+                later!("Wait until the drive's light stays off. That can take up to a minute."),
+                later!("Then try again."),
             ],
-            TakenOut => &["Put it back, wait a moment, and try again."],
+            TakenOut => &[later!("Put it back, wait a moment, and try again.")],
             Unreadable => &[
-                "Wipe it with a soft cloth, from the middle straight to the edge.",
-                "Put it back and try again, or try it in another drive.",
+                later!("Wipe it with a soft cloth, from the middle straight to the edge."),
+                later!("Put it back and try again, or try it in another drive."),
             ],
-            NotVideo => &["If its folders hold video or music, choose Open a folder and pick one."],
+            NotVideo => &[later!(
+                "If its folders hold video or music, choose Open a folder and pick one."
+            )],
             EmptyFolder => &[
-                "Open the folder inside it that has the files.",
-                "See which files the player opens: Settings, File types.",
+                later!("Open the folder inside it that has the files."),
+                later!("See which files the player opens: Settings, File types."),
             ],
             NoSound => &[
-                "Connect speakers or headphones, or turn on the screen or speaker that has them.",
-                "Choose an output in this computer's own sound settings.",
-                "Then let the player look again.",
+                later!(
+                    "Connect speakers or headphones, or turn on the screen or speaker that has them."
+                ),
+                later!("Choose an output in this computer's own sound settings."),
+                later!("Then let the player look again."),
             ],
             Other => &[
-                "Try once more.",
-                "See whether another file or disc opens: then it is this one.",
+                later!("Try once more."),
+                later!("See whether another file or disc opens: then it is this one."),
             ],
         }
     }

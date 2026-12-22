@@ -62,7 +62,7 @@ impl Player {
             },
             listed: self.settings.recent.iter().any(|r| r == path),
         };
-        self.say_aloud(&format!("{}. {}", tr(kind.title()), tr(kind.what())));
+        self.say_aloud(&format!("{}. {}", kind.title(), kind.what()));
         self.show_page(PAGE_TROUBLE);
     }
 

@@ -2,6 +2,8 @@
 //! pages are drawn from it, a page is set back from it, and settings are exported and imported by it, so a file from
 //! elsewhere can only choose what a person could have chosen here.
 
+use crate::later;
+use crate::say;
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
@@ -106,9 +108,9 @@ impl Default for Choices {
 
 /// The picture's shapes, by name and in words.
 pub const SHAPES: &[(&str, &str)] = &[
-    ("auto", "As the film is"),
-    ("fill", "Fill the window, edges cut off"),
-    ("stretch", "Stretched to the window"),
+    ("auto", later!("As the film is")),
+    ("fill", later!("Fill the window, edges cut off")),
+    ("stretch", later!("Stretched to the window")),
     ("4:3", "4:3"),
     ("16:9", "16:9"),
     ("2.39:1", "2.39:1"),
@@ -148,7 +150,7 @@ pub struct Choice {
 }
 
 macro_rules! switch {
-    ($key:literal, $page:expr, $title:literal, $note:literal, $($at:ident).+) => {
+    ($key:literal, $page:expr, $title:expr, $note:expr, $($at:ident).+) => {
         Choice {
             key: $key,
             page: $page,
@@ -161,7 +163,7 @@ macro_rules! switch {
     };
 }
 macro_rules! pick {
-    ($key:literal, $page:expr, $title:literal, $note:literal, $of:expr, $($at:ident).+) => {
+    ($key:literal, $page:expr, $title:expr, $note:expr, $of:expr, $($at:ident).+) => {
         Choice {
             key: $key,
             page: $page,
@@ -178,7 +180,7 @@ macro_rules! pick {
     };
 }
 macro_rules! step {
-    ($key:literal, $page:expr, $title:literal, $note:literal, $range:expr, $($at:ident).+) => {
+    ($key:literal, $page:expr, $title:expr, $note:expr, $range:expr, $($at:ident).+) => {
         Choice {
             key: $key,
             page: $page,
@@ -195,54 +197,56 @@ pub const CHOICES: &[Choice] = &[
     switch!(
         "playback.resume",
         PLAYBACK,
-        "Go on from where a file was left",
-        "0 on the keyboard starts it over.",
+        later!("Go on from where a file was left"),
+        later!("0 on the keyboard starts it over."),
         choices.resume
     ),
     switch!(
         "playback.remember",
         PLAYBACK,
-        "Remember what was opened",
-        "The list on the start page, where each one was left, and the queue. It stays on this computer.",
+        later!("Remember what was opened"),
+        later!(
+            "The list on the start page, where each one was left, and the queue. It stays on this computer."
+        ),
         choices.remember
     ),
     switch!(
         "playback.goOn",
         PLAYBACK,
-        "Go on with the queue when a file ends",
+        later!("Go on with the queue when a file ends"),
         "",
         choices.go_on
     ),
     switch!(
         "playback.awake",
         PLAYBACK,
-        "Keep the computer awake while something plays",
+        later!("Keep the computer awake while something plays"),
         "",
         choices.awake
     ),
     switch!(
         "playback.hardware",
         PLAYBACK,
-        "Use the graphics hardware for video",
-        "Turn this off if pictures come out broken. It counts from the next file.",
+        later!("Use the graphics hardware for video"),
+        later!("Turn this off if pictures come out broken. It counts from the next file."),
         choices.hardware
     ),
     pick!(
         "playback.repeat",
         PLAYBACK,
-        "Repeat",
+        later!("Repeat"),
         "",
         &[
-            ("off", "Off"),
-            ("one", "This file"),
-            ("all", "The whole queue")
+            ("off", later!("Off")),
+            ("one", later!("This file")),
+            ("all", later!("The whole queue"))
         ],
         choices.repeat
     ),
     pick!(
         "playback.step",
         PLAYBACK,
-        "How far back and forward go",
+        later!("How far back and forward go"),
         "",
         &[
             ("5", "5 seconds"),
@@ -256,21 +260,21 @@ pub const CHOICES: &[Choice] = &[
     switch!(
         "picture.previews",
         PICTURE,
-        "Pictures over the time line",
-        "A small picture of the place the pointer is at.",
+        later!("Pictures over the time line"),
+        later!("A small picture of the place the pointer is at."),
         choices.previews
     ),
     switch!(
         "picture.onTop",
         PICTURE,
-        "Keep the window over the others",
+        later!("Keep the window over the others"),
         "",
         choices.on_top
     ),
     pick!(
         "picture.shape",
         PICTURE,
-        "Picture shape",
+        later!("Picture shape"),
         "",
         SHAPES,
         choices.shape
@@ -278,7 +282,7 @@ pub const CHOICES: &[Choice] = &[
     step!(
         "sound.volume",
         SOUND,
-        "Volume",
+        later!("Volume"),
         "",
         (0, 100, 5, "%"),
         volume
@@ -286,35 +290,37 @@ pub const CHOICES: &[Choice] = &[
     pick!(
         "sound.level",
         SOUND,
-        "Make music equally loud",
-        "From what the files say about how loud they are. One that says nothing plays as it is.",
+        later!("Make music equally loud"),
+        later!(
+            "From what the files say about how loud they are. One that says nothing plays as it is."
+        ),
         &[
-            ("track", "Every song"),
-            ("album", "Every album"),
-            ("off", "Off")
+            ("track", later!("Every song")),
+            ("album", later!("Every album")),
+            ("off", later!("Off"))
         ],
         choices.level
     ),
     switch!(
         "sound.visuals",
         SOUND,
-        "Show the visualizer while music plays",
-        "V turns it off and on at any time.",
+        later!("Show the visualizer while music plays"),
+        later!("V turns it off and on at any time."),
         choices.visuals
     ),
     step!(
         "sound.delay",
         SOUND,
-        "Sound later or earlier than the picture",
-        "For headphones and speakers that are late: less than nothing is earlier.",
+        later!("Sound later or earlier than the picture"),
+        later!("For headphones and speakers that are late: less than nothing is earlier."),
         (-DELAY_MOST, DELAY_MOST, DELAY_STEP, "ms"),
         choices.sound_delay
     ),
     Choice {
         key: "sound.language",
         page: SOUND,
-        title: "Language to hear",
-        note: "Used when a file or a disc has it.",
+        title: later!("Language to hear"),
+        note: later!("Used when a file or a disc has it."),
         kind: Kind::Language,
         get: |s| json!(s.audio_language.clone().unwrap_or_default()),
         put: |s, v| {
@@ -324,67 +330,69 @@ pub const CHOICES: &[Choice] = &[
     pick!(
         "subtitles.size",
         SUBTITLES,
-        "Size",
+        later!("Size"),
         "",
         &[
-            ("75", "Small"),
-            ("100", "Usual"),
-            ("125", "Large"),
-            ("150", "Larger"),
-            ("200", "Largest")
+            ("75", later!("Small")),
+            ("100", later!("Usual")),
+            ("125", later!("Large")),
+            ("150", later!("Larger")),
+            ("200", later!("Largest"))
         ],
         choices.subtitle_size
     ),
     pick!(
         "subtitles.colour",
         SUBTITLES,
-        "Colour",
+        later!("Colour"),
         "",
         &[
-            ("white", "White"),
-            ("yellow", "Yellow"),
-            ("cyan", "Light blue"),
-            ("green", "Green")
+            ("white", later!("White")),
+            ("yellow", later!("Yellow")),
+            ("cyan", later!("Light blue")),
+            ("green", later!("Green"))
         ],
         choices.subtitle_colour
     ),
     pick!(
         "subtitles.back",
         SUBTITLES,
-        "Behind the words",
+        later!("Behind the words"),
         "",
         &[
-            ("edge", "A dark edge"),
+            ("edge", later!("A dark edge")),
             ("shade", "A shade"),
-            ("solid", "Solid black")
+            ("solid", later!("Solid black"))
         ],
         choices.subtitle_back
     ),
     pick!(
         "subtitles.place",
         SUBTITLES,
-        "Place",
+        later!("Place"),
         "",
         &[
-            ("low", "At the foot"),
-            ("raised", "Higher up"),
-            ("top", "At the top")
+            ("low", later!("At the foot")),
+            ("raised", later!("Higher up")),
+            ("top", later!("At the top"))
         ],
         choices.subtitle_place
     ),
     step!(
         "subtitles.delay",
         SUBTITLES,
-        "Subtitles later or earlier",
-        "For the file that plays: the next one starts without. Less than nothing is earlier.",
+        later!("Subtitles later or earlier"),
+        later!(
+            "For the file that plays: the next one starts without. Less than nothing is earlier."
+        ),
         (-DELAY_MOST, DELAY_MOST, DELAY_STEP, "ms"),
         choices.subtitle_delay
     ),
     pick!(
         "subtitles.language",
         SUBTITLES,
-        "Language to read",
-        "Turned on when a file or a disc has it.",
+        later!("Language to read"),
+        later!("Turned on when a file or a disc has it."),
         &[],
         subtitle_language
     )
@@ -392,43 +400,45 @@ pub const CHOICES: &[Choice] = &[
     switch!(
         "discs.locks",
         DISCS,
-        "Obey the disc's restrictions",
-        "Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.",
+        later!("Obey the disc's restrictions"),
+        later!(
+            "Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would."
+        ),
         obey_locks
     ),
     switch!(
         "discs.forced",
         DISCS,
-        "Show forced captions when subtitles are off",
+        later!("Show forced captions when subtitles are off"),
         "",
         forced_subs
     ),
     switch!(
         "discs.secure",
         DISCS,
-        "Read a CD twice when copying it",
-        "Slower, and finds what a scratch hides.",
+        later!("Read a CD twice when copying it"),
+        later!("Slower, and finds what a scratch hides."),
         cd.secure
     ),
     switch!(
         "discs.compare",
         DISCS,
-        "Compare copies of a CD with other people's",
-        "Sends the disc's table of contents to two databases, and nothing else.",
+        later!("Compare copies of a CD with other people's"),
+        later!("Sends the disc's table of contents to two databases, and nothing else."),
         cd.compare
     ),
     switch!(
         "discs.classic",
         DISCS,
-        "The CD screen's classic look",
+        later!("The CD screen's classic look"),
         "",
         cd.classic
     ),
     pick!(
         "look.words",
         LOOK,
-        "Language",
-        "The player's own words. What nobody has translated yet is in English.",
+        later!("Language"),
+        later!("The player's own words. What nobody has translated yet is in English."),
         &[],
         choices.words
     )
@@ -436,34 +446,34 @@ pub const CHOICES: &[Choice] = &[
     pick!(
         "look.text",
         LOOK,
-        "Text size",
-        "Of the pages, on top of what the system asks for.",
+        later!("Text size"),
+        later!("Of the pages, on top of what the system asks for."),
         &[
-            ("100", "Usual"),
-            ("125", "Large"),
-            ("150", "Larger"),
-            ("200", "Largest")
+            ("100", later!("Usual")),
+            ("125", later!("Large")),
+            ("150", later!("Larger")),
+            ("200", later!("Largest"))
         ],
         choices.text_size
     ),
     switch!(
         "look.motion",
         LOOK,
-        "Less motion",
-        "Also when the system asks for it.",
+        later!("Less motion"),
+        later!("Also when the system asks for it."),
         choices.less_motion
     ),
     switch!(
         "look.contrast",
         LOOK,
-        "High contrast",
-        "Stronger borders and plain text colours. Also when the system asks for it.",
+        later!("High contrast"),
+        later!("Stronger borders and plain text colours. Also when the system asks for it."),
         choices.contrast
     ),
     switch!(
         "updates.atStart",
         UPDATES,
-        "Look when the player starts",
+        later!("Look when the player starts"),
         "",
         check_modules
     ),
@@ -581,9 +591,9 @@ fn rows_of(s: &Settings, wanted: impl Fn(&Choice) -> bool) -> Vec<Row> {
 
 /// Makes a choice. What it can't be is refused, and nothing changes.
 pub fn set(s: &mut Settings, key: &str, value: &Value) -> Result<(), String> {
-    let c = choice(key).ok_or_else(|| format!("There is no setting called {key}."))?;
+    let c = choice(key).ok_or_else(|| say!("There is no setting called {key}.", key))?;
     if !c.allows(value) {
-        return Err(format!("{} can't be set to that.", c.title));
+        return Err(say!("{title} can't be set to that.", title = c.title));
     }
     (c.put)(s, value);
     Ok(())
@@ -652,7 +662,7 @@ pub fn import(s: &mut Settings, text: &str) -> Result<usize, String> {
     let file: Value = serde_json::from_str(text)
         .ok()
         .filter(|v: &Value| v["file"] == FILE_IS)
-        .ok_or("That file has no settings of WittyMediaPlayer in it.")?;
+        .ok_or(tr("That file has no settings of WittyMediaPlayer in it."))?;
     let mut left = 0;
     for (key, value) in file["choices"].as_object().into_iter().flatten() {
         left += usize::from(set(s, key, value).is_err());

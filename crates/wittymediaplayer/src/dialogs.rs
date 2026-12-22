@@ -2,6 +2,7 @@
 //! Nothing in the tests calls these: they take a path straight into `Player::open_path` and the like.
 
 use std::path::{Path, PathBuf};
+use wmp_core::words::tr;
 
 use rfd::FileDialog;
 use wmp_core::kinds;
@@ -23,8 +24,8 @@ fn start(dialog: FileDialog, dir: &str) -> FileDialog {
 pub fn open_file(last_dir: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Open a file")
-            .add_filter("Video, audio and disc images", &media()),
+            .set_title(tr("Open a file"))
+            .add_filter(tr("Video, audio and disc images"), &media()),
         last_dir,
     )
     .pick_file()
@@ -34,8 +35,11 @@ pub fn open_file(last_dir: &str) -> Option<PathBuf> {
 pub fn open_files(last_dir: &str) -> Vec<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Add to the queue")
-            .add_filter("Video and audio", &[kinds::VIDEO, kinds::AUDIO].concat()),
+            .set_title(tr("Add to the queue"))
+            .add_filter(
+                tr("Video and audio"),
+                &[kinds::VIDEO, kinds::AUDIO].concat(),
+            ),
         last_dir,
     )
     .pick_files()
@@ -46,8 +50,8 @@ pub fn open_files(last_dir: &str) -> Vec<PathBuf> {
 pub fn subtitle_file(last_dir: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Add a subtitle file")
-            .add_filter("Subtitles", kinds::SUBTITLES),
+            .set_title(tr("Add a subtitle file"))
+            .add_filter(tr("Subtitles"), kinds::SUBTITLES),
         last_dir,
     )
     .pick_file()
@@ -55,13 +59,13 @@ pub fn subtitle_file(last_dir: &str) -> Option<PathBuf> {
 
 /// Open a folder: a disc (VIDEO_TS, BDMV, or a folder holding one), or one of video and audio.
 pub fn open_folder(last_dir: &str) -> Option<PathBuf> {
-    start(FileDialog::new().set_title("Open a folder"), last_dir).pick_folder()
+    start(FileDialog::new().set_title(tr("Open a folder")), last_dir).pick_folder()
 }
 
 /// Where pictures of the film are kept.
 pub fn pictures_folder(current: &str) -> Option<PathBuf> {
     start(
-        FileDialog::new().set_title("Keep pictures in which folder?"),
+        FileDialog::new().set_title(tr("Keep pictures in which folder?")),
         current,
     )
     .pick_folder()
@@ -71,8 +75,8 @@ pub fn pictures_folder(current: &str) -> Option<PathBuf> {
 pub fn save_settings(dir: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Save the settings as")
-            .add_filter("Settings", &["json"])
+            .set_title(tr("Save the settings as"))
+            .add_filter(tr("Settings"), &["json"])
             .set_file_name("WittyMediaPlayer settings.json"),
         dir,
     )
@@ -83,8 +87,8 @@ pub fn save_settings(dir: &str) -> Option<PathBuf> {
 pub fn settings_file(dir: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Use the settings of a file")
-            .add_filter("Settings", &["json"]),
+            .set_title(tr("Use the settings of a file"))
+            .add_filter(tr("Settings"), &["json"]),
         dir,
     )
     .pick_file()
@@ -92,13 +96,17 @@ pub fn settings_file(dir: &str) -> Option<PathBuf> {
 
 /// Where Java is installed.
 pub fn java_folder(current: &str) -> Option<PathBuf> {
-    start(FileDialog::new().set_title("Choose Java's folder"), current).pick_folder()
+    start(
+        FileDialog::new().set_title(tr("Choose Java's folder")),
+        current,
+    )
+    .pick_folder()
 }
 
 /// Where a CD's copies go.
 pub fn rip_folder(current: &str) -> Option<PathBuf> {
     start(
-        FileDialog::new().set_title("Copy to which folder?"),
+        FileDialog::new().set_title(tr("Copy to which folder?")),
         current,
     )
     .pick_folder()
@@ -108,8 +116,8 @@ pub fn rip_folder(current: &str) -> Option<PathBuf> {
 pub fn save_cue(dir: &str, name: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Save the CD image as")
-            .add_filter("CD image", &["cue"])
+            .set_title(tr("Save the CD image as"))
+            .add_filter(tr("CD image"), &["cue"])
             .set_file_name(name),
         dir,
     )
@@ -120,9 +128,9 @@ pub fn save_cue(dir: &str, name: &str) -> Option<PathBuf> {
 pub fn save_image(dir: &str, name: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Save the disc image")
-            .add_filter("ISO image", &["iso"])
-            .add_filter("IMG image", &["img"])
+            .set_title(tr("Save the disc image"))
+            .add_filter(tr("ISO image"), &["iso"])
+            .add_filter(tr("IMG image"), &["img"])
             .set_file_name(name),
         dir,
     )
@@ -133,8 +141,8 @@ pub fn save_image(dir: &str, name: &str) -> Option<PathBuf> {
 pub fn theme_zip(last_dir: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
-            .set_title("Import a theme")
-            .add_filter("Theme ZIP", &["zip"]),
+            .set_title(tr("Import a theme"))
+            .add_filter(tr("Theme ZIP"), &["zip"]),
         last_dir,
     )
     .pick_file()

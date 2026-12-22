@@ -202,14 +202,14 @@ impl Builder {
     pub(super) fn trouble(&mut self) {
         let t = self.st().trouble.clone();
         let kind = trouble::Trouble::of(&t.kind);
-        self.page(tr(kind.title()), "info");
+        self.page(kind.title(), "info");
         self.nav(PAGE_TROUBLE);
         self.page_notice();
-        self.add(text("trouble-title", tr(kind.title()), "pageTitle"));
+        self.add(text("trouble-title", kind.title(), "pageTitle"));
         if !t.path.is_empty() {
             self.add(caption("trouble-name", &base_name(&t.path)));
         }
-        self.add(para("trouble-what", tr(kind.what())));
+        self.add(para("trouble-what", kind.what()));
         self.add(text("trouble-next", tr("What to do next"), "heading"));
         let steps = kind.steps();
         for (i, step) in steps.iter().enumerate() {

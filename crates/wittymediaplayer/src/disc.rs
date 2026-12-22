@@ -11,6 +11,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde_json::{Value, json};
 use witty_paint::Pictures;
@@ -434,10 +436,16 @@ impl Player {
         self.engine.set_java(self.java_found.then_some(&place));
         self.pages.java_status = match found {
             Ok(program) => {
-                format!("Java: {program}. Blu-ray menus that are Java programs run.")
+                say!(
+                    "Java: {program}. Blu-ray menus that are Java programs run.",
+                    program
+                )
             }
             Err(why) => {
-                format!("{why}. Blu-rays with Java menus play from their playlists instead.")
+                say!(
+                    "{why}. Blu-rays with Java menus play from their playlists instead.",
+                    why
+                )
             }
         };
         self.pages.changed();
@@ -738,7 +746,7 @@ impl Player {
     /// Plays a clip's bytes through the player.
     fn disc_play(&mut self, media: &Media) {
         let Some(reader) = thumbs::reader_for(media) else {
-            self.show_notice("This part of the disc could not be read.");
+            self.show_notice(tr("This part of the disc could not be read."));
             return;
         };
         let (stop, lost, bad) = (
@@ -753,7 +761,7 @@ impl Player {
             .map(|t| t.palette.clone())
             .unwrap_or_default();
         let label = if d.info.label.is_empty() {
-            "Disc".to_string()
+            tr("Disc").to_string()
         } else {
             d.info.label.clone()
         };
@@ -1128,7 +1136,7 @@ impl Player {
         }
         if !d.bad_told && d.bad.as_ref().is_some_and(|b| b.load(Ordering::SeqCst) > 0) {
             d.bad_told = true;
-            self.show_notice("Part of this disc couldn't be read and was skipped. It may be scratched or dirty: see Disc, Disc health.");
+            self.show_notice(tr("Part of this disc couldn't be read and was skipped. It may be scratched or dirty: see Disc, Disc health."));
         }
     }
 
@@ -1537,7 +1545,7 @@ impl Player {
             return;
         }
         if !force && d.locked("seek", self.settings.obey_locks) {
-            self.show_notice("This disc doesn't allow skipping here.");
+            self.show_notice(tr("This disc doesn't allow skipping here."));
             return;
         }
         let sec = sec.clamp(0.0, (d.title_duration() - 0.5).max(0.0));
@@ -1564,7 +1572,7 @@ impl Player {
             return;
         }
         if d.locked("skip", self.settings.obey_locks) {
-            self.show_notice("This disc doesn't allow skipping here.");
+            self.show_notice(tr("This disc doesn't allow skipping here."));
             return;
         }
         let chapters = d.chapters();
@@ -1591,7 +1599,7 @@ impl Player {
             return;
         }
         if d.locked("skip", self.settings.obey_locks) {
-            self.show_notice("This disc doesn't allow skipping here.");
+            self.show_notice(tr("This disc doesn't allow skipping here."));
             return;
         }
         let (chapters, p) = (d.chapters(), self.pb.position());
@@ -1698,7 +1706,7 @@ impl Player {
 
     pub(crate) fn disc_switch_audio(&mut self, n: i64) {
         if self.disc_locked("audio") {
-            self.show_notice("This disc doesn't allow changing the audio here.");
+            self.show_notice(tr("This disc doesn't allow changing the audio here."));
             return;
         }
         let language = self
@@ -1723,7 +1731,7 @@ impl Player {
 
     pub(crate) fn disc_switch_subtitle(&mut self, n: i64) {
         if self.disc_locked("subtitle") {
-            self.show_notice("This disc doesn't allow changing the subtitles here.");
+            self.show_notice(tr("This disc doesn't allow changing the subtitles here."));
             return;
         }
         let language = self
@@ -1751,7 +1759,7 @@ impl Player {
 
     pub(crate) fn disc_switch_angle(&mut self, n: i64) {
         if self.disc_locked("angle") {
-            self.show_notice("This disc doesn't allow changing the angle here.");
+            self.show_notice(tr("This disc doesn't allow changing the angle here."));
             return;
         }
         let a = Action {
@@ -1904,10 +1912,10 @@ impl Player {
         };
         let Some(d) = self.disc.as_ref() else { return };
         let at = d.chapters().get(chapter).copied().unwrap_or(0.0);
-        let label = format!(
-            "Scene {}, {}",
-            chapter + 1,
-            wmp_core::video::format_time(at)
+        let label = say!(
+            "Scene {chapter}, {format_time}",
+            chapter = chapter + 1,
+            format_time = wmp_core::video::format_time(at)
         );
         let key = (i64::from(d.ttn()), chapter as i64 + 1);
         self.preview_box(ui, scene, at_fraction, key, &label);

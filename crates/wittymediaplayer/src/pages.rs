@@ -6,6 +6,7 @@
 //! `wmp_engine::pages::ACTIONS` is read by [`Command::parse`], in one match, so nothing is silently dropped.
 
 use std::path::Path;
+use wmp_core::say;
 
 use serde_json::Value;
 use witty_page::{Page, Space};
@@ -352,7 +353,11 @@ impl Pages {
                         .place(path)
                         .filter(|_| settings.choices.resume)
                         .map_or_else(String::new, |p| {
-                            format!("{} of {}", format_time(p.at), format_time(p.length))
+                            say!(
+                                "{format_time} of {format_time2}",
+                                format_time = format_time(p.at),
+                                format_time2 = format_time(p.length)
+                            )
                         }),
                 })
                 .collect(),
@@ -452,7 +457,7 @@ impl Pages {
                 // A page that can't be made (no disc is open, say) leaves the one before it.
                 if self.current != PAGE_START {
                     self.back();
-                    self.notice = format!("That page isn't available: {why}");
+                    self.notice = say!("That page isn't available: {why}", why);
                     return self.refresh(engine, settings, look, drives, space, text);
                 }
                 return;

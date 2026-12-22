@@ -13,6 +13,9 @@ use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
+use wmp_core::later;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde::{Deserialize, Serialize};
 
@@ -44,9 +47,10 @@ pub const CODE_NO_MEDIA: &str = "noMedia";
 pub const CODE_NOT_VIDEO: &str = "notVideo";
 pub const CODE_AUDIO_CD: &str = "audioCD";
 pub const CODE_UNREADABLE: &str = "unreadable";
-pub const MSG_NO_MEDIA: &str = "There's no disc in the drive.";
-pub const MSG_DVD_PROTECTED: &str =
-    "This DVD is copy-protected, and WittyMediaPlayer doesn't play or copy protected discs.";
+pub const MSG_NO_MEDIA: &str = later!("There's no disc in the drive.");
+pub const MSG_DVD_PROTECTED: &str = later!(
+    "This DVD is copy-protected, and WittyMediaPlayer doesn't play or copy protected discs."
+);
 
 /// A disc to read.
 pub trait Source {
@@ -68,9 +72,9 @@ impl FileSource {
         let file = std::fs::File::open(path)?;
         let md = file.metadata()?;
         if md.is_dir() {
-            return Err(io::Error::other(
+            return Err(io::Error::other(tr(
                 "a folder has no sectors to copy; open it to play it instead",
-            ));
+            )));
         }
         Ok(FileSource {
             file,
@@ -142,7 +146,7 @@ impl Refusal {
         }
     }
     pub fn protected() -> Refusal {
-        Refusal::new(CODE_PROTECTED, MSG_DVD_PROTECTED)
+        Refusal::new(CODE_PROTECTED, tr(MSG_DVD_PROTECTED))
     }
 }
 
@@ -385,8 +389,10 @@ fn read_chunk(
 pub fn verify(checks: &dyn DiscChecks, path: &Path, kind: &str) -> Result<(), ImagingError> {
     let got = checks.classify(path)?;
     if !kind.is_empty() && got != kind {
-        return Err(ImagingError::Io(io::Error::other(format!(
-            "the image reads as {got}, not {kind}"
+        return Err(ImagingError::Io(io::Error::other(say!(
+            "the image reads as {got}, not {kind}",
+            got,
+            kind
         ))));
     }
     if got == KIND_DVD || got == KIND_BLURAY {

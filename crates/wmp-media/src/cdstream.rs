@@ -2,6 +2,7 @@
 //! (Was: src/media/cdstream.cpp, which read it from the helper program.)
 
 use std::io::{self, Read, Seek, SeekFrom};
+use wmp_core::words::tr;
 
 /// Bytes in one CD sector of audio.
 pub const SECTOR_BYTES: u64 = 2352;
@@ -51,7 +52,7 @@ impl CdStream {
     pub fn new(source: Box<dyn CdPcmSource>) -> Result<CdStream, String> {
         let data = source.size();
         if data == 0 {
-            return Err("This CD couldn't be read.".to_string());
+            return Err(tr("This CD couldn't be read.").to_string());
         }
         let data32 = data.min(u32::MAX as u64 - 36) as u32;
         let mut h = [0u8; 44];
@@ -104,7 +105,7 @@ impl Seek for CdStream {
         if target < 0 {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
-                "seek before the start",
+                tr("seek before the start"),
             ));
         }
         self.pos = target as u64;

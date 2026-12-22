@@ -21,6 +21,7 @@ pub mod sdui;
 mod tests;
 
 use std::collections::BTreeMap;
+use wmp_core::words::tr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -686,7 +687,7 @@ fn dock(id: &str, actions: &[&str], mut buttons: Vec<Node>) -> Node {
     node(
         "Dock",
         id,
-        props(json!({ "title": "Options", "legend": true })),
+        props(json!({ "title": tr("Options"), "legend": true })),
         buttons,
     )
 }

@@ -3,6 +3,7 @@
 //! field the keyboard types in.
 
 use witty_scene::{Access, Direction, NodeId, Rect, Role, Scene, TextStyle};
+use wmp_core::words::tr;
 
 use crate::app::Player;
 use crate::chrome::{self, Ui, box_paint, solid};
@@ -47,10 +48,17 @@ fn rows(letters: Letters) -> Vec<Vec<(String, String)>> {
     let named = |words: &str, name: &str| (words.to_owned(), name.to_owned());
     rows.push(vec![
         named(if letters.upper { "abc" } else { "ABC" }, SHIFT),
-        named(if letters.signs { "Letters" } else { "Signs" }, SIGNS),
-        named("Space", " "),
-        named("Delete", DELETE),
-        named("Done", DONE),
+        named(
+            if letters.signs {
+                tr("Letters")
+            } else {
+                tr("Signs")
+            },
+            SIGNS,
+        ),
+        named(tr("Space"), " "),
+        named(tr("Delete"), DELETE),
+        named(tr("Done"), DONE),
     ]);
     rows
 }
@@ -65,14 +73,14 @@ pub fn opener(ui: &mut Ui<'_>, scene: &mut Scene, rect: Rect, size: f32, order: 
     let paint = box_paint(solid(ui.theme.card), 10.0, border);
     chrome::nobody(scene, rect, None, paint);
     let style = TextStyle::new(size, ui.theme.text).centered();
-    chrome::line(ui, scene, None, rect, "Letters", style);
+    chrome::line(ui, scene, None, rect, tr("Letters"), style);
     chrome::control(
         ui,
         scene,
         "letters-open",
         rect,
         None,
-        Access::new(Role::Button, "Letters on the screen"),
+        Access::new(Role::Button, tr("Letters on the screen")),
         Some(chrome::command(OP, OPEN)),
         order,
         group,
@@ -202,7 +210,7 @@ impl Player {
             panel_w,
             panel_h,
         );
-        chrome::panel(ui, scene, panel, "Letters on the screen");
+        chrome::panel(ui, scene, panel, tr("Letters on the screen"));
         let x = panel.x + 16.0;
         let mut y = panel.y + 16.0;
         let text = self.field_text();
@@ -215,7 +223,7 @@ impl Player {
         chrome::line(ui, scene, None, inside, &text, style);
         scene
             .push("letters-text", field, None, witty_scene::Paint::None)
-            .access = Some(Access::new(Role::Status, "Typed").value(text));
+            .access = Some(Access::new(Role::Status, tr("Typed")).value(text));
         y += field_h + gap;
         for (r, row) in rows.iter().enumerate() {
             let each = (inner - gap * (row.len() - 1) as f32) / row.len() as f32;

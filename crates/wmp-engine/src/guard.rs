@@ -11,6 +11,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 /// Why a guarded call gave no answer.
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -26,7 +28,9 @@ pub enum Guarded {
 impl Guarded {
     /// The words for the viewer.
     pub fn plain(&self) -> &'static str {
-        "This disc may be damaged. It can't be read safely, so it was stopped. Try another disc, or open it again."
+        tr(
+            "This disc may be damaged. It can't be read safely, so it was stopped. Try another disc, or open it again.",
+        )
     }
 }
 
@@ -58,14 +62,14 @@ pub fn call<T: Send + 'static>(
             let _ = tx.send(r);
         });
     if let Err(e) = spawned {
-        return Err(Guarded::Panicked(format!("no thread to run on: {e}")));
+        return Err(Guarded::Panicked(say!("no thread to run on: {e}", e)));
     }
     match rx.recv_timeout(limit) {
         Ok(Ok(v)) => Ok(v),
         Ok(Err(p)) => Err(Guarded::Panicked(panic_text(p))),
         Err(mpsc::RecvTimeoutError::Timeout) => Err(Guarded::TimedOut),
         Err(mpsc::RecvTimeoutError::Disconnected) => Err(Guarded::Panicked(
-            "the worker ended without an answer".into(),
+            tr("the worker ended without an answer").into(),
         )),
     }
 }

@@ -6,6 +6,7 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
+use wmp_core::words::tr;
 
 use witty_paint::{Fit, Hdr, Pixels, Placement, Planes, Primaries, Transfer, Video};
 use witty_shell::Waker;
@@ -346,7 +347,7 @@ impl Playback {
             self.ended = false;
             self.ff.restart();
             self.set_paused(false);
-            return wmp_core::menus::say::PLAYING;
+            return tr(wmp_core::menus::say::PLAYING);
         }
         self.set_paused(!self.paused);
         wmp_core::menus::say::paused(self.paused)

@@ -10,6 +10,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wmp_core::say;
 
 use witty_page::Space;
 use witty_paint::{Handles, Pictures, Pixels, Video, Views};
@@ -283,7 +284,7 @@ impl Player {
         }
         if silent {
             player.pages.no_sound = true;
-            player.status(tr(Trouble::NoSound.title()));
+            player.status(Trouble::NoSound.title());
         }
         if !player.settings.look_chosen {
             player.pages.first_run = true;
@@ -634,7 +635,7 @@ impl Player {
             // The page over the film was about the disc that has just been let go.
             self.pages.home();
         }
-        self.status(menus::say::OPENING);
+        self.status(tr(menus::say::OPENING));
         // A drive can take a minute to spin up, and a network folder to answer. The engine does that on a thread of
         // its own; the window asks another one meanwhile.
         self.openings += 1;
@@ -750,7 +751,7 @@ impl Player {
         self.status(&words);
         if let Some(place) = left {
             let at = wmp_core::video::format_time(place.at);
-            self.show_notice(&format!("Going on from {at}. 0 starts it over."));
+            self.show_notice(&say!("Going on from {at}. 0 starts it over.", at));
         }
         self.tick_at = Some(Instant::now() + TICK);
         self.touch_controls();
@@ -948,7 +949,7 @@ impl Player {
         if !(on_cd
             || (self.screen == Screen::Playing && self.pb.has_media && self.pb.is_audio_only()))
         {
-            self.show_notice(menus::say::VISUALIZER_FOR_MUSIC);
+            self.show_notice(tr(menus::say::VISUALIZER_FOR_MUSIC));
             return;
         }
         self.visuals_off = false;
@@ -964,8 +965,8 @@ impl Player {
         self.menu_open = None;
         self.say_aloud(&format!(
             "{}. {}",
-            crate::sheets::FLASHING_TITLE,
-            crate::sheets::FLASHING_BODY
+            tr(crate::sheets::FLASHING_TITLE),
+            tr(crate::sheets::FLASHING_BODY)
         ));
         self.dialog = Some(Dialog::Flashing(then));
     }
@@ -1167,7 +1168,7 @@ impl Player {
             return;
         }
         if self.disc_locked("pause") && !self.pb.paused() {
-            self.show_notice("This disc doesn't allow pausing here.");
+            self.show_notice(tr("This disc doesn't allow pausing here."));
             return;
         }
         let words = self.pb.toggle_pause();
@@ -1202,7 +1203,7 @@ impl Player {
         self.settings.set_volume(self.pb.volume);
         self.settings.muted = self.pb.muted;
         self.save();
-        let words = format!("Volume {}%", self.pb.volume);
+        let words = say!("Volume {volume}%", volume = self.pb.volume);
         self.show_notice(&words);
     }
 
@@ -1211,7 +1212,7 @@ impl Player {
         self.pb.set_muted(on);
         self.settings.muted = on;
         self.save();
-        self.show_notice(if on { "Muted" } else { "Sound on" });
+        self.show_notice(if on { tr("Muted") } else { tr("Sound on") });
     }
 
     /// A: the next audio track.
@@ -1298,12 +1299,15 @@ impl Player {
                         } else {
                             format!(" {}", result.notes.join(" "))
                         };
-                        self.pages.theme_note =
-                            format!("{} is imported and in use.{notes}", result.name);
+                        self.pages.theme_note = say!(
+                            "{name} is imported and in use.{notes}",
+                            name = result.name,
+                            notes
+                        );
                         self.choose_theme(&result.id);
                     } else {
                         self.pages.theme_note =
-                            format!("That theme wasn't imported. {}", result.error);
+                            say!("That theme wasn't imported. {error}", error = result.error);
                     }
                 }
             }
@@ -1771,11 +1775,11 @@ impl Player {
         let subtitle_look = crate::watching::subtitle_look(&self.settings.choices);
         self.picture_known = picture.is_some();
         let label = if visual {
-            format!("Visualizer for {}", self.pb.name)
+            say!("Visualizer for {name}", name = self.pb.name)
         } else if picture.is_some() {
-            format!("Video: {}", self.pb.name)
+            say!("Video: {name}", name = self.pb.name)
         } else {
-            format!("Playing {}", self.pb.name)
+            say!("Playing {name}", name = self.pb.name)
         };
         let paints = match picture {
             Some(_) if visual => self.viz_paints(),
@@ -1811,9 +1815,9 @@ impl Player {
                 chrome::song(&mut ui, &mut scene, area, cover, [&title, &artist, &last]);
             } else {
                 let words = if self.pb.ended {
-                    menus::say::FINISHED
+                    tr(menus::say::FINISHED)
                 } else {
-                    menus::say::OPENING
+                    tr(menus::say::OPENING)
                 };
                 chrome::centred(&mut ui, &mut scene, tr(words), area, 22.0);
             }
@@ -1885,7 +1889,7 @@ impl Player {
             self.disc_scene(&mut ui, &mut scene, whole);
         }
         if self.pb.ended && picture.is_some() && self.disc.is_none() {
-            chrome::centred(&mut ui, &mut scene, menus::say::FINISHED, area, 26.0);
+            chrome::centred(&mut ui, &mut scene, tr(menus::say::FINISHED), area, 26.0);
         }
         if let Some((words, until)) = &self.notice
             && *until > Instant::now()
@@ -1908,7 +1912,7 @@ impl Player {
                 duration,
                 volume: self.pb.volume,
                 muted: self.pb.muted,
-                seek_name: "Seek",
+                seek_name: tr("Seek"),
             };
             let mut icons = |icon, colour| iconpic::ensure(pictures, icon, 48, colour);
             if self.small {
@@ -2040,13 +2044,20 @@ impl Player {
         } else if let Some(opening) = self.opening.as_ref().filter(|o| o.shown) {
             let drive = self.drives.iter().any(|d| d.path == opening.path);
             let words = if drive {
-                menus::say::DRIVE_STARTING.to_string()
+                tr(menus::say::DRIVE_STARTING).to_string()
             } else {
                 crate::disc::file_name(&opening.path).to_string()
             };
             chrome::inert(scene);
-            let cancel = ("Cancel", APP_OPEN_CANCEL);
-            chrome::message(&mut ui, scene, menus::say::OPENING, &words, cancel, before);
+            let cancel = (tr("Cancel"), APP_OPEN_CANCEL);
+            chrome::message(
+                &mut ui,
+                scene,
+                tr(menus::say::OPENING),
+                &words,
+                cancel,
+                before,
+            );
         }
         if let Some(words) = self.drop_words() {
             chrome::drop_here(&mut ui, scene, words);
@@ -2529,7 +2540,7 @@ impl App for Player {
                 Media::Failed(why) if self.disc.is_some() => self.show_notice(&why),
                 Media::Ended if self.file_ended() => {}
                 Media::Ended => {
-                    self.status(menus::say::FINISHED);
+                    self.status(tr(menus::say::FINISHED));
                     self.tick_at = None;
                     self.touch_controls();
                 }

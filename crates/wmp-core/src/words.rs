@@ -152,7 +152,102 @@ macro_rules! later {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeSet;
+    use std::path::Path;
+
     use super::*;
+
+    /// A literal of the source as the program has it, and what follows it.
+    fn literal(source: &str) -> Option<(String, &str)> {
+        let mut out = String::new();
+        let mut rest = source.trim_start().strip_prefix('"')?;
+        loop {
+            let c = rest.chars().next()?;
+            rest = &rest[c.len_utf8()..];
+            match c {
+                '"' => return Some((out, rest)),
+                '\\' => {
+                    let e = rest.chars().next()?;
+                    rest = &rest[e.len_utf8()..];
+                    match e {
+                        'n' => out.push('\n'),
+                        'r' => out.push('\r'),
+                        't' => out.push('\t'),
+                        '\n' => rest = rest.trim_start(),
+                        other => out.push(other),
+                    }
+                }
+                other => out.push(other),
+            }
+        }
+    }
+
+    /// Every text of the player that is looked up: what the source gives to `tr`, `say!` and `later!`, what its errors
+    /// say as they are, and the names of the themes.
+    fn looked_up(folder: &Path, found: &mut BTreeSet<String>) {
+        for entry in std::fs::read_dir(folder).unwrap() {
+            let path = entry.unwrap().path();
+            let name = path.file_name().unwrap().to_string_lossy().into_owned();
+            if path.is_dir() {
+                looked_up(&path, found);
+            } else if name.ends_with(".rs") && !name.contains("test") && name != "words.rs" {
+                let source = std::fs::read_to_string(&path).unwrap();
+                let source = source.split("#[cfg(test)]\nmod tests {").next().unwrap();
+                for call in [
+                    " tr(", "(tr(", "&tr(", "[tr(", "|tr(", "say!(", "later!(", "#[error(",
+                ] {
+                    for after in source.split(call).skip(1) {
+                        if let Some((words, _)) = literal(after)
+                            && !(call == "#[error(" && words.contains('{'))
+                        {
+                            found.insert(words);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fn quoted(words: &str) -> String {
+        let words = words.replace('\\', "\\\\").replace('"', "\\\"");
+        format!(
+            "\"{}\"",
+            words
+                .replace('\n', "\\n")
+                .replace('\r', "\\r")
+                .replace('\t', "\\t")
+        )
+    }
+
+    /// `words/player.pot`, which a translation starts from, has every text and no other. `WMP_WRITE_WORDS=1` writes it.
+    #[test]
+    fn the_template_has_every_text() {
+        let here = Path::new(env!("CARGO_MANIFEST_DIR"));
+        let mut found = BTreeSet::new();
+        for part in ["wittymediaplayer", "wmp-core", "wmp-engine", "wmp-media"] {
+            looked_up(&here.join("..").join(part).join("src"), &mut found);
+        }
+        for entry in std::fs::read_dir(here.join("themes")).unwrap() {
+            let text = std::fs::read_to_string(entry.unwrap().path()).unwrap();
+            let theme: serde_json::Value = serde_json::from_str(&text).unwrap();
+            found.extend(theme["name"].as_str().map(str::to_owned));
+        }
+        let mut wanted = String::from(
+            "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n",
+        );
+        for words in &found {
+            wanted += &format!("\nmsgid {}\nmsgstr \"\"\n", quoted(words));
+        }
+        let file = here.join("words/player.pot");
+        if std::env::var_os("WMP_WRITE_WORDS").is_some() {
+            std::fs::write(&file, &wanted).unwrap();
+        }
+        let is = std::fs::read_to_string(&file).unwrap_or_default();
+        assert!(
+            is == wanted,
+            "words/player.pot is old: WMP_WRITE_WORDS=1 writes it"
+        );
+    }
 
     #[test]
     fn words_nobody_translated_stay_english_and_unsure_ones_are_left_out() {

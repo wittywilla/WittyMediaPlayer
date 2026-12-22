@@ -4,6 +4,7 @@
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use wmp_core::words::tr;
 
 use serde_json::{Value, json};
 
@@ -59,7 +60,7 @@ pub fn run_cd_image_with(
             return fail(
                 stdout,
                 "cancelled",
-                "The copy was stopped, and the partial file removed.".into(),
+                tr("The copy was stopped, and the partial file removed.").into(),
             );
         }
         Err(e) => return fail(stdout, "failed", sentence(&e)),

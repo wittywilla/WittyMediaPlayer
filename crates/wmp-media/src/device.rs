@@ -15,6 +15,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 /// The most speakers the player mixes for (7.1).
 const MOST: u16 = 8;
@@ -109,7 +111,12 @@ fn start(
         SampleFormat::U32 => build::<u32>(device, config, pull, lost),
         SampleFormat::F32 => build::<f32>(device, config, pull, lost),
         SampleFormat::F64 => build::<f64>(device, config, pull, lost),
-        other => return Err(format!("Unsupported sample format {other:?}")),
+        other => {
+            return Err(say!(
+                "Unsupported sample format {other}",
+                other = format_args!("{:?}", other)
+            ));
+        }
     }
     .map_err(|e| e.to_string())?;
     stream.start().map_err(|e| e.to_string())?;
@@ -184,7 +191,7 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             let host = cpal::default_host();
             let chosen = host
                 .default_output_device()
-                .ok_or_else(|| "There is no sound output on this computer.".to_string())
+                .ok_or_else(|| tr("There is no sound output on this computer.").to_string())
                 .and_then(|device| choose(&host, &device).map(|(c, f)| (device, c, f)));
             let (device, config, mut format) = match chosen {
                 Ok(c) => c,
@@ -246,7 +253,7 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
             }
         })
         .map_err(|e| e.to_string())?;
-    let silent = |_| "The sound device didn't answer.".to_string();
+    let silent = |_| tr("The sound device didn't answer.").to_string();
     let (rate, channels) = rate_rx.recv().map_err(silent)??;
     let out = AudioOutput::new_device_output(rate, channels);
     let _ = pull_tx.send(out.pull_handle());

@@ -4,8 +4,11 @@
 
 use crate::disc_guide::{DiscGuide, MAX_CHOICES, lower_first, upper_first};
 use crate::disc_memory::DiscPick;
+use crate::later;
+use crate::say;
 use crate::subtitles::language_name;
 use crate::video::format_time;
+use crate::words::tr;
 
 /// What choosing an entry does.
 #[derive(Clone, Debug, PartialEq)]
@@ -210,8 +213,8 @@ pub fn track_label(language: &str, detail: &str) -> String {
 pub fn channels_text(n: u32) -> String {
     match n {
         0 => String::new(),
-        1 => "Mono".into(),
-        2 => "Stereo".into(),
+        1 => tr("Mono").into(),
+        2 => tr("Stereo").into(),
         n => format!("{}.1", n - 1),
     }
 }
@@ -296,7 +299,7 @@ pub fn track_menus(s: &TrackState) -> TrackMenus {
             );
         }
         add_sub(
-            "Off".into(),
+            tr("Off").into(),
             -1,
             false,
             s.current_subtitle < 0,
@@ -322,7 +325,7 @@ pub fn track_menus(s: &TrackState) -> TrackMenus {
                 true,
             );
         }
-        add_sub("Off".into(), -1, false, s.current_subtitle < 0, true);
+        add_sub(tr("Off").into(), -1, false, s.current_subtitle < 0, true);
         for t in &s.subtitles {
             let mut d: Vec<&str> = Vec::new();
             if !t.title.is_empty() {
@@ -343,19 +346,19 @@ pub fn track_menus(s: &TrackState) -> TrackMenus {
         has_subs = !s.subtitles.is_empty();
     }
     if audio_entries.is_empty() {
-        audio_entries.push(Entry::Note("No audio tracks".into()));
+        audio_entries.push(Entry::Note(tr("No audio tracks").into()));
     }
     if sub_entries.is_empty() {
-        sub_entries.push(Entry::Note("No subtitles".into()));
+        sub_entries.push(Entry::Note(tr("No subtitles").into()));
     }
     TrackMenus {
         audio: Menu {
-            title: "&Audio".into(),
+            title: tr("&Audio").into(),
             enabled: true,
             entries: audio_entries,
         },
         subtitles: Menu {
-            title: "&Subtitles".into(),
+            title: tr("&Subtitles").into(),
             enabled: true,
             entries: sub_entries,
         },
@@ -393,7 +396,7 @@ pub fn cycle_audio(menus: &TrackMenus, state: &TrackState) -> Cycle {
         return Cycle::Nothing;
     }
     if state.disc_active && state.audio_locked {
-        return Cycle::Locked("The disc doesn't allow changing the audio here".into());
+        return Cycle::Locked(tr("The disc doesn't allow changing the audio here").into());
     }
     let at = menus
         .audio_ids
@@ -403,7 +406,10 @@ pub fn cycle_audio(menus: &TrackMenus, state: &TrackState) -> Cycle {
     let k = (at + 1).rem_euclid(menus.audio_ids.len() as i32) as usize;
     Cycle::Audio {
         id: menus.audio_ids[k],
-        notice: format!("Audio: {}", menus.audio_labels[k]),
+        notice: say!(
+            "Audio: {audio_labels}",
+            audio_labels = menus.audio_labels[k]
+        ),
     }
 }
 
@@ -414,7 +420,7 @@ pub fn cycle_subtitle(menus: &TrackMenus, state: &TrackState) -> Cycle {
         return Cycle::Nothing;
     }
     if state.disc_active && state.subtitle_locked {
-        return Cycle::Locked("The disc doesn't allow changing the subtitles here".into());
+        return Cycle::Locked(tr("The disc doesn't allow changing the subtitles here").into());
     }
     let mut at = 0usize;
     if state.disc_active {
@@ -435,9 +441,12 @@ pub fn cycle_subtitle(menus: &TrackMenus, state: &TrackState) -> Cycle {
     let k = (at + 1) % n;
     let id = menus.subtitle_ids[k];
     let notice = if id < 0 {
-        "Subtitles off".to_string()
+        tr("Subtitles off").to_string()
     } else {
-        format!("Subtitles: {}", menus.subtitle_labels[k])
+        say!(
+            "Subtitles: {subtitle_labels}",
+            subtitle_labels = menus.subtitle_labels[k]
+        )
     };
     Cycle::Subtitle {
         id,
@@ -551,16 +560,20 @@ pub const SPEEDS: &[f64] = &[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
 /// "1.25 times".
 pub fn speed_text(speed: f64) -> String {
     if (speed - 1.0).abs() < 1e-6 {
-        "Usual speed".into()
+        tr("Usual speed").into()
     } else {
-        format!("{} times", (speed * 100.0).round() / 100.0)
+        say!("{it} times", it = (speed * 100.0).round() / 100.0)
     }
 }
 
 /// A chapter in words: its number, its title and its time.
 pub fn chapter_text(i: usize, title: &str, at: f64) -> String {
     if title.is_empty() {
-        format!("Chapter {}, {}", i + 1, format_time(at))
+        say!(
+            "Chapter {i}, {format_time}",
+            i = i + 1,
+            format_time = format_time(at)
+        )
     } else {
         format!("{}. {title}, {}", i + 1, format_time(at))
     }
@@ -569,9 +582,9 @@ pub fn chapter_text(i: usize, title: &str, at: f64) -> String {
 /// "150 ms later", "50 ms earlier".
 pub fn delay_text(ms: i64) -> String {
     match ms {
-        0 => "as the file has it".into(),
-        1.. => format!("{ms} ms later"),
-        _ => format!("{} ms earlier", -ms),
+        0 => tr("as the file has it").into(),
+        1.. => say!("{ms} ms later", ms),
+        _ => say!("{ms} ms earlier", ms = -ms),
     }
 }
 
@@ -590,15 +603,15 @@ fn file_name_of(path: &str) -> &str {
 
 pub fn file_menu(s: &MenuState) -> Menu {
     let drives: Vec<Entry> = if s.drives.is_empty() {
-        vec![Entry::Note("No disc drive found".into())]
+        vec![Entry::Note(tr("No disc drive found").into())]
     } else {
         s.drives
             .iter()
             .map(|d| {
                 let what = if !d.media {
-                    "no disc".to_string()
+                    tr("no disc").to_string()
                 } else if d.audio {
-                    "audio CD".to_string()
+                    tr("audio CD").to_string()
                 } else if d.label.is_empty() {
                     "disc".to_string()
                 } else {
@@ -615,7 +628,7 @@ pub fn file_menu(s: &MenuState) -> Menu {
             .collect()
     };
     let recent: Vec<Entry> = if s.recent.is_empty() {
-        vec![Entry::Note("Nothing yet".into())]
+        vec![Entry::Note(tr("Nothing yet").into())]
     } else {
         let mut v: Vec<Entry> = s
             .recent
@@ -628,34 +641,34 @@ pub fn file_menu(s: &MenuState) -> Menu {
             })
             .collect();
         v.push(Entry::Separator);
-        v.push(plain("Clear this list", Command::ClearRecent));
+        v.push(plain(tr("Clear this list"), Command::ClearRecent));
         v
     };
     Menu {
-        title: "&File".into(),
+        title: tr("&File").into(),
         enabled: true,
         entries: vec![
-            with_key("&Open file…", "Ctrl+O", Command::OpenFile),
-            with_key("Open &folder…", "Ctrl+Shift+O", Command::OpenFolder),
-            plain("&Add to the queue…", Command::AddToQueue),
+            with_key(tr("&Open file…"), tr("Ctrl+O"), Command::OpenFile),
+            with_key(tr("Open &folder…"), tr("Ctrl+Shift+O"), Command::OpenFolder),
+            plain(tr("&Add to the queue…"), Command::AddToQueue),
             Entry::Submenu(Submenu {
-                label: "Play from &drive".into(),
+                label: tr("Play from &drive").into(),
                 enabled: true,
                 visible: true,
                 entries: drives,
             }),
             Entry::Submenu(Submenu {
-                label: "&Recent".into(),
+                label: tr("&Recent").into(),
                 enabled: true,
                 visible: true,
                 entries: recent,
             }),
             Entry::Separator,
-            with_key("Make disc &image…", "Ctrl+I", Command::MakeImage),
-            with_key("&Settings…", "Ctrl+,", Command::Settings),
+            with_key(tr("Make disc &image…"), tr("Ctrl+I"), Command::MakeImage),
+            with_key(tr("&Settings…"), tr("Ctrl+,"), Command::Settings),
             Entry::Separator,
-            with_key("&Close", "Ctrl+W", Command::Close),
-            with_key("&Quit", "Ctrl+Q", Command::Quit),
+            with_key(tr("&Close"), tr("Ctrl+W"), Command::Close),
+            with_key(tr("&Quit"), tr("Ctrl+Q"), Command::Quit),
         ],
     }
 }
@@ -688,36 +701,40 @@ pub fn playback_menu(s: &MenuState) -> Menu {
         .map(|(i, (at, title))| plain(&chapter_text(i, title, *at), Command::PlayChapter(i)))
         .collect();
     Menu {
-        title: "&Playback".into(),
+        title: tr("&Playback").into(),
         enabled: true,
         entries: vec![
-            with_key("Play or pause", "Space", Command::TogglePlay),
-            with_key(&format!("Back {step} seconds"), "Left", Command::SeekBack),
+            with_key(tr("Play or pause"), tr("Space"), Command::TogglePlay),
             with_key(
-                &format!("Forward {step} seconds"),
-                "Right",
+                &say!("Back {step} seconds", step),
+                tr("Left"),
+                Command::SeekBack,
+            ),
+            with_key(
+                &say!("Forward {step} seconds", step),
+                tr("Right"),
                 Command::SeekForward,
             ),
-            chapter("Previous", "P", Command::PreviousChapter),
-            chapter("Next", "N", Command::NextChapter),
+            chapter(tr("Previous"), "P", Command::PreviousChapter),
+            chapter(tr("Next"), "N", Command::NextChapter),
             Entry::Separator,
-            with_key("Volume up", "Up", Command::VolumeUp),
-            with_key("Volume down", "Down", Command::VolumeDown),
+            with_key(tr("Volume up"), tr("Up"), Command::VolumeUp),
+            with_key(tr("Volume down"), tr("Down"), Command::VolumeDown),
             Entry::Separator,
-            with_key("Queue…", "U", Command::ShowQueue),
-            when(s.music, plain("Album…", Command::ShowAlbum)),
+            with_key(tr("Queue…"), "U", Command::ShowQueue),
+            when(s.music, plain(tr("Album…"), Command::ShowAlbum)),
             when(
                 s.file.is_some() || disc,
-                with_key("Details…", "I", Command::ShowDetails),
+                with_key(tr("Details…"), "I", Command::ShowDetails),
             ),
             Entry::Submenu(Submenu {
-                label: "Chapters".into(),
+                label: tr("Chapters").into(),
                 enabled: !chapters.is_empty(),
                 visible: !chapters.is_empty(),
                 entries: chapters,
             }),
             Entry::Submenu(Submenu {
-                label: "Speed ([ and ])".into(),
+                label: tr("Speed ([ and ])").into(),
                 enabled: s.file.is_some(),
                 visible: true,
                 entries: speeds,
@@ -728,41 +745,41 @@ pub fn playback_menu(s: &MenuState) -> Menu {
 
 pub fn view_menu(s: &MenuState) -> Menu {
     Menu {
-        title: "&View".into(),
+        title: tr("&View").into(),
         enabled: true,
         entries: vec![
-            with_key("Full screen", "F", Command::ToggleFullscreen),
+            with_key(tr("Full screen"), "F", Command::ToggleFullscreen),
             Entry::Item(MenuItem {
                 checked: Some(s.visualizer_showing),
                 shortcut: Some("V".into()),
-                ..item("Visualizer", Command::ToggleVisualizer)
+                ..item(tr("Visualizer"), Command::ToggleVisualizer)
             }),
-            plain("&Look…", Command::ShowLook),
-            with_key("&WittyRemote", "Ctrl+R", Command::ShowRemote),
+            plain(tr("&Look…"), Command::ShowLook),
+            with_key(tr("&WittyRemote"), tr("Ctrl+R"), Command::ShowRemote),
             Entry::Separator,
             when(
                 s.picture,
-                with_key("Keep this picture", "C", Command::KeepPicture),
+                with_key(tr("Keep this picture"), "C", Command::KeepPicture),
             ),
             Entry::Item(MenuItem {
                 enabled: s.picture || s.small,
                 checked: Some(s.small),
                 shortcut: Some("B".into()),
-                ..item("Small window", Command::SmallWindow)
+                ..item(tr("Small window"), Command::SmallWindow)
             }),
             Entry::Item(MenuItem {
                 checked: Some(s.on_top),
                 shortcut: Some("O".into()),
-                ..item("Keep over other windows", Command::ToggleOnTop)
+                ..item(tr("Keep over other windows"), Command::ToggleOnTop)
             }),
             Entry::Submenu(Submenu {
-                label: "Picture shape (Z)".into(),
+                label: tr("Picture shape (Z)").into(),
                 enabled: true,
                 visible: true,
                 entries: crate::options::SHAPES
                     .iter()
                     .map(|(id, words)| {
-                        checkable(words, s.shape == *id, Command::Shape(id.to_string()))
+                        checkable(tr(words), s.shape == *id, Command::Shape(id.to_string()))
                     })
                     .collect(),
             }),
@@ -772,11 +789,11 @@ pub fn view_menu(s: &MenuState) -> Menu {
 
 pub fn help_menu() -> Menu {
     Menu {
-        title: "&Help".into(),
+        title: tr("&Help").into(),
         enabled: true,
         entries: vec![
-            with_key("Help and keys", "F1", Command::ShowHelp),
-            plain("About WittyMediaPlayer", Command::ShowAbout),
+            with_key(tr("Help and keys"), "F1", Command::ShowHelp),
+            plain(tr("About WittyMediaPlayer"), Command::ShowAbout),
         ],
     }
 }
@@ -791,44 +808,51 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     let guided = on && guide.present;
 
     let mut main_label = if guided && guide.feature.valid() {
-        format!(
-            "Play main feature ({}, {})",
-            lower_first(&guide.feature.label),
-            format_time(guide.feature.duration)
+        say!(
+            "Play main feature ({lower_first}, {format_time})",
+            lower_first = lower_first(&guide.feature.label),
+            format_time = format_time(guide.feature.duration)
         )
     } else {
-        "Play main feature".to_string()
+        tr("Play main feature").to_string()
     };
     if on && d.pick_usable {
-        main_label = format!("Play main feature (your choice: {})", d.pick.label);
+        main_label = say!(
+            "Play main feature (your choice: {label})",
+            label = d.pick.label
+        );
     }
     let why_label = if guided && guide.kind == "bluray" {
-        "Why this playlist…"
+        tr("Why this playlist…")
     } else {
-        "Why this title…"
+        tr("Why this title…")
     };
     let offer = on && d.can_make_main();
     let make_label = if offer {
-        format!(
-            "Play {} {} as the main feature from now on",
-            guide.unit(),
-            d.ttn
+        say!(
+            "Play {unit} {ttn} as the main feature from now on",
+            unit = guide.unit(),
+            ttn = d.ttn
         )
     } else {
-        "Play this as the main feature from now on".to_string()
+        tr("Play this as the main feature from now on").to_string()
     };
 
     let mut entries = vec![
-        with_key("Disc menu", "M", Command::DiscRootMenu),
-        with_key("Title menu", "T", Command::DiscTitleMenu),
-        plain("Resume", Command::DiscResume),
+        with_key(tr("Disc menu"), "M", Command::DiscRootMenu),
+        with_key(tr("Title menu"), "T", Command::DiscTitleMenu),
+        plain(tr("Resume"), Command::DiscResume),
         Entry::Item(MenuItem {
             tooltip: guided.then(|| guide.why.clone()),
             ..item(&main_label, Command::PlayMainFeature)
         }),
     ];
     if let Some((title, at)) = s.disc_left.filter(|_| on) {
-        let words = format!("Go on from {} of title {title}", format_time(at));
+        let words = say!(
+            "Go on from {format_time} of title {title}",
+            format_time = format_time(at),
+            title
+        );
         entries.insert(0, plain(&words, Command::DiscGoOn));
     }
     // Only a guided disc has a reason to give: the entry is dropped from the list otherwise.
@@ -837,11 +861,11 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     }
     entries.push(Entry::Item(MenuItem {
         enabled: on,
-        ..item("Disc guide…", Command::DiscGuidePage)
+        ..item(tr("Disc guide…"), Command::DiscGuidePage)
     }));
     entries.push(Entry::Item(MenuItem {
         enabled: on,
-        ..item("Disc health…", Command::DiscHealthPage)
+        ..item(tr("Disc health…"), Command::DiscHealthPage)
     }));
     if offer {
         entries.push(plain(&make_label, Command::MakeThisTheFeature));
@@ -850,12 +874,12 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         entries.push(Entry::Item(MenuItem {
             enabled: !d.fingerprint.is_empty(),
             ..item(
-                "Forget your main feature for this disc",
+                tr("Forget your main feature for this disc"),
                 Command::ForgetChosenFeature,
             )
         }));
     }
-    entries.push(plain("Skip this clip", Command::SkipClip));
+    entries.push(plain(tr("Skip this clip"), Command::SkipClip));
 
     // Titles the guide doesn't list are decoys, or more than a menu can hold: they go one level down, so a
     // disc with ninety-nine titles still shows its few real ones.
@@ -863,9 +887,13 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     let mut more: Vec<Entry> = Vec::new();
     let mut more_left = 0;
     for t in &d.titles {
-        let mut text = format!("Title {}, {}", t.n, format_time(t.duration));
+        let mut text = say!(
+            "Title {n}, {format_time}",
+            n = t.n,
+            format_time = format_time(t.duration)
+        );
         if t.main {
-            text.push_str(" (main feature)");
+            text.push_str(tr(" (main feature)"));
         } else if guided {
             let detail = guide.detail_for(t.n);
             if !detail.is_empty() {
@@ -885,20 +913,21 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     }
     if !more.is_empty() {
         if more_left > 0 {
-            more.push(Entry::Note(format!(
-                "and {more_left} more, which the disc's own menu can reach"
+            more.push(Entry::Note(say!(
+                "and {more_left} more, which the disc's own menu can reach",
+                more_left
             )));
         }
         titles.push(Entry::Separator);
         titles.push(Entry::Submenu(Submenu {
-            label: "More titles".into(),
+            label: tr("More titles").into(),
             enabled: true,
             visible: true,
             entries: more,
         }));
     }
     entries.push(Entry::Submenu(Submenu {
-        label: "Titles".into(),
+        label: tr("Titles").into(),
         enabled: true,
         visible: true,
         entries: titles,
@@ -929,7 +958,7 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         label: if guided {
             guide.versions_name().to_string()
         } else {
-            "Versions".to_string()
+            tr("Versions").to_string()
         },
         enabled: true,
         visible: guided && !guide.versions.is_empty(),
@@ -949,7 +978,7 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         }
     }
     entries.push(Entry::Submenu(Submenu {
-        label: "Episodes".into(),
+        label: tr("Episodes").into(),
         enabled: true,
         visible: guided && !guide.episodes.is_empty(),
         entries: episodes,
@@ -961,13 +990,17 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         .enumerate()
         .map(|(i, t)| {
             plain(
-                &format!("Chapter {}, {}", i + 1, format_time(*t)),
+                &say!(
+                    "Chapter {i}, {format_time}",
+                    i = i + 1,
+                    format_time = format_time(*t)
+                ),
                 Command::PlayChapter(i),
             )
         })
         .collect();
     entries.push(Entry::Submenu(Submenu {
-        label: "Chapters".into(),
+        label: tr("Chapters").into(),
         enabled: !d.chapters.is_empty() && !d.is_locked("chapter"),
         visible: true,
         entries: chapters,
@@ -976,12 +1009,12 @@ pub fn disc_menu(s: &MenuState) -> Menu {
         .map(|i| {
             Entry::Item(MenuItem {
                 checked: Some(i == d.angle),
-                ..item(&format!("Angle {i}"), Command::SwitchAngle(i))
+                ..item(&say!("Angle {i}", i), Command::SwitchAngle(i))
             })
         })
         .collect();
     entries.push(Entry::Submenu(Submenu {
-        label: "Camera angle".into(),
+        label: tr("Camera angle").into(),
         enabled: d.angles > 1 && !d.is_locked("angle"),
         visible: true,
         entries: angles,
@@ -989,17 +1022,17 @@ pub fn disc_menu(s: &MenuState) -> Menu {
 
     entries.push(Entry::Separator);
     entries.push(Entry::Item(MenuItem {
-        tooltip: Some("Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.".into()),
+        tooltip: Some(tr("Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.").into()),
         checked: Some(s.obey_locks),
-        ..item("Obey the disc's restrictions", Command::ToggleObeyLocks)
+        ..item(tr("Obey the disc's restrictions"), Command::ToggleObeyLocks)
     }));
     entries.push(checkable(
-        "Show forced captions when subtitles are off",
+        tr("Show forced captions when subtitles are off"),
         s.forced_captions,
         Command::ToggleForcedCaptions,
     ));
     Menu {
-        title: "&Disc".into(),
+        title: tr("&Disc").into(),
         enabled: on,
         entries,
     }
@@ -1010,20 +1043,33 @@ fn file_extras(t: &mut TrackMenus, f: &FileState, picture: bool) {
     if picture {
         t.audio.entries.extend([
             Entry::Separator,
-            Entry::Note(format!("Sound: {}", delay_text(f.sound_delay))),
-            plain("Sound earlier", Command::SoundBy(Some(-50))),
-            plain("Sound later", Command::SoundBy(Some(50))),
-            plain("Sound as the file has it", Command::SoundBy(None)),
+            Entry::Note(say!(
+                "Sound: {delay_text}",
+                delay_text = delay_text(f.sound_delay)
+            )),
+            plain(tr("Sound earlier"), Command::SoundBy(Some(-50))),
+            plain(tr("Sound later"), Command::SoundBy(Some(50))),
+            plain(tr("Sound as the file has it"), Command::SoundBy(None)),
         ]);
     }
     t.subtitles.entries.extend([
         Entry::Separator,
-        plain("Add a subtitle file…", Command::AddSubtitles),
-        Entry::Note(format!("Subtitles: {}", delay_text(f.subtitle_delay))),
-        with_key("Subtitles earlier", "G", Command::SubtitlesBy(Some(-50))),
-        with_key("Subtitles later", "H", Command::SubtitlesBy(Some(50))),
-        plain("Subtitles as the file has them", Command::SubtitlesBy(None)),
-        plain("How subtitles look…", Command::SubtitleLook),
+        plain(tr("Add a subtitle file…"), Command::AddSubtitles),
+        Entry::Note(say!(
+            "Subtitles: {delay_text}",
+            delay_text = delay_text(f.subtitle_delay)
+        )),
+        with_key(
+            tr("Subtitles earlier"),
+            "G",
+            Command::SubtitlesBy(Some(-50)),
+        ),
+        with_key(tr("Subtitles later"), "H", Command::SubtitlesBy(Some(50))),
+        plain(
+            tr("Subtitles as the file has them"),
+            Command::SubtitlesBy(None),
+        ),
+        plain(tr("How subtitles look…"), Command::SubtitleLook),
     ]);
 }
 
@@ -1225,24 +1271,24 @@ impl ControlBarModel {
         let cd = self.cd;
         let (prev, prev_tip, next, next_tip) = if cd {
             (
-                "Previous track",
-                "Previous track (P)",
-                "Next track",
-                "Next track (N)",
+                tr("Previous track"),
+                tr("Previous track (P)"),
+                tr("Next track"),
+                tr("Next track (N)"),
             )
         } else if self.queued && self.chapters.is_empty() && !self.disc {
             (
-                "Previous in the queue",
-                "Previous in the queue (P)",
-                "Next in the queue",
-                "Next in the queue (N)",
+                tr("Previous in the queue"),
+                tr("Previous in the queue (P)"),
+                tr("Next in the queue"),
+                tr("Next in the queue (N)"),
             )
         } else {
             (
-                "Previous chapter",
-                "Previous chapter (P)",
-                "Next chapter",
-                "Next chapter (N)",
+                tr("Previous chapter"),
+                tr("Previous chapter (P)"),
+                tr("Next chapter"),
+                tr("Next chapter (N)"),
             )
         };
         vec![
@@ -1257,8 +1303,12 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::PlayPause,
-                if self.playing { "Pause" } else { "Play" },
-                "Play or pause (Space)",
+                if self.playing {
+                    tr("Pause")
+                } else {
+                    tr("Play")
+                },
+                tr("Play or pause (Space)"),
                 if self.playing {
                     Icon::Pause
                 } else {
@@ -1270,8 +1320,8 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::Stop,
-                "Stop",
-                "Stop (S)",
+                tr("Stop"),
+                tr("Stop (S)"),
                 Icon::Stop,
                 self.has_media,
                 cd,
@@ -1288,8 +1338,8 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::Mute,
-                if self.muted { "Unmute" } else { "Mute" },
-                "Mute",
+                if self.muted { tr("Unmute") } else { tr("Mute") },
+                tr("Mute"),
                 self.mute_icon(),
                 true,
                 true,
@@ -1297,8 +1347,8 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::DiscMenu,
-                "Disc menu",
-                "Disc menu (M)",
+                tr("Disc menu"),
+                tr("Disc menu (M)"),
                 Icon::Menu,
                 true,
                 self.disc && !cd,
@@ -1306,8 +1356,8 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::TitleMenu,
-                "Title menu",
-                "Title menu (T)",
+                tr("Title menu"),
+                tr("Title menu (T)"),
                 Icon::Title,
                 true,
                 self.disc && !cd,
@@ -1315,8 +1365,8 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::Audio,
-                "Audio track",
-                "Audio track (A)",
+                tr("Audio track"),
+                tr("Audio track (A)"),
                 Icon::Audio,
                 self.has_audio,
                 !cd,
@@ -1324,8 +1374,8 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::Subtitles,
-                "Subtitles",
-                "Subtitles (S)",
+                tr("Subtitles"),
+                tr("Subtitles (S)"),
                 Icon::Subtitles,
                 self.has_subs,
                 !cd,
@@ -1333,8 +1383,8 @@ impl ControlBarModel {
             ),
             b(
                 ControlId::Visualizer,
-                "Visualizer",
-                "Visualizer (V)",
+                tr("Visualizer"),
+                tr("Visualizer (V)"),
                 Icon::Visualizer,
                 true,
                 true,
@@ -1343,11 +1393,11 @@ impl ControlBarModel {
             b(
                 ControlId::Fullscreen,
                 if self.fullscreen {
-                    "Leave full screen"
+                    tr("Leave full screen")
                 } else {
-                    "Full screen"
+                    tr("Full screen")
                 },
-                "Full screen (F)",
+                tr("Full screen (F)"),
                 if self.fullscreen {
                     Icon::ExitFullscreen
                 } else {
@@ -1374,38 +1424,44 @@ impl ControlBarModel {
 pub mod say {
     use super::*;
 
-    pub const PAUSED: &str = "Paused";
-    pub const PLAYING: &str = "Playing";
-    pub const FINISHED: &str = "Finished";
-    pub const OPENING: &str = "Opening…";
+    pub const PAUSED: &str = later!("Paused");
+    pub const PLAYING: &str = later!("Playing");
+    pub const FINISHED: &str = later!("Finished");
+    pub const OPENING: &str = later!("Opening…");
     /// Under it, for a disc in a drive.
-    pub const DRIVE_STARTING: &str = "The drive is starting. That can take up to a minute.";
+    pub const DRIVE_STARTING: &str = later!("The drive is starting. That can take up to a minute.");
     pub const CD_BEING_COPIED_OPEN: &str =
-        "A CD is being copied. Stop that or let it finish first.";
-    pub const NO_ADDRESSES: &str = "WittyMediaPlayer opens files and discs on this computer. It never plays from an \
-                                    address on a network.";
-    pub const VISUALIZER_FOR_MUSIC: &str = "The visualizer is for music: open an audio file first.";
+        later!("A CD is being copied. Stop that or let it finish first.");
+    pub const NO_ADDRESSES: &str = later!(
+        "WittyMediaPlayer opens files and discs on this computer. It never plays from an \
+                                    address on a network."
+    );
+    pub const VISUALIZER_FOR_MUSIC: &str =
+        later!("The visualizer is for music: open an audio file first.");
 
     pub fn paused(now_paused: bool) -> &'static str {
         if now_paused { PAUSED } else { PLAYING }
     }
 
     pub fn playing_file(name: &str) -> String {
-        format!("Playing {name}")
+        say!("Playing {name}", name)
     }
 
     /// "Playing title 2 of Disc name".
     pub fn disc_title(ttn: i32, label: &str) -> String {
-        format!("Playing title {ttn} of {label}")
+        say!("Playing title {ttn} of {label}", ttn, label)
     }
 
     /// A disc's menu: how many buttons, and how to use them.
     pub fn disc_menu(buttons: usize) -> String {
-        format!("Disc menu, {buttons} options. Use the arrow keys and Enter.")
+        say!(
+            "Disc menu, {buttons} options. Use the arrow keys and Enter.",
+            buttons
+        )
     }
 
     pub fn disc_playing(label: &str) -> String {
-        format!("Playing {label}")
+        say!("Playing {label}", label)
     }
 
     /// What a disc says as it changes: a title's, or a menu's.
@@ -1429,25 +1485,32 @@ pub mod say {
 
     /// The accessible name of one of a disc menu's buttons.
     pub fn menu_option(i: usize, n: usize) -> String {
-        format!("Menu option {i} of {n}")
+        say!("Menu option {i} of {n}", i, n)
     }
 
     pub fn not_sure_which(unit: &str) -> String {
-        format!("Not sure which {unit} is the film. See Disc, Why this {unit}")
+        say!(
+            "Not sure which {unit} is the film. See Disc, Why this {unit}",
+            unit
+        )
     }
 
     pub fn main_now_plays(label: &str) -> String {
-        format!(
-            "Play main feature now plays {label} on this disc. Disc, Forget your main feature undoes it."
+        say!(
+            "Play main feature now plays {label} on this disc. Disc, Forget your main feature undoes it.",
+            label
         )
     }
 
     pub fn main_plays_engines_pick() -> &'static str {
-        "Play main feature plays the disc engine's pick again."
+        tr("Play main feature plays the disc engine's pick again.")
     }
 
     pub fn main_plays_your_choice(label: &str) -> String {
-        format!("Play main feature plays your choice for this disc, {label}.")
+        say!(
+            "Play main feature plays your choice for this disc, {label}.",
+            label
+        )
     }
 
     /// What is said when a disc opens: its first note, else the viewer's choice, else the guide's pick.
@@ -1479,12 +1542,16 @@ pub mod say {
         if what.is_empty() {
             "WittyMediaPlayer".into()
         } else {
-            format!("{what} — WittyMediaPlayer")
+            say!("{what} — WittyMediaPlayer", what)
         }
     }
 
     pub fn cd_title(title: &str) -> String {
-        window_title(if title.is_empty() { "Audio CD" } else { title })
+        window_title(if title.is_empty() {
+            tr("Audio CD")
+        } else {
+            title
+        })
     }
 
     /// The label of a feature the viewer chose from the title playing, by the guide's own entry when it has one.

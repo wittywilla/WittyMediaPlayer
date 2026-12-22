@@ -2,6 +2,8 @@
 //! and `theme.css` at the top, the stylesheet holding only `:root` variables and `@font-face`, files
 //! that stay inside the ZIP, up to 25 MB and 200 files, text readable.
 
+use crate::say;
+use crate::words::tr;
 use std::collections::BTreeMap;
 use std::io::Read;
 use std::path::PathBuf;
@@ -219,19 +221,19 @@ impl Themes {
     /// unpacks it into its own folder, replacing an earlier import of the same id.
     pub fn import_zip(&self, zip_path: &std::path::Path) -> ThemeImport {
         let Ok(meta) = std::fs::metadata(zip_path) else {
-            return fail("That file isn't there.");
+            return fail(tr("That file isn't there."));
         };
         if meta.len() > MAX_ZIP {
-            return fail("That ZIP is over 25 MB.");
+            return fail(tr("That ZIP is over 25 MB."));
         }
         let Ok(file) = std::fs::File::open(zip_path) else {
-            return fail("That file isn't there.");
+            return fail(tr("That file isn't there."));
         };
         let Ok(mut zip) = zip::ZipArchive::new(file) else {
-            return fail("That isn't a ZIP this player can read.");
+            return fail(tr("That isn't a ZIP this player can read."));
         };
         if zip.len() > MAX_FILES {
-            return fail("That ZIP has more than 200 files.");
+            return fail(tr("That ZIP has more than 200 files."));
         }
         let mut json = Vec::new();
         let mut css_bytes = Vec::new();
@@ -239,32 +241,32 @@ impl Themes {
         let mut total = 0u64;
         for i in 0..zip.len() {
             let Ok(mut f) = zip.by_index(i) else {
-                return fail("That isn't a ZIP this player can read.");
+                return fail(tr("That isn't a ZIP this player can read."));
             };
             let Ok(name) = f.name().map(|n| n.into_owned()) else {
-                return fail("That isn't a ZIP this player can read.");
+                return fail(tr("That isn't a ZIP this player can read."));
             };
             if f.size() > MAX_FILE {
-                return fail(format!("{name} is over 10 MB."));
+                return fail(say!("{name} is over 10 MB.", name));
             }
             total += f.size();
             if total > MAX_TOTAL {
-                return fail("That ZIP holds more than 100 MB once unpacked.");
+                return fail(tr("That ZIP holds more than 100 MB once unpacked."));
             }
             if name.contains("..")
                 || name.starts_with('/')
                 || name.contains(':')
                 || name.contains('\\')
             {
-                return fail(format!("{name} isn't a path a theme may have."));
+                return fail(say!("{name} isn't a path a theme may have.", name));
             }
             if f.is_symlink() {
-                return fail(format!("{name} is a link, which a theme may not hold."));
+                return fail(say!("{name} is a link, which a theme may not hold.", name));
             }
             let dir = f.is_dir();
             if name == "theme.json" || name == "theme.css" {
                 let Some(data) = read_limited(&mut f, MAX_FILE) else {
-                    return fail(format!("{name} is over 10 MB."));
+                    return fail(say!("{name} is over 10 MB.", name));
                 };
                 if name == "theme.json" {
                     json = data
@@ -275,19 +277,19 @@ impl Themes {
             files.push((name, dir));
         }
         if json.is_empty() || css_bytes.is_empty() {
-            return fail(
+            return fail(tr(
                 "theme.json and theme.css must be at the top of the ZIP, not inside a folder.",
-            );
+            ));
         }
         let mut o: Value = match serde_json::from_slice(&json) {
             Ok(v @ Value::Object(_)) if v.as_object().is_some_and(|m| !m.is_empty()) => v,
-            Ok(_) => return fail("theme.json can't be read: it holds no theme."),
-            Err(e) => return fail(format!("theme.json can't be read: {e}")),
+            Ok(_) => return fail(tr("theme.json can't be read: it holds no theme.")),
+            Err(e) => return fail(say!("theme.json can't be read: {e}", e)),
         };
         if o.get("builtin").and_then(Value::as_bool).unwrap_or(false) {
-            return fail(
+            return fail(tr(
                 "theme.json says \"builtin\", which is only for the themes that come with the program. Delete that line.",
-            );
+            ));
         }
         let mut vars = BTreeMap::new();
         let mut font_urls = Vec::new();
@@ -298,8 +300,9 @@ impl Themes {
         );
         if !bad.is_empty() {
             let shown: String = bad.chars().take(80).collect();
-            return fail(format!(
-                "theme.css may hold only :root variables and @font-face, and this isn't: {shown}"
+            return fail(say!(
+                "theme.css may hold only :root variables and @font-face, and this isn't: {shown}",
+                shown
             ));
         }
         let id = o
@@ -322,13 +325,15 @@ impl Themes {
                 && cs.all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-')
         };
         if !id_ok {
-            return fail(format!(
-                "The id \"{id}\" must be lower case letters, digits and hyphens."
+            return fail(say!(
+                "The id \"{id}\" must be lower case letters, digits and hyphens.",
+                id
             ));
         }
         if is_builtin(&id) {
-            return fail(format!(
-                "The id \"{id}\" is one of the built-in themes. Choose another in theme.json."
+            return fail(say!(
+                "The id \"{id}\" is one of the built-in themes. Choose another in theme.json.",
+                id
             ));
         }
         // Colours: theme.json's `colors`, else the stylesheet's variables over the nearest built-in theme.
@@ -389,27 +394,27 @@ impl Themes {
         let t = Theme::from_json(&id, &o, true);
         // Readable, as the server's own checks have it: words 4.5 to 1 on the page and on panels.
         if contrast_ratio(t.fg, t.bg) < 4.5 || contrast_ratio(t.fg, t.bg2) < 4.5 {
-            return fail(
+            return fail(tr(
                 "The text colour is too close to the background colour to read: it needs a contrast of 4.5 to 1 on --bg and --bg-2.",
-            );
+            ));
         }
         if contrast_ratio(t.accent_fg, t.accent) < 4.5 {
-            return fail(
+            return fail(tr(
                 "Text on the accent colour needs a contrast of 4.5 to 1: change --accent-fg or --accent.",
-            );
+            ));
         }
         // All is well: unpack into the theme's own folder, replacing an earlier import of the same id.
         let dest = self.import_dir().join(&id);
         let _ = std::fs::remove_dir_all(&dest);
         let unpack = |zip: &mut zip::ZipArchive<std::fs::File>| -> Result<(), String> {
             std::fs::create_dir_all(&dest)
-                .map_err(|_| "Couldn't write the theme's folder.".to_string())?;
+                .map_err(|_| tr("Couldn't write the theme's folder.").to_string())?;
             for (name, dir) in &files {
                 if *dir {
                     continue;
                 }
                 let target = dest.join(name);
-                let werr = || format!("Couldn't write {name}.");
+                let werr = || say!("Couldn't write {name}.", name);
                 if let Some(parent) = target.parent() {
                     std::fs::create_dir_all(parent).map_err(|_| werr())?;
                 }
@@ -441,8 +446,9 @@ impl Themes {
             if p.is_file() {
                 r.fonts.push(p);
             } else {
-                r.notes.push(format!(
-                    "The font {rel} couldn't be loaded, so the usual one is used."
+                r.notes.push(say!(
+                    "The font {rel} couldn't be loaded, so the usual one is used.",
+                    rel
                 ));
             }
         }

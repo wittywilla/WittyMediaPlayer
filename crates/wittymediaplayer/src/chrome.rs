@@ -11,7 +11,9 @@ use witty_scene::{
 };
 use wmp_core::icons::Icon;
 use wmp_core::menus::{ControlBarModel, ControlButton, ControlId, Entry, Menu};
+use wmp_core::say;
 use wmp_core::theme::{Finish, lighter};
+use wmp_core::words::tr;
 
 pub const MENU_H: f32 = 30.0;
 pub const CONTROLS_H: f32 = 84.0;
@@ -358,7 +360,7 @@ pub fn menu_bar(
     let mut x = 6.0;
     let mut titles = Vec::new();
     let nav = scene.push("menu-bar", bar, None, Paint::None);
-    nav.access = Some(access(Role::Toolbar, "Menu bar"));
+    nav.access = Some(access(Role::Toolbar, tr("Menu bar")));
     for (i, menu) in menus.iter().enumerate() {
         let name = menu.plain_title();
         let w = width_of(ui.text, &name, TEXT) + 22.0;
@@ -460,7 +462,7 @@ fn rows_of(entries: &[Entry], path: &str, indent: u32, out: &mut Vec<Row>) {
                 });
                 if !sub.enabled {
                     out.push(Row::Note {
-                        text: "Not available".into(),
+                        text: tr("Not available").into(),
                         indent: indent + 1,
                     });
                 }
@@ -833,7 +835,7 @@ pub fn control_bar(
         box_paint(solid(ui.theme.border), 0.0, None),
     );
     let group = scene.push("controls", strip, None, Paint::None);
-    group.access = Some(access(Role::Toolbar, "Playback controls"));
+    group.access = Some(access(Role::Toolbar, tr("Playback controls")));
 
     // The seek bar.
     let (time_left, time_right) = view.model.time_texts();
@@ -913,13 +915,13 @@ pub fn control_bar(
     );
     let seekable = view.model.seekable() && view.duration > 0.0;
     let words = if view.duration > 0.0 {
-        format!(
-            "{} of {}",
-            wmp_core::video::format_time(view.position),
-            wmp_core::video::format_time(view.duration)
+        say!(
+            "{format_time} of {format_time2}",
+            format_time = wmp_core::video::format_time(view.position),
+            format_time2 = wmp_core::video::format_time(view.duration)
         )
     } else {
-        "Nothing to seek".to_string()
+        tr("Nothing to seek").to_string()
     };
     let mut a = access(Role::Slider, view.seek_name);
     a.value = Some(words);
@@ -1079,7 +1081,7 @@ pub fn control_bar(
             None,
             box_paint(solid(ui.theme.text), 6.0, Some((2.0, ui.theme.accent))),
         );
-        let mut a = access(Role::Slider, "Volume");
+        let mut a = access(Role::Slider, tr("Volume"));
         let mut range = Range::new(0.0, 100.0, f64::from(level));
         range.step = Some(5.0);
         a.range = Some(range);
@@ -1128,7 +1130,7 @@ pub fn small_bar(
     let dark = box_paint(solid(Rgba([0, 0, 0, 170])), 0.0, None);
     nobody(scene, strip, None, dark);
     let group = scene.push("controls", strip, None, Paint::None);
-    group.access = Some(access(Role::Toolbar, "Playback controls"));
+    group.access = Some(access(Role::Toolbar, tr("Playback controls")));
     let play = view.model.button(ControlId::PlayPause);
     let buttons = [
         (
@@ -1142,14 +1144,14 @@ pub fn small_bar(
             width - 88.0,
             "small-back",
             Icon::ExitFullscreen,
-            "Back to the window as it was".to_string(),
+            tr("Back to the window as it was").to_string(),
             command("small", ""),
         ),
         (
             width - 46.0,
             "ctl:stop",
             Icon::Stop,
-            "Close what plays".to_string(),
+            tr("Close what plays").to_string(),
             command("control", "stop"),
         ),
     ];
@@ -1191,10 +1193,10 @@ pub fn small_bar(
     nobody(scene, done, None, box_paint(solid(white), 3.0, None));
     let seekable = view.model.seekable() && view.duration > 0.0;
     let mut a = access(Role::Slider, view.seek_name);
-    a.value = Some(format!(
-        "{} of {}",
-        wmp_core::video::format_time(view.position),
-        wmp_core::video::format_time(view.duration)
+    a.value = Some(say!(
+        "{format_time} of {format_time2}",
+        format_time = wmp_core::video::format_time(view.position),
+        format_time2 = wmp_core::video::format_time(view.duration)
     ));
     if seekable {
         let at = view.position.clamp(0.0, view.duration);
@@ -1228,7 +1230,7 @@ pub fn now_playing(
         box_paint(solid(ui.theme.border), 0.0, None),
     );
     let group = scene.push("now-playing", strip, None, Paint::None);
-    group.access = Some(access(Role::Group, "Now playing"));
+    group.access = Some(access(Role::Group, tr("Now playing")));
     // The cover, or a drawn disc.
     let pic = Rect::new(10.0, top + 8.0, NOW_H - 16.0, NOW_H - 16.0);
     let label = match cover {
@@ -1244,7 +1246,7 @@ pub fn now_playing(
                     placeholder: ui.theme.card,
                 },
             );
-            say::COVER
+            tr(say::COVER)
         }
         None => {
             nobody(
@@ -1273,7 +1275,7 @@ pub fn now_playing(
                     Some((1.0, ui.theme.border)),
                 ),
             );
-            say::NO_COVER
+            tr(say::NO_COVER)
         }
     };
     scene.push("cd-cover", pic, None, Paint::None).access = Some(access(Role::Image, label));
@@ -1286,7 +1288,7 @@ pub fn now_playing(
         46.0,
     );
     // The Look choice, beside the readout.
-    let look_words = format!("Look: {look}");
+    let look_words = say!("Look: {look}", look);
     let look_w = width_of(ui.text, &look_words, TEXT) + 24.0;
     let choice = Rect::new(
         lcd.x - 10.0 - look_w,
@@ -1308,7 +1310,7 @@ pub fn now_playing(
         &look_words,
         style(TEXT, ui.theme.text).centered(),
     );
-    let mut a = access(Role::Button, say::LOOK);
+    let mut a = access(Role::Button, tr(say::LOOK));
     a.value = Some(look.to_string());
     control(
         ui,
@@ -1357,7 +1359,7 @@ pub fn now_playing(
         &np.lcd,
         style(26.0, Rgba([255, 180, 60, 255])).centered(),
     );
-    let mut a = access(Role::Button, say::LCD);
+    let mut a = access(Role::Button, tr(say::LCD));
     a.value = Some(np.lcd.clone());
     control(
         ui,
@@ -1403,7 +1405,7 @@ pub fn cd_visuals(ui: &Ui<'_>, scene: &mut Scene, style: &str, paints: Vec<Paint
     for paint in paints {
         nobody(scene, rect, None, paint);
     }
-    let mut a = access(Role::Image, "Visuals");
+    let mut a = access(Role::Image, tr("Visuals"));
     a.value = Some(style.to_string());
     control(
         ui,
@@ -2173,7 +2175,7 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
         );
         n.access = Some(Access::new(
             Role::Text,
-            format!("Progress {} percent", (p * 100.0).round() as i32),
+            say!("Progress {it} percent", it = (p * 100.0).round() as i32),
         ));
         y += progress_h;
     }

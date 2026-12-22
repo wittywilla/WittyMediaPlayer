@@ -2,8 +2,10 @@
 //! `wmp_core::options`; what the rows look like, and what a press on one asks for, is here.
 
 use serde_json::json;
+use wmp_core::later;
 use wmp_core::options::Row;
 use wmp_core::say;
+use wmp_core::words::tr;
 
 use super::screens::{base_name, dir_name, on_off};
 use super::sdui::Node;
@@ -11,15 +13,15 @@ use super::*;
 
 /// The settings pages, in the order their buttons stand in.
 const SETTINGS: &[(&str, &str)] = &[
-    (PAGE_SETTINGS, "Playback"),
-    (PAGE_PICTURE, "Picture"),
-    (PAGE_SOUND, "Sound"),
-    (PAGE_SUBTITLES, "Subtitles"),
-    (PAGE_DISCS, "Discs"),
-    (PAGE_KEYS, "Keys"),
-    (PAGE_LOOK, "Look"),
-    (PAGE_FILES, "File types"),
-    (PAGE_MODULES, "Updates"),
+    (PAGE_SETTINGS, later!("Playback")),
+    (PAGE_PICTURE, later!("Picture")),
+    (PAGE_SOUND, later!("Sound")),
+    (PAGE_SUBTITLES, later!("Subtitles")),
+    (PAGE_DISCS, later!("Discs")),
+    (PAGE_KEYS, later!("Keys")),
+    (PAGE_LOOK, later!("Look")),
+    (PAGE_FILES, later!("File types")),
+    (PAGE_MODULES, later!("Updates")),
 ];
 
 /// How many of the queue its page shows.
@@ -54,12 +56,13 @@ impl Builder {
         let kids = SETTINGS
             .iter()
             .map(|(id, label)| {
+                let label = tr(label);
                 let here = *id == current;
                 let variant = if here { "secondary" } else { "ghost" };
                 let spoken = if here {
-                    format!("{label} settings, this page")
+                    say!("{label} settings, this page", label)
                 } else {
-                    format!("{label} settings")
+                    say!("{label} settings", label)
                 };
                 said(
                     &format!("settings-{id}"),
@@ -120,7 +123,7 @@ impl Builder {
                 let to = |n: &Option<i64>| n.and_then(|n| choose(&r.key, json!(n)));
                 kids.push(said(
                     &format!("{id}-less"),
-                    "Less",
+                    tr("Less"),
                     &format!("{}, now {shown}: less", r.title),
                     "ghost",
                     to(less),
@@ -128,7 +131,7 @@ impl Builder {
                 kids.push(para(&format!("{id}-now"), shown));
                 kids.push(said(
                     &format!("{id}-more"),
-                    "More",
+                    tr("More"),
                     &format!("{}, now {shown}: more", r.title),
                     "ghost",
                     to(more),
@@ -142,7 +145,7 @@ impl Builder {
     pub(super) fn settings_end(&mut self, page: &str) {
         let back = button(
             "reset",
-            "Set this page back",
+            tr("Set this page back"),
             "ghost",
             Some(command("app.settings.reset", page, None)),
         );
@@ -158,16 +161,16 @@ impl Builder {
 
     /// Settings, Playback: also the visualizer's calm mode, and the settings as a file.
     pub(super) fn settings(&mut self) {
-        self.settings_page(PAGE_SETTINGS, "Settings", "settings");
+        self.settings_page(PAGE_SETTINGS, tr("Settings"), "settings");
         self.options();
         if let Some(calm) = self.st().calm {
             self.add(list(
                 "visuals",
-                "Visualizer",
+                tr("Visualizer"),
                 vec![item(
                     "calm",
-                    "Calm mode",
-                    "Slower and softer light, and only the gentle effects.",
+                    tr("Calm mode"),
+                    tr("Slower and softer light, and only the gentle effects."),
                     on_off(calm),
                     "",
                     Some(command(
@@ -180,11 +183,11 @@ impl Builder {
         }
         self.add(list(
             "history",
-            "History",
+            tr("History"),
             vec![item(
                 "history-clear",
-                "Clear what was opened",
-                "The list on the start page, and where each one was left.",
+                tr("Clear what was opened"),
+                tr("The list on the start page, and where each one was left."),
                 "",
                 "trash",
                 Some(command("app.clearRecent", "", None)),
@@ -192,19 +195,19 @@ impl Builder {
         ));
         self.add(list(
             "file",
-            "Settings as a file",
+            tr("Settings as a file"),
             vec![
                 item(
                     "export",
-                    "Save the settings to a file…",
-                    "To take to another computer. What was opened and your folders are not in it.",
+                    tr("Save the settings to a file…"),
+                    tr("To take to another computer. What was opened and your folders are not in it."),
                     "",
                     "",
                     Some(command("app.settings.export", "", None)),
                 ),
                 item(
                     "import",
-                    "Use the settings of a file…",
+                    tr("Use the settings of a file…"),
                     "",
                     "",
                     "",
@@ -212,8 +215,8 @@ impl Builder {
                 ),
                 item(
                     "reset-all",
-                    "Set everything back",
-                    "Every settings page, as in a new player. What was opened stays.",
+                    tr("Set everything back"),
+                    tr("Every settings page, as in a new player. What was opened stays."),
                     "",
                     "refresh",
                     Some(command("app.settings.reset", "all", None)),
@@ -225,17 +228,17 @@ impl Builder {
 
     /// Settings, Picture: also where pictures of the film are kept.
     pub(super) fn picture(&mut self) {
-        self.settings_page(PAGE_PICTURE, "Picture", "video");
+        self.settings_page(PAGE_PICTURE, tr("Picture"), "video");
         self.options();
         let folder = self.st().pictures_folder.clone();
         self.add(list(
             "kept",
-            "Pictures you keep",
+            tr("Pictures you keep"),
             vec![item(
                 "kept-folder",
-                "Folder",
+                tr("Folder"),
                 &folder,
-                "Choose…",
+                tr("Choose…"),
                 "folder",
                 Some(command("app.pictures.folder", "", None)),
             )],
@@ -244,16 +247,16 @@ impl Builder {
     }
 
     pub(super) fn sound(&mut self) {
-        self.settings_page(PAGE_SOUND, "Sound", "settings");
+        self.settings_page(PAGE_SOUND, tr("Sound"), "settings");
         self.options();
         self.settings_end(PAGE_SOUND);
     }
 
     pub(super) fn subtitles(&mut self) {
-        self.settings_page(PAGE_SUBTITLES, "Subtitles", "subtitles");
+        self.settings_page(PAGE_SUBTITLES, tr("Subtitles"), "subtitles");
         self.add(caption(
             "subtitles-note",
-            "Subtitles that are pictures, as on most discs, look and stand as the disc has them.",
+            tr("Subtitles that are pictures, as on most discs, look and stand as the disc has them."),
         ));
         self.options();
         self.settings_end(PAGE_SUBTITLES);
@@ -261,27 +264,27 @@ impl Builder {
 
     /// Settings, Discs: also the Java of Blu-ray menus.
     pub(super) fn discs(&mut self) {
-        self.settings_page(PAGE_DISCS, "Discs", "disc");
+        self.settings_page(PAGE_DISCS, tr("Discs"), "disc");
         self.options();
         if let Some(java) = self.st().java.clone() {
             let own = java.folder.is_empty();
             let folder = if own {
-                "The one that comes with the player".to_string()
+                tr("The one that comes with the player").to_string()
             } else {
                 java.folder.clone()
             };
             let mut rows = vec![item(
                 "java-folder",
-                "Use another Java",
+                tr("Use another Java"),
                 &folder,
-                "Choose…",
+                tr("Choose…"),
                 "folder",
                 Some(command("app.java.folder", "", None)),
             )];
             if !own {
                 rows.push(item(
                     "java-own",
-                    "Use the one that comes with the player",
+                    tr("Use the one that comes with the player"),
                     "",
                     "",
                     "",
@@ -290,7 +293,7 @@ impl Builder {
             }
             self.add(list(
                 "java",
-                "Java, for Blu-ray menus that are programs",
+                tr("Java, for Blu-ray menus that are programs"),
                 rows,
             ));
             if !java.status.is_empty() {
@@ -302,10 +305,10 @@ impl Builder {
 
     /// Settings, Keys: the letters, which can be changed, and the rest, which can't.
     pub(super) fn keys(&mut self) {
-        self.settings_page(PAGE_KEYS, "Keys", "settings");
+        self.settings_page(PAGE_KEYS, tr("Keys"), "settings");
         self.add(caption(
             "keys-note",
-            "Choose one and press the key it should have.",
+            tr("Choose one and press the key it should have."),
         ));
         let rows = self
             .st()
@@ -315,25 +318,25 @@ impl Builder {
                 item(
                     &format!("key-{}", k.id),
                     &k.name,
-                    if k.changed { "Changed" } else { "" },
+                    if k.changed { tr("Changed") } else { "" },
                     &k.key,
                     "",
                     Some(command("app.key.change", &k.id, None)),
                 )
             })
             .collect();
-        self.add(list("keys", "Letters", rows));
+        self.add(list("keys", tr("Letters"), rows));
         self.fixed_keys();
         self.settings_end(PAGE_KEYS);
     }
 
     /// Settings, File types: what the player opens, and the way to the system's own choice of program.
     pub(super) fn file_types(&mut self) {
-        self.settings_page(PAGE_FILES, "File types", "folder");
+        self.settings_page(PAGE_FILES, tr("File types"), "folder");
         self.add(para(
             "files-what",
-            "What WittyMediaPlayer opens. Disc folders, and DVDs, Blu-rays and audio CDs in a drive, open too. \
-             Playlists and web addresses don't: it plays only what is on this computer.",
+            tr("What WittyMediaPlayer opens. Disc folders, and DVDs, Blu-rays and audio CDs in a drive, open too. \
+             Playlists and web addresses don't: it plays only what is on this computer."),
         ));
         let rows = self
             .st()
@@ -342,12 +345,12 @@ impl Builder {
             .enumerate()
             .map(|(i, k)| item(&format!("kind-{i}"), &k.name, &k.endings, "", "", None))
             .collect();
-        self.add(list("kinds", "Files", rows));
+        self.add(list("kinds", tr("Files"), rows));
         let how = self.st().default_apps.clone();
         if !how.words.is_empty() {
             self.add(text(
                 "default",
-                "Open them with this player by themselves",
+                tr("Open them with this player by themselves"),
                 "heading",
             ));
             self.add(para("default-how", &how.words));
@@ -355,7 +358,7 @@ impl Builder {
         if how.page {
             let open = button(
                 "default-open",
-                "Open the system's settings",
+                tr("Open the system's settings"),
                 "primary",
                 Some(command("app.files.system", "", None)),
             );
@@ -366,12 +369,12 @@ impl Builder {
 
     /// The queue: what plays one after another.
     pub(super) fn queue(&mut self) {
-        self.page("Queue", "play");
+        self.page(tr("Queue"), "play");
         self.nav(PAGE_QUEUE);
         self.page_notice();
         let mut add = button(
             "queue-add",
-            "Add files…",
+            tr("Add files…"),
             "primary",
             Some(command("app.queue.add", "", None)),
         );
@@ -381,7 +384,7 @@ impl Builder {
         if queue.len() > 1 {
             tools.push(button(
                 "queue-mix",
-                "Mix what is to come",
+                tr("Mix what is to come"),
                 "secondary",
                 Some(command("app.queue.mix", "", None)),
             ));
@@ -389,7 +392,7 @@ impl Builder {
         if !queue.is_empty() {
             tools.push(button(
                 "queue-clear",
-                "Empty the queue",
+                tr("Empty the queue"),
                 "ghost",
                 Some(command("app.queue.clear", "", None)),
             ));
@@ -397,7 +400,7 @@ impl Builder {
         self.add(row("queue-tools", tools));
         self.add(caption(
             "queue-note",
-            "Several files dropped on the window, or a folder of them, go here too. It is kept until you empty it.",
+            tr("Several files dropped on the window, or a folder of them, go here too. It is kept until you empty it."),
         ));
         if queue.is_empty() {
             self.add(list(
@@ -405,7 +408,7 @@ impl Builder {
                 "",
                 vec![item(
                     "queue-none",
-                    "Nothing is in the queue",
+                    tr("Nothing is in the queue"),
                     "",
                     "",
                     "",
@@ -431,7 +434,7 @@ impl Builder {
             let name = base_name(&q.path);
             let id = format!("queue-{i}");
             let trailing = match (q.gone, q.here) {
-                (true, _) => "not found",
+                (true, _) => tr("not found"),
                 (_, true) => "playing",
                 _ => "",
             };
@@ -447,8 +450,8 @@ impl Builder {
             if i > 0 {
                 kids.push(said(
                     &format!("{id}-up"),
-                    "Up",
-                    &format!("Move {name} up"),
+                    tr("Up"),
+                    &say!("Move {name} up", name),
                     "ghost",
                     at("app.queue.up", i),
                 ));
@@ -456,16 +459,16 @@ impl Builder {
             if i < last {
                 kids.push(said(
                     &format!("{id}-down"),
-                    "Down",
-                    &format!("Move {name} down"),
+                    tr("Down"),
+                    &say!("Move {name} down", name),
                     "ghost",
                     at("app.queue.down", i),
                 ));
             }
             kids.push(said(
                 &format!("{id}-out"),
-                "Take out",
-                &format!("Take {name} out of the queue"),
+                tr("Take out"),
+                &say!("Take {name} out of the queue", name),
                 "ghost",
                 at("app.queue.remove", i),
             ));
@@ -480,12 +483,12 @@ impl Builder {
 
     /// What plays, in detail.
     pub(super) fn details(&mut self) {
-        self.page("Details", "info");
+        self.page(tr("Details"), "info");
         self.nav(PAGE_DETAILS);
         self.page_notice();
         let groups = self.st().details.clone();
         if groups.is_empty() {
-            self.add(para("details-none", "Nothing plays."));
+            self.add(para("details-none", tr("Nothing plays.")));
         }
         for (i, g) in groups.iter().enumerate() {
             let rows = g

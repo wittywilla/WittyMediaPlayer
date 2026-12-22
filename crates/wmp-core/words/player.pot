@@ -1,0 +1,2988 @@
+msgid ""
+msgstr ""
+"Content-Type: text/plain; charset=UTF-8\n"
+
+msgid "    Other people's copies: {copies}"
+msgstr ""
+
+msgid " (main feature)"
+msgstr ""
+
+msgid " The disc engine is fairly sure of it."
+msgstr ""
+
+msgid " The disc engine is sure of it."
+msgstr ""
+
+msgid " The disc engine isn't sure of it: see Disc, Why this {unit}."
+msgstr ""
+
+msgid " The disc engine isn't sure of it: see Why this {unit}."
+msgstr ""
+
+msgid " The disc engines couldn't read it back, so a library may not be able to use it."
+msgstr ""
+
+msgid " WittyMediaServer's disc engines read it fine: put it in a folder your disc library watches and scan."
+msgstr ""
+
+msgid " {bad} sectors couldn't be read and are blank, so parts of it may not play."
+msgstr ""
+
+msgid "&Add to the queue…"
+msgstr ""
+
+msgid "&Audio"
+msgstr ""
+
+msgid "&Close"
+msgstr ""
+
+msgid "&Disc"
+msgstr ""
+
+msgid "&File"
+msgstr ""
+
+msgid "&Help"
+msgstr ""
+
+msgid "&Look…"
+msgstr ""
+
+msgid "&Open file…"
+msgstr ""
+
+msgid "&Playback"
+msgstr ""
+
+msgid "&Quit"
+msgstr ""
+
+msgid "&Recent"
+msgstr ""
+
+msgid "&Settings…"
+msgstr ""
+
+msgid "&Subtitles"
+msgstr ""
+
+msgid "&View"
+msgstr ""
+
+msgid "&WittyRemote"
+msgstr ""
+
+msgid ", about {max} minutes left"
+msgstr ""
+
+msgid ", in use"
+msgstr ""
+
+msgid ". {bad} unreadable so far"
+msgstr ""
+
+msgid "0 on the keyboard starts it over."
+msgstr ""
+
+msgid "1 song"
+msgstr ""
+
+msgid "1 track"
+msgstr ""
+
+msgid "A CD is being copied. Stop that or let it finish first."
+msgstr ""
+
+msgid "A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."
+msgstr ""
+
+msgid "A dark edge"
+msgstr ""
+
+msgid "A disc has its own subtitles. Subtitle files go with a video file."
+msgstr ""
+
+msgid "A disc is being copied to an image. Open this again when the copy has finished."
+msgstr ""
+
+msgid "A disc's title menu"
+msgstr ""
+
+msgid "A file with that name is already there, and copying a disc never overwrites anything. Pick another name."
+msgstr ""
+
+msgid "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."
+msgstr ""
+
+msgid "A report of this copy is in the folder."
+msgstr ""
+
+msgid "A small picture of the place the pointer is at."
+msgstr ""
+
+msgid "A tenth of the way per number, or a disc's chapter"
+msgstr ""
+
+msgid "About"
+msgstr ""
+
+msgid "About WittyMediaPlayer"
+msgstr ""
+
+msgid "About and licences"
+msgstr ""
+
+msgid "Add a subtitle file"
+msgstr ""
+
+msgid "Add a subtitle file…"
+msgstr ""
+
+msgid "Add files…"
+msgstr ""
+
+msgid "Add to the queue"
+msgstr ""
+
+msgid "Aero Aurora"
+msgstr ""
+
+msgid "Aero Day"
+msgstr ""
+
+msgid "Aero Meadow"
+msgstr ""
+
+msgid "Aero Sunset"
+msgstr ""
+
+msgid "Album"
+msgstr ""
+
+msgid "Album…"
+msgstr ""
+
+msgid "Also when the system asks for it."
+msgstr ""
+
+msgid "Always the same"
+msgstr ""
+
+msgid "An album or a series plays one after another."
+msgstr ""
+
+msgid "Angle {i}"
+msgstr ""
+
+msgid "Another effect"
+msgstr ""
+
+msgid "Any effect"
+msgstr ""
+
+msgid "App theme"
+msgstr ""
+
+msgid "Arabic"
+msgstr ""
+
+msgid "Arrows and Enter"
+msgstr ""
+
+msgid "Artist"
+msgstr ""
+
+msgid "As the computer has it"
+msgstr ""
+
+msgid "As the file has it"
+msgstr ""
+
+msgid "As the film is"
+msgstr ""
+
+msgid "Asking MusicBrainz about this disc…"
+msgstr ""
+
+msgid "At the foot"
+msgstr ""
+
+msgid "At the top"
+msgstr ""
+
+msgid "Audio"
+msgstr ""
+
+msgid "Audio CD"
+msgstr ""
+
+msgid "Audio CD in {drive_name}"
+msgstr ""
+
+msgid "Audio track"
+msgstr ""
+
+msgid "Audio track (A)"
+msgstr ""
+
+msgid "Audio: {audio_labels}"
+msgstr ""
+
+msgid "Back"
+msgstr ""
+
+msgid "Back and forward"
+msgstr ""
+
+msgid "Back to the window as it was"
+msgstr ""
+
+msgid "Back {step} seconds"
+msgstr ""
+
+msgid "Backspace"
+msgstr ""
+
+msgid "Balanced"
+msgstr ""
+
+msgid "Before the visuals start"
+msgstr ""
+
+msgid "Behind the words"
+msgstr ""
+
+msgid "Both can be changed any time in Settings. Nothing you play is told to anyone."
+msgstr ""
+
+msgid "Built in"
+msgstr ""
+
+msgid "Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."
+msgstr ""
+
+msgid "Bulgarian"
+msgstr ""
+
+msgid "By the graphics hardware"
+msgstr ""
+
+msgid "By the processor"
+msgstr ""
+
+msgid "By the processor: {hw_note}"
+msgstr ""
+
+msgid "CD image"
+msgstr ""
+
+msgid "Cable blue"
+msgstr ""
+
+msgid "Calm mode"
+msgstr ""
+
+msgid "Camera angle"
+msgstr ""
+
+msgid "Cancel"
+msgstr ""
+
+msgid "Catalan"
+msgstr ""
+
+msgid "Change the album's name"
+msgstr ""
+
+msgid "Change the artist"
+msgstr ""
+
+msgid "Change the letters"
+msgstr ""
+
+msgid "Change the name of a track"
+msgstr ""
+
+msgid "Change the year"
+msgstr ""
+
+msgid "Changed"
+msgstr ""
+
+msgid "Change…"
+msgstr ""
+
+msgid "Chapter {i}, {format_time}"
+msgstr ""
+
+msgid "Chapters"
+msgstr ""
+
+msgid "Check every read twice"
+msgstr ""
+
+msgid "Checking the disc…"
+msgstr ""
+
+msgid "Chinese"
+msgstr ""
+
+msgid "Choose"
+msgstr ""
+
+msgid "Choose Java's folder"
+msgstr ""
+
+msgid "Choose a folder that exists to copy to."
+msgstr ""
+
+msgid "Choose an output in this computer's own sound settings."
+msgstr ""
+
+msgid "Choose how WittyMediaPlayer looks"
+msgstr ""
+
+msgid "Choose it here, drop it on this window, or press Ctrl+O."
+msgstr ""
+
+msgid "Choose one and press the key it should have."
+msgstr ""
+
+msgid "Choose where to save…"
+msgstr ""
+
+msgid "Choose…"
+msgstr ""
+
+msgid "Cinema"
+msgstr ""
+
+msgid "Classic"
+msgstr ""
+
+msgid "Clear"
+msgstr ""
+
+msgid "Clear this list"
+msgstr ""
+
+msgid "Clear what was opened"
+msgstr ""
+
+msgid "Clear what was opened?"
+msgstr ""
+
+msgid "Close"
+msgstr ""
+
+msgid "Close what plays"
+msgstr ""
+
+msgid "Close what plays, quit"
+msgstr ""
+
+msgid "Colour"
+msgstr ""
+
+msgid "Compare copies of a CD with other people's"
+msgstr ""
+
+msgid "Compare with other people's copies"
+msgstr ""
+
+msgid "Connect speakers or headphones, or turn on the screen or speaker that has them."
+msgstr ""
+
+msgid "Connect the disk or the network folder it is on, then try again."
+msgstr ""
+
+msgid "Copied"
+msgstr ""
+
+msgid "Copied exactly"
+msgstr ""
+
+msgid "Copied {good} of {count} to {folder}."
+msgstr ""
+
+msgid "Copies a disc to one file you can keep, play later, or add to a WittyMediaServer library. Copy-protected discs can't be copied."
+msgstr ""
+
+msgid "Copy"
+msgstr ""
+
+msgid "Copy it again if it came from elsewhere, and check that both are the same size."
+msgstr ""
+
+msgid "Copy it to a folder of your own and open the copy."
+msgstr ""
+
+msgid "Copy licence text"
+msgstr ""
+
+msgid "Copy the licence text of {name}"
+msgstr ""
+
+msgid "Copy ticked tracks"
+msgstr ""
+
+msgid "Copy to which folder?"
+msgstr ""
+
+msgid "Copy track {number}"
+msgstr ""
+
+msgid "Copy track {number}, {title}"
+msgstr ""
+
+msgid "Copying {count}…"
+msgstr ""
+
+msgid "Copying: {percent}%"
+msgstr ""
+
+msgid "Corrects a drive that reads a few samples early or late. Leave it at 0 unless you know your drive's figure."
+msgstr ""
+
+msgid "Couldn't add the cover."
+msgstr ""
+
+msgid "Couldn't convert the audio for this format."
+msgstr ""
+
+msgid "Couldn't finish writing the file."
+msgstr ""
+
+msgid "Couldn't finish writing the file. ({e})"
+msgstr ""
+
+msgid "Couldn't look for updates. {why}"
+msgstr ""
+
+msgid "Couldn't look for updates: {e}"
+msgstr ""
+
+msgid "Couldn't set up the file."
+msgstr ""
+
+msgid "Couldn't start writing this file."
+msgstr ""
+
+msgid "Couldn't write the cover."
+msgstr ""
+
+msgid "Couldn't write the file. Is the disk full?"
+msgstr ""
+
+msgid "Couldn't write the theme's folder."
+msgstr ""
+
+msgid "Couldn't write this file."
+msgstr ""
+
+msgid "Couldn't write {name}."
+msgstr ""
+
+msgid "Croatian"
+msgstr ""
+
+msgid "Ctrl+,"
+msgstr ""
+
+msgid "Ctrl+Comma"
+msgstr ""
+
+msgid "Ctrl+I"
+msgstr ""
+
+msgid "Ctrl+O"
+msgstr ""
+
+msgid "Ctrl+O, Ctrl+Shift+O"
+msgstr ""
+
+msgid "Ctrl+Q"
+msgstr ""
+
+msgid "Ctrl+R"
+msgstr ""
+
+msgid "Ctrl+Shift+O"
+msgstr ""
+
+msgid "Ctrl+W"
+msgstr ""
+
+msgid "Ctrl+W, Ctrl+Q"
+msgstr ""
+
+msgid "Czech"
+msgstr ""
+
+msgid "Danish"
+msgstr ""
+
+msgid "Data track: not copied"
+msgstr ""
+
+msgid "Decoded"
+msgstr ""
+
+msgid "Decoy {unit}s left out of the menus"
+msgstr ""
+
+msgid "Delete"
+msgstr ""
+
+msgid "Details"
+msgstr ""
+
+msgid "Details of the file"
+msgstr ""
+
+msgid "Details…"
+msgstr ""
+
+msgid "Digits and colours"
+msgstr ""
+
+msgid "Disc"
+msgstr ""
+
+msgid "Disc drives"
+msgstr ""
+
+msgid "Disc guide…"
+msgstr ""
+
+msgid "Disc health"
+msgstr ""
+
+msgid "Disc health…"
+msgstr ""
+
+msgid "Disc images"
+msgstr ""
+
+msgid "Disc menu"
+msgstr ""
+
+msgid "Disc menu (M)"
+msgstr ""
+
+msgid "Disc menu, {buttons} options. Use the arrow keys and Enter."
+msgstr ""
+
+msgid "Disc modules"
+msgstr ""
+
+msgid "Discs"
+msgstr ""
+
+msgid "Discs you made yourself, and others without protection, play here."
+msgstr ""
+
+msgid "Done"
+msgstr ""
+
+msgid "Done, checked"
+msgstr ""
+
+msgid "Done, same as other copies"
+msgstr ""
+
+msgid "Done, unlike other copies"
+msgstr ""
+
+msgid "Down"
+msgstr ""
+
+msgid "Drive offset"
+msgstr ""
+
+msgid "Drop it here to play it"
+msgstr ""
+
+msgid "Drop them here to play them one after another"
+msgstr ""
+
+msgid "Dutch"
+msgstr ""
+
+msgid "Each track is read twice, and again wherever the two disagree. A spot that never reads becomes silence, and the report says how much."
+msgstr ""
+
+msgid "Editions"
+msgstr ""
+
+msgid "Effects in order"
+msgstr ""
+
+msgid "Effects in random order"
+msgstr ""
+
+msgid "Empty"
+msgstr ""
+
+msgid "Empty the queue"
+msgstr ""
+
+msgid "Empty the queue?"
+msgstr ""
+
+msgid "English"
+msgstr ""
+
+msgid "Episodes"
+msgstr ""
+
+msgid "Escape"
+msgstr ""
+
+msgid "Estonian"
+msgstr ""
+
+msgid "Evergreen"
+msgstr ""
+
+msgid "Every album"
+msgstr ""
+
+msgid "Every setting is as in a new player."
+msgstr ""
+
+msgid "Every settings page becomes as in a new player: the look, the keys and the folders you chose too. What was opened and the queue stay."
+msgstr ""
+
+msgid "Every settings page, as in a new player. What was opened stays."
+msgstr ""
+
+msgid "Every song"
+msgstr ""
+
+msgid "Everything on this page becomes as in a new player."
+msgstr ""
+
+msgid "Everything plays, but nothing will be heard until there is one."
+msgstr ""
+
+msgid "Everything plays, but nothing will be heard."
+msgstr ""
+
+msgid "Everything this app is built from, and the licence each part is under. Open a part to read its licence."
+msgstr ""
+
+msgid "Exactly as on the disc"
+msgstr ""
+
+msgid "Faster"
+msgstr ""
+
+msgid "Fastest, bigger files"
+msgstr ""
+
+msgid "File"
+msgstr ""
+
+msgid "File types"
+msgstr ""
+
+msgid "Files"
+msgstr ""
+
+msgid "Fill the window, edges cut off"
+msgstr ""
+
+msgid "Finish"
+msgstr ""
+
+msgid "Finished"
+msgstr ""
+
+msgid "Finnish"
+msgstr ""
+
+msgid "Flat"
+msgstr ""
+
+msgid "Folder"
+msgstr ""
+
+msgid "For headphones and speakers that are late: less than nothing is earlier."
+msgstr ""
+
+msgid "For the file that plays: the next one starts without. Less than nothing is earlier."
+msgstr ""
+
+msgid "For {label}. Keys it doesn't use stay where they are, dimmed."
+msgstr ""
+
+msgid "Forget your main feature for this disc"
+msgstr ""
+
+msgid "Forget {name}"
+msgstr ""
+
+msgid "Format"
+msgstr ""
+
+msgid "Format: {format_name}"
+msgstr ""
+
+msgid "Forward {step} seconds"
+msgstr ""
+
+msgid "French"
+msgstr ""
+
+msgid "From what the files say about how loud they are. One that says nothing plays as it is."
+msgstr ""
+
+msgid "Full screen"
+msgstr ""
+
+msgid "Full screen (F)"
+msgstr ""
+
+msgid "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."
+msgstr ""
+
+msgid "German"
+msgstr ""
+
+msgid "GitHub's answer is unreadable"
+msgstr ""
+
+msgid "Gloss, glass or bevel where the theme asks for it"
+msgstr ""
+
+msgid "Go on from where a file was left"
+msgstr ""
+
+msgid "Go on from {format_time} of title {title}"
+msgstr ""
+
+msgid "Go on with the queue when a file ends"
+msgstr ""
+
+msgid "Going on from {at}. 0 starts it over."
+msgstr ""
+
+msgid "Going on from {format_time}"
+msgstr ""
+
+msgid "Greek"
+msgstr ""
+
+msgid "Green"
+msgstr ""
+
+msgid "Hebrew"
+msgstr ""
+
+msgid "Help"
+msgstr ""
+
+msgid "Help and keys"
+msgstr ""
+
+msgid "Help is always on F1."
+msgstr ""
+
+msgid "Hidden track"
+msgstr ""
+
+msgid "Hidden {unit}s"
+msgstr ""
+
+msgid "High contrast"
+msgstr ""
+
+msgid "High dynamic range, HLG"
+msgstr ""
+
+msgid "High dynamic range, PQ"
+msgstr ""
+
+msgid "Higher up"
+msgstr ""
+
+msgid "Hindi"
+msgstr ""
+
+msgid "History"
+msgstr ""
+
+msgid "How far back and forward go"
+msgstr ""
+
+msgid "How files are named"
+msgstr ""
+
+msgid "How subtitles look…"
+msgstr ""
+
+msgid "How sure"
+msgstr ""
+
+msgid "How this screen looks"
+msgstr ""
+
+msgid "How to begin"
+msgstr ""
+
+msgid "Hungarian"
+msgstr ""
+
+msgid "IMG image"
+msgstr ""
+
+msgid "ISO image"
+msgstr ""
+
+msgid "Icelandic"
+msgstr ""
+
+msgid "If it was moved, open it from its new place."
+msgstr ""
+
+msgid "If its folders hold video or music, choose Open a folder and pick one."
+msgstr ""
+
+msgid "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer."
+msgstr ""
+
+msgid "Image made: {path}. {fine}"
+msgstr ""
+
+msgid "Import a theme"
+msgstr ""
+
+msgid "Import a theme…"
+msgstr ""
+
+msgid "Imported themes"
+msgstr ""
+
+msgid "In a disc's menu"
+msgstr ""
+
+msgid "In the Finder, choose a file of that kind, then File, Get Info. Under Open with choose WittyMediaPlayer and press Change All."
+msgstr ""
+
+msgid "In use"
+msgstr ""
+
+msgid "In your desktop's settings, under Default applications, choose WittyMediaPlayer for video and music. Or choose Open with on a file of that kind."
+msgstr ""
+
+msgid "Indonesian"
+msgstr ""
+
+msgid "It didn't match the disc when opened, so check it before relying on it."
+msgstr ""
+
+msgid "It holds files, and isn't a DVD, a Blu-ray or an audio CD."
+msgstr ""
+
+msgid "It isn't video or sound the player knows, only a part of it was copied, or a shop or service has locked it."
+msgstr ""
+
+msgid "It may be dirty, scratched or damaged, or a kind of disc this drive doesn't read."
+msgstr ""
+
+msgid "It opens and matches the disc."
+msgstr ""
+
+msgid "It was moved, renamed or deleted, or the disk it is on isn't connected to this computer."
+msgstr ""
+
+msgid "Italian"
+msgstr ""
+
+msgid "Japanese"
+msgstr ""
+
+msgid "Java, for Blu-ray menus that are programs"
+msgstr ""
+
+msgid "Java: {program}. Blu-ray menus that are Java programs run."
+msgstr ""
+
+msgid "Keep over other windows"
+msgstr ""
+
+msgid "Keep pictures in which folder?"
+msgstr ""
+
+msgid "Keep the computer awake while something plays"
+msgstr ""
+
+msgid "Keep the window over the others"
+msgstr ""
+
+msgid "Keep this one as a favourite"
+msgstr ""
+
+msgid "Keep this picture"
+msgstr ""
+
+msgid "Kept as {name}"
+msgstr ""
+
+msgid "Keys"
+msgstr ""
+
+msgid "Korean"
+msgstr ""
+
+msgid "Language"
+msgstr ""
+
+msgid "Language to hear"
+msgstr ""
+
+msgid "Language to read"
+msgstr ""
+
+msgid "Large"
+msgstr ""
+
+msgid "Larger"
+msgstr ""
+
+msgid "Largest"
+msgstr ""
+
+msgid "Latvian"
+msgstr ""
+
+msgid "Leave full screen"
+msgstr ""
+
+msgid "Leave full screen, close, go back"
+msgstr ""
+
+msgid "Left"
+msgstr ""
+
+msgid "Left and Right"
+msgstr ""
+
+msgid "Left button"
+msgstr ""
+
+msgid "Length"
+msgstr ""
+
+msgid "Length: {format_time}"
+msgstr ""
+
+msgid "Less"
+msgstr ""
+
+msgid "Less motion"
+msgstr ""
+
+msgid "Letters"
+msgstr ""
+
+msgid "Letters on the screen"
+msgstr ""
+
+msgid "Light"
+msgstr ""
+
+msgid "Light blue"
+msgstr ""
+
+msgid "Lithuanian"
+msgstr ""
+
+msgid "Look"
+msgstr ""
+
+msgid "Look again"
+msgstr ""
+
+msgid "Look for updates now"
+msgstr ""
+
+msgid "Look up names"
+msgstr ""
+
+msgid "Look when the player starts"
+msgstr ""
+
+msgid "Look: {look}"
+msgstr ""
+
+msgid "Looking for discs…"
+msgstr ""
+
+msgid "Looking for updates…"
+msgstr ""
+
+msgid "Lossless"
+msgstr ""
+
+msgid "Main feature"
+msgstr ""
+
+msgid "Make a disc image"
+msgstr ""
+
+msgid "Make a disc image from {name}"
+msgstr ""
+
+msgid "Make disc &image…"
+msgstr ""
+
+msgid "Make image"
+msgstr ""
+
+msgid "Make it yours"
+msgstr ""
+
+msgid "Make music equally loud"
+msgstr ""
+
+msgid "Making an image of the disc…"
+msgstr ""
+
+msgid "Malay"
+msgstr ""
+
+msgid "Menu bar"
+msgstr ""
+
+msgid "Menu option {i} of {n}"
+msgstr ""
+
+msgid "Midnight"
+msgstr ""
+
+msgid "Mix it"
+msgstr ""
+
+msgid "Mix what is to come"
+msgstr ""
+
+msgid "Mono"
+msgstr ""
+
+msgid "More"
+msgstr ""
+
+msgid "More titles"
+msgstr ""
+
+msgid "Move {name} down"
+msgstr ""
+
+msgid "Move {name} up"
+msgstr ""
+
+msgid "MusicBrainz couldn't be reached. You can still type the names in."
+msgstr ""
+
+msgid "MusicBrainz doesn't know this disc yet. You can type the names in."
+msgstr ""
+
+msgid "MusicBrainz knows this disc by several releases:"
+msgstr ""
+
+msgid "Mute"
+msgstr ""
+
+msgid "Mute, or a disc's menu"
+msgstr ""
+
+msgid "Muted"
+msgstr ""
+
+msgid "Name"
+msgstr ""
+
+msgid "Name of track {number}"
+msgstr ""
+
+msgid "Names"
+msgstr ""
+
+msgid "Names and cover from MusicBrainz."
+msgstr ""
+
+msgid "Names from MusicBrainz."
+msgstr ""
+
+msgid "Names from MusicBrainz. You can change any of them: choose a track and press F2."
+msgstr ""
+
+msgid "Names of files"
+msgstr ""
+
+msgid "Neither database knows this track."
+msgstr ""
+
+msgid "Next"
+msgstr ""
+
+msgid "Next and previous"
+msgstr ""
+
+msgid "Next and previous, as N and P"
+msgstr ""
+
+msgid "Next audio track"
+msgstr ""
+
+msgid "Next chapter"
+msgstr ""
+
+msgid "Next chapter (N)"
+msgstr ""
+
+msgid "Next chapter, file or track"
+msgstr ""
+
+msgid "Next in the queue"
+msgstr ""
+
+msgid "Next in the queue (N)"
+msgstr ""
+
+msgid "Next subtitles, a disc's menu, or letters to type"
+msgstr ""
+
+msgid "Next subtitles; stop on the CD screen"
+msgstr ""
+
+msgid "Next track"
+msgstr ""
+
+msgid "Next track (N)"
+msgstr ""
+
+msgid "No audio CD is open. Put one in a drive and open it from the start page."
+msgstr ""
+
+msgid "No audio tracks"
+msgstr ""
+
+msgid "No cover"
+msgstr ""
+
+msgid "No disc"
+msgstr ""
+
+msgid "No disc drive found"
+msgstr ""
+
+msgid "No gloss, glass or bevel anywhere"
+msgstr ""
+
+msgid "No part matches “{query}”."
+msgstr ""
+
+msgid "No sound device was found"
+msgstr ""
+
+msgid "No subtitles"
+msgstr ""
+
+msgid "Norwegian"
+msgstr ""
+
+msgid "Norwegian Bokmål"
+msgstr ""
+
+msgid "Not available"
+msgstr ""
+
+msgid "Not chosen"
+msgstr ""
+
+msgid "Not compared. {why}"
+msgstr ""
+
+msgid "Not compared: the databases leave this out."
+msgstr ""
+
+msgid "Not copied"
+msgstr ""
+
+msgid "Not enough memory."
+msgstr ""
+
+msgid "Not now"
+msgstr ""
+
+msgid "Not offered because they are too short, repeated or past the disc's limits"
+msgstr ""
+
+msgid "Not sure which {unit} is the film. See Disc, Why this {unit}"
+msgstr ""
+
+msgid "Nothing is in the queue"
+msgstr ""
+
+msgid "Nothing is open."
+msgstr ""
+
+msgid "Nothing needed mending, and every sector read so far was read."
+msgstr ""
+
+msgid "Nothing plays."
+msgstr ""
+
+msgid "Nothing to seek"
+msgstr ""
+
+msgid "Nothing yet"
+msgstr ""
+
+msgid "Now playing"
+msgstr ""
+
+msgid "Numbers"
+msgstr ""
+
+msgid "Obey the disc's restrictions"
+msgstr ""
+
+msgid "Of the pages, on top of what the system asks for."
+msgstr ""
+
+msgid "Off"
+msgstr ""
+
+msgid "Ogg Vorbis"
+msgstr ""
+
+msgid "On"
+msgstr ""
+
+msgid "On a Mac, Command is Ctrl. The media keys of a keyboard work too."
+msgstr ""
+
+msgid "On a controller"
+msgstr ""
+
+msgid "On the CD screen"
+msgstr ""
+
+msgid "One thing plays at a time, so only the first was opened."
+msgstr ""
+
+msgid "Only discs and disc images can be copied."
+msgstr ""
+
+msgid "Open &folder…"
+msgstr ""
+
+msgid "Open CD"
+msgstr ""
+
+msgid "Open a file"
+msgstr ""
+
+msgid "Open a file, a folder"
+msgstr ""
+
+msgid "Open a file, a folder or a disc image from the File menu, or drop it on the window. Discs in a drive are on the start page. While something plays, the control bar and the menus have everything the keys do."
+msgstr ""
+
+msgid "Open a folder"
+msgstr ""
+
+msgid "Open its page in the browser"
+msgstr ""
+
+msgid "Open something, or drop it on this window: a video, music, a folder, a disc image. A disc in a drive is on the start page."
+msgstr ""
+
+msgid "Open source page"
+msgstr ""
+
+msgid "Open the folder inside it that has the files."
+msgstr ""
+
+msgid "Open the source page of {name}"
+msgstr ""
+
+msgid "Open the system's settings"
+msgstr ""
+
+msgid "Open the video first, then add its subtitles or drop them on it."
+msgstr ""
+
+msgid "Open them with this player by themselves"
+msgstr ""
+
+msgid "Open-source credits"
+msgstr ""
+
+msgid "Opening…"
+msgstr ""
+
+msgid "Options"
+msgstr ""
+
+msgid "Opus"
+msgstr ""
+
+msgid "Or drop files, a disc image or a folder on this window."
+msgstr ""
+
+msgid "Or let yourself read it, in the file's own settings on this computer."
+msgstr ""
+
+msgid "Page Down, Page Up"
+msgstr ""
+
+msgid "Paper"
+msgstr ""
+
+msgid "Part of this disc couldn't be read and was skipped. It may be scratched or dirty: see Disc, Disc health."
+msgstr ""
+
+msgid "Pause"
+msgstr ""
+
+msgid "Paused"
+msgstr ""
+
+msgid "Persian"
+msgstr ""
+
+msgid "Picture"
+msgstr ""
+
+msgid "Picture shape"
+msgstr ""
+
+msgid "Picture shape (Z)"
+msgstr ""
+
+msgid "Picture shape: {words}"
+msgstr ""
+
+msgid "Pictures left out"
+msgstr ""
+
+msgid "Pictures over the time line"
+msgstr ""
+
+msgid "Pictures you keep"
+msgstr ""
+
+msgid "Place"
+msgstr ""
+
+msgid "Places the disc's index disagreed with itself"
+msgstr ""
+
+msgid "Play"
+msgstr ""
+
+msgid "Play a DVD, a Blu-ray or a CD"
+msgstr ""
+
+msgid "Play a folder"
+msgstr ""
+
+msgid "Play a song, and the songs beside it are here."
+msgstr ""
+
+msgid "Play a video or a song"
+msgstr ""
+
+msgid "Play all"
+msgstr ""
+
+msgid "Play from &drive"
+msgstr ""
+
+msgid "Play it all"
+msgstr ""
+
+msgid "Play it in a disc player made for protected discs."
+msgstr ""
+
+msgid "Play main feature"
+msgstr ""
+
+msgid "Play main feature (your choice: {label})"
+msgstr ""
+
+msgid "Play main feature ({lower_first}, {format_time})"
+msgstr ""
+
+msgid "Play main feature now plays {label} on this disc. Disc, Forget your main feature undoes it."
+msgstr ""
+
+msgid "Play main feature plays the disc engine's pick again."
+msgstr ""
+
+msgid "Play main feature plays your choice for this disc, {label}."
+msgstr ""
+
+msgid "Play or pause"
+msgstr ""
+
+msgid "Play or pause (Space does too)"
+msgstr ""
+
+msgid "Play or pause (Space)"
+msgstr ""
+
+msgid "Play something from a shop or a service in its own program."
+msgstr ""
+
+msgid "Play this as the main feature from now on"
+msgstr ""
+
+msgid "Play {unit} {playing_title} as the main feature from now on"
+msgstr ""
+
+msgid "Play {unit} {ttn} as the main feature from now on"
+msgstr ""
+
+msgid "Playback"
+msgstr ""
+
+msgid "Playback controls"
+msgstr ""
+
+msgid "Player"
+msgstr ""
+
+msgid "Playing"
+msgstr ""
+
+msgid "Playing title {ttn} of {label}"
+msgstr ""
+
+msgid "Playing {label}"
+msgstr ""
+
+msgid "Playing {name}"
+msgstr ""
+
+msgid "Polish"
+msgstr ""
+
+msgid "Portuguese"
+msgstr ""
+
+msgid "Position in this track"
+msgstr ""
+
+msgid "Press a key for {name}"
+msgstr ""
+
+msgid "Press the key it should be on. Escape leaves it as it is."
+msgstr ""
+
+msgid "Previous"
+msgstr ""
+
+msgid "Previous chapter"
+msgstr ""
+
+msgid "Previous chapter (P)"
+msgstr ""
+
+msgid "Previous chapter, file or track"
+msgstr ""
+
+msgid "Previous in the queue"
+msgstr ""
+
+msgid "Previous in the queue (P)"
+msgstr ""
+
+msgid "Previous track"
+msgstr ""
+
+msgid "Previous track (P)"
+msgstr ""
+
+msgid "Progress {it} percent"
+msgstr ""
+
+msgid "Put it back and try again, or try it in another drive."
+msgstr ""
+
+msgid "Put it back, wait a moment, and try again."
+msgstr ""
+
+msgid "Put it in the drive. It shows in the list above when the drive has read it."
+msgstr ""
+
+msgid "Put it in the queue"
+msgstr ""
+
+msgid "Put the disc in with its printed side up, and close the drive."
+msgstr ""
+
+msgid "Quality"
+msgstr ""
+
+msgid "Quality 4, about 128 kbit/s"
+msgstr ""
+
+msgid "Quality 6, about 192 kbit/s"
+msgstr ""
+
+msgid "Quality 8, about 256 kbit/s"
+msgstr ""
+
+msgid "Queue"
+msgstr ""
+
+msgid "Queue…"
+msgstr ""
+
+msgid "Read a CD twice when copying it"
+msgstr ""
+
+msgid "Read correctly"
+msgstr ""
+
+msgid "Read correctly, after some retries"
+msgstr ""
+
+msgid "Read correctly, checked twice"
+msgstr ""
+
+msgid "Reading the songs…"
+msgstr ""
+
+msgid "Reading: {once}, drive offset {offset} samples"
+msgstr ""
+
+msgid "Reading…"
+msgstr ""
+
+msgid "Reads that had to be tried again"
+msgstr ""
+
+msgid "Ready to play"
+msgstr ""
+
+msgid "Recent"
+msgstr ""
+
+msgid "Remember what was opened"
+msgstr ""
+
+msgid "Remote"
+msgstr ""
+
+msgid "Remove {name}"
+msgstr ""
+
+msgid "Repeat"
+msgstr ""
+
+msgid "Resume"
+msgstr ""
+
+msgid "Right"
+msgstr ""
+
+msgid "Right stick"
+msgstr ""
+
+msgid "Romanian"
+msgstr ""
+
+msgid "Russian"
+msgstr ""
+
+msgid "Samples (most drives: 0)"
+msgstr ""
+
+msgid "Satellite"
+msgstr ""
+
+msgid "Save the CD image as"
+msgstr ""
+
+msgid "Save the disc image"
+msgstr ""
+
+msgid "Save the settings as"
+msgstr ""
+
+msgid "Save the settings to a file…"
+msgstr ""
+
+msgid "Saved {out}."
+msgstr ""
+
+msgid "Scene {chapter}, {format_time}"
+msgstr ""
+
+msgid "Search by name or licence"
+msgstr ""
+
+msgid "Sectors that couldn't be read and were taken as empty"
+msgstr ""
+
+msgid "See every key"
+msgstr ""
+
+msgid "See whether another file or disc opens: then it is this one."
+msgstr ""
+
+msgid "See which files the player opens: Settings, File types."
+msgstr ""
+
+msgid "Seek"
+msgstr ""
+
+msgid "Selected"
+msgstr ""
+
+msgid "Sends the disc's table of contents to two databases, and nothing else."
+msgstr ""
+
+msgid "Serbian"
+msgstr ""
+
+msgid "Set back"
+msgstr ""
+
+msgid "Set everything back"
+msgstr ""
+
+msgid "Set everything back?"
+msgstr ""
+
+msgid "Set this page back"
+msgstr ""
+
+msgid "Set this page back?"
+msgstr ""
+
+msgid "Settings"
+msgstr ""
+
+msgid "Settings as a file"
+msgstr ""
+
+msgid "Settings, More titles still lists them"
+msgstr ""
+
+msgid "Several files dropped on the window, or a folder of them, go here too. It is kept until you empty it."
+msgstr ""
+
+msgid "Shape"
+msgstr ""
+
+msgid "Shoulder buttons"
+msgstr ""
+
+msgid "Show forced captions when subtitles are off"
+msgstr ""
+
+msgid "Show it"
+msgstr ""
+
+msgid "Show the visualizer while music plays"
+msgstr ""
+
+msgid "Signs"
+msgstr ""
+
+msgid "Size"
+msgstr ""
+
+msgid "Skip both steps"
+msgstr ""
+
+msgid "Skip this clip"
+msgstr ""
+
+msgid "Slovak"
+msgstr ""
+
+msgid "Slovenian"
+msgstr ""
+
+msgid "Slower"
+msgstr ""
+
+msgid "Slower and softer light, and only the gentle effects."
+msgstr ""
+
+msgid "Slower, and finds what a scratch hides."
+msgstr ""
+
+msgid "Small"
+msgstr ""
+
+msgid "Small window"
+msgstr ""
+
+msgid "Smallest files, slower"
+msgstr ""
+
+msgid "So far"
+msgstr ""
+
+msgid "Solid black"
+msgstr ""
+
+msgid "Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would."
+msgstr ""
+
+msgid "Some tracks couldn't be read. The rest were copied."
+msgstr ""
+
+msgid "Something went wrong on the way."
+msgstr ""
+
+msgid "Sound"
+msgstr ""
+
+msgid "Sound as the file has it"
+msgstr ""
+
+msgid "Sound earlier"
+msgstr ""
+
+msgid "Sound is on."
+msgstr ""
+
+msgid "Sound later"
+msgstr ""
+
+msgid "Sound later or earlier than the picture"
+msgstr ""
+
+msgid "Sound on"
+msgstr ""
+
+msgid "Sound: {delay_text}"
+msgstr ""
+
+msgid "Source: {source}"
+msgstr ""
+
+msgid "Space"
+msgstr ""
+
+msgid "Spanish"
+msgstr ""
+
+msgid "Speed ([ and ])"
+msgstr ""
+
+msgid "Standard"
+msgstr ""
+
+msgid "Start"
+msgstr ""
+
+msgid "Step 1 of 2"
+msgstr ""
+
+msgid "Step 2 of 2"
+msgstr ""
+
+msgid "Stereo"
+msgstr ""
+
+msgid "Stop"
+msgstr ""
+
+msgid "Stop (S)"
+msgstr ""
+
+msgid "Stop copying"
+msgstr ""
+
+msgid "Stopped"
+msgstr ""
+
+msgid "Stopped. 1 of {count} was finished, and the unfinished file was removed."
+msgstr ""
+
+msgid "Stopped. {good} of {count} were finished, and the unfinished file was removed."
+msgstr ""
+
+msgid "Stopping…"
+msgstr ""
+
+msgid "Strength {intensity}%"
+msgstr ""
+
+msgid "Stretched to the window"
+msgstr ""
+
+msgid "Stronger and weaker"
+msgstr ""
+
+msgid "Stronger borders and plain text colours. Also when the system asks for it."
+msgstr ""
+
+msgid "Subtitles"
+msgstr ""
+
+msgid "Subtitles (S)"
+msgstr ""
+
+msgid "Subtitles as the file has them"
+msgstr ""
+
+msgid "Subtitles earlier"
+msgstr ""
+
+msgid "Subtitles later"
+msgstr ""
+
+msgid "Subtitles later or earlier"
+msgstr ""
+
+msgid "Subtitles off"
+msgstr ""
+
+msgid "Subtitles that are pictures, as on most discs, look and stand as the disc has them."
+msgstr ""
+
+msgid "Subtitles, beside a video or dropped on it"
+msgstr ""
+
+msgid "Subtitles: {delay_text}"
+msgstr ""
+
+msgid "Subtitles: {name}"
+msgstr ""
+
+msgid "Subtitles: {subtitle_labels}"
+msgstr ""
+
+msgid "Swedish"
+msgstr ""
+
+msgid "Take it off the start page"
+msgstr ""
+
+msgid "Take out"
+msgstr ""
+
+msgid "Take {name} off this list, it isn't there any more"
+msgstr ""
+
+msgid "Take {name} out of the queue"
+msgstr ""
+
+msgid "Takes this imported theme off this computer"
+msgstr ""
+
+msgid "Teletext"
+msgstr ""
+
+msgid "Text on the accent colour needs a contrast of 4.5 to 1: change --accent-fg or --accent."
+msgstr ""
+
+msgid "Text size"
+msgstr ""
+
+msgid "Thai"
+msgstr ""
+
+msgid "That ZIP has more than 200 files."
+msgstr ""
+
+msgid "That ZIP holds more than 100 MB once unpacked."
+msgstr ""
+
+msgid "That ZIP is over 25 MB."
+msgstr ""
+
+msgid "That file couldn't be read."
+msgstr ""
+
+msgid "That file has no settings of WittyMediaPlayer in it."
+msgstr ""
+
+msgid "That file isn't there."
+msgstr ""
+
+msgid "That isn't a ZIP this player can read."
+msgstr ""
+
+msgid "That isn't a disc drive."
+msgstr ""
+
+msgid "That key has its own use in the player. Press another one."
+msgstr ""
+
+msgid "That key is for \"{name}\". Press another one, or change that one first."
+msgstr ""
+
+msgid "That page isn't available: {why}"
+msgstr ""
+
+msgid "That theme wasn't imported. {error}"
+msgstr ""
+
+msgid "The CD screen's classic look"
+msgstr ""
+
+msgid "The Java that comes with WittyMediaPlayer is missing from this copy"
+msgstr ""
+
+msgid "The album is at the end of the queue."
+msgstr ""
+
+msgid "The album's cover"
+msgstr ""
+
+msgid "The audio couldn't be converted."
+msgstr ""
+
+msgid "The colours, the size of the text and the language."
+msgstr ""
+
+msgid "The copy was stopped, and the partial file removed."
+msgstr ""
+
+msgid "The credits couldn't be read: {why}"
+msgstr ""
+
+msgid "The databases couldn't be asked."
+msgstr ""
+
+msgid "The disc cuts the film into {n} titles ({nums}), and its own program plays them one after another."
+msgstr ""
+
+msgid "The disc cuts the film into {n} titles ({nums}). They play here as one film, in the disc's order."
+msgstr ""
+
+msgid "The disc doesn't allow changing the audio here"
+msgstr ""
+
+msgid "The disc doesn't allow changing the subtitles here"
+msgstr ""
+
+msgid "The disc engine found nothing on this disc that could be its main feature."
+msgstr ""
+
+msgid "The disc was taken out of the drive"
+msgstr ""
+
+msgid "The disc was taken out of the drive."
+msgstr ""
+
+msgid "The disc's own numbers"
+msgstr ""
+
+msgid "The disc's playlists, clip information and stream files disagree in {counted}."
+msgstr ""
+
+msgid "The disc's tables disagreed in {counted}."
+msgstr ""
+
+msgid "The drive can't copy and play at once. Stop copying first, or wait until it's done."
+msgstr ""
+
+msgid "The drive couldn't be opened."
+msgstr ""
+
+msgid "The drive is empty, or it hasn't finished looking at its disc."
+msgstr ""
+
+msgid "The drive is starting. That can take up to a minute."
+msgstr ""
+
+msgid "The drive stopped answering."
+msgstr ""
+
+msgid "The encoder stopped."
+msgstr ""
+
+msgid "The end of the disc."
+msgstr ""
+
+msgid "The engine's pick plays again"
+msgstr ""
+
+msgid "The file is there, but this computer keeps it from you or from the player."
+msgstr ""
+
+msgid "The files stay where they are, and what plays goes on."
+msgstr ""
+
+msgid "The film is put together by the disc's own commands, and plays here in that order."
+msgstr ""
+
+msgid "The folder for track {number} couldn't be made."
+msgstr ""
+
+msgid "The font {rel} couldn't be loaded, so the usual one is used."
+msgstr ""
+
+msgid "The helper program sent a track that wasn't asked for."
+msgstr ""
+
+msgid "The helper program stopped sending this track."
+msgstr ""
+
+msgid "The id \"{id}\" is one of the built-in themes. Choose another in theme.json."
+msgstr ""
+
+msgid "The id \"{id}\" must be lower case letters, digits and hyphens."
+msgstr ""
+
+msgid "The image can't be saved on the disc it's copied from. Pick another folder."
+msgstr ""
+
+msgid "The image couldn't be made."
+msgstr ""
+
+msgid "The list of what was opened and where each one was left are forgotten. The files stay where they are."
+msgstr ""
+
+msgid "The list on the start page, and where each one was left."
+msgstr ""
+
+msgid "The list on the start page, where each one was left, and the queue. It stays on this computer."
+msgstr ""
+
+msgid "The main feature is {feature_phrase}, {format_time}."
+msgstr ""
+
+msgid "The main feature is {lower_first}, {format_time}."
+msgstr ""
+
+msgid "The one that comes with the player"
+msgstr ""
+
+msgid "The part of WittyMediaPlayer that plays discs is missing or can't run. Install WittyMediaPlayer again."
+msgstr ""
+
+msgid "The picture couldn't be kept in {folder}: {why}. Another folder can be chosen in Settings, Picture."
+msgstr ""
+
+msgid "The player can't read this kind of file"
+msgstr ""
+
+msgid "The player isn't allowed to read this"
+msgstr ""
+
+msgid "The player's own words. What nobody has translated yet is in English."
+msgstr ""
+
+msgid "The queue is empty."
+msgstr ""
+
+msgid "The settings are saved in {to}."
+msgstr ""
+
+msgid "The settings couldn't be saved there: {why}."
+msgstr ""
+
+msgid "The settings of that file are in use, but for {n} this player doesn't know."
+msgstr ""
+
+msgid "The settings of that file are in use."
+msgstr ""
+
+msgid "The sound device didn't answer."
+msgstr ""
+
+msgid "The system's settings wouldn't open: {why}."
+msgstr ""
+
+msgid "The text colour is too close to the background colour to read: it needs a contrast of 4.5 to 1 on --bg and --bg-2."
+msgstr ""
+
+msgid "The theme's own"
+msgstr ""
+
+msgid "The updater program couldn't be waited for: {e}."
+msgstr ""
+
+msgid "The updater program has no answer to give."
+msgstr ""
+
+msgid "The updater program said nothing."
+msgstr ""
+
+msgid "The updater program took too long."
+msgstr ""
+
+msgid "The updater program wasn't found, so this disc can't be looked up. You can still type the names in."
+msgstr ""
+
+msgid "The updater program wasn't found, so this player can't look for updates."
+msgstr ""
+
+msgid "The updater program wouldn't start: {e}."
+msgstr ""
+
+msgid "The updater program's answer couldn't be read."
+msgstr ""
+
+msgid "The visualizer is for music: open an audio file first."
+msgstr ""
+
+msgid "The visualizer stays off. V turns it on."
+msgstr ""
+
+msgid "The visuals are moving light that follows the music, and they can flash. Flashing light can harm people with photosensitive epilepsy. A flash limiter keeps every picture under the limits of WCAG 2.3.1, and calm mode makes them slower and softer; it is in Settings too. This is asked once."
+msgstr ""
+
+msgid "The whole queue"
+msgstr ""
+
+msgid "The window goes behind others again"
+msgstr ""
+
+msgid "The window stays over the others"
+msgstr ""
+
+msgid "The {name} encoder can't take this audio."
+msgstr ""
+
+msgid "The {name} encoder wouldn't start."
+msgstr ""
+
+msgid "Theme ZIP"
+msgstr ""
+
+msgid "Themes"
+msgstr ""
+
+msgid "Then let the player look again."
+msgstr ""
+
+msgid "Then try again."
+msgstr ""
+
+msgid "There are no subtitles to read in {name}."
+msgstr ""
+
+msgid "There is no Java at {folder}"
+msgstr ""
+
+msgid "There is no disc in the drive"
+msgstr ""
+
+msgid "There is no page to open."
+msgstr ""
+
+msgid "There is no picture to keep."
+msgstr ""
+
+msgid "There is no setting called {key}."
+msgstr ""
+
+msgid "There is no sound output on this computer."
+msgstr ""
+
+msgid "There is no such key to change."
+msgstr ""
+
+msgid "There is nothing to play in this folder"
+msgstr ""
+
+msgid "There is nothing to play on this disc"
+msgstr ""
+
+msgid "There is one in the drive: play it from the list above."
+msgstr ""
+
+msgid "There is still no sound device."
+msgstr ""
+
+msgid "There was no cover."
+msgstr ""
+
+msgid "There's no disc in the drive, or the system hasn't mounted it."
+msgstr ""
+
+msgid "There's no disc in the drive."
+msgstr ""
+
+msgid "There's no disc to copy. Put one in a drive and open this again."
+msgstr ""
+
+msgid "This CD couldn't be read."
+msgstr ""
+
+msgid "This DVD is copy-protected, and WittyMediaPlayer doesn't play or copy protected discs."
+msgstr ""
+
+msgid "This can't be found. It may have been moved, or the disc taken out."
+msgstr ""
+
+msgid "This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."
+msgstr ""
+
+msgid "This computer has no disc drive. A disc image or a copied disc folder opens like a file."
+msgstr ""
+
+msgid "This copy of the player can't use disc drives: its drive helper is missing."
+msgstr ""
+
+msgid "This copy of the player has no {name} encoder."
+msgstr ""
+
+msgid "This couldn't be opened"
+msgstr ""
+
+msgid "This desktop doesn't let a program keep its window over the others. Its own window menu may. The small window is another way."
+msgstr ""
+
+msgid "This disc"
+msgstr ""
+
+msgid "This disc can't be read"
+msgstr ""
+
+msgid "This disc couldn't be read: {e}"
+msgstr ""
+
+msgid "This disc doesn't allow changing the angle here."
+msgstr ""
+
+msgid "This disc doesn't allow changing the audio here."
+msgstr ""
+
+msgid "This disc doesn't allow changing the subtitles here."
+msgstr ""
+
+msgid "This disc doesn't allow pausing here."
+msgstr ""
+
+msgid "This disc doesn't allow skipping here."
+msgstr ""
+
+msgid "This disc has no audio track {n}."
+msgstr ""
+
+msgid "This disc is copy-protected"
+msgstr ""
+
+msgid "This disc may be damaged. It can't be read safely, so it was stopped. Try another disc, or open it again."
+msgstr ""
+
+msgid "This disc's module is from before it could say which title is the film. A newer one may be in Settings, Disc modules."
+msgstr ""
+
+msgid "This disc's module is from before it could say why it picks a title. A newer one may be in Settings, Disc modules."
+msgstr ""
+
+msgid "This disc's module is from before it reported how the disc reads. A newer one may be in Settings, Disc modules."
+msgstr ""
+
+msgid "This file"
+msgstr ""
+
+msgid "This file can't be found."
+msgstr ""
+
+msgid "This file has no picture or sound that WittyMediaPlayer can play."
+msgstr ""
+
+msgid "This file has nothing to play."
+msgstr ""
+
+msgid "This file uses a format WittyMediaPlayer can't decode."
+msgstr ""
+
+msgid "This folder isn't a DVD or Blu-ray, and there is no video or audio in it."
+msgstr ""
+
+msgid "This help"
+msgstr ""
+
+msgid "This is an audio CD, which has no files to put in an image."
+msgstr ""
+
+msgid "This is the last chapter."
+msgstr ""
+
+msgid "This isn't there any more"
+msgstr ""
+
+msgid "This page is as in a new player."
+msgstr ""
+
+msgid "This part of the disc could not be read."
+msgstr ""
+
+msgid "This part of the disc could not be read: {m}"
+msgstr ""
+
+msgid "This part of the disc couldn't be read."
+msgstr ""
+
+msgid "This picture couldn't be read."
+msgstr ""
+
+msgid "This player can't send the {key} key to a disc."
+msgstr ""
+
+msgid "This player doesn't write that format."
+msgstr ""
+
+msgid "This player was built without its {kind} engine."
+msgstr ""
+
+msgid "This track couldn't be read."
+msgstr ""
+
+msgid "Tick all"
+msgstr ""
+
+msgid "Tick none"
+msgstr ""
+
+msgid "Tick the tracks to copy first."
+msgstr ""
+
+msgid "Title"
+msgstr ""
+
+msgid "Title menu"
+msgstr ""
+
+msgid "Title menu (T)"
+msgstr ""
+
+msgid "Title {n}, {format_time}"
+msgstr ""
+
+msgid "Titles"
+msgstr ""
+
+msgid "To take to another computer. What was opened and your folders are not in it."
+msgstr ""
+
+msgid "To the controls and the menus"
+msgstr ""
+
+msgid "To the start page"
+msgstr ""
+
+msgid "Top button"
+msgstr ""
+
+msgid "Track"
+msgstr ""
+
+msgid "Track and time. Click to switch between time gone and time left."
+msgstr ""
+
+msgid "Track {number}"
+msgstr ""
+
+msgid "Track {number} couldn't be given its name."
+msgstr ""
+
+msgid "Track {number}: not copied. {error}"
+msgstr ""
+
+msgid "Track {number}: {e}"
+msgstr ""
+
+msgid "Track {number}: {open}"
+msgstr ""
+
+msgid "Track {number}: {quality}. CRC {crc}, {retries} retries, {unreadable} unreadable sectors. {name}"
+msgstr ""
+
+msgid "Track {number}: {title}"
+msgstr ""
+
+msgid "Track {number}: {why}"
+msgstr ""
+
+msgid "Track {track_no}"
+msgstr ""
+
+msgid "Triggers"
+msgstr ""
+
+msgid "True black"
+msgstr ""
+
+msgid "Try again"
+msgstr ""
+
+msgid "Try once more."
+msgstr ""
+
+msgid "Turkish"
+msgstr ""
+
+msgid "Turn on"
+msgstr ""
+
+msgid "Turn on, calm"
+msgstr ""
+
+msgid "Turn this off if pictures come out broken. It counts from the next file."
+msgstr ""
+
+msgid "Turned on when a file or a disc has it."
+msgstr ""
+
+msgid "Two presses on the picture"
+msgstr ""
+
+msgid "Type a whole number between -5000 and 5000."
+msgstr ""
+
+msgid "Typed"
+msgstr ""
+
+msgid "Ukrainian"
+msgstr ""
+
+msgid "Unknown album"
+msgstr ""
+
+msgid "Unknown artist"
+msgstr ""
+
+msgid "Unknown language"
+msgstr ""
+
+msgid "Unmute"
+msgstr ""
+
+msgid "Unsupported sample format {other}"
+msgstr ""
+
+msgid "Up"
+msgstr ""
+
+msgid "Up and Down"
+msgstr ""
+
+msgid "Updates"
+msgstr ""
+
+msgid "Use another Java"
+msgstr ""
+
+msgid "Use the graphics hardware for video"
+msgstr ""
+
+msgid "Use the one that comes with the player"
+msgstr ""
+
+msgid "Use the settings of a file"
+msgstr ""
+
+msgid "Use the settings of a file…"
+msgstr ""
+
+msgid "Use this look"
+msgstr ""
+
+msgid "Used when a file or a disc has it."
+msgstr ""
+
+msgid "Usual"
+msgstr ""
+
+msgid "Usual speed"
+msgstr ""
+
+msgid "V turns it off and on at any time."
+msgstr ""
+
+msgid "Variable, about 190 kbit/s"
+msgstr ""
+
+msgid "Variable, about 245 kbit/s"
+msgstr ""
+
+msgid "Version {version} is ready. Get it from {url}"
+msgstr ""
+
+msgid "Version {v} can't be used: {e}."
+msgstr ""
+
+msgid "Versions"
+msgstr ""
+
+msgid "Video"
+msgstr ""
+
+msgid "Video and audio"
+msgstr ""
+
+msgid "Video, audio and disc images"
+msgstr ""
+
+msgid "Video, audio, DVDs and Blu-rays, on this computer."
+msgstr ""
+
+msgid "Video: {name}"
+msgstr ""
+
+msgid "Vietnamese"
+msgstr ""
+
+msgid "Visualizer"
+msgstr ""
+
+msgid "Visualizer (V)"
+msgstr ""
+
+msgid "Visualizer for {name}"
+msgstr ""
+
+msgid "Visuals"
+msgstr ""
+
+msgid "Visuals under the tracks"
+msgstr ""
+
+msgid "Volume"
+msgstr ""
+
+msgid "Volume down"
+msgstr ""
+
+msgid "Volume up"
+msgstr ""
+
+msgid "Volume {volume}%"
+msgstr ""
+
+msgid "Wait until the drive's light stays off. That can take up to a minute."
+msgstr ""
+
+msgid "Waiting"
+msgstr ""
+
+msgid "What WittyMediaPlayer opens. Disc folders, and DVDs, Blu-rays and audio CDs in a drive, open too. Playlists and web addresses don't: it plays only what is on this computer."
+msgstr ""
+
+msgid "What played has stopped. Nothing is wrong with the disc."
+msgstr ""
+
+msgid "What the engine found"
+msgstr ""
+
+msgid "What the engine noticed"
+msgstr ""
+
+msgid "What the player found: {what}"
+msgstr ""
+
+msgid "What to do"
+msgstr ""
+
+msgid "What to do next"
+msgstr ""
+
+msgid "What was opened is forgotten."
+msgstr ""
+
+msgid "Which files open"
+msgstr ""
+
+msgid "Which release is this?"
+msgstr ""
+
+msgid "White"
+msgstr ""
+
+msgid "Why this playlist…"
+msgstr ""
+
+msgid "Why this title…"
+msgstr ""
+
+msgid "Why this {unit}"
+msgstr ""
+
+msgid "Window over the others"
+msgstr ""
+
+msgid "Windows asks you to choose this yourself: in its settings, find WittyMediaPlayer and choose the kinds of file."
+msgstr ""
+
+msgid "Wipe it with a soft cloth, from the middle straight to the edge."
+msgstr ""
+
+msgid "With the visualizer over the whole screen"
+msgstr ""
+
+msgid "Witty"
+msgstr ""
+
+msgid "WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."
+msgstr ""
+
+msgid "WittyMediaPlayer can't read this kind of file."
+msgstr ""
+
+msgid "WittyMediaPlayer couldn't start playing."
+msgstr ""
+
+msgid "WittyMediaPlayer doesn't play or copy protected discs, and it never unlocks one."
+msgstr ""
+
+msgid "WittyMediaPlayer opens files and discs on this computer. It never plays from an address on a network."
+msgstr ""
+
+msgid "WittyMediaPlayer {latest} is ready. Settings, Updates opens its page."
+msgstr ""
+
+msgid "WittyMediaPlayer {latest} is ready: {url}"
+msgstr ""
+
+msgid "WittyMediaPlayer {version} is the newest version."
+msgstr ""
+
+msgid "WittyMediaPlayer {version}, copied {when}"
+msgstr ""
+
+msgid "WittyMediaPlayer {v}"
+msgstr ""
+
+msgid "Year"
+msgstr ""
+
+msgid "Yellow"
+msgstr ""
+
+msgid "You can change this any time in Settings, Look."
+msgstr ""
+
+msgid "You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder."
+msgstr ""
+
+msgid "You were at {format_time}. The Disc menu goes back there."
+msgstr ""
+
+msgid "a file with that name already exists, and copying a disc never overwrites anything"
+msgstr ""
+
+msgid "a folder has no sectors to copy; open it to play it instead"
+msgstr ""
+
+msgid "a {rest}"
+msgstr ""
+
+msgid "an answer that can't be read"
+msgstr ""
+
+msgid "and {more_left} more, which the disc's own menu can reach"
+msgstr ""
+
+msgid "and {more} more"
+msgstr ""
+
+msgid "as the file has it"
+msgstr ""
+
+msgid "audio CD"
+msgstr ""
+
+msgid "built in"
+msgstr ""
+
+msgid "checked twice"
+msgstr ""
+
+msgid "disc"
+msgstr ""
+
+msgid "it has no build for this computer"
+msgstr ""
+
+msgid "it has no pipes"
+msgstr ""
+
+msgid "its checksum list is empty"
+msgstr ""
+
+msgid "its checksum list is unreadable"
+msgstr ""
+
+msgid "its files are incomplete"
+msgstr ""
+
+msgid "its signature is not valid"
+msgstr ""
+
+msgid "main feature"
+msgstr ""
+
+msgid "no Java menus are running"
+msgstr ""
+
+msgid "no disc"
+msgstr ""
+
+msgid "no disc is open"
+msgstr ""
+
+msgid "no hardware decoder could be started: decoding in software"
+msgstr ""
+
+msgid "no such call"
+msgstr ""
+
+msgid "no such kind of disc"
+msgstr ""
+
+msgid "no such {what}"
+msgstr ""
+
+msgid "no thread to run on: {e}"
+msgstr ""
+
+msgid "no track of this image holds files"
+msgstr ""
+
+msgid "not found"
+msgstr ""
+
+msgid "once"
+msgstr ""
+
+msgid "open needs a path"
+msgstr ""
+
+msgid "outside the disc's data"
+msgstr ""
+
+msgid "pages: no disc is open"
+msgstr ""
+
+msgid "part {i} of the main feature"
+msgstr ""
+
+msgid "playlist"
+msgstr ""
+
+msgid "seek before the start"
+msgstr ""
+
+msgid "that address isn't one releases come from"
+msgstr ""
+
+msgid "that file is bigger than it should be"
+msgstr ""
+
+msgid "the copy was given up"
+msgstr ""
+
+msgid "the copy was stopped"
+msgstr ""
+
+msgid "the disc engine took too long"
+msgstr ""
+
+msgid "the disc helper ended: {e}"
+msgstr ""
+
+msgid "the disc helper gave no kind"
+msgstr ""
+
+msgid "the disc helper hung up"
+msgstr ""
+
+msgid "the disc was taken out of the drive"
+msgstr ""
+
+msgid "the drive couldn't read sector {at}"
+msgstr ""
+
+msgid "the drive couldn't read sector {bad}"
+msgstr ""
+
+msgid "the drive stopped answering"
+msgstr ""
+
+msgid "the graphics hardware can't decode this video: decoding in software"
+msgstr ""
+
+msgid "the hardware decoder stopped: decoding in software"
+msgstr ""
+
+msgid "the hardware decoder wouldn't open this video: decoding in software"
+msgstr ""
+
+msgid "the image reads as {got}, not {kind}"
+msgstr ""
+
+msgid "the image's name has to end in .cue"
+msgstr ""
+
+msgid "the image's name has to end in .iso or .img"
+msgstr ""
+
+msgid "the read was stopped"
+msgstr ""
+
+msgid "the worker ended without an answer"
+msgstr ""
+
+msgid "theme.css may hold only :root variables and @font-face, and this isn't: {shown}"
+msgstr ""
+
+msgid "theme.json and theme.css must be at the top of the ZIP, not inside a folder."
+msgstr ""
+
+msgid "theme.json can't be read: it holds no theme."
+msgstr ""
+
+msgid "theme.json can't be read: {e}"
+msgstr ""
+
+msgid "theme.json says \"builtin\", which is only for the themes that come with the program. Delete that line."
+msgstr ""
+
+msgid "there are too many of that name"
+msgstr ""
+
+msgid "there's no disc in the drive"
+msgstr ""
+
+msgid "this disc can't be read normally. It may be dirty or damaged, or made so that ordinary reading fails. WittyMediaPlayer only reads discs the ordinary way"
+msgstr ""
+
+msgid "this disc has no audio tracks"
+msgstr ""
+
+msgid "this image has no audio tracks"
+msgstr ""
+
+msgid "title"
+msgstr ""
+
+msgid "track {number} has no audio"
+msgstr ""
+
+msgid "unknown call {other}"
+msgstr ""
+
+msgid "{all} parts"
+msgstr ""
+
+msgid "{aspect} to 1"
+msgstr ""
+
+msgid "{files} files are in the queue"
+msgstr ""
+
+msgid "{format_time} of {format_time2}"
+msgstr ""
+
+msgid "{found} of {credits} parts"
+msgstr ""
+
+msgid "{frames_dropped} of {frames_decoded}"
+msgstr ""
+
+msgid "{it} times"
+msgstr ""
+
+msgid "{kind_words} · Licence: {licence}"
+msgstr ""
+
+msgid "{label} settings"
+msgstr ""
+
+msgid "{label} settings, this page"
+msgstr ""
+
+msgid "{label} was picked as the main feature."
+msgstr ""
+
+msgid "{ms} ms earlier"
+msgstr ""
+
+msgid "{ms} ms later"
+msgstr ""
+
+msgid "{name} can't be played, so the next one is"
+msgstr ""
+
+msgid "{name} is a favourite"
+msgstr ""
+
+msgid "{name} is a link, which a theme may not hold."
+msgstr ""
+
+msgid "{name} is already there, and copying a disc never overwrites anything"
+msgstr ""
+
+msgid "{name} is imported and in use.{notes}"
+msgstr ""
+
+msgid "{name} is no favourite now"
+msgstr ""
+
+msgid "{name} is over 10 MB."
+msgstr ""
+
+msgid "{name} isn't a path a theme may have."
+msgstr ""
+
+msgid "{n} more after these"
+msgstr ""
+
+msgid "{n} more before these"
+msgstr ""
+
+msgid "{n} songs"
+msgstr ""
+
+msgid "{n} tracks"
+msgstr ""
+
+msgid "{safe_part} - copy report.txt"
+msgstr ""
+
+msgid "{size_text} of {size_text2}"
+msgstr ""
+
+msgid "{sub} from {format_time}"
+msgstr ""
+
+msgid "{title} can't be set to that."
+msgstr ""
+
+msgid "{title}, {artist}"
+msgstr ""
+
+msgid "{unreadable} bad sectors"
+msgstr ""
+
+msgid "{unreadable} sectors couldn't be read and are silent"
+msgstr ""
+
+msgid "{verb} the disc in {name}"
+msgstr ""
+
+msgid "{what} — WittyMediaPlayer"
+msgstr ""
+
+msgid "{why} Nothing was changed."
+msgstr ""
+
+msgid "{why}. Blu-rays with Java menus play from their playlists instead."
+msgstr ""
+
+msgid "{width} by {height}"
+msgstr ""

@@ -5,6 +5,8 @@
 
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use wmp_core::later;
+use wmp_core::words::tr;
 
 use souvlaki::{
     MediaControlEvent, MediaControls, MediaMetadata, MediaPlayback, MediaPosition, PlatformConfig,
@@ -202,7 +204,7 @@ impl Desktop {
             match keepawake::Builder::default()
                 .display(screen)
                 .idle(true)
-                .reason("Playing")
+                .reason(tr("Playing"))
                 .app_name(NAME)
                 .app_reverse_domain(ID)
                 .create()
@@ -407,7 +409,7 @@ fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
         HWND_NOTOPMOST, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetWindowPos,
     };
     let RawWindowHandle::Win32(w) = window else {
-        return Err(NOT_HERE.into());
+        return Err(tr(NOT_HERE).into());
     };
     let after = if on { HWND_TOPMOST } else { HWND_NOTOPMOST };
     // SAFETY: the player's own window, which is there while the app is. Only its place in the pile changes.
@@ -423,7 +425,7 @@ fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
         )
     };
     if done == 0 {
-        Err(NOT_HERE.into())
+        Err(tr(NOT_HERE).into())
     } else {
         Ok(())
     }
@@ -433,11 +435,11 @@ fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
 fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
     use objc2_app_kit::{NSFloatingWindowLevel, NSNormalWindowLevel, NSView};
     let RawWindowHandle::AppKit(w) = window else {
-        return Err(NOT_HERE.into());
+        return Err(tr(NOT_HERE).into());
     };
     // SAFETY: the shell's own view, on the main thread, which is where the app is called.
     let view: &NSView = unsafe { w.ns_view.cast().as_ref() };
-    let window = view.window().ok_or(NOT_HERE)?;
+    let window = view.window().ok_or(tr(NOT_HERE))?;
     window.setLevel(if on {
         NSFloatingWindowLevel
     } else {
@@ -451,10 +453,10 @@ fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
     use x11rb::connection::Connection;
     use x11rb::protocol::xproto::{ClientMessageEvent, ConnectionExt, EventMask};
     let id = match window {
-        RawWindowHandle::Xlib(w) => u32::try_from(w.window).map_err(|_| NOT_HERE)?,
+        RawWindowHandle::Xlib(w) => u32::try_from(w.window).map_err(|_| tr(NOT_HERE))?,
         RawWindowHandle::Xcb(w) => w.window.get(),
         // Wayland leaves this to the desktop.
-        _ => return Err(NOT_HERE.into()),
+        _ => return Err(tr(NOT_HERE).into()),
     };
     let ask = || -> Result<(), Box<dyn std::error::Error>> {
         let (x, screen) = x11rb::connect(None)?;
@@ -463,35 +465,43 @@ fn on_top(window: RawWindowHandle, on: bool) -> Result<(), String> {
         };
         let (state, above) = (atom(b"_NET_WM_STATE")?, atom(b"_NET_WM_STATE_ABOVE")?);
         let message = ClientMessageEvent::new(32, id, state, [u32::from(on), above, 0, 1, 0]);
-        let root = x.setup().roots.get(screen).ok_or(NOT_HERE)?.root;
+        let root = x.setup().roots.get(screen).ok_or(tr(NOT_HERE))?.root;
         let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
         x.send_event(false, root, to, message)?.check()?;
         Ok(())
     };
     ask().map_err(|why| {
         log::info!("the window can't be kept over the others: {why}");
-        NOT_HERE.into()
+        tr(NOT_HERE).into()
     })
 }
 
 #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
 fn on_top(_window: RawWindowHandle, _on: bool) -> Result<(), String> {
-    Err(NOT_HERE.into())
+    Err(tr(NOT_HERE).into())
 }
 
-const NOT_HERE: &str = "This desktop doesn't let a program keep its window over the others. Its own window menu may. \
-                        The small window is another way.";
+const NOT_HERE: &str = later!(
+    "This desktop doesn't let a program keep its window over the others. Its own window menu may. \
+                        The small window is another way."
+);
 
 /// How the system is told to open files with the player by themselves.
 pub fn default_apps() -> DefaultApps {
     let words = if cfg!(windows) {
-        "Windows asks you to choose this yourself: in its settings, find WittyMediaPlayer and choose the kinds of file."
+        tr(
+            "Windows asks you to choose this yourself: in its settings, find WittyMediaPlayer and choose the kinds of file.",
+        )
     } else if cfg!(target_os = "macos") {
-        "In the Finder, choose a file of that kind, then File, Get Info. Under Open with choose WittyMediaPlayer and \
-         press Change All."
+        tr(
+            "In the Finder, choose a file of that kind, then File, Get Info. Under Open with choose WittyMediaPlayer and \
+         press Change All.",
+        )
     } else {
-        "In your desktop's settings, under Default applications, choose WittyMediaPlayer for video and music. Or \
-         choose Open with on a file of that kind."
+        tr(
+            "In your desktop's settings, under Default applications, choose WittyMediaPlayer for video and music. Or \
+         choose Open with on a file of that kind.",
+        )
     };
     DefaultApps {
         words: words.into(),
@@ -508,7 +518,7 @@ pub fn open_default_apps() -> Result<(), String> {
             .arg("ms-settings:defaultapps")
             .spawn()
             .map(drop)
-            .map_err(|why| format!("The system's settings wouldn't open: {why}."))
+            .map_err(|why| wmp_core::say!("The system's settings wouldn't open: {why}.", why))
     }
     #[cfg(not(windows))]
     Err(default_apps().words)

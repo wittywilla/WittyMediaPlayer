@@ -1,6 +1,8 @@
 //! The start page, Updates, Look and About. The other settings pages are in `choices`.
 
 use serde_json::json;
+use wmp_core::say;
+use wmp_core::words::{tr, tr_any};
 
 use super::sdui::Node;
 use super::*;
@@ -60,33 +62,33 @@ pub(super) fn dir_name(p: &str) -> String {
 
 fn drive_what(d: &Drive) -> String {
     if !d.media {
-        "no disc".into()
+        tr("no disc").into()
     } else if d.audio {
-        "audio CD".into()
+        tr("audio CD").into()
     } else if !d.label.is_empty() {
         d.label.clone()
     } else {
-        "disc".into()
+        tr("disc").into()
     }
 }
 
 pub(super) fn on_off(on: bool) -> &'static str {
-    if on { "On" } else { "Off" }
+    if on { tr("On") } else { tr("Off") }
 }
 
 fn sel_mark(on: bool) -> &'static str {
-    if on { "Selected" } else { "" }
+    if on { tr("Selected") } else { "" }
 }
 
 impl Builder {
     /// The row of buttons that moves between the app's pages, and under it the settings' own.
     pub(super) fn nav(&mut self, current: &str) {
         let entries = [
-            (PAGE_START, "Start", "home"),
-            (PAGE_QUEUE, "Queue", "play"),
-            (PAGE_SETTINGS, "Settings", "settings"),
-            (PAGE_HELP, "Help", "info"),
-            (PAGE_CREDITS, "About", "info"),
+            (PAGE_START, tr("Start"), "home"),
+            (PAGE_QUEUE, tr("Queue"), "play"),
+            (PAGE_SETTINGS, tr("Settings"), "settings"),
+            (PAGE_HELP, tr("Help"), "info"),
+            (PAGE_CREDITS, tr("About"), "info"),
         ];
         let settings = choices::is_settings(current);
         let mut kids = Vec::with_capacity(entries.len());
@@ -121,20 +123,20 @@ impl Builder {
         self.page("WittyMediaPlayer", "play");
         self.add(caption(
             "tagline",
-            "Video, audio, DVDs and Blu-rays, on this computer.",
+            tr("Video, audio, DVDs and Blu-rays, on this computer."),
         ));
         self.page_notice();
         if self.st().no_sound {
-            let words = "Everything plays, but nothing will be heard.";
+            let words = tr("Everything plays, but nothing will be heard.");
             self.add(notice(
                 "no-sound",
                 "warning",
-                "No sound device was found",
+                tr("No sound device was found"),
                 words,
             ));
             let help = button(
                 "no-sound-help",
-                "What to do",
+                tr("What to do"),
                 "secondary",
                 Some(command("app.sound.help", "", None)),
             );
@@ -143,21 +145,21 @@ impl Builder {
         self.now_row();
         let mut open = button(
             "open-file",
-            "Open a file",
+            tr("Open a file"),
             "primary",
             Some(command("app.openFile", "", None)),
         );
         set(&mut open, "icon", json!("folder"));
         let mut folder = button(
             "open-folder",
-            "Open a folder",
+            tr("Open a folder"),
             "secondary",
             Some(command("app.openFolder", "", None)),
         );
         set(&mut folder, "icon", json!("disc"));
         let mut queue = button(
             "open-queue",
-            "Queue",
+            tr("Queue"),
             "secondary",
             Some(navigate(&format!("/page/{PAGE_QUEUE}"))),
         );
@@ -165,16 +167,16 @@ impl Builder {
         self.add(row("open", vec![open, folder, queue]));
         self.add(caption(
             "drop",
-            "Or drop files, a disc image or a folder on this window.",
+            tr("Or drop files, a disc image or a folder on this window."),
         ));
 
         if self.req.drives.is_empty() {
             self.add(list(
                 "drives",
-                "Disc drives",
+                tr("Disc drives"),
                 vec![item(
                     "no-drive",
-                    "No disc drive found",
+                    tr("No disc drive found"),
                     "",
                     "",
                     "disc",
@@ -186,7 +188,7 @@ impl Builder {
             let mut rows = Vec::new();
             for (i, d) in self.req.drives.iter().enumerate() {
                 let id = format!("drive-{i}");
-                let verb = if d.audio { "Open CD" } else { "Play" };
+                let verb = if d.audio { tr("Open CD") } else { tr("Play") };
                 let mut play = button(
                     &format!("{id}-play"),
                     verb,
@@ -200,7 +202,7 @@ impl Builder {
                 set(
                     &mut play,
                     "a11y",
-                    json!(format!("{verb} the disc in {}", d.name)),
+                    json!(say!("{verb} the disc in {name}", verb, name = d.name)),
                 );
                 let mut kids = vec![item(&id, &d.name, &drive_what(d), "", "disc", None)];
                 if d.media {
@@ -209,7 +211,7 @@ impl Builder {
                 if d.media && !d.audio {
                     let mut img = button(
                         &format!("{id}-image"),
-                        "Make image",
+                        tr("Make image"),
                         "ghost",
                         Some(command(
                             "app.makeImage",
@@ -220,13 +222,13 @@ impl Builder {
                     set(
                         &mut img,
                         "a11y",
-                        json!(format!("Make a disc image from {}", d.name)),
+                        json!(say!("Make a disc image from {name}", name = d.name)),
                     );
                     kids.push(img);
                 }
                 rows.push(row(&format!("{id}-row"), kids));
             }
-            self.add(text("drives", "Disc drives", "heading"));
+            self.add(text("drives", tr("Disc drives"), "heading"));
             for drive in rows {
                 self.add(drive);
             }
@@ -244,7 +246,7 @@ impl Builder {
                     Some(props(json!({ "path": r.path }))),
                 ));
                 if r.gone {
-                    trailing = "not found";
+                    trailing = tr("not found");
                     a = None;
                 } else if !r.left.is_empty() {
                     trailing = &r.left;
@@ -258,28 +260,29 @@ impl Builder {
                     a,
                 ));
             }
-            self.add(list("recent", "Recent", rows));
+            self.add(list("recent", tr("Recent"), rows));
             let mut tools = Vec::new();
             for (i, r) in self.st().recent.iter().enumerate().filter(|(_, r)| r.gone) {
                 let name = base_name(&r.path);
                 let mut out = button(
                     &format!("recent-{i}-out"),
-                    &format!("Forget {name}"),
+                    &say!("Forget {name}", name),
                     "ghost",
                     Some(command("app.recent.remove", &r.path, None)),
                 );
                 set(
                     &mut out,
                     "a11y",
-                    json!(format!(
-                        "Take {name} off this list, it isn't there any more"
+                    json!(say!(
+                        "Take {name} off this list, it isn't there any more",
+                        name
                     )),
                 );
                 tools.push(out);
             }
             tools.push(button(
                 "recent-clear",
-                "Clear this list",
+                tr("Clear this list"),
                 "ghost",
                 Some(command("app.clearRecent", "", None)),
             ));
@@ -291,19 +294,19 @@ impl Builder {
             vec![
                 button(
                     "dock-settings",
-                    "Settings",
+                    tr("Settings"),
                     "ghost",
                     Some(navigate(&format!("/page/{PAGE_SETTINGS}"))),
                 ),
                 button(
                     "dock-look",
-                    "Look",
+                    tr("Look"),
                     "ghost",
                     Some(navigate(&format!("/page/{PAGE_LOOK}"))),
                 ),
                 button(
                     "dock-help",
-                    "Help",
+                    tr("Help"),
                     "ghost",
                     Some(navigate(&format!("/page/{PAGE_HELP}"))),
                 ),
@@ -314,13 +317,13 @@ impl Builder {
 
     /// The disc modules and their updates.
     pub(super) fn modules(&mut self) {
-        self.page("Updates", "plug");
+        self.page(tr("Updates"), "plug");
         self.nav(PAGE_MODULES);
         self.page_notice();
-        self.add(para("modules-note", "WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."));
+        self.add(para("modules-note", tr("WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub.")));
         let mut rows = Vec::new();
         for m in &self.req.modules {
-            let mut sub = "built in".to_string();
+            let mut sub = tr("built in").to_string();
             if !m.note.is_empty() {
                 sub.push_str(". ");
                 sub.push_str(&m.note);
@@ -334,7 +337,7 @@ impl Builder {
                 None,
             ));
         }
-        self.add(list("modules", "Built in", rows));
+        self.add(list("modules", tr("Built in"), rows));
         let version = self.st().version.clone();
         let player = match self
             .st()
@@ -345,21 +348,25 @@ impl Builder {
             Some(u) => item(
                 "player",
                 "WittyMediaPlayer",
-                &format!("Version {} is ready. Get it from {}", u.version, u.url),
+                &say!(
+                    "Version {version} is ready. Get it from {url}",
+                    version = u.version,
+                    url = u.url
+                ),
                 &version,
                 "refresh",
                 None,
             ),
             None => item("player", "WittyMediaPlayer", "", &version, "refresh", None),
         };
-        self.add(list("player-list", "Player", vec![player]));
+        self.add(list("player-list", tr("Player"), vec![player]));
         if !self.st().module_note.is_empty() {
             let n = notice("modules-status", "info", "", &self.st().module_note.clone());
             self.add(n);
         }
         let mut check = button(
             "check",
-            "Look for updates now",
+            tr("Look for updates now"),
             "primary",
             Some(command("app.modules.check", "", None)),
         );
@@ -369,7 +376,7 @@ impl Builder {
         if self.st().player_update.is_some() {
             buttons.push(button(
                 "update-open",
-                "Open its page in the browser",
+                tr("Open its page in the browser"),
                 "secondary",
                 Some(command("app.update.open", "", None)),
             ));
@@ -380,28 +387,28 @@ impl Builder {
 
     /// The theme picker, with the finish choice and theme import.
     pub(super) fn look(&mut self) {
-        self.page("Look", "palette");
+        self.page(tr("Look"), "palette");
         if !self.st().first_run {
             self.nav(PAGE_LOOK);
         } else {
-            self.add(caption("step", "Step 1 of 2"));
+            self.add(caption("step", tr("Step 1 of 2")));
             self.add(text(
                 "welcome",
-                "Choose how WittyMediaPlayer looks",
+                tr("Choose how WittyMediaPlayer looks"),
                 "pageTitle",
             ));
             self.add(caption(
                 "welcome-note",
-                "You can change this any time in Settings, Look.",
+                tr("You can change this any time in Settings, Look."),
             ));
             let on = || Some(command("app.firstRun.next", "", None));
             self.add(row(
                 "first-run",
                 vec![
-                    button("done", "Use this look", "primary", on()),
+                    button("done", tr("Use this look"), "primary", on()),
                     button(
                         "skip",
-                        "Skip both steps",
+                        tr("Skip both steps"),
                         "ghost",
                         Some(command("app.firstRun.done", "", None)),
                     ),
@@ -421,13 +428,13 @@ impl Builder {
                 sub = format!("imported, {}", t.scheme);
             }
             if t.id == in_use {
-                sub.push_str(", in use");
+                sub.push_str(tr(", in use"));
             }
             let mut c = node(
                 "Card",
                 &format!("theme-{}", t.id),
                 props(
-                    json!({ "style": "square", "shape": "square", "title": t.name, "subtitle": sub, "itemId": t.id, "kind": "view", "icon": "palette" }),
+                    json!({ "style": "square", "shape": "square", "title": tr_any(&t.name), "subtitle": sub, "itemId": t.id, "kind": "view", "icon": "palette" }),
                 ),
                 vec![],
             );
@@ -435,7 +442,7 @@ impl Builder {
                 set(&mut c, "synopsis", json!(t.desc));
             }
             if t.id == in_use {
-                set(&mut c, "badges", json!(["In use"]));
+                set(&mut c, "badges", json!([tr("In use")]));
             }
             c.action = Some(Box::new(command("app.theme.set", &t.id, None)));
             // The card wears the theme it offers: its colours are the page's tokens for it.
@@ -449,7 +456,7 @@ impl Builder {
         self.add(node(
             "Grid",
             "themes",
-            props(json!({ "title": "Themes", "cardStyle": "square", "cardSize": "m" })),
+            props(json!({ "title": tr("Themes"), "cardStyle": "square", "cardSize": "m" })),
             cards,
         ));
         if self.st().finishes {
@@ -457,10 +464,10 @@ impl Builder {
             let opts = [
                 (
                     "theme",
-                    "The theme's own",
-                    "Gloss, glass or bevel where the theme asks for it",
+                    tr("The theme's own"),
+                    tr("Gloss, glass or bevel where the theme asks for it"),
                 ),
-                ("flat", "Flat", "No gloss, glass or bevel anywhere"),
+                ("flat", tr("Flat"), tr("No gloss, glass or bevel anywhere")),
             ];
             let mut rows = Vec::new();
             for (id, label, note) in opts {
@@ -474,7 +481,7 @@ impl Builder {
                     Some(command("app.finish.set", id, None)),
                 ));
             }
-            self.add(list("finish", "Finish", rows));
+            self.add(list("finish", tr("Finish"), rows));
         }
         let removals: Vec<Node> = themes
             .iter()
@@ -482,8 +489,8 @@ impl Builder {
             .map(|t| {
                 item(
                     &format!("remove-{}", t.id),
-                    &format!("Remove {}", t.name),
-                    "Takes this imported theme off this computer",
+                    &say!("Remove {name}", name = t.name),
+                    tr("Takes this imported theme off this computer"),
                     "",
                     "trash",
                     Some(command("app.theme.remove", &t.id, None)),
@@ -491,17 +498,17 @@ impl Builder {
             })
             .collect();
         if !removals.is_empty() {
-            self.add(list("imported", "Imported themes", removals));
+            self.add(list("imported", tr("Imported themes"), removals));
         }
         let mut imp = button(
             "import",
-            "Import a theme…",
+            tr("Import a theme…"),
             "secondary",
             Some(command("app.theme.import", "", None)),
         );
         set(&mut imp, "icon", json!("plus"));
         self.add(row("tools", vec![imp]));
-        self.add(caption("import-note", "A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."));
+        self.add(caption("import-note", tr("A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named.")));
         if self.st().first_run {
             self.add(dock("dock", &["select", "back"], vec![]));
         } else {
@@ -511,21 +518,21 @@ impl Builder {
     }
 
     pub(super) fn about(&mut self) {
-        self.page("About", "info");
+        self.page(tr("About"), "info");
         self.nav(PAGE_CREDITS);
         let v = self.st().version.clone();
         self.add(text(
             "about-title",
-            &format!("WittyMediaPlayer {v}"),
+            &say!("WittyMediaPlayer {v}", v),
             "title",
         ));
-        self.add(para("about-what", "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."));
-        self.add(para("about-built", "Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."));
-        self.add(para("about-cd", "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer."));
-        self.add(caption("about-licence", "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."));
+        self.add(para("about-what", tr("A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry.")));
+        self.add(para("about-built", tr("Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data.")));
+        self.add(para("about-cd", tr("If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer.")));
+        self.add(caption("about-licence", tr("GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later.")));
         let mut credits = button(
             "about-credits",
-            "Open-source credits",
+            tr("Open-source credits"),
             "secondary",
             Some(command("app.credits", "", None)),
         );
