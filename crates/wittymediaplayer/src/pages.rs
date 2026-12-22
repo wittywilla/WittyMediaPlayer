@@ -37,6 +37,10 @@ pub enum Command {
         flat: bool,
     },
     FirstRunDone,
+    /// The open-source credits.
+    Credits,
+    /// The visualizer's calm mode, on or off.
+    Calm(bool),
     Cd {
         op: String,
         item: String,
@@ -84,6 +88,8 @@ impl Command {
                 flat: item == "flat",
             },
             "app.firstRun.done" => Command::FirstRunDone,
+            "app.credits" => Command::Credits,
+            "app.visuals.calm" => Command::Calm(on()),
             "app.disc.locks" | "app.disc.forced" | "app.disc.choose" | "app.disc.makeMain"
             | "app.disc.forget" => Command::Disc {
                 op: op.into(),
@@ -129,6 +135,8 @@ pub struct Pages {
     pub disc: Option<pages::Disc>,
     /// What the Settings page says of Java.
     pub java_status: String,
+    /// The visualizer's calm mode is on.
+    pub calm: bool,
 }
 
 impl Default for Pages {
@@ -148,6 +156,7 @@ impl Default for Pages {
             visualizer: false,
             disc: None,
             java_status: String::new(),
+            calm: false,
         }
     }
 }
@@ -283,6 +292,7 @@ impl Pages {
                 status: self.java_status.clone(),
             }),
             theme_import: true,
+            calm: Some(self.calm),
         }
     }
 

@@ -12,9 +12,11 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use witty_page::Space;
-use witty_paint::{Pictures, Pixels, Video};
+use witty_paint::{Handles, Pictures, Pixels, Video, Views};
 use witty_scene::{Access, Action, Direction, NodeId, Paint, Rect, Rgba, Role, Scene};
-use witty_shell::{App, Ask, Event, Geometry, Options, Viewport, Waker};
+use witty_shell::{
+    App, Ask, Button, Event, Geometry, Key as Pressed, NamedKey, Options, Viewport, Waker,
+};
 use witty_text::Text;
 use wmp_core::keys::{self, Context, Focus, Key, Mods, Screen as KeyScreen, VisualizerKey};
 use wmp_core::menus::{self, Command as Menu, Cycle, MenuState};
@@ -25,14 +27,14 @@ use wmp_engine::disc::Engines;
 use wmp_engine::drives::Drive;
 use wmp_engine::helper::{Config, Engine};
 use wmp_media::{AudioOutput, Event as Media, NullSink};
-use wmp_visual::cpu::Style;
-use wmp_visual::{ControlKey, FnSource, Visualizer};
+use wmp_visual::Visualizer;
 
 use crate::cd::CdScreen;
 use crate::chrome::{
     self, APP_MENU_CLOSE, APP_MESSAGE_OK, APP_OPEN_CANCEL, BarView, CONTROLS_H, MENU_H, Ui,
 };
 use crate::disc::Disc;
+use crate::letters::Letters;
 use crate::look::Look;
 use crate::pages::{Command, Pages, page_of};
 use crate::playback::Playback;
@@ -93,6 +95,11 @@ pub fn window_options(settings: &Settings) -> Options {
         fullscreen: settings.window.is_some_and(|w| w.fullscreen),
     }
 }
+
+/// The nodes the arrows are kept on.
+const PICTURE: &str = "video";
+const SEEK: &str = "seek";
+const VOLUME: &str = "volume";
 
 const TICK: Duration = Duration::from_millis(250);
 const NOTICE_FOR: Duration = Duration::from_millis(2800);
@@ -162,7 +169,20 @@ pub struct Player {
     /// On the CD screen, what the focus is on as far as keys care, and the track when it is on one.
     pub(crate) cd_focus: (Focus, Option<String>),
     pub(crate) viz: Option<Visualizer>,
-    viz_due: Option<Instant>,
+    pub(crate) viz_due: Option<Instant>,
+    /// The graphics card the window draws with, once the visualizer has been drawn on it.
+    pub(crate) gpu: Option<Handles>,
+    /// That card can't draw the effects.
+    pub(crate) viz_card_failed: bool,
+    /// The visualizer moved between the card and the processor, which the scene has to follow.
+    pub(crate) viz_swapped: bool,
+    /// The open-source credits, while they are open.
+    pub(crate) credits: Option<Box<crate::credits::Open>>,
+    /// Letters on the screen, for a field.
+    pub(crate) letters: Option<Letters>,
+    /// What a press on what has focus does, and where focus starts, in the scene on the screen.
+    focus_act: Option<Action>,
+    focus_start: Option<NodeId>,
     pub(crate) title: String,
     /// The title the shell was last given.
     title_sent: String,
@@ -267,6 +287,13 @@ impl Player {
             cd_focus: (Focus::Picture, None),
             viz: None,
             viz_due: None,
+            gpu: None,
+            viz_card_failed: false,
+            viz_swapped: false,
+            credits: None,
+            letters: None,
+            focus_act: None,
+            focus_start: None,
             title: String::new(),
             title_sent: APP_TITLE.into(),
             picture_known: false,
@@ -425,6 +452,7 @@ impl Player {
         }
         self.message = None;
         self.menu_open = None;
+        self.credits = None;
         if let Some(dir) = std::path::Path::new(path).parent() {
             self.settings.last_dir = dir.display().to_string();
         }
@@ -562,6 +590,7 @@ impl Player {
             self.show_notice(wmp_core::cd::say::busy_opening());
             return;
         }
+        self.credits = None;
         self.give_up_opening();
         self.cd_close();
         self.disc_close();
@@ -597,6 +626,7 @@ impl Player {
         if self.disc.is_none() && !self.pb.has_media {
             return;
         }
+        self.credits = None;
         self.screen = Screen::Playing;
         self.pages.home();
         self.resume = None;
@@ -753,33 +783,6 @@ impl Player {
         }
     }
 
-    /// Makes the visualizer when there is none, and sets it going. On the CD screen it starts on the style chosen there.
-    fn viz_run(&mut self) {
-        let audio = self.pb.audio_output().clone();
-        let viz = self.viz.get_or_insert_with(|| {
-            let mut viz = Visualizer::software();
-            let (tap, on) = (audio.tap_shared(), audio.tap_shared());
-            viz.set_source(Arc::new(FnSource {
-                read: move |out: &mut [i16], frames: usize| tap.read(out, frames),
-                enable: move |yes: bool| on.set_enabled(yes),
-                rate: audio.sample_rate(),
-            }));
-            viz
-        });
-        if self.cd.is_some()
-            && let Some(style) = usize::try_from(self.settings.cd.visual)
-                .ok()
-                .and_then(|i| Style::ALL.get(i))
-            && viz.controls_mut().select(style.id())
-        {
-            viz.settings_changed();
-        }
-        if !viz.is_running() {
-            viz.set_running(true);
-            self.viz_due = Some(Instant::now());
-        }
-    }
-
     // ---------------------------------------------------------------- the menu bar
 
     fn menu_state(&self) -> MenuState {
@@ -892,6 +895,7 @@ impl Player {
 
     pub(crate) fn show_page(&mut self, id: &str) {
         self.menu_open = None;
+        self.credits = None;
         let from_film =
             self.screen == Screen::Playing && (self.pb.has_media || self.disc.is_some());
         if self.screen != Screen::Pages {
@@ -976,7 +980,7 @@ impl Player {
             Cycle::Nothing => {}
             Cycle::Locked(why) => self.show_notice(&why),
             Cycle::Audio { id, notice } => {
-                self.pb.select_audio(id);
+                self.run(Menu::SelectAudio(id));
                 self.show_notice(&notice);
             }
             Cycle::Subtitle { .. } => {}
@@ -995,7 +999,7 @@ impl Player {
                 external,
                 notice,
             } => {
-                self.pb.select_subtitle(id, external);
+                self.run(Menu::SelectSubtitle { id, external });
                 self.show_notice(&notice);
             }
             Cycle::Audio { .. } => {}
@@ -1068,6 +1072,8 @@ impl Player {
                 self.settings.flat_look = flat;
                 self.save();
             }
+            Command::Credits => self.credits_open(),
+            Command::Calm(on) => self.set_calm(on),
             Command::FirstRunDone => {
                 self.settings.look_chosen = true;
                 self.pages.first_run = false;
@@ -1110,21 +1116,159 @@ impl Player {
                 Focus::StartPage
             } else if self.screen == Screen::Cd {
                 self.cd_focus.0
-            } else if self.disc_in_menu() {
-                Focus::DiscButton
             } else {
-                Focus::Picture
+                self.playing_focus()
             },
             fullscreen: self.fullscreen,
             disc_active: self.disc.is_some(),
-            in_menu: self.disc_in_menu(),
+            // The keys of a disc's Java applications are theirs, as a menu's are the menu's.
+            in_menu: self.disc_in_menu() || self.disc_java_on(),
             popup_open: self.disc_popup_open(),
             message_visible: self.message.is_some() || self.opening_shown(),
             has_media: self.pb.has_media,
             duration_known: self.pb.duration() > 0.0,
             visualizer_showing: self.screen == Screen::Visualizer,
-            visualizer_focused: self.screen == Screen::Visualizer,
+            visualizer_focused: self.screen == Screen::Visualizer
+                && self.playing_focus() == Focus::Picture,
         }
+    }
+
+    /// What has the focus while something plays, as far as keys care.
+    fn playing_focus(&self) -> Focus {
+        if let Some(id) = self.focused.filter(|_| self.controls_shown()) {
+            if [SEEK, VOLUME].map(NodeId::of).contains(&id) {
+                return Focus::Slider;
+            }
+            if chrome::is_control(id) {
+                return Focus::Button;
+            }
+        }
+        if self.disc_in_menu() {
+            Focus::DiscButton
+        } else {
+            Focus::Picture
+        }
+    }
+
+    /// Something is over the screen that has the keys.
+    fn covered(&self) -> bool {
+        self.message.is_some()
+            || self.opening_shown()
+            || self.dialog.is_some()
+            || self.menu_open.is_some()
+            || self.remote.is_some()
+            || self.credits.is_some()
+    }
+
+    /// The seek bar's and the volume's own keys, and what a screen reader sets them to. `false` for anything else.
+    fn slider_event(&mut self, event: &Event, ask: &mut Ask) -> bool {
+        let id = match event {
+            Event::SetValue(id, _) => Some(*id),
+            _ => self.focused,
+        };
+        let seek = id == Some(NodeId::of(SEEK));
+        if self.covered() || !(seek || id == Some(NodeId::of(VOLUME))) {
+            return false;
+        }
+        let key = match event {
+            Event::Left => Key::Left,
+            Event::Right => Key::Right,
+            Event::Key {
+                key: Pressed::Named(NamedKey::Home),
+                ..
+            } => Key::Home,
+            Event::Key {
+                key: Pressed::Named(NamedKey::End),
+                ..
+            } => Key::End,
+            Event::SetValue(..) => Key::Other,
+            _ => return false,
+        };
+        self.touch_controls();
+        if !seek {
+            let to = match (event, key) {
+                (Event::SetValue(_, to), _) => to.round() as i32,
+                (_, Key::Left) => keys::stepped_volume(self.pb.volume, -5),
+                (_, Key::Right) => keys::stepped_volume(self.pb.volume, 5),
+                (_, Key::Home) => 0,
+                _ => 100,
+            };
+            self.set_volume(to);
+            return true;
+        }
+        let (now, length) = match self.cd_place().filter(|_| self.screen == Screen::Cd) {
+            Some(place) => place,
+            None => (self.pb.position(), self.seek_length()),
+        };
+        let to = match event {
+            Event::SetValue(_, to) => Some(*to),
+            _ => keys::seek_bar_key(key, now, length),
+        };
+        if let Some(to) = to.filter(|_| length > 0.0) {
+            self.own_command(SEEK, &(to / length).clamp(0.0, 1.0).to_string(), ask);
+        }
+        true
+    }
+
+    /// How long what the seek bar is of lasts.
+    fn seek_length(&self) -> f64 {
+        self.disc
+            .as_ref()
+            .map_or_else(|| self.pb.duration(), Disc::title_duration)
+    }
+
+    /// The menu beside the open one.
+    fn menu_beside(&mut self, right: bool, ask: &mut Ask) {
+        let Some(open) = self.menu_open else { return };
+        let menus = menus::menu_bar(&self.menu_state());
+        let count = menus.len();
+        let by = if right { 1 } else { count - 1 };
+        let next = (1..count)
+            .map(|n| (open + n * by) % count)
+            .find(|i| menus[*i].enabled);
+        if let Some(i) = next {
+            self.own_command("menu", &i.to_string(), ask);
+        }
+    }
+
+    /// The buttons of a game controller that aren't keys. `None` leaves one to the keys, or the shell.
+    fn controller(&mut self, button: Button, ask: &mut Ask) -> Option<bool> {
+        let playing = matches!(self.screen, Screen::Playing | Screen::Visualizer);
+        let open = !self.covered();
+        match button {
+            // The top one: letters for a field, the disc's menu, or the next subtitles.
+            Button::Search if self.letters_open() => {}
+            Button::Search if open && playing && self.disc.is_some() => self.disc_toggle_popup(),
+            Button::Search if open && self.screen == Screen::Playing && self.pb.has_media => {
+                self.cycle_subtitle()
+            }
+            // The left one: from the picture to the controls, to the menus, and back.
+            Button::Options if open && self.screen != Screen::Pages => {
+                self.touch_controls();
+                let on = |id: &str| Some(NodeId::of(id));
+                let menu = (0..menus::menu_bar(&self.menu_state()).len())
+                    .any(|i| self.focused == on(&format!("menu:{i}")));
+                let bar = self.focused.is_some_and(chrome::is_control)
+                    || [on(SEEK), on(VOLUME)].contains(&self.focused);
+                self.focus_want = if menu || (bar && !self.menu_bar_shown()) {
+                    self.focus_start
+                } else if bar {
+                    on("menu:0")
+                } else {
+                    on("ctl:play-pause")
+                };
+            }
+            // Start opens the menus where there is nothing to pause.
+            Button::Menu if self.menu_open.is_some() => self.menu_open = None,
+            Button::Menu if open && self.screen == Screen::Pages => {
+                self.own_command("menu", "0", ask)
+            }
+            Button::RightStick if open && playing => self.set_fullscreen(!self.fullscreen),
+            Button::LeftTrigger if open && playing => self.seek_by(-10.0),
+            Button::RightTrigger if open && playing => self.seek_by(10.0),
+            _ => return None,
+        }
+        Some(true)
     }
 
     /// A key, whatever the shell's event it came from. Returns whether the window used it; what it doesn't use is the
@@ -1205,32 +1349,11 @@ impl Player {
         true
     }
 
-    fn visualizer_key(&mut self, key: VisualizerKey) {
-        let Some(viz) = &mut self.viz else { return };
-        let control = match key {
-            VisualizerKey::PreviousEffect => ControlKey::Previous,
-            VisualizerKey::NextEffect => ControlKey::Next,
-            VisualizerKey::Random => ControlKey::Random,
-            VisualizerKey::Favourite => ControlKey::Favourite,
-            VisualizerKey::Stronger => ControlKey::StrengthUp,
-            VisualizerKey::Weaker => ControlKey::StrengthDown,
-        };
-        viz.controls_mut().handle_key(control);
-        viz.settings_changed();
-        let name = viz.controls().current_name().to_string();
-        if self.cd.is_some()
-            && let Some(i) = Style::from_id(viz.controls().current())
-                .and_then(|s| Style::ALL.iter().position(|a| *a == s))
-        {
-            // The CD screen keeps its style.
-            self.settings.cd.visual = i as i32;
-            self.save();
-        }
-        self.show_notice(&name);
-    }
-
     /// Back: a message, a menu, full screen, then a page, then the film.
     fn back(&mut self) -> bool {
+        if self.letters_close() {
+            return true;
+        }
         if self.dialog.is_some() {
             self.dialog_cancel();
             return true;
@@ -1241,7 +1364,7 @@ impl Player {
         if self.message.take().is_some() || self.menu_open.take().is_some() {
             return true;
         }
-        if self.cancel_opening() {
+        if self.cancel_opening() || self.credits_back() {
             return true;
         }
         if self.fullscreen {
@@ -1338,14 +1461,35 @@ impl Player {
             })
         };
         self.picture_known = picture.is_some();
-        if let Some(rect) = picture {
-            let node = scene.push("video", rect, None, Paint::Video);
-            let label = if visual {
-                format!("Visualizer for {}", self.pb.name)
-            } else {
-                format!("Video: {}", self.pb.name)
-            };
+        let label = if visual {
+            format!("Visualizer for {}", self.pb.name)
+        } else if picture.is_some() {
+            format!("Video: {}", self.pb.name)
+        } else {
+            format!("Playing {}", self.pb.name)
+        };
+        let paints = match picture {
+            Some(_) if visual => self.viz_paints(),
+            Some(_) => vec![Paint::Video],
+            None => Vec::new(),
+        };
+        for paint in paints {
+            chrome::nobody(&mut scene, picture.unwrap_or(area), None, paint);
+        }
+        if self.pb.has_media {
+            // The picture has the focus to begin with: the arrows are the film's there, or the disc's.
+            let node = scene.push(PICTURE, picture.unwrap_or(area), None, Paint::None);
             node.access = Some(Access::new(Role::Image, label));
+            node.focus = Some(witty_scene::Focus {
+                order: 19,
+                group: Some("picture".into()),
+            });
+            // Enter plays and pauses, unless a disc's menu is up.
+            node.action = (self.disc_in_menu() || self.disc_java_on())
+                .then(|| chrome::command("disc-choose", ""));
+            scene.default_focus = Some(node.id);
+        }
+        if picture.is_some() {
         } else if self.pb.has_media {
             let words = if self.pb.ended {
                 menus::say::FINISHED.to_string()
@@ -1431,7 +1575,9 @@ impl Player {
             });
             self.disc_hover_scene(&mut ui, &mut scene);
         }
-        scene.default_focus = Some(NodeId::of("ctl:play-pause"));
+        if scene.default_focus.is_none() {
+            scene.default_focus = Some(NodeId::of("ctl:play-pause"));
+        }
         scene
     }
 
@@ -1442,6 +1588,19 @@ impl Player {
         before: Option<&Scene>,
         text: &mut Text,
     ) -> Scene {
+        if let Some(mut credits) = self.credits.take() {
+            let theme = self.look.scene.clone();
+            let finish = self.look.finish();
+            let mut ui = Ui {
+                theme: &theme,
+                finish: &finish,
+                text,
+            };
+            let top = self.space(viewport).insets.top;
+            let scene = credits.scene(&mut ui, viewport, top, before);
+            self.credits = Some(credits);
+            return scene;
+        }
         match self.screen {
             Screen::Pages | Screen::Cd => {
                 let mut space = self.space(viewport);
@@ -1452,6 +1611,7 @@ impl Player {
                 }
                 self.pages.disc = self.disc_page_state();
                 self.pages.cd = self.cd_page_state();
+                self.pages.calm = self.calm();
                 if cd {
                     self.cd_look();
                 }
@@ -1469,8 +1629,12 @@ impl Player {
                 let mut scene = pages.scene(engine, settings, look, drives, &space, before, text);
                 if cd {
                     scene.size = viewport.size;
+                    let page = scene.nodes.len();
                     self.cd_chrome(&mut scene, text);
+                    after(&mut scene.nodes[page..], 1_000_000);
                 }
+                // The menu bar comes before the page, for the keys.
+                after(&mut scene.nodes, 1000);
                 scene
             }
             Screen::Playing | Screen::Visualizer => self.playing_scene(viewport, text),
@@ -1499,10 +1663,11 @@ impl Player {
             }
         }
         self.dialog_scene(&mut ui, scene);
+        self.letters_scene(&mut ui, scene);
         if let Some(message) = &self.message {
             chrome::inert(scene);
             let ok = ("OK", APP_MESSAGE_OK);
-            chrome::message(&mut ui, scene, &message.title, &message.body, ok);
+            chrome::message(&mut ui, scene, &message.title, &message.body, ok, before);
         } else if let Some(opening) = self.opening.as_ref().filter(|o| o.shown) {
             let drive = self.drives.iter().any(|d| d.path == opening.path);
             let words = if drive {
@@ -1512,7 +1677,7 @@ impl Player {
             };
             chrome::inert(scene);
             let cancel = ("Cancel", APP_OPEN_CANCEL);
-            chrome::message(&mut ui, scene, menus::say::OPENING, &words, cancel);
+            chrome::message(&mut ui, scene, menus::say::OPENING, &words, cancel, before);
         }
     }
 
@@ -1530,6 +1695,13 @@ impl Player {
     }
 }
 
+/// Puts nodes later in the order focus goes in.
+fn after(nodes: &mut [witty_scene::Node], by: u32) {
+    for focus in nodes.iter_mut().filter_map(|n| n.focus.as_mut()) {
+        focus.order += by;
+    }
+}
+
 impl App for Player {
     fn scene(&mut self, viewport: &Viewport, before: Option<&Scene>, text: &mut Text) -> Scene {
         self.viewport = Some(*viewport);
@@ -1541,16 +1713,55 @@ impl App for Player {
             Screen::Cd if self.cd_visuals_on() => Some((viewport.size.0, chrome::VISUALS_H)),
             _ => None,
         };
-        if let (Some((w, h)), Some(viz)) = (shown, &mut self.viz) {
-            viz.set_size(
-                (w * viewport.scale).max(2.0) as u32,
-                (h * viewport.scale).max(2.0) as u32,
-            );
+        if let Some((w, h)) = shown {
+            self.viz_sized(w * viewport.scale, h * viewport.scale);
         }
+        self.focus_start = scene.default_focus;
+        self.focus_act = self.focused.and_then(|id| {
+            scene
+                .node(id)?
+                .focus
+                .as_ref()
+                .and(scene.node(id)?.action.clone())
+        });
         scene
     }
 
+    /// The picture and a disc's menu keep the arrows; a slider keeps left and right.
+    fn keeps(&self, _scene: &Scene, from: NodeId, direction: Direction) -> bool {
+        let side = matches!(direction, Direction::Left | Direction::Right);
+        let arrow = side || matches!(direction, Direction::Up | Direction::Down);
+        if !arrow || self.covered() || self.letters.is_some() {
+            return false;
+        }
+        if [SEEK, VOLUME].map(NodeId::of).contains(&from) {
+            return side;
+        }
+        match self.screen {
+            Screen::Playing | Screen::Visualizer => {
+                from == NodeId::of(PICTURE) || self.disc_button_at(from).is_some()
+            }
+            Screen::Cd => side && from == NodeId::of("cd-visual"),
+            Screen::Pages => false,
+        }
+    }
+
+    /// A press beside a disc's buttons chooses none of them: the picture's action is for its Enter.
+    fn pointed(&mut self, id: NodeId, _x: f32, _y: f32, _ask: &mut Ask) -> bool {
+        id == NodeId::of(PICTURE)
+    }
+
+    fn views(&mut self, gpu: Option<&Handles>, views: &mut Views) {
+        self.viz_view(gpu, views);
+    }
+
     fn next(&self, scene: &Scene, from: NodeId, direction: Direction) -> Option<NodeId> {
+        if self.letters.is_some() {
+            return crate::letters::next(from, direction);
+        }
+        if self.credits.is_some() {
+            return None;
+        }
         if self.dialog.is_none()
             && let Some(remote) = &self.remote
         {
@@ -1567,6 +1778,10 @@ impl App for Player {
 
     fn focused(&mut self, scene: &Scene, id: NodeId) -> bool {
         self.focused = Some(id);
+        self.focus_act = scene.node(id).and_then(|n| n.action.clone());
+        if self.letters.is_some() || self.credits.is_some() {
+            return false;
+        }
         if self.screen == Screen::Cd {
             self.cd_focus = crate::cd::focus_of(scene, id);
         }
@@ -1610,7 +1825,9 @@ impl App for Player {
 
     fn reveal(&self, scene: &mut Scene, id: NodeId) {
         match (self.screen, self.pages.page()) {
-            (Screen::Pages | Screen::Cd, Some(page)) => page.reveal(scene, id),
+            (Screen::Pages | Screen::Cd, Some(page)) if self.credits.is_none() => {
+                page.reveal(scene, id)
+            }
             _ => scene.reveal(id),
         }
     }
@@ -1621,7 +1838,7 @@ impl App for Player {
 
     fn sources(&mut self) -> (&mut Pictures, Option<Video<'_>>) {
         let video = match self.screen {
-            Screen::Visualizer | Screen::Cd if self.viz_showing() => {
+            Screen::Visualizer | Screen::Cd if self.viz_showing() && !self.viz_on_card() => {
                 self.viz.as_mut().and_then(|v| v.frame()).map(|f| Video {
                     width: f.width,
                     height: f.height,
@@ -1664,9 +1881,14 @@ impl App for Player {
                 self.cancel_opening();
             }
             Action::App(
-                name @ (chrome::SHEET_OK | chrome::SHEET_CANCEL | chrome::SHEET_CHOOSE),
+                name @ (chrome::SHEET_OK
+                | chrome::SHEET_CANCEL
+                | chrome::SHEET_CHOOSE
+                | chrome::SHEET_CALM),
             ) => self.dialog_button(name),
-            Action::App("sheet.cover" | "sheet.field") => {}
+            // Enter in the field.
+            Action::App("sheet.field") => self.dialog_accept(),
+            Action::App("sheet.cover") => {}
             Action::App(APP_MENU_CLOSE) => self.menu_open = None,
             Action::App(chrome::APP_CD_LCD) => self.cd_switch_time(),
             Action::App(chrome::APP_CD_LOOK) => self.cd_switch_look(),
@@ -1680,7 +1902,66 @@ impl App for Player {
     }
 
     fn event(&mut self, event: Event, ask: &mut Ask) -> bool {
+        if self.letters.is_some() {
+            match event {
+                // The left button takes a letter away, as a console's keyboard does.
+                Event::Button(Button::Options) => {
+                    self.field_erase();
+                }
+                Event::Back | Event::Button(Button::Search | Button::Menu) => {
+                    self.letters_close();
+                }
+                Event::Type(_, ref words) => {
+                    self.field_type(words);
+                }
+                Event::Key {
+                    key: Pressed::Char(' '),
+                    ..
+                } => {
+                    if let Some(action) = self.focus_act.clone() {
+                        self.act(action, ask);
+                    }
+                }
+                Event::Key {
+                    key: Pressed::Char(c),
+                    ctrl: false,
+                    alt: false,
+                    ..
+                } => {
+                    self.field_type(&c.to_string());
+                }
+                Event::Key {
+                    key: Pressed::Named(NamedKey::Backspace),
+                    ..
+                } => {
+                    self.field_erase();
+                }
+                _ => return false,
+            }
+            self.flush(ask);
+            return true;
+        }
         if let Some(used) = self.dialog_event(&event) {
+            self.flush(ask);
+            return used;
+        }
+        let typed = match &event {
+            Event::Type(_, words) => self.field_type(words),
+            Event::Erase(_) => self.field_erase(),
+            _ => false,
+        };
+        if typed || self.slider_event(&event, ask) {
+            self.flush(ask);
+            return true;
+        }
+        if self.menu_open.is_some() && matches!(event, Event::Left | Event::Right) {
+            self.menu_beside(event == Event::Right, ask);
+            self.flush(ask);
+            return true;
+        }
+        if let Event::Button(button) = event
+            && let Some(used) = self.controller(button, ask)
+        {
             self.flush(ask);
             return used;
         }
@@ -1695,6 +1976,12 @@ impl App for Player {
         let used = self.key(key, mods, ask);
         if used {
             self.flush(ask);
+        } else if (key, mods) == (Key::Space, Mods::NONE)
+            && let Some(action) = self.focus_act.clone()
+        {
+            // Space presses what has focus, as Enter does. The shell leaves it to the player, whose key it is too.
+            self.act(action, ask);
+            return true;
         }
         used
     }
@@ -1726,6 +2013,7 @@ impl App for Player {
         self.message.is_some()
             || self.opening.is_some()
             || self.dialog.is_some()
+            || self.credits.is_some()
             || self.remote.is_some()
             || self.menu_open.is_some()
             || self.fullscreen
@@ -1735,6 +2023,10 @@ impl App for Player {
     }
 
     fn wake(&mut self, ask: &mut Ask) {
+        #[cfg(target_os = "macos")]
+        if let Some(path) = crate::finder::asked() {
+            self.open_path(&path);
+        }
         let heard = self.pb.hear();
         let mut changed = false;
         for event in heard.events {
@@ -1793,16 +2085,12 @@ impl App for Player {
             self.controls_until = None;
             changed = true;
         }
-        if self.viz_showing()
-            && self.viz_due.is_some_and(|t| t <= now)
-            && let Some(viz) = &mut self.viz
-        {
-            match viz.step() {
-                Ok(true) => ask.redraw(),
-                Ok(false) => {}
-                Err(why) => log::warn!("the visualizer stopped: {why}"),
+        if self.viz_showing() && self.viz_due.is_some_and(|t| t <= now) {
+            let (drawn, again) = self.viz_step();
+            changed |= again;
+            if drawn {
+                ask.redraw();
             }
-            self.viz_due = viz.next_frame_in().map(|d| Instant::now() + d);
         }
         if heard.frame && self.screen == Screen::Playing {
             // The picture came: if its shape is new the scene has to be made again, else only drawn.
@@ -1896,8 +2184,8 @@ impl Player {
                 Some(menus::ControlId::PlayPause) => self.toggle_play(),
                 Some(menus::ControlId::Stop) => self.go_home(),
                 Some(menus::ControlId::Mute) => self.toggle_mute(),
-                Some(menus::ControlId::Audio) => self.menu_open = Some(2),
-                Some(menus::ControlId::Subtitles) => self.menu_open = Some(3),
+                Some(menus::ControlId::Audio) => self.own_command("menu", "2", ask),
+                Some(menus::ControlId::Subtitles) => self.own_command("menu", "3", ask),
                 Some(menus::ControlId::Visualizer) => self.toggle_visualizer(),
                 Some(menus::ControlId::Fullscreen) => self.set_fullscreen(!self.fullscreen),
                 Some(menus::ControlId::Previous) => self.run(Menu::PreviousChapter),
@@ -1906,6 +2194,9 @@ impl Player {
                 Some(menus::ControlId::TitleMenu) => self.run(Menu::DiscTitleMenu),
                 None => log::debug!("no control called {item}"),
             },
+            crate::credits::OP => self.credits_command(item, ask),
+            crate::letters::OP => self.letters_command(item),
+            "disc-choose" => self.disc_press_selected(),
             "disc-press" => {
                 if let Ok(n) = item.parse::<i64>() {
                     self.disc_press(n);

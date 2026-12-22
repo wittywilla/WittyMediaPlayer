@@ -32,7 +32,7 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
 - **Plays and copies audio CDs,** from a drive or an image (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, `.bin`): tick the
   tracks and copy them to FLAC, ALAC, WAV, MP3, AAC, Opus or Ogg Vorbis, with careful reading, tags and cover art, or
   make a `.cue` and `.bin` image of the disc.
-- **Shows music as light:** [WittyVisualizer](https://github.com/wittywilla/WittyVisualizer) brings seventeen effects
+- **Shows music as light:** [WittyVisualizer](https://github.com/wittywilla/WittyVisualizer) brings eighteen effects
   to audio files, full screen, with a flash limiter and a calm mode. It's off until you turn it on (V).
 - **Says no plainly:** a copy-protected disc gets a clear message. Nothing here unlocks copy protection.
 - **Runs well on small machines:** the picture is drawn by the graphics card, and hardware decoding is used where the card has it.
@@ -145,7 +145,7 @@ background, and the file named by `--report` appears when it has finished. `msie
 
 ## How to use it
 
-Open something with **File, Open file** or **Open disc folder**, by dropping it on the window, from the list of drives on the start page, from a
+Open something with **File, Open file** or **Open disc folder**, from the list of drives on the start page, from a
 file's **Open with** menu, or from a command line:
 
 ```bash
@@ -188,7 +188,21 @@ favourite, and + and - its strength.
 
 In a disc's menus, the arrow keys and Enter move along its buttons and press one, M is the disc's menu (or its pop-up
 menu during a Blu-ray film), T the title menu, and Backspace goes back up a menu. Tab reaches every control, and screen
-readers can read them, including a disc's menu buttons.
+readers can read them, including a disc's menu buttons. On the seek bar and the volume, Left, Right, Home and End move
+them.
+
+### Game controller
+
+| Button | Does |
+|---|---|
+| Pad or left stick | The arrow keys: moves, and on the picture goes back and forward or changes the volume |
+| Bottom button, right button | Choose, and go back |
+| Left button | From the picture to the controls, then the menus, and back |
+| Top button | The disc's menu, or the next subtitles in a file; letters on the screen where there is something to type |
+| Shoulder buttons | Previous and next chapter or track |
+| Triggers | Back and forward 10 seconds |
+| Start | Play or pause; on the pages, the menus |
+| Press the right stick | Full screen |
 
 ### Choosing what to watch on a disc
 
@@ -224,7 +238,7 @@ Open a CD from the start page or **File, Play from drive**, or open an image of 
 a tick beside each, and waits for you to press play. Space or K plays or pauses, N and P go to the next and previous
 track, S stops, Left and Right go back and forward 10 seconds, and Up and Down change the volume. Enter on a track plays
 it and F2 changes its name. V turns the visuals on, then the next simple style, and E switches between the simple
-visualizer and WittyVisualizer's effects.
+visualizer, WittyVisualizer's effects (with a graphics card) and off.
 
 **Copying:** tick the tracks, choose a format, a quality and a folder, then press **Copy ticked tracks**. A file takes
 its real name only when it's finished, so a stopped copy leaves nothing behind, and nothing is overwritten: a second
@@ -239,9 +253,9 @@ samples early or late; leave it at 0 unless you know your drive's figure. An ima
 read the ordinary way gets a plain message: there's no way around copy protection on a CD either.
 
 **The look and the visuals:** the box at the top right switches between the Classic look and your app theme. The
-visuals are off until you turn them on, and the first time you're told about flashing light and can choose calm mode.
-Bars, Scope, Rings and Plasma run on the processor, anywhere; **More effects** brings in WittyVisualizer's seventeen,
-drawn by your graphics card. Everything goes through a flash limiter that no style can get around.
+visuals are off until you turn them on, and the first time you're told about flashing light and can choose calm mode, which is in Settings too.
+Bars, Scope, Rings and Plasma run on the processor, anywhere; after them come WittyVisualizer's eighteen,
+drawn by your graphics card. The effect, favourites and strength you choose are kept. Everything goes through a flash limiter that no style can get around.
 
 ## Building and testing
 
@@ -324,7 +338,8 @@ WittyMediaServer is.
 FFmpeg ships as separate libraries under the LGPL, so you can replace them. LAME, Opus, Vorbis and Ogg are inside
 FFmpeg's libraries, and zlib and the GCC and mingw-w64 runtimes ship beside them. The Rust crates it is built from are
 listed in [docs/LICENSES.md](docs/LICENSES.md), and
-[licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) has each shipped library's licence and source.
+[licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) has each shipped library's licence and source. In the player,
+**About, Open-source credits** has every part with its licence's whole text, and a search.
 
 - **[FFmpeg](https://ffmpeg.org)**, by the FFmpeg developers, for built-in decoding.
 - **WittyDVD**, **WittyBluray**, **WittyCD**, **WittyDisc** and **WittyModule**, by WittyWilla, for discs.

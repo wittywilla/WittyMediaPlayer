@@ -17,7 +17,9 @@ use wmp_engine::drives;
 use wmp_engine::imaging;
 
 use crate::app::Player;
-use crate::chrome::{self, SHEET_CANCEL, SHEET_CHOOSE, SHEET_OK, Sheet, SheetButton, Ui};
+use crate::chrome::{
+    self, SHEET_CALM, SHEET_CANCEL, SHEET_CHOOSE, SHEET_OK, Sheet, SheetButton, Ui,
+};
 use crate::work::{Done, Lines};
 
 /// What a line of text is for.
@@ -87,7 +89,7 @@ pub enum Visuals {
 pub const FLASHING_TITLE: &str = "Before the visuals start";
 pub const FLASHING_BODY: &str = "The visuals are moving light that follows the music, and they can flash. Flashing light can harm \
      people with photosensitive epilepsy. A flash limiter keeps every picture under the limits of WCAG 2.3.1, and calm mode makes them \
-     slower and softer. This is asked once.";
+     slower and softer; it is in Settings too. This is asked once.";
 
 fn size_text(bytes: f64) -> String {
     if bytes >= 1024.0 * 1024.0 * 1024.0 {
@@ -201,6 +203,12 @@ impl Player {
                         enabled: true,
                     },
                     SheetButton {
+                        label: "Turn on, calm",
+                        name: SHEET_CALM,
+                        primary: false,
+                        enabled: true,
+                    },
+                    SheetButton {
                         label: "Turn on",
                         name: SHEET_OK,
                         primary: true,
@@ -262,6 +270,10 @@ impl Player {
         match name {
             SHEET_CANCEL => self.dialog_cancel(),
             SHEET_OK => self.dialog_accept(),
+            SHEET_CALM => {
+                self.set_calm(true);
+                self.dialog_accept();
+            }
             SHEET_CHOOSE => self.image_choose(),
             _ => {}
         }

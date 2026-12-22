@@ -10,7 +10,11 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 - Discs are read in a program of their own, `wmp-disc-helper`: a damaged disc can't take the window down.
 - DVD menus draw their buttons as sharp as the window, not at the disc's 480 or 576 lines.
 - Opening a disc or a file never holds up the window: a slow drive says so after a moment, with a Cancel button that frees the drive.
-- Game controllers work the window: the pad and stick move, two buttons choose and go back, the shoulder buttons change chapter and Start pauses.
+- Game controllers work every screen: the pad and stick move, two buttons choose and go back, the others reach the controls, the menus, a disc's menu and full screen, and there are letters on the screen for typing.
+- **Open-source credits**, from About: every crate and library in the player with its licence's whole text, and a search. It is made from what the build really used.
+- WittyVisualizer's effects are drawn by the graphics card, with the simple styles where there is none. The effect, favourites, strength and calm mode are kept, and calm mode is in Settings.
+- The arrow keys stay with the picture and a disc's menu, also on Blu-rays whose menus are Java programs. The seek bar and the volume have the arrow keys, Home and End, and a screen reader can set them.
+- Media keys work on the CD screen.
 
 ## 0.1.4
 

@@ -423,10 +423,7 @@ impl Player {
             info.warnings.join(" ")
         };
         let label = if info.drive {
-            format!(
-                "Audio CD in {}",
-                info.path.chars().take(2).collect::<String>()
-            )
+            format!("Audio CD in {}", drive_name(&info.path))
         } else {
             Path::new(&info.path)
                 .file_name()
@@ -836,7 +833,7 @@ impl Player {
                 .viz
                 .as_ref()
                 .map_or_else(String::new, |v| v.controls().current_name().to_string());
-            chrome::cd_visuals(&ui, scene, &style);
+            chrome::cd_visuals(&ui, scene, &style, self.viz_paints());
         }
         let look = wmp_core::cd::look_name(self.settings.cd.classic);
         chrome::now_playing(&mut ui, scene, &b.now, b.cover.as_deref(), look);
@@ -883,6 +880,11 @@ impl Player {
         self.pages.changed();
     }
 
+    /// Where the track is and how long it lasts, as the seek bar shows it.
+    pub(crate) fn cd_place(&self) -> Option<(f64, f64)> {
+        self.cd_bar().map(|b| (b.within, b.length))
+    }
+
     /// A press on the readout: time gone, or time left.
     pub(crate) fn cd_switch_time(&mut self) {
         if let Some(cd) = &mut self.cd {
@@ -926,11 +928,16 @@ impl Player {
         self.cd.as_ref().is_some_and(|c| c.visuals)
     }
 
-    /// E: the visuals on the screen, under the page, or off again. They are remembered for the next disc.
+    /// E: the simple visuals on the screen, under the page, then the effects where there is a graphics card for them,
+    /// then off again. They are remembered for the next disc.
     pub(crate) fn cd_toggle_visuals(&mut self) {
         if !self.cd_visuals_on() {
             return self.ask_flashing(crate::sheets::Visuals::CdScreen);
         }
+        if self.cd_more_effects() {
+            return;
+        }
+        self.cd_simple_again();
         if let Some(cd) = &mut self.cd {
             cd.visuals = false;
         }
@@ -1533,6 +1540,13 @@ pub(crate) fn focus_of(scene: &Scene, id: NodeId) -> (Focus, Option<String>) {
         Some(Action::App(chrome::APP_CD_LCD | chrome::APP_CD_LOOK)) => (Focus::Button, None),
         _ => (Focus::Picture, None),
     }
+}
+
+/// A drive as a person knows it: `D:`, or `sr0` and `disk4` for a device.
+fn drive_name(path: &str) -> &str {
+    path.trim_start_matches("/dev/")
+        .trim_start_matches(r"\\.\")
+        .trim_end_matches(['\\', '/'])
 }
 
 /// Whether a drive is too busy to play: copying and making an image both read it. An image file can do both.

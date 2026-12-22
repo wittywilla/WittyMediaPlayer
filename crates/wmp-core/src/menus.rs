@@ -1312,7 +1312,9 @@ pub mod say {
 pub const SHORTCUTS_TEXT: &str = "Space or K: play or pause\nLeft and Right: back and forward 10 seconds\nUp and Down: volume\n\
 F: full screen, Esc: leave it\nA: next audio track\nS: next subtitle track\nN and P: next and previous chapter\n\
 Number keys: go to a chapter\nV: visualizer, for music. While it's full screen: Left and Right change the effect, R random, S favourite, + and - strength\n\n\
-On a disc:\nArrow keys and Enter: choose in the disc's menu\nM: disc menu\nT: title menu";
+On a disc:\nArrow keys and Enter: choose in the disc's menu\nM: disc menu\nT: title menu\n\n\
+On a controller:\nLeft button: the controls and the menus\nTop button: disc menu, next subtitles, or letters to type\nShoulder buttons: chapter or track\n\
+Triggers: back and forward 10 seconds\nStart: play or pause\nRight stick: full screen";
 
 pub const SHORTCUTS_TITLE: &str = "Keyboard shortcuts";
 
@@ -1322,7 +1324,7 @@ pub fn about_text(version: &str) -> Vec<String> {
         format!("WittyMediaPlayer {version}"),
         "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry.".into(),
         "Written in Rust, on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data.".into(),
-        "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer.".into(),
+        "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer.".into(),
         "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later.".into(),
     ]
 }

@@ -133,10 +133,6 @@ impl Builder {
         );
         set(&mut folder, "icon", json!("disc"));
         self.add(row("open", vec![open, folder]));
-        self.add(caption(
-            "drop",
-            "Or drop a file, a disc image or a disc folder on this window.",
-        ));
 
         if self.req.drives.is_empty() {
             self.add(list(
@@ -287,6 +283,24 @@ impl Builder {
                 ),
             ],
         ));
+        if let Some(calm) = self.st().calm {
+            self.add(list(
+                "visuals",
+                "Visualizer",
+                vec![item(
+                    "calm",
+                    "Calm mode",
+                    "Slower and softer light, and only the gentle effects.",
+                    on_off(calm),
+                    "",
+                    Some(command(
+                        "app.visuals.calm",
+                        "",
+                        Some(props(json!({ "on": !calm }))),
+                    )),
+                )],
+            ));
+        }
         if let Some(java) = self.st().java.clone() {
             let folder = if java.folder.is_empty() {
                 "Not chosen: look for Java on this computer".to_string()
@@ -515,8 +529,16 @@ impl Builder {
         ));
         self.add(para("about-what", "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."));
         self.add(para("about-built", "Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."));
-        self.add(para("about-cd", "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer."));
+        self.add(para("about-cd", "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer."));
         self.add(caption("about-licence", "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."));
+        let mut credits = button(
+            "about-credits",
+            "Open-source credits",
+            "secondary",
+            Some(command("app.credits", "", None)),
+        );
+        set(&mut credits, "icon", json!("info"));
+        self.add(row("about-more", vec![credits]));
         self.add(dock("dock", &["select", "back"], vec![]));
     }
 }
