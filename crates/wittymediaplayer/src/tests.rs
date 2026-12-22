@@ -820,6 +820,7 @@ fn the_menu_bar_opens_with_the_pointer_and_the_keyboard() {
     w.press("File");
     w.press("Clear this list");
     assert!(!w.player.menu_is_open());
+    w.press("Clear");
     assert!(w.player.settings.recent.is_empty());
 }
 
