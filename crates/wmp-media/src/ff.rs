@@ -8,6 +8,8 @@ use std::ffi::{CStr, c_int, c_void};
 use std::ptr;
 use std::sync::Arc;
 
+use crate::player::Matrix;
+
 /// Names of every protocol this FFmpeg has built in (inputs when `output` is false).
 pub fn protocol_names(output: bool) -> Vec<String> {
     let mut names = Vec::new();
@@ -514,18 +516,18 @@ pub fn hw_download(f: &frame::Video) -> Option<frame::Video> {
 }
 
 /// Tells a scaler the picture's colour space and range, so HD pictures aren't drawn with SD's colours.
-pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &frame::Video) {
-    // SAFETY: the scaler and frame are live; sws_getCoefficients returns a static table.
+pub fn set_colorspace(
+    sws: &mut ffmpeg_next::software::scaling::Context,
+    matrix: Matrix,
+    full: bool,
+) {
+    // SAFETY: the scaler is live; sws_getCoefficients returns a static table.
     unsafe {
-        let src = f.as_ptr();
-        let space = match (*src).colorspace {
-            AVColorSpace::AVCOL_SPC_BT709 => SWS_CS_ITU709,
-            AVColorSpace::AVCOL_SPC_BT2020_NCL | AVColorSpace::AVCOL_SPC_BT2020_CL => SWS_CS_BT2020,
-            AVColorSpace::AVCOL_SPC_SMPTE170M | AVColorSpace::AVCOL_SPC_BT470BG => SWS_CS_ITU601,
-            _ if (*src).height >= 720 => SWS_CS_ITU709,
-            _ => SWS_CS_ITU601,
+        let space = match matrix {
+            Matrix::Bt601 => SWS_CS_ITU601,
+            Matrix::Bt709 => SWS_CS_ITU709,
+            Matrix::Bt2020 => SWS_CS_BT2020,
         };
-        let full = (*src).color_range == AVColorRange::AVCOL_RANGE_JPEG;
         let coeffs = sws_getCoefficients(space as c_int);
         let dst = sws_getCoefficients(SWS_CS_DEFAULT as c_int);
         let (mut a, mut b, mut c, mut d, mut e, mut g): (
@@ -557,6 +559,18 @@ pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &fra
             1 << 16,
             1 << 16,
         );
+    }
+}
+
+/// Lets a file that had ended be read again, when there is more of it.
+pub fn read_on(input: &mut format::context::Input) {
+    // SAFETY: the context is live and ours, and so is its I/O context (null for a few formats).
+    unsafe {
+        let pb = (*input.as_mut_ptr()).pb;
+        if !pb.is_null() {
+            (*pb).eof_reached = 0;
+            (*pb).error = 0;
+        }
     }
 }
 

@@ -10,6 +10,8 @@ use crate::cdstream::{CdPcmSource, CdStream};
 use crate::clock::SharedClock;
 use crate::ff;
 use crate::loudness::{self, Level, Loudness};
+use crate::room;
+use crate::steady::{self, SteadyFile};
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
 use crate::tags::Tags;
 use crate::timeline::Timeline;
@@ -37,15 +39,11 @@ pub const SUBTITLE_FORMATS: &str = "srt,ass,webvtt";
 /// The only protocol FFmpeg may open by name. Custom byte sources need no protocol at all.
 pub const ALLOWED_PROTOCOLS: &str = "file";
 
-const MAX_VIDEO_QUEUE: usize = 32 * 1024 * 1024;
-const MAX_AUDIO_QUEUE: usize = 6 * 1024 * 1024;
 const MAX_CUES: usize = 4000;
 /// What the lines on hand may take in memory, pictures and all.
 const MAX_CUE_BYTES: usize = 64 << 20;
 /// What a waiting packet takes beside its data, so that a file of empty packets still fills a queue.
 const PACKET_OVERHEAD: usize = 256;
-/// How many times over a queue's size the reading ahead may grow for a slow disk or network drive.
-const MAX_READ_AHEAD: usize = 4;
 /// The most tracks of one kind, chapters, and characters of a name that are kept.
 const MAX_TRACKS: usize = 256;
 const MAX_CHAPTERS: usize = 2000;
@@ -147,6 +145,8 @@ pub struct VideoFrame {
     pub hdr: Option<Hdr>,
     /// Y'CbCr that uses every code rather than 16 to 235 (64 to 940 in 10 bits). Only for the planes.
     pub full_range: bool,
+    /// What turns the planes into colour (the RGBA pictures are converted already).
+    pub matrix: Matrix,
     /// Changes whenever the picture does.
     pub serial: u64,
     /// When it belongs, in seconds.
@@ -155,6 +155,30 @@ pub struct VideoFrame {
     /// (DVD, many broadcast and older files) is stored narrower or wider than it is shown. Taken from the frame, else
     /// from the stream (a container's display size), else square.
     pub sar: (u32, u32),
+}
+
+/// The coefficients between Y'CbCr and RGB.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Matrix {
+    Bt601,
+    Bt709,
+    Bt2020,
+}
+
+/// The matrix of a picture: HDR's is BT.2020; else what the file says; else, as is usual, BT.601 up to 576 lines
+/// (standard definition) and BT.709 above.
+fn matrix_of(said: ffm::color::Space, height: u32, hdr: bool) -> Matrix {
+    use ffm::color::Space;
+    if hdr {
+        return Matrix::Bt2020;
+    }
+    match said {
+        Space::BT709 => Matrix::Bt709,
+        Space::BT470BG | Space::SMPTE170M | Space::FCC => Matrix::Bt601,
+        Space::BT2020NCL | Space::BT2020CL => Matrix::Bt2020,
+        _ if height <= 576 => Matrix::Bt601,
+        _ => Matrix::Bt709,
+    }
 }
 
 impl VideoFrame {
@@ -739,6 +763,12 @@ struct Shared {
     joint: Mutex<Option<Joint>>,
     /// Which loudness the files' tags are followed for ([`Level`]).
     level: Arc<AtomicU8>,
+    /// The window says nobody sees the picture.
+    unseen: Arc<AtomicBool>,
+    /// The picture thread is making none because of that.
+    hidden: AtomicBool,
+    /// The reader gave the file's end although more may come.
+    left_early: AtomicBool,
     cues: Mutex<VecDeque<SubtitleCue>>,
     next_cue: AtomicU64,
     frames_decoded: AtomicI64,
@@ -830,6 +860,10 @@ impl Shared {
         self.demux.notify();
     }
     fn audio_only_now(&self) -> bool {
+        // With the picture not being made, the sound says where we are as well.
+        if self.hidden.load(Ordering::Acquire) {
+            return true;
+        }
         self.v_index.load(Ordering::Acquire) < 0
     }
 
@@ -1029,7 +1063,7 @@ fn open_input(
     let stop = sh.clone();
     let interrupt = move || stop.stop.load(Ordering::Acquire);
     match src {
-        MediaSource::File(path) => match open_file(&path, interrupt) {
+        MediaSource::File(path) => match open_steady(sh, &path, interrupt) {
             Ok(i) => Ok((i, Some(path), false)),
             Err(e) => {
                 log::debug!("open {}: {e}", path.display());
@@ -1081,7 +1115,7 @@ fn open_decoder(
         ff::limit_pixels(&mut ctx);
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
         let size = ff::traits_of(&ctx);
-        let threads = video_threads(cores, size.width, size.height);
+        let threads = video_threads(cores, size.width, size.height).min(room::here().threads);
         if let Some(dev) = hw.filter(|d| d.offered_for(&ctx)) {
             ff::use_hw(&mut ctx, dev);
             used_hw = true;
@@ -1203,6 +1237,60 @@ pub(crate) fn open_file(
         interrupt,
         open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS),
     )
+}
+
+/// [`open_file`], reading through [`SteadyFile`](crate::steady::SteadyFile): the file that is played.
+fn open_steady(
+    sh: &Arc<Shared>,
+    path: &std::path::Path,
+    interrupt: impl Fn() -> bool + Send + 'static,
+) -> Result<Input, ffm::Error> {
+    let file = SteadyFile::open(path.to_path_buf(), sh.clone(), steady::PATIENCE)
+        .map_err(|_| ffm::Error::InvalidData)?;
+    let io = StreamIo::from_read_seek(file)?;
+    let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+    format::input_from_stream_with_interrupt(
+        io,
+        name.as_deref(),
+        Some(open_options(MEDIA_FORMATS, "none")),
+        interrupt,
+    )
+}
+
+impl steady::Around for Arc<Shared> {
+    fn stopped(&self) -> bool {
+        self.stop.load(Ordering::Acquire)
+    }
+
+    fn asked(&self) -> bool {
+        let r = lock(&self.req);
+        r.seek.is_some() || r.restart || r.audio.is_some() || r.sub.is_some() || r.add_sub.is_some()
+    }
+
+    fn playing(&self) -> bool {
+        self.opened.load(Ordering::Acquire)
+    }
+
+    fn left_early(&self) {
+        self.left_early.store(true, Ordering::Release);
+    }
+
+    fn waiting(&self, what: Option<steady::Wait>) {
+        let more = tr("This file is still being written: waiting for more of it.").to_string();
+        let back = tr("The drive or network share doesn't answer: waiting for it.").to_string();
+        {
+            let mut info = lock(&self.info);
+            match what {
+                Some(steady::Wait::More) => info.notice = Some(more),
+                Some(steady::Wait::Back) => info.notice = Some(back),
+                None if info.notice == Some(more) || info.notice == Some(back) => {
+                    info.notice = None
+                }
+                None => {}
+            }
+        }
+        self.out.bump();
+    }
 }
 
 /// Opens a file to follow another without a pause. Only sound does: a film, or a file with subtitles beside it, opens
@@ -1979,11 +2067,11 @@ impl Demux {
             // Ran dry after being full: the disk or the network comes in bursts, so read further ahead.
             if dry && self.filled && !sh.eof.load(Ordering::Acquire) {
                 self.filled = false;
-                self.read_ahead = (self.read_ahead * 2).min(MAX_READ_AHEAD);
+                self.read_ahead = (self.read_ahead * 2).min(room::here().read_ahead);
             }
             let (most_v, most_a) = (
-                MAX_VIDEO_QUEUE * self.read_ahead,
-                MAX_AUDIO_QUEUE * self.read_ahead,
+                room::here().video_queue * self.read_ahead,
+                room::here().audio_queue * self.read_ahead,
             );
             if vb > most_v || ab > most_a {
                 if !dry || vb > 3 * most_v || ab > 3 * most_a {
@@ -2027,7 +2115,14 @@ impl Demux {
             }
             let mut pkt = codec::packet::Packet::empty();
             match pkt.read(&mut self.input) {
-                Ok(()) => self.damaged = 0,
+                Ok(()) => {
+                    self.damaged = 0;
+                    // A file being written gets longer than it said it was.
+                    let read = sh.demuxed_to.load();
+                    if sh.duration.load() > 0.0 && read > sh.duration.load() {
+                        sh.duration.store(read);
+                    }
+                }
                 Err(ffm::Error::Other { errno }) if errno == ffm::ffi::EAGAIN => continue,
                 Err(ffm::Error::Exit) => break,
                 Err(e) => {
@@ -2043,6 +2138,11 @@ impl Demux {
                             tr("This file can't be read any further: its drive or network share may be in trouble.")
                         });
                         break;
+                    }
+                    // The end was only given so that a seek can be served.
+                    if e == ffm::Error::Eof && sh.left_early.swap(false, Ordering::AcqRel) {
+                        ff::read_on(&mut self.input);
+                        continue;
                     }
                     // A damaged stretch: go on past it, but not for ever.
                     if e == ffm::Error::InvalidData && self.damaged < 100 {
@@ -2137,7 +2237,7 @@ struct Presenter {
         format::Pixel,
         u32,
         u32,
-        bool,
+        (Matrix, bool),
         format::Pixel,
     )>,
     out: frame::Video,
@@ -2150,6 +2250,7 @@ struct Presenter {
     stream_sar: Option<(u32, u32)>,
     convert_secs: f64,
     was_late: bool,
+    keeping: Keeping,
     /// The seek this thread has caught up with: the last flush it took from its queue. A frame decoded while a
     /// newer seek is on its way comes from before that seek and is never shown, nor moves the clock.
     /// The stretch of playback the packets now belong to, and how far it is still decoding forward.
@@ -2222,6 +2323,13 @@ impl Presenter {
             if now >= 0.0 {
                 // Late by media time; at double speed that is half the real time.
                 let late = (now - t) / sh.speed.load().max(1.0);
+                let behind = self.was_late || late > 0.08;
+                if sh.speed.load() <= 1.0 && self.keeping.too_much(t, behind) {
+                    lock(&sh.info).notice = Some(
+                        tr("This computer can't keep up with this picture, so parts of it are skipped.").to_string(),
+                    );
+                    sh.out.bump();
+                }
                 if late > 0.08 && sh.got_frame.load(Ordering::Acquire) {
                     sh.frames_dropped.fetch_add(1, Ordering::Relaxed);
                     if late > 0.25 && !self.was_late {
@@ -2413,6 +2521,11 @@ impl Presenter {
         let full_range = fmt == format::Pixel::YUVJ420P
             || f.color_range() == ffm::color::Range::JPEG
             || src.color_range() == ffm::color::Range::JPEG;
+        let said = match f.color_space() {
+            ffm::color::Space::Unspecified => src.color_space(),
+            said => said,
+        };
+        let matrix = matrix_of(said, h, hdr.is_some());
         let kind = match (layout_of(fmt), hdr.is_some()) {
             (Layout::Rgba, _) => Layout::Rgba,
             (_, true) => Layout::P010,
@@ -2447,18 +2560,19 @@ impl Presenter {
             hand_on(planes)
         } else {
             let src = downloaded.as_ref().unwrap_or(f);
+            let colours = (matrix, full_range);
             if self.scaler.as_ref().is_none_or(|(_, sf, sw, shh, sr, to)| {
-                (*sf, *sw, *shh, *sr, *to) != (fmt, w, h, full_range, dst_fmt)
+                (*sf, *sw, *shh, *sr, *to) != (fmt, w, h, colours, dst_fmt)
             }) {
                 let mut ctx =
                     scaling::Context::get(fmt, w, h, dst_fmt, w, h, scaling::Flags::FAST_BILINEAR)
                         .ok()?;
                 if kind == Layout::Rgba {
-                    ff::set_colorspace(&mut ctx, src);
+                    ff::set_colorspace(&mut ctx, matrix, full_range);
                 } else {
                     ff::keep_colours(&mut ctx, full_range);
                 }
-                self.scaler = Some((ctx, fmt, w, h, full_range, dst_fmt));
+                self.scaler = Some((ctx, fmt, w, h, colours, dst_fmt));
             }
             let (ctx, ..) = self.scaler.as_mut()?;
             if kind == Layout::Rgba {
@@ -2497,6 +2611,7 @@ impl Presenter {
             pixels,
             hdr,
             full_range,
+            matrix,
             serial,
             pts: t,
             sar: sar_of(f.aspect_ratio())
@@ -2629,8 +2744,6 @@ fn copy_rows(
     Some(())
 }
 
-/// Packets (bytes) kept since the last keyframe while a hardware decoder runs, to start a software one from.
-const HW_GOP_LIMIT: usize = 48 << 20;
 /// Packets in a row the hardware decoder may fail, or give no picture for, before it is given up.
 const HW_ERRORS_LIMIT: u32 = 3;
 const HW_QUIET_LIMIT: u32 = 48;
@@ -2682,7 +2795,7 @@ impl HwWatch {
             self.gop_ok = true;
             self.synced = true;
         }
-        if self.gop_bytes + pkt.size() > HW_GOP_LIMIT {
+        if self.gop_bytes + pkt.size() > room::here().kept_packets {
             // Too long a stretch to keep: a new decoder will start at the next keyframe instead.
             self.gop.clear();
             self.gop_bytes = 0;
@@ -2711,6 +2824,61 @@ impl HwWatch {
     fn gave_up(&self) -> bool {
         self.unsupported
             || (self.synced && (self.errors >= HW_ERRORS_LIMIT || self.quiet >= HW_QUIET_LIMIT))
+    }
+}
+
+/// Whether the computer keeps up with the picture: more than five seconds behind within twenty of the film.
+#[derive(Default)]
+struct Keeping {
+    from: f64,
+    last: f64,
+    behind: f64,
+    said: bool,
+}
+
+impl Keeping {
+    /// Takes a picture of the time `t`, and says once when it has become too much.
+    fn too_much(&mut self, t: f64, late: bool) -> bool {
+        if self.said {
+            return false;
+        }
+        if t < self.last || t - self.from > 20.0 {
+            (self.from, self.behind) = (t, 0.0);
+        } else if late {
+            self.behind += (t - self.last).min(5.0);
+        }
+        self.last = t;
+        self.said = self.behind > 5.0;
+        self.said
+    }
+}
+
+/// The packets since the last whole picture while nobody sees the picture: nothing is decoded then, and when it is
+/// wanted again it is made from these, at once.
+#[derive(Default)]
+struct Unseen {
+    kept: Vec<codec::packet::Packet>,
+    bytes: usize,
+    /// `kept` starts at a whole picture.
+    whole: bool,
+    /// Wait for the next whole picture: there is nothing to make one from.
+    wait: bool,
+}
+
+impl Unseen {
+    fn keep(&mut self, pkt: &codec::packet::Packet) {
+        if pkt.is_key() {
+            (self.bytes, self.whole) = (0, true);
+            self.kept.clear();
+        }
+        if self.bytes + pkt.size() > room::here().kept_packets {
+            self.whole = false;
+            self.kept.clear();
+        }
+        if self.whole {
+            self.bytes += pkt.size();
+            self.kept.push(pkt.clone());
+        }
     }
 }
 
@@ -2820,6 +2988,25 @@ fn leave_hardware(
     true
 }
 
+/// Lets a picture nobody sees go by when its time has come, so reading goes at the pace of the sound.
+fn pass_by(sh: &Shared, p: &mut Presenter, due: f64) {
+    while sh.unseen.load(Ordering::Acquire) && !sh.stop.load(Ordering::Acquire) && !p.stale() {
+        let since = sh.clock.now();
+        let now = sh.picture_clock();
+        if now < 0.0 || due - now <= 0.5 || sh.paused.load(Ordering::Acquire) {
+            break;
+        }
+        sh.sleep(p.place.generation, since, Duration::from_millis(250));
+    }
+    // A stretch played over and over goes back without its pictures too.
+    if let Some(a) = sh.repeat_back(p.last_shown, due) {
+        p.last_shown = -1.0;
+        sh.go_to(a);
+    } else {
+        p.last_shown = due;
+    }
+}
+
 fn video_loop(
     sh: Arc<Shared>,
     mut dec: ffm::decoder::Video,
@@ -2841,6 +3028,7 @@ fn video_loop(
         stream_sar,
         convert_secs: 0.003,
         was_late: false,
+        keeping: Keeping::default(),
         place: first,
         after_seek: false,
         last_shown: -1.0,
@@ -2850,6 +3038,7 @@ fn video_loop(
     };
     // Decoding forward to a place a good way off: pictures nothing refers to are not decoded at all.
     let mut skipping = false;
+    let mut unseen = Unseen::default();
     while let Some(item) = sh.vq.pop(&sh.stop) {
         sh.wait_for_picture();
         match item {
@@ -2862,6 +3051,8 @@ fn video_loop(
                 p.last_decoded = -1.0;
                 p.was_late = false;
                 skipping = false;
+                unseen = Unseen::default();
+                sh.hidden.store(false, Ordering::Release);
                 dec.skip_frame(ffm::codec::discard::Discard::Default);
                 dec.skip_loop_filter(ffm::codec::discard::Discard::Default);
                 if let Some(w) = watch.as_mut() {
@@ -2886,6 +3077,55 @@ fn video_loop(
                 }
             }
             Item::Packet(pkt) => {
+                // Only with sound to keep the time, and never on the way to a place asked for.
+                if sh.unseen.load(Ordering::Acquire)
+                    && sh.a_index.load(Ordering::Acquire) >= 0
+                    && sh.got_frame.load(Ordering::Acquire)
+                    && p.place.until < 0.0
+                {
+                    sh.hidden.store(true, Ordering::Release);
+                    unseen.keep(&pkt);
+                    let due = pkt
+                        .pts()
+                        .or(pkt.dts())
+                        .map(|ts| ff::seconds(ts, tb) - start_us as f64 / 1e6);
+                    if let Some(due) = due {
+                        pass_by(&sh, &mut p, due);
+                    }
+                    continue;
+                }
+                if sh.hidden.swap(false, Ordering::AcqRel) {
+                    dec.flush();
+                    p.fields = None;
+                    p.was_late = false;
+                    dec.skip_loop_filter(ffm::codec::discard::Discard::Default);
+                    if unseen.whole {
+                        // Up to now only what later pictures are made from is decoded, and none is shown.
+                        p.replay_after = sh.picture_clock() - sh.frame_secs.load();
+                        for old in std::mem::take(&mut unseen.kept) {
+                            if sh.stop.load(Ordering::Acquire) {
+                                break;
+                            }
+                            dec.skip_frame(ffm::codec::discard::Discard::Default);
+                            if let Some(w) = watch.as_mut() {
+                                w.remember(&old);
+                            }
+                            feed(&mut p, &mut dec, Some(&old), false);
+                        }
+                    } else {
+                        unseen.wait = true;
+                    }
+                    unseen = Unseen {
+                        wait: unseen.wait,
+                        ..Unseen::default()
+                    };
+                }
+                if unseen.wait {
+                    if !pkt.is_key() {
+                        continue;
+                    }
+                    unseen.wait = false;
+                }
                 let early = p.place.until >= 0.0
                     && pkt.pts().is_some_and(|ts| {
                         ff::seconds(ts, tb) - (start_us as f64 / 1e6) < p.place.until - 0.5
@@ -3496,6 +3736,7 @@ pub struct Player {
     sound_delay: AtomicF64,
     subtitle_delay: AtomicF64,
     level: Arc<AtomicU8>,
+    unseen: Arc<AtomicBool>,
     next: Mutex<Option<PathBuf>>,
     retiring: Arc<AtomicUsize>,
 }
@@ -3521,6 +3762,7 @@ impl Player {
             sound_delay: AtomicF64::new(0.0),
             subtitle_delay: AtomicF64::new(0.0),
             level: Arc::default(),
+            unseen: Arc::default(),
             next: Mutex::new(None),
             retiring: Arc::new(AtomicUsize::new(0)),
         }
@@ -3646,6 +3888,9 @@ impl Player {
             base: AtomicF64::new(0.0),
             joint: Mutex::new(None),
             level: self.level.clone(),
+            unseen: self.unseen.clone(),
+            hidden: AtomicBool::new(false),
+            left_early: AtomicBool::new(false),
             cues: Mutex::new(VecDeque::new()),
             next_cue: AtomicU64::new(1),
             frames_decoded: AtomicI64::new(0),
@@ -3950,6 +4195,21 @@ impl Player {
     }
 
     /// Which of the files' own words on how loud they are is followed. Heard within a moment.
+    /// Whether anyone can see the picture. While not, a film's pictures are not decoded and the sound goes on.
+    ///
+    /// For the window: `false` while it is minimised, hidden or wholly covered, `true` again when it shows.
+    pub fn set_picture_wanted(&self, wanted: bool) {
+        self.unseen.store(!wanted, Ordering::Release);
+        if let Some(s) = self.session() {
+            // Paused, one picture is owed, or the old one would stay.
+            if wanted && s.hidden.load(Ordering::Acquire) && s.paused.load(Ordering::Acquire) {
+                s.owe(1);
+            }
+            let _g = lock(&s.pause_mu);
+            s.pause_cv.notify_all();
+        }
+    }
+
     pub fn set_level(&self, level: Level) {
         self.level.store(level.number(), Ordering::Release);
     }
@@ -4152,6 +4412,28 @@ mod stall_tests {
         assert_eq!(w.at(ms(6000)), 4.0);
         w.pause(false, ms(6000));
         assert_eq!(w.at(ms(7000)), 8.0);
+    }
+
+    #[test]
+    fn a_picture_the_computer_cannot_keep_up_with_is_said_once() {
+        let mut keeping = Keeping::default();
+        // Now and then behind: nothing to say.
+        assert!(!(0..2000).any(|i| keeping.too_much(f64::from(i) * 0.04, i % 10 == 0)));
+        let mut keeping = Keeping::default();
+        let said = (0..1000)
+            .filter(|i| keeping.too_much(f64::from(*i) * 0.04, i % 2 == 0))
+            .count();
+        assert_eq!(said, 1);
+    }
+
+    #[test]
+    fn the_matrix_is_the_files_or_goes_by_the_height() {
+        use ffm::color::Space;
+        assert_eq!(matrix_of(Space::Unspecified, 576, false), Matrix::Bt601);
+        assert_eq!(matrix_of(Space::Unspecified, 577, false), Matrix::Bt709);
+        assert_eq!(matrix_of(Space::BT709, 480, false), Matrix::Bt709);
+        assert_eq!(matrix_of(Space::SMPTE170M, 1080, false), Matrix::Bt601);
+        assert_eq!(matrix_of(Space::Unspecified, 2160, true), Matrix::Bt2020);
     }
 
     #[test]
