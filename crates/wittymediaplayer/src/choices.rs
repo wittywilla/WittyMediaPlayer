@@ -7,6 +7,7 @@ use serde_json::Value;
 use wmp_core::keys;
 use wmp_core::kinds;
 use wmp_core::options;
+use wmp_core::words;
 use wmp_engine::pages::{FileKind, KeyRow};
 
 use crate::app::Player;
@@ -108,6 +109,9 @@ impl Player {
         }
         self.pb.hardware = self.settings.choices.hardware;
         self.apply_delays();
+        self.apply_level();
+        words::speak(Some(&*self.settings.choices.words).filter(|w| !w.is_empty()));
+        self.rtl = words::right_to_left();
         if self.look.flat != self.settings.flat_look {
             self.look.set_flat(self.settings.flat_look);
         }

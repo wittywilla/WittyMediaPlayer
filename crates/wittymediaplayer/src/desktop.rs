@@ -41,6 +41,9 @@ pub enum Heard {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Now {
     pub title: String,
+    /// Who plays the music, and what it is from.
+    pub artist: String,
+    pub album: String,
     pub playing: bool,
     pub at: f64,
     pub length: f64,
@@ -153,15 +156,16 @@ impl Desktop {
         let told = match &now {
             None => controls.set_playback(MediaPlayback::Stopped),
             Some(n) => {
-                let same = self
-                    .said
-                    .as_ref()
-                    .is_some_and(|(s, _)| (&s.title, s.length) == (&n.title, n.length));
+                let same = self.said.as_ref().is_some_and(|(s, _)| {
+                    (&s.title, &s.artist, s.length) == (&n.title, &n.artist, n.length)
+                });
                 let named = if same {
                     Ok(())
                 } else {
                     controls.set_metadata(MediaMetadata {
                         title: Some(&n.title),
+                        artist: Some(&*n.artist).filter(|a| !a.is_empty()),
+                        album: Some(&*n.album).filter(|a| !a.is_empty()),
                         duration: (n.length > 0.0).then(|| time(n.length)),
                         ..MediaMetadata::default()
                     })
@@ -518,6 +522,8 @@ mod tests {
     fn the_desktop_is_told_only_news() {
         let now = Now {
             title: "a.mkv".into(),
+            artist: String::new(),
+            album: String::new(),
             playing: true,
             at: 10.0,
             length: 100.0,

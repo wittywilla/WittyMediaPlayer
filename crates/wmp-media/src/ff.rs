@@ -396,6 +396,19 @@ pub fn is_hw_frame(f: &frame::Video) -> bool {
     unsafe { !(*f.as_ptr()).hw_frames_ctx.is_null() }
 }
 
+/// The same picture again, without a copy: both keep its memory.
+pub fn shared(f: &frame::Video) -> Option<frame::Video> {
+    let mut same = frame::Video::empty();
+    // SAFETY: both frames are live, and the new one is empty.
+    (unsafe { av_frame_ref(same.as_mut_ptr(), f.as_ptr()) } >= 0).then_some(same)
+}
+
+/// Nothing else has the frame's memory.
+pub fn is_writable(f: &frame::Video) -> bool {
+    // SAFETY: the frame is live, and only looked at.
+    unsafe { av_frame_is_writable(f.as_ptr().cast_mut()) > 0 }
+}
+
 /// Copies a hardware frame to ordinary memory.
 pub fn hw_download(f: &frame::Video) -> Option<frame::Video> {
     let mut sw = frame::Video::empty();

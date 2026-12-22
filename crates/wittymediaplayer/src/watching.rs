@@ -142,7 +142,7 @@ impl Player {
 
     pub(crate) fn queue_play(&mut self, i: usize) {
         if let Some(path) = self.settings.queue.go_to(i) {
-            self.open_path(&path);
+            self.open_this(&path);
         }
     }
 
@@ -158,7 +158,10 @@ impl Player {
                 }
                 return;
             }
-            ("play", Some(i)) => return self.queue_play(i),
+            ("play", Some(i)) => {
+                self.going_on = None;
+                return self.queue_play(i);
+            }
             ("up", Some(i)) => queue.shift(i, -1),
             ("down", Some(i)) => queue.shift(i, 1),
             ("remove", Some(i)) => queue.remove(i),
@@ -182,6 +185,7 @@ impl Player {
         if let Some(i) = self.pb.chapters.iter().position(|c| c.0 > at + 0.5) {
             self.chapter_play(i);
         } else if let Some(i) = self.settings.queue.after(self.repeat()) {
+            self.going_on = Some(0);
             self.queue_play(i);
         } else if !self.pb.chapters.is_empty() {
             self.show_notice("This is the last chapter.");
@@ -202,7 +206,10 @@ impl Player {
             _ if at - start > INTO => self.jump(start),
             Some(i) if i > 0 => self.chapter_play(i - 1),
             _ => match self.settings.queue.before() {
-                Some(i) => self.queue_play(i),
+                Some(i) => {
+                    self.going_on = None;
+                    self.queue_play(i);
+                }
                 None => self.jump(0.0),
             },
         }
@@ -229,6 +236,7 @@ impl Player {
         match (repeat, next) {
             (Repeat::One, _) if again => {}
             (_, Some(i)) if self.settings.choices.go_on => {
+                self.going_on = self.going_on.or(Some(0));
                 self.queue_play(i);
                 return true;
             }
@@ -490,12 +498,15 @@ impl Player {
             .cd_place()
             .unwrap_or_else(|| (self.pb.position(), self.pb.duration()));
         let title = self.pb.title();
+        let tags = self.pb.tags();
         let now = self.pb.has_media.then(|| Now {
             title: if title.is_empty() {
                 self.pb.name.clone()
             } else {
                 title
             },
+            artist: tags.artist,
+            album: tags.album,
             playing: self.pb.playing(),
             at,
             length,
@@ -516,7 +527,7 @@ impl Player {
                 if wanted == self.pb.playing() {
                 } else if cd {
                     self.cd_toggle_play();
-                } else if wanted && self.screen() == Screen::Pages {
+                } else if wanted && self.screen() == Screen::Pages && !self.music_on() {
                     self.leave_pages_for_film();
                 } else {
                     self.toggle_play();
@@ -580,11 +591,15 @@ impl Player {
             .filter(std::fs::Metadata::is_file)
             .map_or_else(String::new, |m| crate::sheets::size_text(m.len() as f64));
         let length = self.seek_length();
+        let tags = self.pb.tags();
         add(
             if self.disc.is_some() { "Disc" } else { "File" },
             vec![
                 ("Name", self.pb.name.clone()),
                 ("Title", self.pb.title()),
+                ("Artist", tags.artist),
+                ("Album", tags.album),
+                ("Year", tags.year),
                 (
                     "Folder",
                     place
@@ -676,6 +691,7 @@ impl Player {
     /// Several files, or a folder of them: they go in the queue, and the first of them plays.
     pub(crate) fn play_these(&mut self, files: &[PathBuf]) {
         let first = self.queue_add(files);
+        self.going_on = Some(0);
         self.queue_play(first);
         if self.is_opening() {
             self.show_notice(&format!("{} files are in the queue", files.len()));
@@ -697,7 +713,7 @@ fn part_of(fraction: f32) -> i64 {
 }
 
 /// Something that differs from one press to the next, for mixing the queue.
-fn seed() -> u64 {
+pub(crate) fn seed() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)

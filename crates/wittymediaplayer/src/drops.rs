@@ -3,6 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
+use wmp_core::trouble::Trouble;
 use wmp_core::{kinds, subtitles};
 
 use crate::app::Player;
@@ -44,7 +45,7 @@ impl Player {
         }
         self.open_path(&path.to_string_lossy());
         // Subtitles beside the video are found by their names.
-        if paths.iter().filter(|p| !subtitle(p)).count() > 1 && self.shown_message().is_none() {
+        if paths.iter().filter(|p| !subtitle(p)).count() > 1 && self.is_opening() {
             self.show_notice("One thing plays at a time, so only the first was opened.");
         }
     }
@@ -70,10 +71,7 @@ impl Player {
         if self.refuse_address(name) {
             return;
         }
-        self.show_message(
-            "",
-            &format!("{name} can't be found. It may have been moved, or the disc taken out."),
-        );
+        self.show_trouble(Trouble::Gone, name, "");
     }
 
     pub(crate) fn drop_subtitles(&mut self, path: &Path) {

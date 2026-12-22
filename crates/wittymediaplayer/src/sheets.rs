@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use witty_scene::Scene;
 use witty_shell::{Event, Key as Pressed, NamedKey};
 use wmp_core::keys::Key;
+use wmp_core::words::tr;
 use wmp_engine::drives;
 use wmp_engine::imaging;
 
@@ -446,6 +447,12 @@ impl Player {
             running.store(true, Ordering::Release);
             d.status = "Stopping…".into();
             return;
+        }
+        if matches!(self.dialog, Some(Dialog::Flashing(_))) && std::mem::take(&mut self.by_itself) {
+            // It wasn't asked for, so it isn't asked again with every song.
+            self.settings.choices.visuals = false;
+            self.save();
+            self.show_notice(tr("The visualizer stays off. V turns it on."));
         }
         self.dialog = None;
     }

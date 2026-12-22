@@ -85,6 +85,7 @@ impl Builder {
             (PAGE_START, "Start", "home"),
             (PAGE_QUEUE, "Queue", "play"),
             (PAGE_SETTINGS, "Settings", "settings"),
+            (PAGE_HELP, "Help", "info"),
             (PAGE_CREDITS, "About", "info"),
         ];
         let settings = choices::is_settings(current);
@@ -105,6 +106,7 @@ impl Builder {
         if settings {
             self.settings_nav(current);
         }
+        self.now_row();
     }
 
     pub(super) fn page_notice(&mut self) {
@@ -122,6 +124,23 @@ impl Builder {
             "Video, audio, DVDs and Blu-rays, on this computer.",
         ));
         self.page_notice();
+        if self.st().no_sound {
+            let words = "Everything plays, but nothing will be heard.";
+            self.add(notice(
+                "no-sound",
+                "warning",
+                "No sound device was found",
+                words,
+            ));
+            let help = button(
+                "no-sound-help",
+                "What to do",
+                "secondary",
+                Some(command("app.sound.help", "", None)),
+            );
+            self.add(row("no-sound-row", vec![help]));
+        }
+        self.now_row();
         let mut open = button(
             "open-file",
             "Open a file",
@@ -214,11 +233,7 @@ impl Builder {
         }
 
         if self.st().recent.is_empty() {
-            self.add(list(
-                "recent",
-                "Recent",
-                vec![item("recent-none", "Nothing opened yet", "", "", "", None)],
-            ));
+            self.how_to_begin();
         } else {
             let mut rows = Vec::new();
             for (i, r) in self.st().recent.iter().enumerate() {
@@ -285,6 +300,12 @@ impl Builder {
                     "Look",
                     "ghost",
                     Some(navigate(&format!("/page/{PAGE_LOOK}"))),
+                ),
+                button(
+                    "dock-help",
+                    "Help",
+                    "ghost",
+                    Some(navigate(&format!("/page/{PAGE_HELP}"))),
                 ),
             ],
         );
@@ -363,12 +384,30 @@ impl Builder {
         if !self.st().first_run {
             self.nav(PAGE_LOOK);
         } else {
+            self.add(caption("step", "Step 1 of 2"));
             self.add(text(
                 "welcome",
                 "Choose how WittyMediaPlayer looks",
                 "pageTitle",
             ));
-            self.add(caption("welcome-note", "You can change this any time in Settings, Look. Every theme here is one WittyMediaServer ships, and you can bring your own."));
+            self.add(caption(
+                "welcome-note",
+                "You can change this any time in Settings, Look.",
+            ));
+            let on = || Some(command("app.firstRun.next", "", None));
+            self.add(row(
+                "first-run",
+                vec![
+                    button("done", "Use this look", "primary", on()),
+                    button(
+                        "skip",
+                        "Skip both steps",
+                        "ghost",
+                        Some(command("app.firstRun.done", "", None)),
+                    ),
+                ],
+            ));
+            self.options();
         }
         self.page_notice();
         // Imported themes first, each group in the order it came.
@@ -464,13 +503,6 @@ impl Builder {
         self.add(row("tools", vec![imp]));
         self.add(caption("import-note", "A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."));
         if self.st().first_run {
-            let done = button(
-                "done",
-                "Use this look",
-                "primary",
-                Some(command("app.firstRun.done", "", None)),
-            );
-            self.add(row("first-run", vec![done]));
             self.add(dock("dock", &["select", "back"], vec![]));
         } else {
             self.options();

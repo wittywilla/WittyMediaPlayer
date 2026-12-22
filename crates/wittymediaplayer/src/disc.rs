@@ -20,6 +20,8 @@ use wmp_core::disc_memory::{self, DiscPick};
 use wmp_core::extent_reader::StopHandle;
 use wmp_core::keys::Direction;
 use wmp_core::menus::{self, Command as Menu, DiscState, DiscTitle, Track, TrackState};
+use wmp_core::trouble::Trouble;
+use wmp_core::words::tr_any;
 use wmp_engine::disc::session::{
     self, Action, BdjPoll, Info, Media, Menu as MenuView, Presentation, SubEvent, TitleView,
 };
@@ -571,21 +573,18 @@ impl Player {
     }
 
     fn disc_failed(&mut self, why: &CallError) {
-        let words = if why.message.is_empty() {
-            menus::say::COULDNT_OPEN.to_string()
-        } else {
-            why.message.clone()
-        };
         if !self.engine.has_disc()
             || why.code == session::CODE_UNREADABLE
             || why.code == session::CODE_PROTECTED
         {
-            // The disc can't be used any more: said plainly, and the start page is back.
-            self.status("");
-            self.go_home();
-            self.show_message("", &words);
+            // The disc can't be used any more: said plainly, with what to do next.
+            let path = self
+                .disc
+                .as_ref()
+                .map_or_else(String::new, |d| d.path.clone());
+            self.show_trouble(Trouble::of_refusal(&why.code), &path, &why.message);
         } else {
-            self.show_notice(&words);
+            self.show_notice(&tr_any(&why.message));
         }
     }
 
@@ -1123,9 +1122,8 @@ impl Player {
     fn disc_check_reader(&mut self) {
         let Some(d) = self.disc.as_mut() else { return };
         if d.lost.as_ref().is_some_and(|l| l.load(Ordering::SeqCst)) {
-            self.status("");
-            self.go_home();
-            self.show_message("", menus::say::DISC_TAKEN_OUT);
+            let path = d.path.clone();
+            self.show_trouble(Trouble::TakenOut, &path, "");
             return;
         }
         if !d.bad_told && d.bad.as_ref().is_some_and(|b| b.load(Ordering::SeqCst) > 0) {

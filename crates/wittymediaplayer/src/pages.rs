@@ -60,7 +60,19 @@ pub enum Command {
     FinishSet {
         flat: bool,
     },
+    /// The first run's second step, and its end.
+    FirstRunNext,
     FirstRunDone,
+    /// What to do without a sound device, and looking for one again.
+    SoundHelp,
+    SoundAgain,
+    /// The row that says what music plays: `play`, `next`, `previous` or `show`.
+    Now(String),
+    /// The Album page: `play` a song, `mix` them, or `add` them to the queue.
+    Album {
+        what: String,
+        item: String,
+    },
     /// The open-source credits.
     Credits,
     /// The visualizer's calm mode, on or off.
@@ -123,7 +135,17 @@ impl Command {
             "app.finish.set" => Command::FinishSet {
                 flat: item == "flat",
             },
+            "app.firstRun.next" => Command::FirstRunNext,
             "app.firstRun.done" => Command::FirstRunDone,
+            "app.sound.help" => Command::SoundHelp,
+            "app.sound.again" => Command::SoundAgain,
+            "app.now.play" | "app.now.next" | "app.now.previous" | "app.now.show" => {
+                Command::Now(op["app.now.".len()..].into())
+            }
+            "app.album.play" | "app.album.mix" | "app.album.add" => Command::Album {
+                what: op["app.album.".len()..].into(),
+                item: item_s,
+            },
             "app.credits" => Command::Credits,
             "app.visuals.calm" => Command::Calm(on()),
             "app.disc.choose" | "app.disc.makeMain" | "app.disc.forget" => Command::Disc {
@@ -171,6 +193,12 @@ pub struct Pages {
     /// What WittyRemote is for, and which of its pages shows.
     pub remote: pages::RemoteState,
     pub first_run: bool,
+    /// What kept something from playing, for its page.
+    pub trouble: pages::Trouble,
+    pub no_sound: bool,
+    /// The music that plays on under the pages.
+    pub now: Option<pages::Now>,
+    pub album: pages::Album,
     pub visualizer: bool,
     /// The open disc, for the disc pages.
     pub disc: Option<pages::Disc>,
@@ -196,6 +224,10 @@ impl Default for Pages {
             cd: None,
             remote: pages::RemoteState::default(),
             first_run: false,
+            trouble: pages::Trouble::default(),
+            no_sound: false,
+            now: None,
+            album: pages::Album::default(),
             visualizer: false,
             disc: None,
             details: Vec::new(),
@@ -324,8 +356,12 @@ impl Pages {
                         }),
                 })
                 .collect(),
-            options: options::rows(settings, &self.current),
-            keys: if on(pages::PAGE_KEYS) {
+            options: if on(pages::PAGE_WELCOME) {
+                options::first_rows(settings)
+            } else {
+                options::rows(settings, &self.current)
+            },
+            keys: if on(pages::PAGE_KEYS) || on(pages::PAGE_HELP) {
                 choices::key_rows(&settings.choices.keys)
             } else {
                 Vec::new()
@@ -363,6 +399,14 @@ impl Pages {
             finish: if flat { "flat" } else { "theme" }.into(),
             finishes: look.theme.finish.any(),
             first_run: self.first_run,
+            trouble: self.trouble.clone(),
+            no_sound: self.no_sound,
+            now: self.now.clone(),
+            album: if on(pages::PAGE_ALBUM) {
+                self.album.clone()
+            } else {
+                pages::Album::default()
+            },
             theme_note: self.theme_note.clone(),
             notice: self.notice.clone(),
             visualizer: self.visualizer,

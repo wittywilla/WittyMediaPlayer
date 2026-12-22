@@ -52,7 +52,7 @@ fn player_on(out: Arc<AudioOutput>) -> (Player, Counts) {
             t.fetch_add(1, Ordering::Relaxed);
         }
         Event::Failed(m) => x.lock().unwrap().push(m),
-        Event::FirstFrame => {}
+        Event::FirstFrame | Event::Next(_) => {}
     });
     (p, c)
 }

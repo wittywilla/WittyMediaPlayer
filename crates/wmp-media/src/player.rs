@@ -9,7 +9,9 @@ use crate::audiooutput::AudioOutput;
 use crate::cdstream::{CdPcmSource, CdStream};
 use crate::clock::SharedClock;
 use crate::ff;
+use crate::loudness::{self, Level, Loudness};
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
+use crate::tags::Tags;
 use crate::timeline::Timeline;
 use ffm::filter;
 use ffm::format::context::{Input, StreamIo};
@@ -19,7 +21,9 @@ use ffmpeg_next as ffm;
 use std::collections::VecDeque;
 use std::io::{Read, Seek};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{
+    AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU64, AtomicUsize, Ordering,
+};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
@@ -159,10 +163,77 @@ pub enum Pixels {
 /// The two planes of NV12 or P010. Strides are in bytes.
 #[derive(Debug, Default)]
 pub struct Planes {
-    pub y: Vec<u8>,
+    pub y: Bytes,
     pub y_stride: usize,
-    pub uv: Vec<u8>,
+    pub uv: Bytes,
     pub uv_stride: usize,
+}
+
+/// A plane's rows: those of the decoder's own frame, which is kept for as long as they are, so a picture isn't copied
+/// on its way to the graphics card.
+pub enum Bytes {
+    Own(Vec<u8>),
+    Of(Arc<frame::Video>, usize, usize),
+}
+
+impl std::ops::Deref for Bytes {
+    type Target = [u8];
+
+    fn deref(&self) -> &[u8] {
+        match self {
+            Bytes::Own(bytes) => bytes,
+            Bytes::Of(frame, plane, length) => &frame.data(*plane)[..*length],
+        }
+    }
+}
+
+impl Default for Bytes {
+    fn default() -> Bytes {
+        Bytes::Own(Vec::new())
+    }
+}
+
+impl From<Vec<u8>> for Bytes {
+    fn from(bytes: Vec<u8>) -> Bytes {
+        Bytes::Own(bytes)
+    }
+}
+
+impl std::fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{} bytes", self.len())
+    }
+}
+
+impl Planes {
+    /// The planes of a frame that is NV12 or P010 already. `None` when its rows don't lie one after another.
+    fn of(frame: frame::Video, rows: usize, chroma_rows: usize) -> Option<Planes> {
+        let strides = [frame.stride(0), frame.stride(1)];
+        let whole = |plane: usize, rows: usize| {
+            strides[plane].checked_mul(rows).is_some_and(|n| {
+                n > 0 && isize::try_from(strides[plane]).is_ok() && n <= frame.data(plane).len()
+            })
+        };
+        if !(whole(0, rows) && whole(1, chroma_rows)) {
+            return None;
+        }
+        let frame = Arc::new(frame);
+        Some(Planes {
+            y: Bytes::Of(frame.clone(), 0, strides[0] * rows),
+            y_stride: strides[0],
+            uv: Bytes::Of(frame, 1, strides[1] * chroma_rows),
+            uv_stride: strides[1],
+        })
+    }
+
+    /// The frame, when nothing else has it any more: the next picture is made in it.
+    fn into_frame(self) -> Option<frame::Video> {
+        drop(self.uv);
+        match self.y {
+            Bytes::Of(frame, ..) => Arc::try_unwrap(frame).ok(),
+            Bytes::Own(_) => None,
+        }
+    }
 }
 
 /// What HDR video says about itself (BT.2020 primaries).
@@ -216,6 +287,8 @@ pub enum Event {
     FirstFrame,
     /// A new picture is waiting in [`Player::latest_frame`].
     Frame,
+    /// Without a pause, the sound went on into the file that was to be next ([`Player::set_next`]).
+    Next(PathBuf),
     Ended,
     Failed(String),
 }
@@ -359,11 +432,39 @@ enum Item {
     Eof,
     /// A new audio decoder for the audio thread (another track).
     Swap(Box<AudioDec>),
+    /// The same, for the file that follows without a pause: what the decoder before it still holds is played first.
+    Join(Box<AudioDec>),
 }
 
 struct AudioDec {
     dec: ffm::decoder::Audio,
     tb: Rational,
+    /// The first timestamp of its file.
+    start_us: i64,
+    /// Where its file begins on the sound's own time line, which goes on from file to file.
+    base: f64,
+    loudness: Loudness,
+}
+
+/// The file after the one that is heard: read already, and part of what was queued for the speakers. It becomes the one
+/// that plays when its first sound is heard.
+struct Joint {
+    path: PathBuf,
+    base: f64,
+    a_index: i32,
+    start_us: i64,
+    duration: f64,
+    info: Info,
+}
+
+/// The file that is still heard while the next is read, for a viewer who goes back in it.
+struct Before {
+    input: Input,
+    start_us: i64,
+    a_index: i32,
+    tbs: Vec<Rational>,
+    base: f64,
+    loudness: Loudness,
 }
 
 #[derive(Default)]
@@ -482,6 +583,8 @@ struct Requests {
     sub: Option<(i32, bool)>,
     /// A subtitle file the viewer gives while this plays.
     add_sub: Option<wmp_core::subtitles::SidecarTrack>,
+    /// What comes after this file, when that was said: `Some(None)` is nothing.
+    next: Option<Option<PathBuf>>,
 }
 
 #[derive(Default)]
@@ -492,6 +595,7 @@ struct Info {
     current_sub: i32,
     current_sub_external: bool,
     title: String,
+    tags: Tags,
     cover: Option<CoverArt>,
     audio_only: bool,
     chapters: Vec<Chapter>,
@@ -577,6 +681,11 @@ struct Shared {
     tick_mu: Mutex<()>,
     tick_cv: Condvar,
     info: Mutex<Info>,
+    /// Where the file that is heard begins on the sound's time line.
+    base: AtomicF64,
+    joint: Mutex<Option<Joint>>,
+    /// Which loudness the files' tags are followed for ([`Level`]).
+    level: Arc<AtomicU8>,
     cues: Mutex<VecDeque<SubtitleCue>>,
     next_cue: AtomicU64,
     frames_decoded: AtomicI64,
@@ -653,6 +762,19 @@ impl Shared {
         } else {
             (now + self.sound_delay.load()).max(0.0)
         }
+    }
+    /// The sound's time line has come this far: the file that was joined on is the one that plays, once it is heard.
+    fn heard(&self, at: f64) {
+        let joint = lock(&self.joint).take_if(|j| at >= j.base);
+        let Some(joint) = joint else { return };
+        *lock(&self.info) = joint.info;
+        self.duration.store(joint.duration);
+        self.first_sec.store(joint.start_us as f64 / 1e6);
+        self.a_index.store(joint.a_index, Ordering::Release);
+        self.demuxed_to.store(0.0);
+        self.base.store(joint.base);
+        self.out.emit(Event::Next(joint.path));
+        self.demux.notify();
     }
     fn audio_only_now(&self) -> bool {
         self.v_index.load(Ordering::Acquire) < 0
@@ -734,7 +856,7 @@ impl Shared {
             let mut w = lock(&self.wall);
             let generation = self.seek_gen.fetch_add(1, Ordering::AcqRel) + 1;
             w.generation = generation;
-            w.start(target, self.clock.now());
+            w.start(target + self.base.load(), self.clock.now());
             w.paused = self.paused.load(Ordering::Acquire);
             self.video_done
                 .store(self.v_index.load(Ordering::Acquire) < 0, Ordering::Release);
@@ -798,24 +920,17 @@ fn open_input(
     let stop = sh.clone();
     let interrupt = move || stop.stop.load(Ordering::Acquire);
     match src {
-        MediaSource::File(path) => {
-            let r = format::input_with_interrupt_and_dictionary(
-                &path,
-                interrupt,
-                open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS),
-            );
-            match r {
-                Ok(i) => Ok((i, Some(path), false)),
-                Err(e) => {
-                    log::debug!("open {}: {e}", path.display());
-                    Err(if path.exists() {
-                        "WittyMediaPlayer can't read this kind of file.".to_string()
-                    } else {
-                        "This file can't be found.".to_string()
-                    })
-                }
+        MediaSource::File(path) => match open_file(&path, interrupt) {
+            Ok(i) => Ok((i, Some(path), false)),
+            Err(e) => {
+                log::debug!("open {}: {e}", path.display());
+                Err(if path.exists() {
+                    "WittyMediaPlayer can't read this kind of file.".to_string()
+                } else {
+                    "This file can't be found.".to_string()
+                })
             }
-        }
+        },
         MediaSource::Cd(opener) => {
             let source = opener()?;
             let stream = CdStream::new(source)?;
@@ -902,13 +1017,22 @@ fn open_video(
     None
 }
 
-fn open_audio(st: &format::stream::Stream<'_>) -> Option<AudioDec> {
+/// The sound decoder for a stream of the file that begins at `base` on the sound's time line.
+fn open_audio(
+    st: &format::stream::Stream<'_>,
+    start_us: i64,
+    base: f64,
+    loudness: Loudness,
+) -> Option<AudioDec> {
     let (ctx, _) = open_decoder(st.parameters(), None, false)?;
     let mut dec = ctx.decoder();
     dec.set_packet_time_base(st.time_base());
     Some(AudioDec {
         dec: dec.audio().ok()?,
         tb: st.time_base(),
+        start_us,
+        base,
+        loudness,
     })
 }
 
@@ -925,6 +1049,126 @@ fn open_subtitle(
 
 fn codec_name(id: codec::Id) -> String {
     id.name().to_string()
+}
+
+fn track_of(st: &format::stream::Stream<'_>) -> TrackInfo {
+    let md = st.metadata();
+    TrackInfo {
+        index: st.index() as i32,
+        language: tag(&md, "language"),
+        title: tag(&md, "title"),
+        codec: codec_name(st.parameters().id()),
+        is_default: st
+            .disposition()
+            .contains(format::stream::Disposition::DEFAULT),
+        forced: st
+            .disposition()
+            .contains(format::stream::Disposition::FORCED),
+        ..Default::default()
+    }
+}
+
+fn is_cover(st: &format::stream::Stream<'_>) -> bool {
+    st.disposition()
+        .contains(format::stream::Disposition::ATTACHED_PIC)
+}
+
+/// How long a file is, in seconds; 0 when it doesn't say.
+pub(crate) fn duration_of(input: &Input) -> f64 {
+    if input.duration() > 0 {
+        input.duration() as f64 / f64::from(ffm::ffi::AV_TIME_BASE)
+    } else {
+        0.0
+    }
+}
+
+/// Opens a file for reading, with only what a media file may be.
+pub(crate) fn open_file(
+    path: &std::path::Path,
+    interrupt: impl Fn() -> bool + Send + 'static,
+) -> Result<Input, ffm::Error> {
+    format::input_with_interrupt_and_dictionary(
+        path,
+        interrupt,
+        open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS),
+    )
+}
+
+/// Opens a file to follow another without a pause. Only sound does: a film, or a file with subtitles beside it, opens
+/// the usual way.
+fn open_next(
+    sh: &Arc<Shared>,
+    path: &std::path::Path,
+    base: f64,
+) -> Option<(Input, AudioDec, Joint)> {
+    if !wmp_core::subtitles::find_sidecars(path).is_empty() {
+        return None;
+    }
+    let stop = sh.clone();
+    let mut input = open_file(path, move || stop.stop.load(Ordering::Acquire))
+        .map_err(|e| log::debug!("the next file: {e}"))
+        .ok()?;
+    let film = input
+        .streams()
+        .any(|s| s.parameters().medium() == media::Type::Video && !is_cover(&s));
+    if film {
+        return None;
+    }
+    let a_index = input.streams().best(media::Type::Audio)?.index() as i32;
+    let start_us = ff::start_time_us(&input);
+    let loudness = crate::tags::loudness_of(&input);
+    let dec = open_audio(&input.stream(a_index as usize)?, start_us, base, loudness)?;
+    let mut info = Info {
+        title: input.metadata().get("title").unwrap_or("").to_string(),
+        tags: crate::tags::tags_of(&input),
+        audio_only: true,
+        current_audio: a_index,
+        current_sub: -1,
+        ..Info::default()
+    };
+    info.stats.audio_codec = dec.dec.id().name().to_string();
+    for st in input.streams() {
+        if is_cover(&st) {
+            info.cover = ff::attached_pic(&input, st.index()).map(CoverArt);
+        } else if st.parameters().medium() == media::Type::Audio {
+            let mut track = track_of(&st);
+            track.channels = unsafe_channels(&st);
+            info.audio_tracks.push(track);
+        }
+    }
+    info.chapters = chapters_of(sh, &input, start_us);
+    for i in 0..input.streams().count() {
+        if i as i32 != a_index {
+            ff::set_discard(&mut input, i, true);
+        }
+    }
+    let joint = Joint {
+        path: path.to_path_buf(),
+        base,
+        a_index,
+        start_us,
+        duration: duration_of(&input),
+        info,
+    };
+    Some((input, dec, joint))
+}
+
+fn chapters_of(sh: &Shared, input: &Input, start_us: i64) -> Vec<Chapter> {
+    input
+        .chapters()
+        .filter(|c| c.time_base().denominator() > 0)
+        .map(|c| {
+            let tb = c.time_base();
+            let first = start_us as f64 / 1e6;
+            let start = (ff::seconds(c.start(), tb) - first).max(0.0);
+            let end = (ff::seconds(c.end(), tb) - first).max(start);
+            Chapter {
+                start: sh.disc_time(start),
+                end: sh.disc_time(end),
+                title: tag(&c.metadata(), "title"),
+            }
+        })
+        .collect()
 }
 
 /// Builds a cue from a decoded subtitle. `frame` is the picture's size, for bitmap placement.
@@ -1021,29 +1265,12 @@ fn open_session(
     }
     let mut cover = None;
     for st in input.streams() {
-        if st
-            .disposition()
-            .contains(format::stream::Disposition::ATTACHED_PIC)
-        {
+        if is_cover(&st) {
             cover = ff::attached_pic(&input, st.index()).map(CoverArt);
             continue;
         }
-        let md = st.metadata();
-        let params = st.parameters();
-        let mut t = TrackInfo {
-            index: st.index() as i32,
-            language: tag(&md, "language"),
-            title: tag(&md, "title"),
-            codec: codec_name(params.id()),
-            is_default: st
-                .disposition()
-                .contains(format::stream::Disposition::DEFAULT),
-            forced: st
-                .disposition()
-                .contains(format::stream::Disposition::FORCED),
-            ..Default::default()
-        };
-        match params.medium() {
+        let mut t = track_of(&st);
+        match st.parameters().medium() {
             media::Type::Audio => {
                 t.channels = unsafe_channels(&st);
                 audio_tracks.push(t);
@@ -1119,7 +1346,11 @@ fn open_session(
     }
     let mut adec = None;
     if a_index >= 0 {
-        match input.stream(a_index as usize).and_then(|s| open_audio(&s)) {
+        let (start_us, loudness) = (ff::start_time_us(&input), crate::tags::loudness_of(&input));
+        match input
+            .stream(a_index as usize)
+            .and_then(|s| open_audio(&s, start_us, 0.0, loudness))
+        {
             Some(d) => adec = Some(d),
             None => a_index = -1,
         }
@@ -1132,12 +1363,7 @@ fn open_session(
         }
         .to_string());
     }
-    let duration = if input.duration() > 0 {
-        input.duration() as f64 / f64::from(ffm::ffi::AV_TIME_BASE)
-    } else {
-        0.0
-    };
-    sh.duration.store(duration);
+    sh.duration.store(duration_of(&input));
     let start_us = ff::start_time_us(&input);
     sh.first_sec.store(start_us as f64 / 1e6);
 
@@ -1155,25 +1381,12 @@ fn open_session(
             s_index = t.index;
         }
     }
-    let chapters: Vec<Chapter> = input
-        .chapters()
-        .filter(|c| c.time_base().denominator() > 0)
-        .map(|c| {
-            let tb = c.time_base();
-            let first = start_us as f64 / 1e6;
-            let start = (ff::seconds(c.start(), tb) - first).max(0.0);
-            let end = (ff::seconds(c.end(), tb) - first).max(start);
-            Chapter {
-                start: sh.disc_time(start),
-                end: sh.disc_time(end),
-                title: tag(&c.metadata(), "title"),
-            }
-        })
-        .collect();
+    let chapters = chapters_of(sh, &input, start_us);
     {
         let mut info = lock(&sh.info);
         info.chapters = chapters;
         info.title = input.metadata().get("title").unwrap_or("").to_string();
+        info.tags = crate::tags::tags_of(&input);
         info.cover = cover;
         info.audio_only = v_index < 0;
         info.audio_tracks = audio_tracks;
@@ -1233,9 +1446,17 @@ struct Demux {
     sidecars: Vec<Vec<SubtitleCue>>,
     /// Each stream's time base, by index.
     tbs: Vec<Rational>,
+    loudness: Loudness,
     /// How far into the file the last picture and sound packets reach, in seconds.
     v_end: f64,
     a_end: f64,
+    /// Where the file that is read begins on the sound's time line.
+    base: f64,
+    next: Option<PathBuf>,
+    /// The file that is read isn't heard yet: the one before it still is.
+    before: Option<Before>,
+    /// The file is read to its end, but its end hasn't been passed on.
+    all_read: bool,
 }
 
 impl Demux {
@@ -1259,7 +1480,79 @@ impl Demux {
             (true, false) => self.v_end,
             _ => self.a_end,
         };
-        self.sh.demuxed_to.store(to);
+        // What is read of the next file says nothing of the one that is heard.
+        if self.before.is_none() || !self.waits() {
+            self.sh.demuxed_to.store(to);
+        }
+    }
+
+    /// The file that is read is still to be heard. Once it is, the one before it is let go of.
+    fn waits(&mut self) -> bool {
+        let waits = self.before.is_some() && lock(&self.sh.joint).is_some();
+        if !waits {
+            self.before = None;
+        }
+        waits
+    }
+
+    /// Goes on into the next file, without a pause between the two. `false` when there is none, or it can't.
+    fn join(&mut self) -> bool {
+        if self.v_index >= 0 || self.a_index < 0 || self.s_index >= 0 || !self.sidecars.is_empty() {
+            return false;
+        }
+        let Some(path) = self.next.take() else {
+            return false;
+        };
+        // The second between them only keeps the two apart on the time line: nothing is heard of it.
+        let base = self.base + self.a_end.max(self.sh.duration.load()) + 1.0;
+        let Some((input, dec, joint)) = open_next(&self.sh, &path, base) else {
+            return false;
+        };
+        let tbs = input.streams().map(|st| st.time_base()).collect();
+        let loudness = std::mem::replace(&mut self.loudness, dec.loudness);
+        self.before = Some(Before {
+            input: std::mem::replace(&mut self.input, input),
+            start_us: std::mem::replace(&mut self.start_us, joint.start_us),
+            a_index: std::mem::replace(&mut self.a_index, joint.a_index),
+            tbs: std::mem::replace(&mut self.tbs, tbs),
+            base: std::mem::replace(&mut self.base, base),
+            loudness,
+        });
+        self.sh.demuxed_to.store(self.sh.duration.load());
+        *lock(&self.sh.joint) = Some(joint);
+        self.a_end = 0.0;
+        self.all_read = false;
+        self.sh.aq.push(Item::Join(Box::new(dec)));
+        true
+    }
+
+    /// Back to the file that is heard, when the next one is being read already. `true` when it was.
+    fn unjoin(&mut self) -> bool {
+        // Taken under its lock, so it can't begin to be heard from here on.
+        let joint = lock(&self.sh.joint).take();
+        let Some(before) = self.before.take() else {
+            return false;
+        };
+        let Some(joint) = joint else {
+            return false; // it is heard by now
+        };
+        self.input = before.input;
+        self.start_us = before.start_us;
+        self.a_index = before.a_index;
+        self.tbs = before.tbs;
+        self.base = before.base;
+        self.loudness = before.loudness;
+        self.next.get_or_insert(joint.path);
+        self.all_read = false;
+        let dec = self
+            .input
+            .stream(self.a_index as usize)
+            .and_then(|s| open_audio(&s, self.start_us, self.base, self.loudness));
+        self.sh.aq.clear();
+        if let Some(dec) = dec {
+            self.sh.aq.push(Item::Swap(Box::new(dec)));
+        }
+        true
     }
 
     fn set_index(&mut self) {
@@ -1268,7 +1561,7 @@ impl Demux {
     }
 
     fn handle_requests(&mut self) {
-        let (seek, restart, audio, sub, add_sub) = {
+        let (seek, restart, audio, sub, add_sub, next) = {
             let mut r = lock(&self.sh.req);
             (
                 r.seek.take(),
@@ -1276,9 +1569,33 @@ impl Demux {
                 r.audio.take(),
                 r.sub.take(),
                 r.add_sub.take(),
+                r.next.take(),
             )
         };
         let mut seek = seek;
+        let mut other = false;
+        if let Some(next) = next {
+            other = lock(&self.sh.joint)
+                .as_ref()
+                .is_some_and(|j| next.as_ref() != Some(&j.path));
+            // The one that is joined on already isn't to come after itself.
+            if other || !self.waits() {
+                self.next = next;
+            }
+        }
+        let asked =
+            seek.is_some() || restart || audio.is_some() || sub.is_some() || add_sub.is_some();
+        if (asked || other) && self.waits() {
+            let keep = self.next.clone();
+            if self.unjoin() {
+                if other {
+                    self.next = keep;
+                }
+                if seek.is_none() {
+                    seek = Some(stream_position_of(&self.sh));
+                }
+            }
+        }
         if let Some(side) = add_sub {
             let track = sidecar(&self.sh, side, &mut self.sidecars);
             let index = track.index;
@@ -1292,13 +1609,14 @@ impl Demux {
         if let Some(i) = audio.filter(|&i| i != self.a_index) {
             self.switch_audio(i);
             if seek.is_none() {
-                seek = Some(self.sh.position.load());
+                seek = Some(stream_position_of(&self.sh));
             }
         }
         if restart {
             seek = Some(0.0);
         }
         let Some(sec) = seek else { return };
+        self.all_read = false;
         self.sh.flush_all(sec);
         (self.v_end, self.a_end) = (sec, sec);
         let mut ts = (sec * f64::from(ffm::ffi::AV_TIME_BASE)) as i64;
@@ -1315,7 +1633,7 @@ impl Demux {
                 .input
                 .stream(index as usize)
                 .filter(|s| s.parameters().medium() == media::Type::Audio)
-                .and_then(|s| open_audio(&s))
+                .and_then(|s| open_audio(&s, self.start_us, self.base, self.loudness))
             else {
                 return;
             };
@@ -1367,7 +1685,7 @@ impl Demux {
                 // Back a little: this stream's lines were being skipped until now.
                 let mut r = lock(&self.sh.req);
                 if r.seek.is_none() {
-                    r.seek = Some(self.sh.position.load());
+                    r.seek = Some(stream_position_of(&self.sh));
                 }
             }
         }
@@ -1479,11 +1797,10 @@ impl Demux {
         }
         {
             let s = sh.clone();
-            let start_us = self.start_us;
             children.push(
                 std::thread::Builder::new()
                     .name("wmp-audio".into())
-                    .spawn(move || audio_loop(s, adec, start_us, place)),
+                    .spawn(move || audio_loop(s, adec, place)),
             );
         }
 
@@ -1506,6 +1823,32 @@ impl Demux {
                 sh.demux.wait(&mut seen, Duration::from_secs(5));
                 continue;
             }
+            if self.all_read {
+                // One file after the other: the one that is read has to be heard before the next is joined on.
+                if self.waits() {
+                    sh.demux.wait(&mut seen, Duration::from_secs(5));
+                    continue;
+                }
+                if self.join() {
+                    continue;
+                }
+                sh.eof.store(true, Ordering::Release);
+                // All of it has been read.
+                let all = sh.duration.load().max(sh.demuxed_to.load());
+                sh.demuxed_to.store(all);
+                if self.v_index >= 0 {
+                    sh.vq.push(Item::Eof);
+                } else {
+                    sh.video_done.store(true, Ordering::Release);
+                }
+                if self.a_index >= 0 {
+                    sh.aq.push(Item::Eof);
+                } else {
+                    sh.audio_done.store(true, Ordering::Release);
+                }
+                sh.check_ended();
+                continue;
+            }
             let mut pkt = codec::packet::Packet::empty();
             match pkt.read(&mut self.input) {
                 Ok(()) => {}
@@ -1515,21 +1858,7 @@ impl Demux {
                     if sh.stop.load(Ordering::Acquire) {
                         break;
                     }
-                    sh.eof.store(true, Ordering::Release);
-                    // All of it has been read.
-                    let all = sh.duration.load().max(sh.demuxed_to.load());
-                    sh.demuxed_to.store(all);
-                    if self.v_index >= 0 {
-                        sh.vq.push(Item::Eof);
-                    } else {
-                        sh.video_done.store(true, Ordering::Release);
-                    }
-                    if self.a_index >= 0 {
-                        sh.aq.push(Item::Eof);
-                    } else {
-                        sh.audio_done.store(true, Ordering::Release);
-                    }
-                    sh.check_ended();
+                    self.all_read = true;
                     continue;
                 }
             }
@@ -1581,6 +1910,7 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         hw_watch,
     } = opened;
     let tbs = input.streams().map(|st| st.time_base()).collect();
+    let loudness = adec.as_ref().map(|a| a.loudness).unwrap_or_default();
     let d = Demux {
         sh,
         input,
@@ -1591,8 +1921,13 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         sdec,
         sidecars,
         tbs,
+        loudness,
         v_end: 0.0,
         a_end: 0.0,
+        base: 0.0,
+        next: None,
+        before: None,
+        all_read: false,
     };
     d.run(vdec, adec, hw_watch);
 }
@@ -1603,7 +1938,15 @@ struct Presenter {
     sh: Arc<Shared>,
     tb: Rational,
     start_us: i64,
-    scaler: Option<(scaling::Context, format::Pixel, u32, u32, bool)>,
+    /// The scaler, and what it is for: the format, size and range that come in, and the format that goes out.
+    scaler: Option<(
+        scaling::Context,
+        format::Pixel,
+        u32,
+        u32,
+        bool,
+        format::Pixel,
+    )>,
     out: frame::Video,
     spare: Option<Arc<VideoFrame>>,
     /// The stream's sample shape, for frames that don't carry one.
@@ -1768,17 +2111,15 @@ impl Presenter {
     /// hardware decoders give them, are copied plain, and swscale only changes the layout or depth. Anything else
     /// (RGB, palettes, other chroma) becomes RGBA.
     fn convert(&mut self, f: &frame::Video, t: f64) -> Option<VideoFrame> {
-        let downloaded;
-        let src = if ff::is_hw_frame(f) {
-            let Some(d) = ff::hw_download(f) else {
+        let mut downloaded = None;
+        if ff::is_hw_frame(f) {
+            downloaded = ff::hw_download(f);
+            if downloaded.is_none() {
                 self.hw_download_failed = true;
                 return None;
-            };
-            downloaded = d;
-            &downloaded
-        } else {
-            f
-        };
+            }
+        }
+        let src = downloaded.as_ref().unwrap_or(f);
         let (w, h, fmt) = (src.width(), src.height(), src.format());
         if w == 0 || h == 0 {
             return None;
@@ -1809,67 +2150,71 @@ impl Presenter {
             Layout::P010 => format::Pixel::P010LE,
             Layout::Rgba => format::Pixel::RGBA,
         };
-        // Already in the layout: no scaler.
-        let direct = fmt == dst_fmt;
-        if !direct
-            && self.scaler.as_ref().is_none_or(|(_, sf, sw, shh, sr)| {
-                *sf != fmt || *sw != w || *shh != h || *sr != full_range
-            })
-            || self.out.format() != dst_fmt
-        {
-            let mut ctx =
-                scaling::Context::get(fmt, w, h, dst_fmt, w, h, scaling::Flags::FAST_BILINEAR)
-                    .ok()?;
-            if kind == Layout::Rgba {
-                ff::set_colorspace(&mut ctx, src);
-            } else {
-                ff::keep_colours(&mut ctx, full_range);
-            }
-            self.scaler = Some((ctx, fmt, w, h, full_range));
-            self.out = frame::Video::new(dst_fmt, w, h);
-        }
-        let converted = if direct {
-            src
-        } else {
-            let (ctx, ..) = self.scaler.as_mut()?;
-            ctx.run(src, &mut self.out).ok()?;
-            &self.out
-        };
-        // Reuse the buffers of the picture the window has finished with, when it has.
+        // The picture the window has finished with, when it has: the next one is made in it.
         let old = match self.spare.take().map(Arc::try_unwrap) {
             Some(Ok(old)) => Some(old.pixels),
             _ => None,
         };
         let (wu, hu) = (w as usize, h as usize);
-        let pixels = match kind {
-            Layout::Rgba => {
+        let (rows, chroma_rows) = (hu, hu.div_ceil(2));
+        let hand_on = |planes: Planes| match kind {
+            Layout::P010 => Pixels::P010(planes),
+            _ => Pixels::Nv12(planes),
+        };
+        // Already in the layout: neither a scaler nor a copy.
+        let direct = fmt == dst_fmt;
+        let as_it_is = (direct && kind != Layout::Rgba)
+            .then(|| match downloaded.take() {
+                Some(own) => Some(own),
+                None => ff::shared(f),
+            })
+            .flatten()
+            .and_then(|frame| Planes::of(frame, rows, chroma_rows));
+        let pixels = if let Some(planes) = as_it_is {
+            hand_on(planes)
+        } else {
+            let src = downloaded.as_ref().unwrap_or(f);
+            if self.scaler.as_ref().is_none_or(|(_, sf, sw, shh, sr, to)| {
+                (*sf, *sw, *shh, *sr, *to) != (fmt, w, h, full_range, dst_fmt)
+            }) {
+                let mut ctx =
+                    scaling::Context::get(fmt, w, h, dst_fmt, w, h, scaling::Flags::FAST_BILINEAR)
+                        .ok()?;
+                if kind == Layout::Rgba {
+                    ff::set_colorspace(&mut ctx, src);
+                } else {
+                    ff::keep_colours(&mut ctx, full_range);
+                }
+                self.scaler = Some((ctx, fmt, w, h, full_range, dst_fmt));
+            }
+            let (ctx, ..) = self.scaler.as_mut()?;
+            if kind == Layout::Rgba {
+                if (self.out.format(), self.out.width(), self.out.height()) != (dst_fmt, w, h) {
+                    self.out = frame::Video::new(dst_fmt, w, h);
+                }
+                ctx.run(src, &mut self.out).ok()?;
                 let mut pixels = match old {
                     Some(Pixels::Rgba(v)) => v,
                     _ => Vec::new(),
                 };
-                copy_rows(&mut pixels, converted, 0, wu * 4, hu);
+                copy_rows(&mut pixels, &self.out, 0, wu * 4, hu);
                 // Opaque, as the drawing side expects.
                 for px in pixels.chunks_exact_mut(4) {
                     px[3] = 255;
                 }
                 Pixels::Rgba(pixels)
-            }
-            Layout::Nv12 | Layout::P010 => {
-                let bytes = if kind == Layout::P010 { 2 } else { 1 };
-                let (cw, ch) = (wu.div_ceil(2), hu.div_ceil(2));
-                let mut planes = match old {
-                    Some(Pixels::Nv12(p) | Pixels::P010(p)) => p,
-                    _ => Planes::default(),
+            } else {
+                let old = match old {
+                    Some(Pixels::Nv12(p) | Pixels::P010(p)) => p.into_frame(),
+                    _ => None,
                 };
-                planes.y_stride = wu * bytes;
-                planes.uv_stride = cw * 2 * bytes;
-                copy_rows(&mut planes.y, converted, 0, planes.y_stride, hu);
-                copy_rows(&mut planes.uv, converted, 1, planes.uv_stride, ch);
-                if kind == Layout::P010 {
-                    Pixels::P010(planes)
-                } else {
-                    Pixels::Nv12(planes)
-                }
+                // A frame the decoder still reads isn't written in.
+                let mut out = old
+                    .filter(|o| (o.format(), o.width(), o.height()) == (dst_fmt, w, h))
+                    .filter(ff::is_writable)
+                    .unwrap_or_else(|| frame::Video::new(dst_fmt, w, h));
+                ctx.run(src, &mut out).ok()?;
+                hand_on(Planes::of(out, rows, chroma_rows)?)
             }
         };
         let serial = self.sh.out.serial.fetch_add(1, Ordering::AcqRel) + 1;
@@ -2148,7 +2493,7 @@ fn video_loop(
                     w.flushed();
                 }
             }
-            Item::Swap(_) => {}
+            Item::Swap(_) | Item::Join(_) => {}
             Item::Eof => {
                 let _ = dec.send_eof();
                 feed(
@@ -2222,6 +2567,10 @@ struct Resampler {
     channels: u16,
     /// The channels the sound is resampled to (at most the output's).
     width: usize,
+    to: ChannelLayout,
+    /// Where the sound given to it ends on the sound's time line (below 0: none was), and how loud it was made.
+    end: f64,
+    factor: f32,
 }
 
 /// Sound at another speed with its pitch kept: FFmpeg's `atempo` between 16-bit interleaved sound (the output's channels) going in and coming out.
@@ -2347,163 +2696,266 @@ impl Tempo {
     }
 }
 
-fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64, mut place: Place) {
-    let out_rate = sh.audio.sample_rate();
-    let mut cur = first;
-    let mut swr: Option<Resampler> = None;
-    let mut tempo: Option<Tempo> = None;
-    let mut no_tempo: Option<f64> = None;
-    let mut slowed: Vec<i16> = Vec::new();
-    let mut next_pts = -1.0f64;
-    let mut samples: Vec<i16> = Vec::new();
+/// The thread that turns packets into sound for the speakers.
+struct Sound {
+    sh: Arc<Shared>,
+    cur: Option<AudioDec>,
+    swr: Option<Resampler>,
+    tempo: Option<Tempo>,
+    /// The speed there was no filter for.
+    no_tempo: Option<f64>,
+    slowed: Vec<i16>,
+    samples: Vec<i16>,
+    /// Where the next sound of the file is, for sound that doesn't say.
+    next_pts: f64,
+    place: Place,
+}
+
+impl Sound {
+    /// What comes next isn't the rest of what was before.
+    fn fresh(&mut self) {
+        self.swr = None;
+        self.tempo = None;
+        self.next_pts = -1.0;
+    }
+
+    /// Plays what the decoder has ready. `false` when it was stopped, or a seek went elsewhere.
+    fn play_ready(&mut self) -> bool {
+        let mut f = frame::Audio::empty();
+        while !self.sh.stop.load(Ordering::Acquire)
+            && let Some(c) = self.cur.as_mut()
+            && c.dec.receive_frame(&mut f).is_ok()
+        {
+            if !self.play(&mut f) {
+                return false;
+            }
+        }
+        true
+    }
+
+    /// Plays what the decoder still holds at the end of its file.
+    fn play_rest(&mut self) {
+        if let Some(c) = self.cur.as_mut() {
+            let _ = c.dec.send_eof();
+        }
+        self.play_ready();
+        if let Some(c) = self.cur.as_mut() {
+            c.dec.flush();
+        }
+        // The filter for the speed keeps a little back too.
+        if let Some(mut g) = self.tempo.take() {
+            self.slowed.clear();
+            g.finish(&mut self.slowed);
+            if !self.slowed.is_empty() {
+                self.sh.audio.write_at_speed(
+                    &self.slowed,
+                    g.out_at,
+                    g.speed,
+                    self.place.generation,
+                    &self.sh.stop,
+                );
+            }
+        }
+    }
+
+    /// Plays what the resampler keeps back, before it is made for another kind of sound.
+    fn play_kept(&mut self) {
+        let Some(mut rs) = self.swr.take() else {
+            return;
+        };
+        // Only where one file's sound goes on into another's, and never into a place that was sought.
+        if rs.end < 0.0 || self.tempo.is_some() {
+            return;
+        }
+        let mut out = frame::Audio::empty();
+        out.set_format(format::Sample::I16(format::sample::Type::Packed));
+        out.set_channel_layout(rs.to);
+        if rs.ctx.flush(&mut out).is_err() || out.samples() == 0 {
+            return;
+        }
+        let bytes = &out.data(0)[..out.samples() * rs.width * 2];
+        self.samples.clear();
+        crate::layout::widen(bytes, rs.width, self.sh.audio.channels(), &mut self.samples);
+        loudness::apply(&mut self.samples, rs.factor);
+        self.sh
+            .audio
+            .write(&self.samples, rs.end, self.place.generation, &self.sh.stop);
+    }
+
+    fn play(&mut self, f: &mut frame::Audio) -> bool {
+        let Some(c) = self.cur.as_ref() else {
+            return true;
+        };
+        let (base, generation) = (c.base, self.place.generation);
+        let level = Level::of(self.sh.level.load(Ordering::Acquire));
+        let factor = c.loudness.factor(level);
+        let t = match f.timestamp() {
+            Some(ts) => ff::seconds(ts, c.tb) - c.start_us as f64 / 1e6,
+            None => self.next_pts,
+        };
+        let dur = if f.rate() > 0 {
+            f.samples() as f64 / f64::from(f.rate())
+        } else {
+            0.0
+        };
+        if t >= 0.0 {
+            self.next_pts = t + dur;
+        }
+        // Decoding forward to the place asked for.
+        if self.place.until >= 0.0 {
+            if t >= 0.0 && t + dur < self.place.until {
+                return true;
+            }
+            self.place.until = -1.0;
+        }
+        // A layout the decoder left unsaid is the usual one for that many channels.
+        if f.channel_layout().is_empty() {
+            f.set_channel_layout(ChannelLayout::default(f.channels() as i32));
+        }
+        let layout = f.channel_layout();
+        let out_rate = self.sh.audio.sample_rate();
+        if self
+            .swr
+            .as_ref()
+            .is_none_or(|s| s.fmt != f.format() || s.rate != f.rate() || s.channels != f.channels())
+        {
+            self.play_kept();
+            let (to, width) =
+                crate::layout::target(f.channels() as usize, self.sh.audio.channels());
+            match resampling::Context::get(
+                f.format(),
+                layout,
+                f.rate(),
+                format::Sample::I16(format::sample::Type::Packed),
+                to,
+                out_rate,
+            ) {
+                Ok(ctx) => {
+                    self.swr = Some(Resampler {
+                        ctx,
+                        fmt: f.format(),
+                        rate: f.rate(),
+                        channels: f.channels(),
+                        width,
+                        to,
+                        end: -1.0,
+                        factor,
+                    })
+                }
+                Err(_) => return true,
+            }
+        }
+        let Some(rs) = self.swr.as_mut() else {
+            return true;
+        };
+        let mut out = frame::Audio::empty();
+        if rs.ctx.run(f, &mut out).is_err() || out.samples() == 0 {
+            return true;
+        }
+        (rs.end, rs.factor) = (base + t.max(0.0) + dur, factor);
+        let bytes = &out.data(0)[..out.samples() * rs.width * 2];
+        self.samples.clear();
+        crate::layout::widen(bytes, rs.width, self.sh.audio.channels(), &mut self.samples);
+        loudness::apply(&mut self.samples, factor);
+        self.sh.audio_started.store(generation, Ordering::Release);
+        let at = base + t.max(0.0);
+        let speed = self.sh.speed.load();
+        if (speed - 1.0).abs() > 1e-3 {
+            // No filter for this speed (an FFmpeg without atempo): the sound stays at normal speed.
+            let t = if t >= 0.0 { at } else { t };
+            if self.tempo.as_ref().is_none_or(|g| g.stale(speed, t)) && self.no_tempo != Some(speed)
+            {
+                self.tempo = Tempo::new(speed, out_rate, self.sh.audio.channels(), at);
+                self.no_tempo = self.tempo.is_none().then_some(speed);
+            }
+            if let Some(g) = self.tempo.as_mut() {
+                self.slowed.clear();
+                g.push(&self.samples, dur, &mut self.slowed);
+                if self.slowed.is_empty() {
+                    return true;
+                }
+                let at = g.out_at;
+                g.out_at += (self.slowed.len() / self.sh.audio.channels()) as f64
+                    / f64::from(out_rate)
+                    * speed;
+                return self.sh.audio.write_at_speed(
+                    &self.slowed,
+                    at,
+                    speed,
+                    generation,
+                    &self.sh.stop,
+                );
+            }
+        } else {
+            self.tempo = None;
+        }
+        self.sh
+            .audio
+            .write(&self.samples, at, generation, &self.sh.stop)
+    }
+
+    /// The end of all there is: lets what's queued play out before calling it done.
+    fn end(&mut self) {
+        let generation = self.place.generation;
+        self.play_rest();
+        self.play_kept();
+        let sh = &self.sh;
+        sh.audio.wait_drained(generation, &sh.stop);
+        if sh.stop.load(Ordering::Acquire) {
+            return;
+        }
+        let last = sh.audio.position_sec();
+        if sh.if_still(generation, |w| {
+            if last >= 0.0 {
+                w.start(last, sh.clock.now());
+            }
+            sh.audio_done.store(true, Ordering::Release);
+        }) {
+            sh.check_ended();
+        }
+    }
+}
+
+fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, place: Place) {
+    let mut sound = Sound {
+        sh: sh.clone(),
+        cur: first,
+        swr: None,
+        tempo: None,
+        no_tempo: None,
+        slowed: Vec::new(),
+        samples: Vec::new(),
+        next_pts: -1.0,
+        place,
+    };
     while let Some(item) = sh.aq.pop(&sh.stop) {
         sh.wait_while_paused();
         match item {
             Item::Flush(p) => {
-                place = p;
-                if let Some(c) = cur.as_mut() {
+                sound.place = p;
+                if let Some(c) = sound.cur.as_mut() {
                     c.dec.flush();
                 }
-                swr = None;
-                tempo = None;
-                next_pts = -1.0;
+                sound.fresh();
             }
             Item::Swap(d) => {
-                cur = Some(*d);
-                swr = None;
-                tempo = None;
-                next_pts = -1.0;
+                sound.cur = Some(*d);
+                sound.fresh();
             }
-            Item::Eof => {
-                if let Some(c) = cur.as_mut() {
-                    let _ = c.dec.send_eof();
-                    let mut f = frame::Audio::empty();
-                    while c.dec.receive_frame(&mut f).is_ok() {}
-                    c.dec.flush();
-                }
-                // Let what's queued play out before calling it done.
-                let generation = place.generation;
-                if let Some(mut g) = tempo.take() {
-                    slowed.clear();
-                    g.finish(&mut slowed);
-                    if !slowed.is_empty() {
-                        sh.audio
-                            .write_at_speed(&slowed, g.out_at, g.speed, generation, &sh.stop);
-                    }
-                }
-                sh.audio.wait_drained(generation, &sh.stop);
-                if sh.stop.load(Ordering::Acquire) {
-                    continue;
-                }
-                let last = sh.audio.position_sec();
-                if sh.if_still(generation, |w| {
-                    if last >= 0.0 {
-                        w.start(last, sh.clock.now());
-                    }
-                    sh.audio_done.store(true, Ordering::Release);
-                }) {
-                    sh.check_ended();
-                }
+            Item::Join(d) => {
+                // The resampler goes on from one to the other where both have the same kind of sound.
+                sound.play_rest();
+                sound.cur = Some(*d);
+                sound.next_pts = -1.0;
+                sound.place.until = -1.0;
             }
+            Item::Eof => sound.end(),
             Item::Packet(pkt) => {
-                let Some(c) = cur.as_mut() else { continue };
-                let generation = place.generation;
-                if c.dec.send_packet(&pkt).is_err() {
+                let Some(c) = sound.cur.as_mut() else {
                     continue;
-                }
-                let mut f = frame::Audio::empty();
-                while !sh.stop.load(Ordering::Acquire) && c.dec.receive_frame(&mut f).is_ok() {
-                    let t = match f.timestamp() {
-                        Some(ts) => ff::seconds(ts, c.tb) - start_us as f64 / 1e6,
-                        None => next_pts,
-                    };
-                    let dur = if f.rate() > 0 {
-                        f.samples() as f64 / f64::from(f.rate())
-                    } else {
-                        0.0
-                    };
-                    if t >= 0.0 {
-                        next_pts = t + dur;
-                    }
-                    // Decoding forward to the place asked for.
-                    if place.until >= 0.0 {
-                        if t >= 0.0 && t + dur < place.until {
-                            continue;
-                        }
-                        place.until = -1.0;
-                    }
-                    // A layout the decoder left unsaid is the usual one for that many channels.
-                    if f.channel_layout().is_empty() {
-                        f.set_channel_layout(ChannelLayout::default(f.channels() as i32));
-                    }
-                    let layout = f.channel_layout();
-                    if swr.as_ref().is_none_or(|s| {
-                        s.fmt != f.format() || s.rate != f.rate() || s.channels != f.channels()
-                    }) {
-                        let (to, width) =
-                            crate::layout::target(f.channels() as usize, sh.audio.channels());
-                        match resampling::Context::get(
-                            f.format(),
-                            layout,
-                            f.rate(),
-                            format::Sample::I16(format::sample::Type::Packed),
-                            to,
-                            out_rate,
-                        ) {
-                            Ok(ctx) => {
-                                swr = Some(Resampler {
-                                    ctx,
-                                    fmt: f.format(),
-                                    rate: f.rate(),
-                                    channels: f.channels(),
-                                    width,
-                                })
-                            }
-                            Err(_) => continue,
-                        }
-                    }
-                    let Some(rs) = swr.as_mut() else { continue };
-                    let mut out = frame::Audio::empty();
-                    if rs.ctx.run(&f, &mut out).is_err() || out.samples() == 0 {
-                        continue;
-                    }
-                    let bytes = &out.data(0)[..out.samples() * rs.width * 2];
-                    samples.clear();
-                    crate::layout::widen(bytes, rs.width, sh.audio.channels(), &mut samples);
-                    sh.audio_started.store(generation, Ordering::Release);
-                    let speed = sh.speed.load();
-                    if (speed - 1.0).abs() > 1e-3 {
-                        // No filter for this speed (an FFmpeg without atempo): the sound stays at normal speed.
-                        if tempo.as_ref().is_none_or(|g| g.stale(speed, t))
-                            && no_tempo != Some(speed)
-                        {
-                            tempo = Tempo::new(speed, out_rate, sh.audio.channels(), t.max(0.0));
-                            no_tempo = tempo.is_none().then_some(speed);
-                        }
-                        if let Some(g) = tempo.as_mut() {
-                            slowed.clear();
-                            g.push(&samples, dur, &mut slowed);
-                            if slowed.is_empty() {
-                                continue;
-                            }
-                            let at = g.out_at;
-                            g.out_at += (slowed.len() / sh.audio.channels()) as f64
-                                / f64::from(out_rate)
-                                * speed;
-                            if !sh
-                                .audio
-                                .write_at_speed(&slowed, at, speed, generation, &sh.stop)
-                            {
-                                break;
-                            }
-                            continue;
-                        }
-                    } else {
-                        tempo = None;
-                    }
-                    if !sh.audio.write(&samples, t.max(0.0), generation, &sh.stop) {
-                        break;
-                    }
+                };
+                if c.dec.send_packet(&pkt).is_ok() {
+                    sound.play_ready();
                 }
             }
         }
@@ -2615,15 +3067,11 @@ impl StallWatch {
 /// Seconds since the stream's first timestamp, as [`Player::stream_position`] says it.
 fn stream_position_of(s: &Shared) -> f64 {
     if s.opened.load(Ordering::Acquire) && s.audio_only_now() {
-        let a = s.clock();
+        let at = s.clock();
+        s.heard(at);
+        let at = (at - s.base.load()).max(0.0);
         let d = s.duration.load();
-        return if a < 0.0 {
-            0.0
-        } else if d > 0.0 {
-            a.min(d)
-        } else {
-            a
-        };
+        return if d > 0.0 { at.min(d) } else { at };
     }
     s.position.load()
 }
@@ -2642,6 +3090,8 @@ pub struct Player {
     /// Seconds the sound comes later than the file says, and the subtitles; less than nothing is earlier.
     sound_delay: AtomicF64,
     subtitle_delay: AtomicF64,
+    level: Arc<AtomicU8>,
+    next: Mutex<Option<PathBuf>>,
     retiring: Arc<AtomicUsize>,
 }
 
@@ -2665,6 +3115,8 @@ impl Player {
             speed: AtomicF64::new(1.0),
             sound_delay: AtomicF64::new(0.0),
             subtitle_delay: AtomicF64::new(0.0),
+            level: Arc::default(),
+            next: Mutex::new(None),
             retiring: Arc::new(AtomicUsize::new(0)),
         }
     }
@@ -2741,7 +3193,10 @@ impl Player {
             demux: demux.clone(),
             vq: PacketQueue::new(demux.clone()),
             aq: PacketQueue::new(demux),
-            req: Mutex::new(Requests::default()),
+            req: Mutex::new(Requests {
+                next: Some(lock(&self.next).clone()),
+                ..Requests::default()
+            }),
             paused: AtomicBool::new(paused),
             pause_mu: Mutex::new(()),
             pause_cv: Condvar::new(),
@@ -2778,6 +3233,9 @@ impl Player {
                 current_sub: -1,
                 ..Default::default()
             }),
+            base: AtomicF64::new(0.0),
+            joint: Mutex::new(None),
+            level: self.level.clone(),
             cues: Mutex::new(VecDeque::new()),
             next_cue: AtomicU64::new(1),
             frames_decoded: AtomicI64::new(0),
@@ -3021,6 +3479,28 @@ impl Player {
             .unwrap_or_default()
     }
 
+    /// Says what plays after this file, so that music goes on into it without a pause ([`Event::Next`]). It holds until
+    /// it is said again, for the files opened after this one too. A film doesn't go on by itself.
+    pub fn set_next(&self, path: Option<PathBuf>) {
+        lock(&self.next).clone_from(&path);
+        if let Some(s) = self.session() {
+            lock(&s.req).next = Some(path);
+            s.demux.notify();
+        }
+    }
+
+    /// Which of the files' own words on how loud they are is followed. Heard within a moment.
+    pub fn set_level(&self, level: Level) {
+        self.level.store(level.number(), Ordering::Release);
+    }
+
+    /// Who made it, and what it is from.
+    pub fn tags(&self) -> Tags {
+        self.session()
+            .map(|s| lock(&s.info).tags.clone())
+            .unwrap_or_default()
+    }
+
     pub fn cover_art(&self) -> Option<CoverArt> {
         self.session().and_then(|s| lock(&s.info).cover.clone())
     }
@@ -3106,6 +3586,31 @@ impl Player {
     /// The newest picture. Cheap to call: it hands out a shared pointer. Compare `serial` to see whether it changed.
     pub fn latest_frame(&self) -> Option<Arc<VideoFrame>> {
         lock(&self.out.frame).clone()
+    }
+
+    /// How long it is until other subtitles are to show than now, in seconds of the film.
+    pub fn cues_change_in(&self) -> Option<f64> {
+        let s = self.session()?;
+        let now = self.stream_position() - self.subtitle_delay.load();
+        lock(&s.cues)
+            .iter()
+            .flat_map(|c| [c.start, c.end])
+            .filter(|at| *at > now)
+            .min_by(f64::total_cmp)
+            .map(|at| at - now)
+    }
+
+    /// Which cues are to show at this moment, by their ids.
+    pub fn active_cue_ids(&self) -> Vec<u64> {
+        let Some(s) = self.session() else {
+            return Vec::new();
+        };
+        let now = self.stream_position() - self.subtitle_delay.load();
+        lock(&s.cues)
+            .iter()
+            .filter(|c| c.start <= now && c.end > now)
+            .map(|c| c.id)
+            .collect()
     }
 
     /// Cues to show at this moment (only a disc's forced ones when `forced_only`).

@@ -3,7 +3,7 @@
 //! them. Events from the player's threads wait in an inbox until the window's `wake` reads them: a frame only sets a
 //! flag, so a film costs the window a redraw and nothing else.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -66,6 +66,10 @@ pub struct Playback {
     pub chapters: Vec<(f64, String)>,
     /// What is on the screen of the picture, in parts of it: x, y, width and height.
     pub crop: [f32; 4],
+    /// The subtitles in the scene on the screen.
+    pub cues_shown: Option<Vec<u64>>,
+    /// The file the player was told comes next.
+    next: Option<PathBuf>,
 }
 
 /// The whole picture.
@@ -115,6 +119,8 @@ impl Playback {
             hardware: true,
             chapters: Vec::new(),
             crop: WHOLE,
+            cues_shown: None,
+            next: None,
         };
         playback.apply_volume();
         playback.bar.set_volume(volume, muted);
@@ -141,16 +147,58 @@ impl Playback {
         self.ended = false;
         self.paused = false;
         self.has_media = true;
-        self.path = Some(path.to_string());
-        self.name = Path::new(path)
-            .file_name()
-            .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+        self.is_file(path);
         self.ff
             .open_with(MediaSource::File(path.into()), self.options(start_sec));
         self.apply_volume();
         self.bar.set_has_media(true);
         self.bar.set_disc_mode(false);
         self.bar.set_playing(true);
+    }
+
+    fn is_file(&mut self, path: &str) {
+        self.path = Some(path.to_string());
+        self.name = Path::new(path)
+            .file_name()
+            .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+    }
+
+    /// Says which file the sound goes on into without a pause.
+    pub fn set_next(&mut self, next: Option<PathBuf>) {
+        if self.next != next {
+            self.next.clone_from(&next);
+            self.ff.set_next(next);
+        }
+    }
+
+    /// The sound went on into this file by itself.
+    pub fn went_on(&mut self, path: &str) {
+        self.is_file(path);
+        self.ended = false;
+        self.read_chapters();
+        self.bar.set_playing(!self.paused);
+    }
+
+    fn read_chapters(&mut self) {
+        let chapters = self.ff.state().chapters;
+        self.chapters = chapters.into_iter().map(|c| (c.start, c.title)).collect();
+        self.bar
+            .set_chapters(self.chapters.iter().map(|c| c.0).collect());
+    }
+
+    /// Which loudness the files' tags are followed for.
+    pub fn set_level(&self, level: wmp_media::Level) {
+        self.ff.set_level(level);
+    }
+
+    /// Who made it, and what it is from.
+    pub fn tags(&self) -> wmp_media::Tags {
+        self.ff.tags()
+    }
+
+    /// The picture a song carries, as its file has it.
+    pub fn cover_art(&self) -> Option<Vec<u8>> {
+        self.ff.cover_art().map(|c| c.0)
     }
 
     /// Plays an audio CD's stream, starting `start_sec` in. The built-in player plays it.
@@ -441,6 +489,16 @@ impl Playback {
         self.ff.active_cues(forced_only)
     }
 
+    /// Which subtitles are to show now.
+    pub fn cue_ids(&self) -> Vec<u64> {
+        self.ff.active_cue_ids()
+    }
+
+    /// Seconds of the film until other subtitles are to show.
+    pub fn cues_change_in(&self) -> Option<f64> {
+        self.ff.cues_change_in()
+    }
+
     // ---- what the window reads
 
     /// Takes what came since last time, and makes the control bar say what the player says.
@@ -457,10 +515,7 @@ impl Playback {
         }
         for event in &events {
             if *event == Event::Opened && self.path.is_some() {
-                let chapters = self.ff.state().chapters;
-                self.chapters = chapters.into_iter().map(|c| (c.start, c.title)).collect();
-                self.bar
-                    .set_chapters(self.chapters.iter().map(|c| c.0).collect());
+                self.read_chapters();
             }
             if *event == Event::Ended {
                 self.ended = true;
@@ -569,9 +624,9 @@ mod tests {
             width: 4,
             height: 2,
             pixels: wmp_media::Pixels::P010(wmp_media::Planes {
-                y: vec![1; 16],
+                y: vec![1; 16].into(),
                 y_stride: 8,
-                uv: vec![2; 8],
+                uv: vec![2; 8].into(),
                 uv_stride: 8,
             }),
             hdr: Some(wmp_media::Hdr {

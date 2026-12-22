@@ -48,6 +48,10 @@ pub enum Done {
     Opened(Box<Opened>),
     /// A picture of the film, kept there, or why not.
     Picture(Result<PathBuf, String>),
+    /// The cover of the song at this path.
+    Art(PathBuf, Option<crate::music::Cover>),
+    /// The songs of this folder.
+    Album(PathBuf, Vec<crate::music::Read>),
 }
 
 /// An engine that went to a thread of its own to open something, back with its answer.

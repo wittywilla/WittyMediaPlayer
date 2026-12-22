@@ -767,6 +767,41 @@ pub fn is_control(id: NodeId) -> bool {
         .any(|c| NodeId::of(&format!("ctl:{}", control_name(*c))) == id)
 }
 
+/// The node of this button.
+pub fn is_button(id: NodeId, button: ControlId) -> bool {
+    NodeId::of(&format!("ctl:{}", control_name(button))) == id
+}
+
+/// What a button does, over it, while the pointer rests on it. A screen reader has the button's name already.
+pub fn tip(ui: &mut Ui<'_>, scene: &mut Scene, over: Rect, words: &str) {
+    // What was drawn was measured in the window's points, and this is drawn in the bars' own.
+    let over = Rect::new(
+        over.x / ui.zoom,
+        over.y / ui.zoom,
+        over.w / ui.zoom,
+        over.h / ui.zoom,
+    );
+    let w = width_of(ui.text, words, TEXT) + 20.0;
+    let most = (scene.size.0 - w - 6.0).max(6.0);
+    let x = (over.x + over.w / 2.0 - w / 2.0).clamp(6.0, most);
+    let rect = Rect::new(x, over.y - 34.0, w, 26.0);
+    let edge = Some((1.0, ui.theme.border));
+    nobody(
+        scene,
+        rect,
+        None,
+        box_paint(solid(ui.theme.card), 6.0, edge),
+    );
+    line(
+        ui,
+        scene,
+        None,
+        rect,
+        words,
+        style(TEXT, ui.theme.text).centered(),
+    );
+}
+
 /// Where the seek bar's track is in a window of this size: the control bar's geometry, for what is drawn above it.
 pub fn seek_track(size: (f32, f32)) -> Rect {
     let (width, height) = size;
@@ -1427,6 +1462,114 @@ pub fn centred(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, area: Rect, size
     );
     let n = scene.push("picture-status", rect, None, Paint::None);
     n.access = Some(access(Role::Text, words));
+}
+
+/// The song that plays, in the middle: its cover (its name among the pictures, and its width by its height), and under
+/// it the title, who plays it and the album.
+pub fn song(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    area: Rect,
+    cover: Option<(&str, f32)>,
+    words: [&str; 3],
+) {
+    let sizes = [24.0, 17.0, 14.0];
+    let colours = [255, 215, 170];
+    let foot = 24.0 * 1.6 + 17.0 * 1.6 + 14.0 * 1.6;
+    // Room for the words comes first: a small window has no cover.
+    let side = (area.h - foot - 60.0).min(area.w * 0.6).min(460.0);
+    let cover = cover.filter(|_| side >= 80.0);
+    let high = foot + if cover.is_some() { side + 20.0 } else { 0.0 };
+    let mut y = area.y + ((area.h - high) / 2.0).max(0.0);
+    if let Some((url, shape)) = cover {
+        let (w, h) = if shape >= 1.0 {
+            (side, side / shape)
+        } else {
+            (side * shape, side)
+        };
+        let at = Rect::new(area.x + (area.w - w) / 2.0, y + side - h, w, h);
+        nobody(scene, at, None, picture(url));
+        y += side + 20.0;
+    }
+    for (i, line_words) in words.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
+        let rect = Rect::new(area.x + 20.0, y, area.w - 40.0, sizes[i] * 1.6);
+        let c = colours[i];
+        let st = style(sizes[i], Rgba([c, c, c, 255])).centered();
+        line(ui, scene, None, rect, line_words, st);
+        y += sizes[i] * 1.6;
+    }
+    say_song(scene, area, words);
+}
+
+/// The same in a corner over the visualizer, while the controls show.
+pub fn song_corner(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    area: Rect,
+    cover: Option<(&str, f32)>,
+    words: [&str; 3],
+) {
+    let from = from_here(scene);
+    let (high, pad) = (84.0, 10.0);
+    let beside = if cover.is_some() { high } else { pad };
+    let wide = words
+        .iter()
+        .map(|w| width_of(ui.text, w, 17.0))
+        .fold(0.0, f32::max);
+    let w = (beside + wide + pad * 2.0).min(area.w * 0.6);
+    let rect = Rect::new(area.x + 14.0, area.bottom() - high - 14.0, w, high);
+    nobody(
+        scene,
+        rect,
+        None,
+        box_paint(solid(Rgba([0, 0, 0, 170])), 10.0, None),
+    );
+    if let Some((url, _)) = cover {
+        let at = Rect::new(
+            rect.x + pad,
+            rect.y + pad,
+            high - pad * 2.0,
+            high - pad * 2.0,
+        );
+        nobody(scene, at, None, picture(url));
+    }
+    let mut y = rect.y + pad;
+    for (i, line_words) in words.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
+        let at = Rect::new(
+            rect.x + beside + pad / 2.0,
+            y,
+            (w - beside - pad).max(1.0),
+            21.0,
+        );
+        let c = if i == 0 { 255 } else { 205 };
+        let size = if i == 0 { 16.0 } else { 13.5 };
+        line(
+            ui,
+            scene,
+            None,
+            at,
+            line_words,
+            style(size, Rgba([c, c, c, 255])),
+        );
+        y += 21.0;
+    }
+    say_song(scene, rect, words);
+    turn(ui, scene, from);
+}
+
+fn picture(url: &str) -> Paint {
+    Paint::Image {
+        url: url.into(),
+        fill: false,
+        radius: 6.0,
+        placeholder: Rgba::TRANSPARENT,
+    }
+}
+
+fn say_song(scene: &mut Scene, rect: Rect, words: [&str; 3]) {
+    let said: Vec<&str> = words.into_iter().filter(|w| !w.is_empty()).collect();
+    let n = scene.push("picture-status", rect, None, Paint::None);
+    n.access = Some(access(Role::Text, &said.join(", ")));
 }
 
 /// How the viewer wants subtitles that are text.

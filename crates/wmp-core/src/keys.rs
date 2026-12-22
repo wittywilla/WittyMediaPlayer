@@ -21,6 +21,8 @@ pub enum Key {
     PageUp,
     PageDown,
     Backspace,
+    /// The help page, everywhere.
+    F1,
     /// Renames the track the list is on.
     F2,
     MediaPlayPause,
@@ -78,6 +80,70 @@ pub const BINDABLE: &[Bindable] = &[
     on("onTop", "Window over the others", 'o'),
     on("queue", "Queue", 'u'),
     on("details", "Details of the file", 'i'),
+];
+
+/// The keys that are always the same, by what they are for: the key, and what it does. The Keys and Help pages show them.
+pub const FIXED: &[(&str, &[(&str, &str)])] = &[
+    (
+        "Always the same",
+        &[
+            ("Space", "Play or pause"),
+            ("Left and Right", "Back and forward"),
+            ("Up and Down", "Volume"),
+            (
+                "Numbers",
+                "A tenth of the way per number, or a disc's chapter",
+            ),
+            ("Page Down, Page Up", "Next and previous, as N and P"),
+            ("Escape", "Leave full screen, close, go back"),
+            ("Two presses on the picture", "Full screen"),
+            ("F1", "This help"),
+            ("Ctrl+O, Ctrl+Shift+O", "Open a file, a folder"),
+            ("Ctrl+I", "Make a disc image"),
+            ("Ctrl+R", "WittyRemote"),
+            ("Ctrl+Comma", "Settings"),
+            ("Ctrl+W, Ctrl+Q", "Close what plays, quit"),
+        ],
+    ),
+    (
+        "In a disc's menu",
+        &[
+            ("Arrows and Enter", "Choose"),
+            ("Backspace", "Back"),
+            ("Numbers", "The disc's own numbers"),
+        ],
+    ),
+    (
+        "On the CD screen",
+        &[
+            ("S", "Stop"),
+            ("E", "Visuals under the tracks"),
+            ("F2", "Change the name of a track"),
+        ],
+    ),
+    (
+        "With the visualizer over the whole screen",
+        &[
+            ("Left and Right", "Another effect"),
+            ("R", "Any effect"),
+            ("S", "Keep this one as a favourite"),
+            ("+ and -", "Stronger and weaker"),
+        ],
+    ),
+    (
+        "On a controller",
+        &[
+            ("Left button", "To the controls and the menus"),
+            (
+                "Top button",
+                "Next subtitles, a disc's menu, or letters to type",
+            ),
+            ("Shoulder buttons", "Next and previous"),
+            ("Triggers", "Back and forward"),
+            ("Start", "Play or pause"),
+            ("Right stick", "Full screen"),
+        ],
+    ),
 ];
 
 /// Keys that are something else's for good: the visualizer's and the CD screen's own.
@@ -285,6 +351,7 @@ pub enum Action {
     ToggleOnTop,
     ShowQueue,
     ShowDetails,
+    ShowHelp,
     // Menu shortcuts.
     OpenFile,
     OpenFolder,
@@ -339,6 +406,9 @@ pub fn action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
     if mods.any_command() {
         // Menu accelerators.
         return shortcut_action(key, mods);
+    }
+    if key == Key::F1 {
+        return (ctx.focus != Focus::Message).then_some(Action::ShowHelp);
     }
     if ctx.screen == Screen::Cd {
         return cd_action_for(key, mods, ctx);

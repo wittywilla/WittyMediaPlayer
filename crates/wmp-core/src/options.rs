@@ -10,6 +10,7 @@ use serde_json::{Map, Value, json};
 use crate::keys;
 use crate::settings::Settings;
 use crate::subtitles::language_name;
+use crate::words::{self, tr};
 
 pub const PLAYBACK: &str = "settings";
 pub const PICTURE: &str = "picture";
@@ -49,6 +50,12 @@ pub struct Choices {
     pub on_top: bool,
     /// Where pictures of the film are kept. Empty is the player's own folder among the person's pictures.
     pub pictures: String,
+    /// The player's own words are in this language, by its tag; empty is the system's.
+    pub words: String,
+    /// Which loudness the files' tags are followed for: `off`, `track` or `album`.
+    pub level: String,
+    /// The visualizer comes on by itself while music plays.
+    pub visuals: bool,
     /// Milliseconds the sound is heard later than the file says; less than nothing is earlier.
     pub sound_delay: i64,
     /// Milliseconds subtitles come later.
@@ -80,6 +87,9 @@ impl Default for Choices {
             previews: true,
             on_top: false,
             pictures: String::new(),
+            words: String::new(),
+            level: "track".into(),
+            visuals: true,
             sound_delay: 0,
             subtitle_delay: 0,
             subtitle_size: 100,
@@ -123,6 +133,8 @@ pub enum Kind {
     Step(i64, i64, i64, &'static str),
     /// A language, or as the file has it.
     Language,
+    /// A language the player's own words can be had in, or the system's.
+    Words,
 }
 
 pub struct Choice {
@@ -271,6 +283,25 @@ pub const CHOICES: &[Choice] = &[
         (0, 100, 5, "%"),
         volume
     ),
+    pick!(
+        "sound.level",
+        SOUND,
+        "Make music equally loud",
+        "From what the files say about how loud they are. One that says nothing plays as it is.",
+        &[
+            ("track", "Every song"),
+            ("album", "Every album"),
+            ("off", "Off")
+        ],
+        choices.level
+    ),
+    switch!(
+        "sound.visuals",
+        SOUND,
+        "Show the visualizer while music plays",
+        "V turns it off and on at any time.",
+        choices.visuals
+    ),
     step!(
         "sound.delay",
         SOUND,
@@ -394,6 +425,15 @@ pub const CHOICES: &[Choice] = &[
         cd.classic
     ),
     pick!(
+        "look.words",
+        LOOK,
+        "Language",
+        "The player's own words. What nobody has translated yet is in English.",
+        &[],
+        choices.words
+    )
+    .words(),
+    pick!(
         "look.text",
         LOOK,
         "Text size",
@@ -430,6 +470,11 @@ pub const CHOICES: &[Choice] = &[
 ];
 
 impl Choice {
+    const fn words(mut self) -> Choice {
+        self.kind = Kind::Words;
+        self
+    }
+
     const fn language(mut self) -> Choice {
         self.kind = Kind::Language;
         self
@@ -441,6 +486,9 @@ impl Choice {
             Kind::Pick(of) => v.as_str().is_some_and(|v| of.iter().any(|(k, _)| *k == v)),
             Kind::Step(least, most, ..) => v.as_i64().is_some_and(|v| (least..=most).contains(&v)),
             Kind::Language => v.as_str().is_some_and(|v| LANGUAGES.contains(&v)),
+            Kind::Words => v
+                .as_str()
+                .is_some_and(|v| v.is_empty() || words::languages().any(|l| l.0 == v)),
         }
     }
 }
@@ -466,16 +514,27 @@ fn choice(key: &str) -> Option<&'static Choice> {
 
 /// A page's choices, as they are now.
 pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
+    rows_of(s, |c| c.page == page)
+}
+
+/// The choices the first run asks for.
+pub fn first_rows(s: &Settings) -> Vec<Row> {
+    rows_of(s, |c| {
+        ["playback.remember", "updates.atStart"].contains(&c.key)
+    })
+}
+
+fn rows_of(s: &Settings, wanted: impl Fn(&Choice) -> bool) -> Vec<Row> {
     CHOICES
         .iter()
-        .filter(|c| c.page == page)
+        .filter(|c| wanted(c))
         .map(|c| {
             let now = (c.get)(s);
             let is = now.as_str().unwrap_or_default();
             let mut row = Row {
                 key: c.key.into(),
-                title: c.title.into(),
-                note: c.note.into(),
+                title: tr(c.title).into(),
+                note: tr(c.note).into(),
                 ..Row::default()
             };
             match c.kind {
@@ -483,7 +542,7 @@ pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
                 Kind::Pick(of) => {
                     row.picks = of
                         .iter()
-                        .map(|(k, words)| (k.to_string(), words.to_string(), *k == is))
+                        .map(|(k, words)| (k.to_string(), tr(words).to_string(), *k == is))
                         .collect();
                 }
                 Kind::Language => {
@@ -491,7 +550,7 @@ pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
                         .iter()
                         .map(|k| {
                             let words = if k.is_empty() {
-                                "As the file has it".to_string()
+                                tr("As the file has it").to_string()
                             } else {
                                 language_name(k)
                             };
@@ -499,10 +558,17 @@ pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
                         })
                         .collect();
                 }
+                Kind::Words => {
+                    let system = ("", tr("As the computer has it"));
+                    row.picks = std::iter::once(system)
+                        .chain(words::languages())
+                        .map(|(k, words)| (k.to_string(), words.to_string(), k == is))
+                        .collect();
+                }
                 Kind::Step(least, most, by, unit) => {
                     let n = now.as_i64().unwrap_or(least);
                     row.number = Some((
-                        format!("{n} {unit}"),
+                        format!("{n} {}", tr(unit)),
                         (n > least).then(|| (n - by).max(least)),
                         (n < most).then(|| (n + by).min(most)),
                     ));
@@ -668,6 +734,7 @@ mod tests {
                 Kind::Pick(of) => json!(of.iter().find(|(k, _)| now != *k).unwrap().0),
                 Kind::Step(least, ..) => json!(least),
                 Kind::Language => json!("fr"),
+                Kind::Words => json!("en"),
             };
             set(&mut s, c.key, &to).unwrap();
         }

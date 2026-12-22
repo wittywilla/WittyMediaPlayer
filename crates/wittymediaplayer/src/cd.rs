@@ -23,6 +23,7 @@ use wmp_core::cd::{
 use wmp_core::keys::Focus;
 use wmp_core::menus::{ControlBarModel, ControlId};
 use wmp_core::rip::{RipOptions, rip_format, rip_formats, rip_relative_path};
+use wmp_core::trouble::Trouble;
 use wmp_engine::cd::{self as disc_cd, ripsum};
 use wmp_engine::pages::{self, CD, CDTrack};
 use wmp_media::{
@@ -524,12 +525,7 @@ impl Player {
             info.path = path.to_string();
         }
         if info.tracks.is_empty() {
-            self.status("");
-            self.go_home();
-            self.show_message(
-                "",
-                "This disc has no music on it that this player can read.",
-            );
+            self.show_trouble(Trouble::NotVideo, path, "");
             return;
         }
         let status = if info.warnings.is_empty() {
@@ -901,6 +897,10 @@ impl Player {
 
     // ---------------------------------------------------------------- the now-playing strip and the bar
 
+    pub(crate) fn cd_bar_model(&self) -> Option<ControlBarModel> {
+        self.cd_bar().map(|b| b.bar)
+    }
+
     fn cd_bar(&self) -> Option<CdBar> {
         let cd = self.cd.as_ref()?;
         let index = cd.current;
@@ -1215,9 +1215,11 @@ impl Player {
             return false;
         }
         self.cd_stop_playing();
-        self.status("");
-        self.go_home();
-        self.show_message("", wmp_core::menus::say::DISC_TAKEN_OUT);
+        let path = self
+            .cd
+            .as_ref()
+            .map_or_else(String::new, |c| c.sheet.info.path.clone());
+        self.show_trouble(Trouble::TakenOut, &path, "");
         true
     }
 

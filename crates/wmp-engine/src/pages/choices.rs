@@ -3,6 +3,7 @@
 
 use serde_json::json;
 use wmp_core::options::Row;
+use wmp_core::say;
 
 use super::screens::{base_name, dir_name, on_off};
 use super::sdui::Node;
@@ -20,6 +21,9 @@ const SETTINGS: &[(&str, &str)] = &[
     (PAGE_FILES, "File types"),
     (PAGE_MODULES, "Updates"),
 ];
+
+/// How many of the queue its page shows.
+const QUEUE_SHOWN: usize = 100;
 
 pub(super) fn is_settings(id: &str) -> bool {
     SETTINGS.iter().any(|(p, _)| *p == id)
@@ -319,33 +323,7 @@ impl Builder {
             })
             .collect();
         self.add(list("keys", "Letters", rows));
-        let fixed = [
-            ("Space", "Play or pause"),
-            ("Left and Right", "Back and forward"),
-            ("Up and Down", "Volume"),
-            (
-                "Numbers",
-                "A tenth of the way per number, or a disc's chapter",
-            ),
-            ("Escape", "Leave full screen, close, go back"),
-            ("Arrows and Enter", "Choose in a disc's menu"),
-            ("Ctrl+O, Ctrl+Shift+O", "Open a file, a folder"),
-            ("Ctrl+I", "Make a disc image"),
-            ("Ctrl+R", "WittyRemote"),
-            ("Ctrl+W, Ctrl+Q", "Close what plays, quit"),
-        ];
-        let rows = fixed
-            .iter()
-            .enumerate()
-            .map(|(i, (key, what))| item(&format!("fixed-{i}"), what, "", key, "", None))
-            .collect();
-        self.add(list("fixed", "Always the same", rows));
-        self.add(caption(
-            "keys-other",
-            "On a Mac, Command is Ctrl. The media keys of a keyboard work too, and on a controller the left button \
-             goes to the controls, the top one to subtitles or a disc's menu, the shoulders to what is next and \
-             before, the triggers back and forward, Start plays and pauses, and the right stick is full screen.",
-        ));
+        self.fixed_keys();
         self.settings_end(PAGE_KEYS);
     }
 
@@ -436,8 +414,20 @@ impl Builder {
             ));
         }
         let last = queue.len().saturating_sub(1);
+        // A long queue shows the part of it around what plays: the rest would only cost time and memory.
+        let here = queue.iter().position(|q| q.here).unwrap_or(0);
+        let from = here
+            .saturating_sub(QUEUE_SHOWN / 4)
+            .min(queue.len().saturating_sub(QUEUE_SHOWN));
+        let to = (from + QUEUE_SHOWN).min(queue.len());
+        if from > 0 {
+            self.add(caption(
+                "queue-before",
+                &say!("{n} more before these", n = from),
+            ));
+        }
         // As the drives on the start page: a row with buttons isn't a List's.
-        for (i, q) in queue.iter().enumerate() {
+        for (i, q) in queue.iter().enumerate().take(to).skip(from) {
             let name = base_name(&q.path);
             let id = format!("queue-{i}");
             let trailing = match (q.gone, q.here) {
@@ -480,6 +470,10 @@ impl Builder {
                 at("app.queue.remove", i),
             ));
             self.add(row(&format!("{id}-row"), kids));
+        }
+        if to < queue.len() {
+            let words = say!("{n} more after these", n = queue.len() - to);
+            self.add(caption("queue-after", &words));
         }
         self.add(dock("dock", &["select", "back"], vec![]));
     }

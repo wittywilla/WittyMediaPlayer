@@ -12,6 +12,9 @@ serde_json.workspace = true
 log.workspace = true
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
 dirs = "6"
+# Files of translated words, as WittyMediaClient reads them, and the system's language.
+rspolib = "0.1"
+sys-locale = "0.3"
 
 [dev-dependencies]
 tempfile.workspace = true

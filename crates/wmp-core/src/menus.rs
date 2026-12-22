@@ -62,6 +62,8 @@ pub enum Command {
     /// Files that go at the end of the queue.
     AddToQueue,
     ShowQueue,
+    /// The page of the album that plays.
+    ShowAlbum,
     ShowDetails,
     /// Times the usual speed.
     Speed(f64),
@@ -77,7 +79,7 @@ pub enum Command {
     ToggleOnTop,
     /// On with a disc from where it was left.
     DiscGoOn,
-    ShowShortcuts,
+    ShowHelp,
     ShowAbout,
 }
 
@@ -525,6 +527,8 @@ pub struct MenuState {
     pub step: i64,
     pub shape: String,
     pub small: bool,
+    /// A file of music plays.
+    pub music: bool,
     pub on_top: bool,
     /// Where the disc was left: its title, and the seconds into it.
     pub disc_left: Option<(i32, f64)>,
@@ -701,6 +705,7 @@ pub fn playback_menu(s: &MenuState) -> Menu {
             with_key("Volume down", "Down", Command::VolumeDown),
             Entry::Separator,
             with_key("Queue…", "U", Command::ShowQueue),
+            when(s.music, plain("Album…", Command::ShowAlbum)),
             when(
                 s.file.is_some() || disc,
                 with_key("Details…", "I", Command::ShowDetails),
@@ -770,7 +775,7 @@ pub fn help_menu() -> Menu {
         title: "&Help".into(),
         enabled: true,
         entries: vec![
-            plain("Keyboard shortcuts", Command::ShowShortcuts),
+            with_key("Help and keys", "F1", Command::ShowHelp),
             plain("About WittyMediaPlayer", Command::ShowAbout),
         ],
     }
@@ -1375,16 +1380,10 @@ pub mod say {
     pub const OPENING: &str = "Opening…";
     /// Under it, for a disc in a drive.
     pub const DRIVE_STARTING: &str = "The drive is starting. That can take up to a minute.";
-    pub const COULDNT_OPEN: &str = "This couldn't be opened.";
     pub const CD_BEING_COPIED_OPEN: &str =
         "A CD is being copied. Stop that or let it finish first.";
-    pub const DISC_TAKEN_OUT: &str = "The disc was taken out of the drive.";
-    pub const HELPER_STOPPED: &str =
-        "WittyMediaPlayer's disc helper stopped unexpectedly. This disc may be damaged.";
     pub const NO_ADDRESSES: &str = "WittyMediaPlayer opens files and discs on this computer. It never plays from an \
                                     address on a network.";
-    pub const EMPTY_FOLDER: &str =
-        "This folder isn't a DVD or Blu-ray, and there is no video or audio in it.";
     pub const VISUALIZER_FOR_MUSIC: &str = "The visualizer is for music: open an audio file first.";
 
     pub fn paused(now_paused: bool) -> &'static str {
@@ -1498,31 +1497,6 @@ pub mod say {
             (String::new(), format!("{} {}", upper_first(unit), ttn))
         }
     }
-}
-
-// ------------------------------------------------------------------ help text
-
-/// The Keyboard shortcuts box.
-pub const SHORTCUTS_TEXT: &str = "Space or K: play or pause\nLeft and Right: back and forward\nUp and Down: volume\n\
-F: full screen, Esc: leave it\nA: next audio track\nS: next subtitle track\nN and P: next and previous chapter, or file of the queue\n\
-Number keys: a chapter of a disc, or a tenth of the way per number in a file; 0 is the start\n\
-[ and ]: slower and faster, \\: usual speed\nG and H: subtitles earlier and later\nZ: picture shape\nC: keep this picture\n\
-B: small window\nO: keep over other windows\nU: queue\nI: details\nV: visualizer, for music. While it's full screen: Left and Right change the effect, R random, S favourite, + and - strength\n\n\
-On a disc:\nArrow keys and Enter: choose in the disc's menu\nM: disc menu\nT: title menu\n\n\
-On a controller:\nLeft button: the controls and the menus\nTop button: disc menu, next subtitles, or letters to type\nShoulder buttons: chapter or track\n\
-Triggers: back and forward\nStart: play or pause\nRight stick: full screen\n\nThe letters can be changed: Settings, Keys.";
-
-pub const SHORTCUTS_TITLE: &str = "Keyboard shortcuts";
-
-/// The About page's words.
-pub fn about_text(version: &str) -> Vec<String> {
-    vec![
-        format!("WittyMediaPlayer {version}"),
-        "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry.".into(),
-        "Written in Rust, on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data.".into(),
-        "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer.".into(),
-        "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later.".into(),
-    ]
 }
 
 #[cfg(test)]
@@ -2258,7 +2232,5 @@ mod tests {
             say::title_as_feature_label(&DiscGuide::default(), 4).1,
             "Title 4"
         );
-        assert!(SHORTCUTS_TEXT.contains("Space or K: play or pause"));
-        assert!(about_text("0.10.0")[0].ends_with("0.10.0"));
     }
 }

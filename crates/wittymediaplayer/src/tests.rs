@@ -6,12 +6,13 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use witty_scene::{Action, Node, NodeId, Paint, Role, Scene};
+use witty_scene::{Action, Node, NodeId, Paint, Scene};
 use witty_shell::{App, Ask, Event, Geometry, Waker};
 use witty_text::Text;
 use wmp_core::keys::{Key, Mods};
 use wmp_core::settings::Settings;
 use wmp_core::theme::Themes;
+use wmp_core::trouble::Trouble;
 use wmp_engine::disc::Engines;
 use wmp_engine::drives::Drive;
 use wmp_engine::helper::{Config, DriveProbe, Engine};
@@ -83,12 +84,16 @@ fn rig_woken(
     tweak: impl FnOnce(&mut Config),
 ) -> Rig {
     let dir = tempfile::tempdir().unwrap();
+    // A question about flashing light with every song would be in the way of what is tested.
+    let mut settings = settings;
+    settings.choices.visuals = false;
     let mut config = Config::new("0.10.0-test", engines);
     config.drives = Arc::new(NoDrives);
     tweak(&mut config);
     let player = Player::with(Parts {
         waker,
         audio: NullSink::new(),
+        sound: None,
         engine: Engine::new(config),
         settings,
         settings_path: Some(dir.path().join("settings.json")),
@@ -296,32 +301,26 @@ fn window_opens_and_refuses() {
     // Something that isn't a disc gets a plain message and no crash.
     let folder = w.dir.path().display().to_string();
     w.open(&folder);
-    let message = w.player.shown_message().expect("a message").body.clone();
-    assert!(message.contains("isn't a DVD or Blu-ray"), "{message}");
+    assert_eq!(w.player.shown_trouble(), Some(Trouble::EmptyFolder));
+    let said = names(&w.scene()).join("\n");
+    for words in [Trouble::EmptyFolder.what(), Trouble::EmptyFolder.steps()[0]] {
+        assert!(said.contains(words), "{said}");
+    }
     assert!(
-        w.scene()
-            .nodes
-            .iter()
-            .any(|n| n.access.as_ref().is_some_and(|a| a.role == Role::Alert)),
-        "the message is an alert"
+        find(&w.scene(), "Try again").is_none(),
+        "that wouldn't help"
     );
-    assert!(w.event(Event::Back), "Escape is used by the message");
-    assert!(w.player.shown_message().is_none());
+    assert!(w.event(Event::Back), "back is the start page");
+    assert_eq!(w.player.shown_trouble(), None);
     // A playlist is a file but isn't media: refused in the player's own words, and not remembered.
     let list = w.dir.path().join("notes.m3u");
     std::fs::write(&list, "#EXTM3U\nsong.mp3\n").unwrap();
     w.open(&list.display().to_string());
     assert!(
-        w.settle(5000, |p| p.shown_message().is_some()),
+        w.settle(5000, |p| p.shown_trouble().is_some()),
         "a playlist is refused"
     );
-    assert!(
-        w.player
-            .shown_message()
-            .unwrap()
-            .body
-            .contains("can't read this kind of file")
-    );
+    assert_eq!(w.player.shown_trouble(), Some(Trouble::Unsupported));
     assert!(w.player.settings.recent.is_empty());
     assert!(w.key(Key::Escape));
     // A clip plays.
@@ -602,10 +601,167 @@ fn the_first_run_look_is_chosen_with_use_this_look() {
     assert!(find(&w.scene(), "Use this look").is_some());
     w.press("Use this look");
     assert!(w.player.settings.look_chosen);
-    assert!(
-        find(&w.scene(), "Open a file").is_some(),
-        "on to the start page"
+    let said = names(&w.scene()).join("\n");
+    for words in ["Step 2 of 2", "Remember what was opened", "Open a file"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    w.press("To the start page");
+    assert!(!w.player.pages.first_run);
+    // Nothing was opened yet, so the start page says what there is to do.
+    let said = names(&w.scene()).join("\n");
+    for words in ["How to begin", "Play a video or a song", "See every key"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+}
+
+#[test]
+fn opening_something_ends_the_first_run() {
+    let mut w = rig();
+    w.player.pages.first_run = true;
+    w.player.show_page("look");
+    let path = clip(w.dir.path(), 4.0);
+    w.open(&path);
+    assert!(!w.player.pages.first_run && w.player.settings.look_chosen);
+}
+
+#[test]
+fn a_song_that_will_not_play_is_passed_over_and_alone_it_is_explained() {
+    let mut w = rig();
+    let folder = w.dir.path().join("songs");
+    std::fs::create_dir(&folder).unwrap();
+    std::fs::write(folder.join("1.mp3"), "no music").unwrap();
+    tone(&folder.join("2.wav"), 20.0);
+    std::fs::write(folder.join("3.mp3"), "none either").unwrap();
+    w.open(&folder.display().to_string());
+    let second = folder.join("2.wav").display().to_string();
+    assert!(w.settle(10_000, |p| {
+        p.playback().path.as_deref() == Some(&*second) && p.playback().position() > 0.0
+    }));
+    assert_eq!(w.player.shown_trouble(), None);
+    // The last has nothing after it: the player stops, and says what to do.
+    w.player.step_next();
+    assert!(w.settle(10_000, |p| p.shown_trouble().is_some()));
+    assert_eq!(w.player.shown_trouble(), Some(Trouble::Unsupported));
+    w.press("Which files open");
+    assert_eq!(w.player.pages.current, "files");
+}
+
+#[test]
+fn without_a_sound_device_the_start_page_says_what_to_do() {
+    let mut w = rig();
+    w.player.pages.no_sound = true;
+    w.player.pages.changed();
+    w.press("What to do");
+    assert_eq!(w.player.shown_trouble(), Some(Trouble::NoSound));
+    // One is there now.
+    w.player.sound = Some(|| Ok(NullSink::new()));
+    w.press("Look again");
+    assert!(!w.player.pages.no_sound);
+    assert_eq!(w.player.pages.current, "start");
+    assert!(find(&w.scene(), "Sound is on.").is_some());
+}
+
+/// Two songs of a folder, the first of them playing.
+fn two_songs(w: &mut Rig, seconds: f64) -> [String; 2] {
+    let folder = w.dir.path().join("Quiet evening");
+    std::fs::create_dir(&folder).unwrap();
+    let songs = ["1 One.wav", "2 Two.wav"].map(|n| {
+        tone(&folder.join(n), seconds);
+        folder.join(n).display().to_string()
+    });
+    w.open(&folder.display().to_string());
+    assert!(w.settle(10_000, |p| p.playback().position() > 0.0));
+    songs
+}
+
+#[test]
+fn music_goes_on_into_the_next_song_under_the_pages() {
+    let mut w = rig();
+    let [_, second] = two_songs(&mut w, 2.0);
+    w.player.run(wmp_core::menus::Command::Settings);
+    assert!(!w.player.playback().paused(), "a page doesn't stop music");
+    let said = names(&w.scene()).join("\n");
+    assert!(said.contains("Pause") && said.contains("1 One"), "{said}");
+    assert!(w.settle(10_000, |p| {
+        p.playback().path.as_deref() == Some(&*second)
+    }));
+    assert_eq!(w.player.settings.queue.at, Some(1));
+    assert_eq!(w.player.settings.recent[0], second);
+    assert_eq!(w.player.pages.current, "settings", "the page stays");
+    assert!(names(&w.scene()).join("\n").contains("2 Two"));
+    w.press("Pause");
+    assert!(w.player.playback().paused());
+    w.press("Show it");
+    assert_eq!(w.player.screen(), Screen::Playing);
+}
+
+#[test]
+fn the_folder_that_plays_is_an_album() {
+    let mut w = rig();
+    let [first, second] = two_songs(&mut w, 20.0);
+    w.player.run(wmp_core::menus::Command::ShowAlbum);
+    w.scene(); // the page has its folder read
+    assert!(w.settle(10_000, |p| !p.pages.album.reading || p.album.is_read()));
+    let said = names(&w.scene()).join("\n");
+    for words in ["Quiet evening", "2 songs", "1 One", "2 Two"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
+    w.player.album_command("play", "1");
+    assert!(w.settle(10_000, |p| p.playback().position() > 0.0
+        && p.playback().path.as_deref() == Some(&*second)));
+    assert_eq!(
+        w.player.settings.queue.items,
+        [first, second],
+        "the queue had it already"
     );
+}
+
+#[test]
+fn the_visualizer_comes_on_with_music_once_that_is_agreed_to() {
+    let mut w = rig();
+    w.player.settings.choices.visuals = true;
+    let path = clip(w.dir.path(), 30.0);
+    w.open(&path);
+    assert!(w.settle(10_000, |p| p.dialog_is_open()));
+    w.press("Turn on");
+    assert_eq!(w.player.screen(), Screen::Visualizer);
+    assert!(
+        find(&w.scene(), "tone").is_some(),
+        "the song is named over it"
+    );
+    // Turned off by hand it stays off.
+    w.key(Key::Char('v'));
+    w.open(&path);
+    assert!(w.settle(10_000, |p| p.playback().position() > 0.0));
+    assert_eq!(w.player.screen(), Screen::Playing);
+}
+
+#[test]
+fn the_visualizer_that_was_not_wanted_does_not_ask_again() {
+    let mut w = rig();
+    w.player.settings.choices.visuals = true;
+    let path = clip(w.dir.path(), 30.0);
+    w.open(&path);
+    assert!(w.settle(10_000, |p| p.dialog_is_open()));
+    w.press("Not now");
+    assert!(!w.player.settings.choices.visuals);
+    assert_eq!(w.player.screen(), Screen::Playing);
+}
+
+#[test]
+fn nothing_is_drawn_again_while_nothing_changes() {
+    let mut w = rig();
+    let path = clip(w.dir.path(), 30.0);
+    w.open(&path);
+    assert!(w.settle(10_000, |p| p.playback().position() > 0.5));
+    w.scene();
+    // Out of sight, the clock asks for nothing.
+    w.event(Event::Hidden);
+    w.settle(200, |_| false);
+    w.asked.clear();
+    w.settle(2500, |_| false);
+    let still = format!("{:?}", Ask::default());
+    assert_eq!(w.asked.replace(&still, ""), "");
 }
 
 #[test]
@@ -623,10 +779,11 @@ fn credits_and_shortcuts_are_there() {
     assert!(w.player.goes_back());
     assert!(w.event(Event::Back), "Back goes to the start page");
     assert!(!w.player.goes_back());
-    w.player.run(wmp_core::menus::Command::ShowShortcuts);
-    let message = w.player.shown_message().unwrap();
-    assert_eq!(message.title, "Keyboard shortcuts");
-    assert!(message.body.contains("Space or K"));
+    assert!(w.key(Key::F1), "F1 is the help, everywhere");
+    let said = names(&w.scene()).join("\n");
+    for words in ["Play or pause", "Next subtitles", "Leave full screen"] {
+        assert!(said.contains(words), "{words}: {said}");
+    }
 }
 
 #[test]
@@ -858,7 +1015,7 @@ fn every_page_command_is_carried_out_or_says_why_not() {
     std::fs::write(disc.path().join("VIDEO_TS/VIDEO_TS.IFO"), b"x").unwrap();
     std::fs::write(disc.path().join("VIDEO_TS/VTS_01_1.VOB"), b"x").unwrap();
     w.open(&disc.path().display().to_string());
-    assert!(w.player.shown_message().is_some());
+    assert!(!message_of(&w).is_empty());
 }
 
 // ---------------------------------------------------------------- discs (synthetic ones only, and no sound)
@@ -884,11 +1041,14 @@ pub(crate) fn fake_dvd(extra: &[&str]) -> (tempfile::TempDir, String) {
     (dir, path)
 }
 
+/// What the window says went wrong: a message's words, or those of the page of it.
 pub(crate) fn message_of(w: &Rig) -> String {
-    w.player
-        .shown_message()
-        .map(|m| m.body.clone())
-        .unwrap_or_default()
+    if let Some(message) = w.player.shown_message() {
+        return message.body.clone();
+    }
+    w.player.shown_trouble().map_or_else(String::new, |t| {
+        format!("{}. {}", t.title(), w.player.pages.trouble.detail)
+    })
 }
 
 // Was: tst_core.cpp:chapterButtonsAreForDiscs
@@ -1236,8 +1396,9 @@ fn what_the_system_opens_wins_over_a_question() {
 fn a_file_that_is_not_there_is_said() {
     let mut w = rig();
     w.player.not_there("gone.mkv");
-    let said = w.player.shown_message().expect("a message");
-    assert!(said.body.starts_with("gone.mkv can't be found."));
+    assert_eq!(w.player.shown_trouble(), Some(Trouble::Gone));
+    assert!(names(&w.scene()).iter().any(|n| n.contains("gone.mkv")));
+    assert!(find(&w.scene(), "Try again").is_some());
 }
 
 /// Gives the focus to a node, as the shell does when the viewer moves to it.

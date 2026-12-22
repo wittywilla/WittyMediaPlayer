@@ -17,7 +17,9 @@ pub mod settings;
 pub mod subtitles;
 pub mod theme;
 pub mod theme_import;
+pub mod trouble;
 pub mod video;
+pub mod words;
 
 /// The WGSL shaders, ported from the old GLSL with the same maths. `quad` is the shared vertex stage;
 /// join it in front of `video` or `overlay` (`format!("{QUAD}\n{VIDEO}")`) to make a module.

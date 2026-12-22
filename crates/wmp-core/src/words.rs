@@ -1,0 +1,184 @@
+//! The player's own words in the language somebody chose, the way WittyMediaClient has them: the English is in the
+//! program and is the key, so words nobody translated yet are shown in English and nothing is ever blank. A language is
+//! one file, `words/<tag>.po`, named in [`FILES`], which any translation tool opens; `words/player.pot` is what a new one
+//! starts from.
+//!
+//! Names of files, what a disc says and what people wrote are never looked up.
+
+use std::collections::HashMap;
+use std::fmt::Display;
+use std::sync::{LazyLock, PoisonError, RwLock};
+
+/// The catalogues there are: the language's tag, its name in itself, and its file. English needs none.
+const FILES: &[(&str, &str, &str)] = &[];
+
+/// The languages that are read from the right.
+const FROM_THE_RIGHT: &[&str] = &["ar", "ckb", "dv", "fa", "he", "ps", "sd", "ug", "ur", "yi"];
+
+type Words = HashMap<String, &'static str>;
+
+struct Spoken {
+    words: Words,
+    from_the_right: bool,
+}
+
+static WORN: LazyLock<RwLock<Option<Spoken>>> = LazyLock::new(|| RwLock::new(None));
+
+/// The languages the player's words can be had in, as a tag and a name.
+pub fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
+    std::iter::once(("en", "English")).chain(FILES.iter().map(|(tag, name, _)| (*tag, *name)))
+}
+
+fn first(tag: &str) -> String {
+    tag.split(['-', '_'])
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+}
+
+/// The tag to use for what somebody chose, or else for what the system speaks.
+fn settled(chosen: Option<&str>) -> &'static str {
+    let system = sys_locale::get_locale();
+    let wanted = chosen.or(system.as_deref()).unwrap_or("en");
+    languages()
+        .find(|(tag, _)| tag.eq_ignore_ascii_case(wanted))
+        .or_else(|| languages().find(|(tag, _)| first(tag) == first(wanted)))
+        .map_or("en", |(tag, _)| tag)
+}
+
+fn read(file: &str) -> Words {
+    match rspolib::pofile(file) {
+        Ok(catalogue) => catalogue
+            .entries
+            .into_iter()
+            .filter(|entry| !entry.fuzzy() && !entry.obsolete)
+            .filter_map(|entry| {
+                let words = entry.msgstr.filter(|words| !words.is_empty())?;
+                Some((entry.msgid, &*words.leak()))
+            })
+            .collect(),
+        Err(problem) => {
+            log::error!("a file of words can't be read: {problem}");
+            Words::new()
+        }
+    }
+}
+
+/// Speaks this language from now on: a tag, or `None` for the system's.
+pub fn speak(chosen: Option<&str>) {
+    let tag = settled(chosen);
+    let spoken = FILES
+        .iter()
+        .find(|(known, ..)| *known == tag)
+        .map(|(.., file)| Spoken {
+            words: read(file),
+            from_the_right: from_the_right(tag),
+        });
+    *WORN.write().unwrap_or_else(PoisonError::into_inner) = spoken;
+}
+
+fn from_the_right(tag: &str) -> bool {
+    FROM_THE_RIGHT.contains(&first(tag).as_str())
+}
+
+/// The language that is spoken is read from the right.
+pub fn right_to_left() -> bool {
+    let worn = WORN.read().unwrap_or_else(PoisonError::into_inner);
+    worn.as_ref().is_some_and(|spoken| spoken.from_the_right)
+}
+
+fn found(english: &str) -> Option<&'static str> {
+    let worn = WORN.read().unwrap_or_else(PoisonError::into_inner);
+    worn.as_ref()?.words.get(english).copied()
+}
+
+/// The player's own words, in the language that is spoken.
+pub fn tr(english: &'static str) -> &'static str {
+    found(english).unwrap_or(english)
+}
+
+/// The same for words that came from another part of the player: a translation if there is one, else as they are.
+pub fn tr_any(words: &str) -> String {
+    found(words).map_or_else(|| words.to_owned(), str::to_owned)
+}
+
+/// Words with places in them, `{name}`, each filled with what is given for it. A place that isn't given stays as it is.
+pub fn filled(english: &'static str, given: &[(&str, &dyn Display)]) -> String {
+    fill(tr(english), given)
+}
+
+fn fill(words: &str, given: &[(&str, &dyn Display)]) -> String {
+    let mut out = String::with_capacity(words.len() + 16);
+    let mut rest = words;
+    while let Some(at) = rest.find('{') {
+        out.push_str(&rest[..at]);
+        rest = &rest[at..];
+        let place = rest
+            .find('}')
+            .and_then(|end| Some((end, given.iter().find(|g| g.0 == &rest[1..end])?.1)));
+        match place {
+            Some((end, value)) => {
+                out.push_str(&value.to_string());
+                rest = &rest[end + 1..];
+            }
+            None => {
+                out.push('{');
+                rest = &rest[1..];
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+/// `say!("Playing {name}", name)`: the player's words with something in them, in the language that is spoken. A place is
+/// filled with the variable of its name, or with what is given: `say!("{n} files", n = files.len())`.
+#[macro_export]
+macro_rules! say {
+    ($english:literal $(, $name:ident $(= $value:expr)?)* $(,)?) => {
+        $crate::words::filled($english, &[$((stringify!($name), &$crate::say!(@ $name $(= $value)?))),*])
+    };
+    (@ $name:ident = $value:expr) => { $value };
+    (@ $name:ident) => { $name };
+}
+
+/// Words that stand in a table or a constant, to be looked up when they are shown.
+#[macro_export]
+macro_rules! later {
+    ($english:literal) => {
+        $english
+    };
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn words_nobody_translated_stay_english_and_unsure_ones_are_left_out() {
+        let file = "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n\
+            msgid \"Settings\"\nmsgstr \"Indstillinger\"\n\n#, fuzzy\nmsgid \"Home\"\nmsgstr \"Hus\"\n\n\
+            msgid \"Look\"\nmsgstr \"\"\n";
+        let words = read(file);
+        assert_eq!(words.get("Settings"), Some(&"Indstillinger"));
+        assert!(!words.contains_key("Home") && !words.contains_key("Look"));
+        assert_eq!(settled(Some("en-GB")), "en");
+        assert_eq!(settled(Some("no such language")), "en");
+        assert_eq!(tr("Never translated"), "Never translated");
+    }
+
+    #[test]
+    fn places_are_filled_by_name_in_any_order() {
+        let (n, of) = (2, "Three");
+        assert_eq!(say!("Title {n} of {of}", n, of), "Title 2 of Three");
+        assert_eq!(say!("{a}{a} {b}", a = 1 + 1, b = "x"), "22 x");
+        assert_eq!(fill("{of}, {n}", &[("n", &n), ("of", &of)]), "Three, 2");
+        assert_eq!(fill("{no} { {n", &[("n", &n)]), "{no} { {n");
+    }
+
+    #[test]
+    fn some_languages_are_read_from_the_right() {
+        assert!(from_the_right("he") && from_the_right("ar-EG"));
+        assert!(!from_the_right("en") && !from_the_right("da"));
+    }
+}
