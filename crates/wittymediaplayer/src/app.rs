@@ -1,0 +1,1946 @@
+//! The window: one [`witty_shell::App`] with four screens. `Pages` is an SDUI page from the engine (start, settings,
+//! look, credits…), `Playing` is the film with its control bar, subtitles and notices, `Visualizer` is music with its
+//! effects, and `Cd` is the audio CD screen (a later phase). Over any of them: the menu bar (drawn in the scene, the
+//! same on every platform), a drop-down when a menu is open, and the message box.
+//!
+//! Idle costs nothing: a scene is asked for only when something changed, a frame of the film only redraws, and the
+//! one timer ([`App::alarm`]) is set only while something is due: the position tick while playing (four a second),
+//! a notice going away, the controls hiding in full screen, or the visualizer's next picture.
+
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use witty_page::Space;
+use witty_paint::{Pictures, Pixels, Video};
+use witty_scene::{Access, Action, Direction, NodeId, Paint, Rect, Rgba, Role, Scene};
+use witty_shell::{App, Ask, Event, Geometry, Options, Viewport, Waker};
+use witty_text::Text;
+use wmp_core::keys::{self, Context, Focus, Key, Mods, Screen as KeyScreen, VisualizerKey};
+use wmp_core::menus::{self, Command as Menu, Cycle, MenuState};
+use wmp_core::settings::{Settings, WindowGeometry};
+use wmp_core::theme::Themes;
+use wmp_core::video::fit;
+use wmp_engine::disc::Engines;
+use wmp_engine::drives::Drive;
+use wmp_engine::helper::{Config, Engine};
+use wmp_media::{AudioOutput, Event as Media, NullSink};
+use wmp_visual::cpu::Style;
+use wmp_visual::{ControlKey, FnSource, Visualizer};
+
+use crate::cd::CdScreen;
+use crate::chrome::{
+    self, APP_MENU_CLOSE, APP_MESSAGE_OK, APP_OPEN_CANCEL, BarView, CONTROLS_H, MENU_H, Ui,
+};
+use crate::disc::Disc;
+use crate::look::Look;
+use crate::pages::{Command, Pages, page_of};
+use crate::playback::Playback;
+use crate::remote::Remote;
+use crate::sheets::{Dialog, Visuals};
+use crate::thumbs::Thumbs;
+use crate::work::{self, Done, Opened, Work};
+use crate::{dialogs, iconpic, keys as shell_keys};
+
+/// What is on the screen under the menu bar.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Screen {
+    /// An SDUI page from the engine.
+    Pages,
+    /// A file (or a disc) playing.
+    Playing,
+    /// The audio CD screen: the `cd` page, with the disc's tracks playing through the player.
+    Cd,
+    /// Music, with the visualizer's picture.
+    Visualizer,
+}
+
+/// A message over everything.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Message {
+    pub title: String,
+    pub body: String,
+}
+
+/// Everything a window is made of, so a test can make one with no sound and no drives.
+pub struct Parts {
+    pub waker: Waker,
+    pub audio: Arc<AudioOutput>,
+    pub engine: Engine,
+    pub settings: Settings,
+    /// Where the settings are kept. `None` keeps them in memory only.
+    pub settings_path: Option<PathBuf>,
+    pub themes: Themes,
+    /// The updater program, or `None` when there isn't one (`work::find_updater` looks for it).
+    pub updater: Option<PathBuf>,
+}
+
+/// The window's icon, in the program as the .exe's is: for the shell's window-icon call, when it has one.
+#[allow(dead_code)]
+pub const ICON_PNG: &[u8] = include_bytes!("../../../resources/icon-256.png");
+#[allow(dead_code)]
+pub const ICON_SVG: &str = include_str!("../../../resources/icon.svg");
+
+/// What the window is called before anything plays.
+const APP_TITLE: &str = "WittyMediaPlayer";
+
+/// How the window opens: the player takes every key, and the window is where and as big as it was left.
+pub fn window_options(settings: &Settings) -> Options {
+    Options {
+        own_keys: true,
+        size: settings.window.map(|w| (w.width as f32, w.height as f32)),
+        position: settings.window.map(|w| (w.x, w.y)),
+        fullscreen: settings.window.is_some_and(|w| w.fullscreen),
+    }
+}
+
+const TICK: Duration = Duration::from_millis(250);
+const NOTICE_FOR: Duration = Duration::from_millis(2800);
+const CONTROLS_STAY: Duration = Duration::from_secs(3);
+/// Opening something that takes longer than this is said over the window, with a way out.
+const SHOW_OPENING: Duration = Duration::from_millis(400);
+
+/// What is being opened, on a thread of its own.
+struct Opening {
+    path: String,
+    stopper: wmp_engine::helper::Stopper,
+    /// It has taken long enough to be said over the window.
+    shown: bool,
+    show_at: Instant,
+}
+
+pub struct Player {
+    pub(crate) settings: Settings,
+    pub(crate) settings_path: Option<PathBuf>,
+    pub(crate) look: Look,
+    /// The CD screen's classic look, once it has been asked for.
+    pub(crate) classic_look: Option<Look>,
+    pub(crate) pictures: Pictures,
+    pub(crate) engine: Engine,
+    opening: Option<Opening>,
+    /// How many times something was opened: which answer is the one waited for.
+    openings: u64,
+    pub(crate) pages: Pages,
+    pub(crate) pb: Playback,
+    pub(crate) waker: Waker,
+    pub(crate) disc: Option<Disc>,
+    pub(crate) thumbs: Thumbs,
+    /// The chapter under the pointer on the seek bar, and where along it.
+    pub(crate) hover_chapter: Option<(usize, f32)>,
+    /// Pages opened over the film: how many pages are behind the first, and whether the film was playing.
+    pub(crate) resume: Option<(usize, bool)>,
+    pub(crate) focus_want: Option<NodeId>,
+    pub(crate) art_fetched: usize,
+    pub(crate) java_found: bool,
+    pub(crate) screen: Screen,
+    pub(crate) cd: Option<CdScreen>,
+    pub(crate) cd_generation: u64,
+    pub(crate) dialog: Option<Dialog>,
+    pub(crate) remote: Option<Remote>,
+    pub(crate) work: Work,
+    pub(crate) updater: Option<PathBuf>,
+    pub(crate) checking: bool,
+    viewport: Option<Viewport>,
+    menu_open: Option<usize>,
+    /// The optical drives as last listed: what the menu, the start page and the image dialog show.
+    pub(crate) drives: Vec<Drive>,
+    /// A thread is listing the drives.
+    pub(crate) listing: bool,
+    /// The drives were asked for again during a listing.
+    list_again: bool,
+    message: Option<Message>,
+    status: String,
+    notice: Option<(String, Instant)>,
+    /// Said to people who can't see the screen, at the next chance.
+    say: Vec<String>,
+    fullscreen: bool,
+    /// What the shell is to be asked: set by [`Player::set_fullscreen`], read by `flush`.
+    fullscreen_asked: Option<bool>,
+    controls_until: Option<Instant>,
+    pub(crate) tick_at: Option<Instant>,
+    focused: Option<NodeId>,
+    /// On the CD screen, what the focus is on as far as keys care, and the track when it is on one.
+    pub(crate) cd_focus: (Focus, Option<String>),
+    pub(crate) viz: Option<Visualizer>,
+    viz_due: Option<Instant>,
+    pub(crate) title: String,
+    /// The title the shell was last given.
+    title_sent: String,
+    /// The scene on the screen has the film's picture in it.
+    picture_known: bool,
+}
+
+impl Player {
+    /// The program's own: the system's sound, the real drives, the viewer's settings. Opens a file given on the
+    /// command line.
+    pub fn new(waker: Waker, path_arg: Option<String>) -> Player {
+        let mut note = None;
+        let audio = AudioOutput::device().unwrap_or_else(|why| {
+            log::warn!("no sound device: {why}");
+            note = Some("No sound device was found, so nothing will be heard.".to_string());
+            NullSink::new()
+        });
+        let mut config = Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin());
+        // Discs are read in a program of their own, never here (see `wmp_engine::remote`).
+        config.helper = Some(crate::work::program(wmp_engine::remote::PROGRAM));
+        let engine = Engine::new(config);
+        let mut player = Player::with(Parts {
+            waker,
+            audio,
+            engine,
+            settings: Settings::load_default(),
+            settings_path: Some(Settings::default_path()),
+            themes: Themes::at_default_location(),
+            updater: work::find_updater(),
+        });
+        if player.settings.check_modules {
+            player.check_for_updates(false);
+        }
+        if let Some(note) = note {
+            player.status(&note);
+        }
+        match path_arg {
+            Some(path) => player.open_path(&path),
+            None if !player.settings.look_chosen => {
+                player.pages.first_run = true;
+                player.pages.show(wmp_engine::pages::PAGE_LOOK);
+            }
+            None => {}
+        }
+        player
+    }
+
+    pub fn with(parts: Parts) -> Player {
+        let Parts {
+            waker,
+            audio,
+            engine,
+            settings,
+            settings_path,
+            themes,
+            updater,
+        } = parts;
+        let look = Look::load(themes, &settings.theme, settings.flat_look);
+        let pb = Playback::new(audio, waker.clone(), settings.volume, settings.muted);
+        let opened_full = settings.window.is_some_and(|w| w.fullscreen);
+        let mut player = Player {
+            settings,
+            settings_path,
+            look,
+            classic_look: None,
+            pictures: Pictures::default(),
+            engine,
+            opening: None,
+            openings: 0,
+            pages: Pages::default(),
+            pb,
+            thumbs: Thumbs::new(waker.clone()),
+            waker: waker.clone(),
+            disc: None,
+            hover_chapter: None,
+            resume: None,
+            focus_want: None,
+            art_fetched: 0,
+            java_found: false,
+            screen: Screen::Pages,
+            cd: None,
+            cd_generation: 0,
+            dialog: None,
+            remote: None,
+            work: Work::new(waker.clone()),
+            updater,
+            checking: false,
+            viewport: None,
+            menu_open: None,
+            drives: Vec::new(),
+            listing: false,
+            list_again: false,
+            message: None,
+            status: String::new(),
+            notice: None,
+            say: Vec::new(),
+            fullscreen: opened_full,
+            fullscreen_asked: None,
+            controls_until: None,
+            tick_at: None,
+            focused: None,
+            cd_focus: (Focus::Picture, None),
+            viz: None,
+            viz_due: None,
+            title: String::new(),
+            title_sent: APP_TITLE.into(),
+            picture_known: false,
+        };
+        player.refresh_drives();
+        player.apply_java();
+        player
+    }
+
+    // ---------------------------------------------------------------- what a test (or the title bar) reads
+    // Some are read only by the tests until the shell can set a window title.
+
+    #[allow(dead_code)]
+    pub fn shown_message(&self) -> Option<&Message> {
+        self.message.as_ref()
+    }
+
+    #[allow(dead_code)]
+    pub fn status_text(&self) -> &str {
+        &self.status
+    }
+
+    #[allow(dead_code)]
+    pub fn shown_notice(&self) -> &str {
+        self.notice.as_ref().map_or("", |(words, _)| words)
+    }
+
+    #[allow(dead_code)]
+    pub fn screen(&self) -> Screen {
+        self.screen
+    }
+
+    #[allow(dead_code)]
+    pub fn window_title(&self) -> &str {
+        &self.title
+    }
+
+    #[allow(dead_code)]
+    pub fn is_fullscreen(&self) -> bool {
+        self.fullscreen
+    }
+
+    #[allow(dead_code)]
+    pub fn menu_is_open(&self) -> bool {
+        self.menu_open.is_some()
+    }
+
+    #[allow(dead_code)]
+    pub fn playback(&self) -> &Playback {
+        &self.pb
+    }
+
+    // ---------------------------------------------------------------- saying things
+
+    /// A line of status, shown and said.
+    pub(crate) fn status(&mut self, words: &str) {
+        self.status = words.to_string();
+        if !words.is_empty() {
+            self.say.push(words.to_string());
+        }
+    }
+
+    /// A line over the picture for a moment, and said.
+    pub(crate) fn show_notice(&mut self, words: &str) {
+        self.notice = Some((words.to_string(), Instant::now() + NOTICE_FOR));
+        self.status(words);
+    }
+
+    /// A message over everything, with OK.
+    pub(crate) fn show_message(&mut self, title: &str, body: &str) {
+        self.menu_open = None;
+        self.message = Some(Message {
+            title: title.into(),
+            body: body.into(),
+        });
+        self.say.push(if title.is_empty() {
+            body.to_string()
+        } else {
+            format!("{title}. {body}")
+        });
+    }
+
+    /// Said to people who can't see the screen, without showing anything.
+    pub(crate) fn say_aloud(&mut self, words: &str) {
+        self.say.push(words.to_string());
+    }
+
+    pub(crate) fn menu_close(&mut self) {
+        self.menu_open = None;
+    }
+
+    /// The window's size in pixels; nothing before it is first drawn.
+    pub(crate) fn viewport_pixels(&self) -> (u32, u32) {
+        self.viewport.map_or((0, 0), |v| {
+            let px = |n: f32| (n * v.scale).round() as u32;
+            (px(v.size.0), px(v.size.1))
+        })
+    }
+
+    /// The room a panel of this size lays a page out in, with the viewer's comfort settings.
+    pub(crate) fn space_of(&self, size: (f32, f32)) -> Space {
+        let c = self
+            .viewport
+            .map_or(witty_shell::Comfort::USUAL, |v| v.comfort);
+        Space {
+            size,
+            insets: witty_scene::Insets::default(),
+            letters: 0,
+            text_scale: c.text_scale,
+            right_to_left: false,
+            reduce_motion: c.reduce_motion,
+            high_contrast: c.high_contrast,
+            bold_text: c.bold_text,
+        }
+    }
+
+    /// Hands what was said to the shell, and asks it for what the window wants.
+    fn flush(&mut self, ask: &mut Ask) {
+        if let Some(words) = self.say.pop() {
+            ask.announce(words);
+        }
+        self.say.clear();
+        if let Some(on) = self.fullscreen_asked.take() {
+            ask.fullscreen(on);
+        }
+        let title = if self.title.is_empty() {
+            APP_TITLE
+        } else {
+            &self.title
+        };
+        if self.title_sent != title {
+            self.title_sent = title.to_string();
+            ask.title(title);
+        }
+        if let Some(id) = self.focus_want.take() {
+            ask.focus(id);
+        }
+        ask.refresh();
+    }
+
+    pub(crate) fn save(&self) {
+        if let Some(path) = &self.settings_path
+            && let Err(why) = self.settings.save(path)
+        {
+            log::warn!("the settings couldn't be saved: {why}");
+        }
+    }
+
+    // ---------------------------------------------------------------- opening
+
+    /// Opens what the viewer chose: a file, a disc folder or image, a drive.
+    pub fn open_path(&mut self, path: &str) {
+        if self.cd_busy() {
+            self.show_message("", wmp_core::cd::say::busy_opening());
+            return;
+        }
+        self.message = None;
+        self.menu_open = None;
+        if let Some(dir) = std::path::Path::new(path).parent() {
+            self.settings.last_dir = dir.display().to_string();
+        }
+        let prefs = self.disc_prefs();
+        self.give_up_opening();
+        self.cd_close();
+        self.disc_close();
+        self.pb.stop();
+        if matches!(self.screen, Screen::Cd | Screen::Visualizer) {
+            self.viz_off();
+            self.screen = Screen::Playing;
+        }
+        if self.resume.take().is_some() {
+            // The page over the film was about the disc that has just been let go.
+            self.pages.home();
+        }
+        self.status(menus::say::OPENING);
+        // A drive can take a minute to spin up, and a network folder to answer. The engine does that on a thread of
+        // its own; the window asks another one meanwhile.
+        self.openings += 1;
+        let number = self.openings;
+        let spare = self.engine.spare();
+        let mut engine = std::mem::replace(&mut self.engine, spare);
+        let stopper = engine.stopper();
+        let at = path.to_string();
+        if !self.work.spawn("open", move || {
+            let answer = engine.open(&at, &prefs);
+            Done::Opened(Box::new(Opened {
+                number,
+                engine,
+                answer,
+            }))
+        }) {
+            self.couldnt_open("");
+            return;
+        }
+        self.opening = Some(Opening {
+            path: path.to_string(),
+            stopper,
+            shown: false,
+            show_at: Instant::now() + SHOW_OPENING,
+        });
+    }
+
+    /// The engine is back from opening what the viewer chose.
+    fn opened(&mut self, opened: Opened) {
+        let Opened {
+            number,
+            mut engine,
+            answer,
+        } = opened;
+        let Some(opening) = self.opening.take_if(|_| number == self.openings) else {
+            // The viewer chose something else, or nothing. Closing a disc can take a moment, so not here.
+            let _ = std::thread::Builder::new()
+                .name("open-close".into())
+                .spawn(move || drop(engine));
+            return;
+        };
+        engine.back_for(&self.engine);
+        self.engine = engine;
+        let path = opening.path.as_str();
+        match answer {
+            Err(why) => self.couldnt_open(&why.message),
+            Ok(reply) => match reply.json["kind"].as_str().unwrap_or_default() {
+                "file" => self.play_file(path),
+                "audiocd" => self.open_cd(path, &reply.json["cd"]),
+                _ => self.open_disc(path, &reply.json),
+            },
+        }
+    }
+
+    fn couldnt_open(&mut self, why: &str) {
+        self.status("");
+        self.go_home();
+        self.show_message(
+            "",
+            if why.is_empty() {
+                menus::say::COULDNT_OPEN
+            } else {
+                why
+            },
+        );
+    }
+
+    /// Something is being opened.
+    #[allow(dead_code)]
+    pub fn is_opening(&self) -> bool {
+        self.opening.is_some()
+    }
+
+    /// What is being opened takes long enough to be said over the window.
+    pub(crate) fn opening_shown(&self) -> bool {
+        self.opening.as_ref().is_some_and(|o| o.shown)
+    }
+
+    /// Stops waiting for what is being opened. `false` when nothing is.
+    fn give_up_opening(&mut self) -> bool {
+        let Some(opening) = self.opening.take() else {
+            return false;
+        };
+        opening.stopper.stop();
+        self.status("");
+        true
+    }
+
+    /// The viewer won't wait any longer: the start page is back.
+    fn cancel_opening(&mut self) -> bool {
+        let was = self.give_up_opening();
+        if was {
+            self.go_home();
+        }
+        was
+    }
+
+    fn play_file(&mut self, path: &str) {
+        if let Err(why) = self.pb.open_file(path) {
+            self.status("");
+            self.go_home();
+            self.show_message("", &why);
+            return;
+        }
+        self.screen = Screen::Playing;
+        self.pages.home();
+        self.resume = None;
+        self.title = menus::say::window_title(&self.pb.name);
+        let words = menus::say::playing_file(&self.pb.name);
+        self.status(&words);
+        self.tick_at = Some(Instant::now() + TICK);
+        self.touch_controls();
+    }
+
+    /// Stops what plays and shows the start page.
+    pub fn go_home(&mut self) {
+        if self.cd_busy() {
+            self.show_notice(wmp_core::cd::say::busy_opening());
+            return;
+        }
+        self.give_up_opening();
+        self.cd_close();
+        self.disc_close();
+        self.engine.close();
+        self.pb.stop();
+        self.resume = None;
+        self.viz_off();
+        self.screen = Screen::Pages;
+        self.pages.visualizer = false;
+        self.pages.home();
+        self.title.clear();
+        self.tick_at = None;
+        self.refresh_drives();
+        self.leave_fullscreen();
+    }
+
+    pub(crate) fn set_window_title(&mut self, title: &str) {
+        self.title = title.to_string();
+    }
+
+    pub(crate) fn drive_paths(&self) -> Vec<String> {
+        self.drives.iter().map(|d| d.path.clone()).collect()
+    }
+
+    /// The position tick starts: the bar moves while something plays.
+    pub(crate) fn start_tick(&mut self) {
+        self.tick_at = Some(Instant::now() + TICK);
+        self.touch_controls();
+    }
+
+    /// Back at the film from a page of the disc.
+    pub(crate) fn leave_pages_for_film(&mut self) {
+        if self.disc.is_none() && !self.pb.has_media {
+            return;
+        }
+        self.screen = Screen::Playing;
+        self.pages.home();
+        self.resume = None;
+        self.pb.set_paused(false);
+        self.start_tick();
+    }
+
+    /// The tracks the menus and keys work from: the disc's, or the file's.
+    pub(crate) fn tracks(&self) -> menus::TrackState {
+        self.disc_track_state()
+            .unwrap_or_else(|| self.pb.track_state())
+    }
+
+    /// The control bar follows the player, and the disc.
+    pub(crate) fn sync_bar(&mut self) {
+        self.pb.sync_bar();
+        if self.disc.is_some() {
+            let tracks = self.tracks();
+            let m = menus::track_menus(&tracks);
+            self.pb
+                .bar
+                .set_has_tracks(m.has_audio_choice, m.has_subtitles);
+            self.disc_sync_bar();
+        }
+    }
+
+    /// Lists the drives on a thread of its own ([`Done::Drives`]): a drive spinning up takes seconds. One listing
+    /// runs at a time, and asking during one makes one more after it.
+    pub(crate) fn refresh_drives(&mut self) {
+        if self.listing {
+            self.list_again = true;
+            return;
+        }
+        let probe = self.engine.drive_probe();
+        self.listing = self.work.spawn("drive-list", move || {
+            Done::Drives(probe.list().unwrap_or_else(|why| {
+                log::warn!("the drives couldn't be listed: {why}");
+                Vec::new()
+            }))
+        });
+    }
+
+    fn drives_listed(&mut self, drives: Vec<Drive>) {
+        self.listing = false;
+        if std::mem::take(&mut self.list_again) {
+            self.refresh_drives();
+        }
+        if drives != self.drives {
+            self.drives = drives;
+            // A disc opened before its drive was listed is in a drive all the same.
+            if let Some(disc) = &mut self.disc {
+                disc.drive |= self.drives.iter().any(|d| d.path == disc.path);
+            }
+            self.pages.changed();
+        }
+        self.image_drives_listed();
+    }
+
+    // ---------------------------------------------------------------- full screen and the visualizer
+
+    pub fn set_fullscreen(&mut self, on: bool) {
+        if self.fullscreen == on {
+            return;
+        }
+        self.fullscreen = on;
+        self.fullscreen_asked = Some(on);
+        self.pb.bar.set_fullscreen(on);
+        self.touch_controls();
+    }
+
+    fn leave_fullscreen(&mut self) {
+        self.set_fullscreen(false);
+    }
+
+    /// The controls are wanted: in full screen they hide again after a few seconds.
+    fn touch_controls(&mut self) {
+        self.controls_until = self.fullscreen.then(|| Instant::now() + CONTROLS_STAY);
+    }
+
+    fn controls_shown(&self) -> bool {
+        !self.fullscreen
+            || self.message.is_some()
+            || self.menu_open.is_some()
+            || self.pb.paused()
+            || self.pb.ended
+            || self.controls_until.is_some_and(|t| t > Instant::now())
+    }
+
+    fn menu_bar_shown(&self) -> bool {
+        !(self.fullscreen && matches!(self.screen, Screen::Playing | Screen::Visualizer))
+            || self.menu_open.is_some()
+    }
+
+    pub(crate) fn viz_off(&mut self) {
+        if let Some(viz) = &mut self.viz {
+            viz.set_running(false);
+        }
+        self.viz_due = None;
+    }
+
+    /// The visualizer's picture is on screen: over the whole window, or on the CD screen.
+    pub(crate) fn viz_showing(&self) -> bool {
+        self.screen == Screen::Visualizer || (self.screen == Screen::Cd && self.cd_visuals_on())
+    }
+
+    /// V: the visuals over the whole window, or back from them. On the CD screen they come back to it.
+    pub(crate) fn toggle_visualizer(&mut self) {
+        if self.screen == Screen::Visualizer {
+            self.screen = if self.cd.is_some() {
+                Screen::Cd
+            } else {
+                Screen::Playing
+            };
+            if !self.viz_showing() {
+                self.viz_off();
+            }
+            self.pb.bar.set_visualizer(false);
+            self.pages.visualizer = false;
+            return;
+        }
+        let on_cd = self.screen == Screen::Cd && self.cd.is_some();
+        if !(on_cd
+            || (self.screen == Screen::Playing && self.pb.has_media && self.pb.is_audio_only()))
+        {
+            self.show_notice(menus::say::VISUALIZER_FOR_MUSIC);
+            return;
+        }
+        self.ask_flashing(Visuals::Window);
+    }
+
+    /// Visuals start only once the notice about flashing light has been read, which is asked once.
+    pub(crate) fn ask_flashing(&mut self, then: Visuals) {
+        if self.settings.flashing_notice_seen() {
+            return self.visuals_start(then);
+        }
+        self.menu_open = None;
+        self.say_aloud(&format!(
+            "{}. {}",
+            crate::sheets::FLASHING_TITLE,
+            crate::sheets::FLASHING_BODY
+        ));
+        self.dialog = Some(Dialog::Flashing(then));
+    }
+
+    pub(crate) fn visuals_start(&mut self, then: Visuals) {
+        self.viz_run();
+        match then {
+            Visuals::Window => {
+                self.screen = Screen::Visualizer;
+                self.pb.bar.set_visualizer(true);
+                self.pages.visualizer = true;
+            }
+            Visuals::CdScreen => self.cd_visuals_shown(),
+        }
+    }
+
+    /// Makes the visualizer when there is none, and sets it going. On the CD screen it starts on the style chosen there.
+    fn viz_run(&mut self) {
+        let audio = self.pb.audio_output().clone();
+        let viz = self.viz.get_or_insert_with(|| {
+            let mut viz = Visualizer::software();
+            let (tap, on) = (audio.tap_shared(), audio.tap_shared());
+            viz.set_source(Arc::new(FnSource {
+                read: move |out: &mut [i16], frames: usize| tap.read(out, frames),
+                enable: move |yes: bool| on.set_enabled(yes),
+                rate: audio.sample_rate(),
+            }));
+            viz
+        });
+        if self.cd.is_some()
+            && let Some(style) = usize::try_from(self.settings.cd.visual)
+                .ok()
+                .and_then(|i| Style::ALL.get(i))
+            && viz.controls_mut().select(style.id())
+        {
+            viz.settings_changed();
+        }
+        if !viz.is_running() {
+            viz.set_running(true);
+            self.viz_due = Some(Instant::now());
+        }
+    }
+
+    // ---------------------------------------------------------------- the menu bar
+
+    fn menu_state(&self) -> MenuState {
+        MenuState {
+            tracks: self.tracks(),
+            disc: self.disc_menu_state(),
+            recent: self.settings.recent.clone(),
+            drives: self
+                .drives
+                .iter()
+                .map(|d| menus::Drive {
+                    path: d.path.clone(),
+                    name: d.name.clone(),
+                    label: d.label.clone(),
+                    media: d.media,
+                    audio: d.audio,
+                })
+                .collect(),
+            obey_locks: self.settings.obey_locks,
+            forced_captions: self.settings.forced_subs,
+            visualizer_showing: self.screen == Screen::Visualizer,
+        }
+    }
+
+    /// What a menu entry's path (`menu.entry.entry…`) is, in the menus as they are now.
+    fn menu_command(&self, path: &str) -> Option<Menu> {
+        let menus = menus::menu_bar(&self.menu_state());
+        let mut at = path.split('.').map(|n| n.parse::<usize>().ok());
+        let menu = menus.get(at.next()??)?;
+        let mut entries = &menu.entries;
+        loop {
+            let entry = entries.get(at.next()??)?;
+            match entry {
+                menus::Entry::Item(item) if item.enabled => return Some(item.command.clone()),
+                menus::Entry::Submenu(sub) => entries = &sub.entries,
+                _ => return None,
+            }
+        }
+    }
+
+    /// Carries out a menu entry (or a key that is one).
+    pub fn run(&mut self, command: Menu) {
+        match command {
+            Menu::OpenFile => self.pick_file(),
+            Menu::OpenFolder => self.pick_folder(),
+            Menu::OpenDrive(path) | Menu::OpenRecent(path) => self.open_path(&path),
+            Menu::ClearRecent => {
+                self.settings.clear_recent();
+                self.save();
+                self.pages.changed();
+            }
+            Menu::MakeImage => {
+                let source = self
+                    .pb
+                    .path
+                    .clone()
+                    .or_else(|| self.disc.as_ref().map(|d| d.path.clone()));
+                self.open_image_dialog(source.as_deref());
+            }
+            Menu::Settings => self.show_page(wmp_engine::pages::PAGE_SETTINGS),
+            Menu::Close => self.go_home(),
+            // THE SPOT FOR QUIT: the menu has no `Ask`, so `act` and `key` end the program for it.
+            Menu::Quit => {}
+            Menu::TogglePlay => self.toggle_play(),
+            Menu::SeekBack => self.seek_by(-10.0),
+            Menu::SeekForward => self.seek_by(10.0),
+            Menu::VolumeUp => self.volume_by(5),
+            Menu::VolumeDown => self.volume_by(-5),
+            Menu::SelectAudio(id) if self.disc.is_some() => self.disc_switch_audio(i64::from(id)),
+            Menu::SelectSubtitle { id, .. } if self.disc.is_some() => {
+                self.disc_switch_subtitle(i64::from(id))
+            }
+            Menu::SelectAudio(id) => self.pb.select_audio(id),
+            Menu::SelectSubtitle { id, external } => self.pb.select_subtitle(id, external),
+            Menu::ToggleObeyLocks => {
+                self.settings.obey_locks = !self.settings.obey_locks;
+                self.save();
+            }
+            Menu::ToggleForcedCaptions => {
+                self.settings.forced_subs = !self.settings.forced_subs;
+                self.save();
+                self.disc_forced_changed();
+            }
+            Menu::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
+            Menu::ToggleVisualizer => self.toggle_visualizer(),
+            Menu::ShowLook => self.show_page(wmp_engine::pages::PAGE_LOOK),
+            Menu::ShowRemote => self.show_remote(),
+            Menu::ShowShortcuts => self.show_message(menus::SHORTCUTS_TITLE, menus::SHORTCUTS_TEXT),
+            Menu::ShowAbout => self.show_page(wmp_engine::pages::PAGE_CREDITS),
+            // Disc menus, chapters, titles and angles: the disc phase.
+            Menu::PreviousChapter
+            | Menu::NextChapter
+            | Menu::DiscRootMenu
+            | Menu::DiscTitleMenu
+            | Menu::DiscResume
+            | Menu::PlayMainFeature
+            | Menu::WhyThis
+            | Menu::DiscGuidePage
+            | Menu::DiscHealthPage
+            | Menu::MakeThisTheFeature
+            | Menu::ForgetChosenFeature
+            | Menu::SkipClip
+            | Menu::PlayTitle(_)
+            | Menu::ChooseGuide(_)
+            | Menu::ChooseVersion { .. }
+            | Menu::PlayChapter(_)
+            | Menu::SwitchAngle(_) => self.disc_command(&command),
+        }
+    }
+
+    pub(crate) fn show_page(&mut self, id: &str) {
+        self.menu_open = None;
+        let from_film =
+            self.screen == Screen::Playing && (self.pb.has_media || self.disc.is_some());
+        if self.screen != Screen::Pages {
+            // Going to a page leaves the film: a page over it pauses it, and Back brings it back.
+            self.resume = from_film.then(|| (0, self.pb.playing()));
+            self.pb.set_paused(true);
+        }
+        self.screen = Screen::Pages;
+        self.viz_off();
+        self.pages.show(id);
+        if let Some(r) = self.resume.as_mut()
+            && r.0 == 0
+        {
+            r.0 = self.pages.depth();
+        }
+    }
+
+    fn pick_file(&mut self) {
+        if let Some(path) = dialogs::open_file(&self.settings.last_dir) {
+            self.open_path(&path.display().to_string());
+        }
+    }
+
+    fn pick_folder(&mut self) {
+        if let Some(path) = dialogs::open_disc_folder(&self.settings.last_dir) {
+            self.open_path(&path.display().to_string());
+        }
+    }
+
+    // ---------------------------------------------------------------- playback commands
+
+    pub fn toggle_play(&mut self) {
+        if !self.pb.has_media {
+            return;
+        }
+        if self.disc_locked("pause") && !self.pb.paused() {
+            self.show_notice("This disc doesn't allow pausing here.");
+            return;
+        }
+        let words = self.pb.toggle_pause();
+        self.sync_bar();
+        self.show_notice(words);
+        self.tick_at = self.pb.playing().then(|| Instant::now() + TICK);
+    }
+
+    pub(crate) fn seek_by(&mut self, delta: f64) {
+        if self.disc.is_some() {
+            self.disc_seek_by(delta);
+        } else if self.pb.has_media {
+            self.pb.seek_by(delta);
+            self.sync_bar();
+        }
+    }
+
+    fn volume_by(&mut self, delta: i32) {
+        let to = self.pb.volume + delta;
+        self.set_volume(to);
+    }
+
+    fn set_volume(&mut self, percent: i32) {
+        self.pb.set_volume(percent);
+        self.settings.set_volume(self.pb.volume);
+        self.settings.muted = self.pb.muted;
+        self.save();
+        let words = format!("Volume {}%", self.pb.volume);
+        self.show_notice(&words);
+    }
+
+    pub(crate) fn toggle_mute(&mut self) {
+        let on = !self.pb.muted;
+        self.pb.set_muted(on);
+        self.settings.muted = on;
+        self.save();
+        self.show_notice(if on { "Muted" } else { "Sound on" });
+    }
+
+    /// A: the next audio track.
+    pub fn cycle_audio(&mut self) {
+        let state = self.tracks();
+        let menus = menus::track_menus(&state);
+        match menus::cycle_audio(&menus, &state) {
+            Cycle::Nothing => {}
+            Cycle::Locked(why) => self.show_notice(&why),
+            Cycle::Audio { id, notice } => {
+                self.pb.select_audio(id);
+                self.show_notice(&notice);
+            }
+            Cycle::Subtitle { .. } => {}
+        }
+    }
+
+    /// S: the next subtitle track, then off.
+    pub fn cycle_subtitle(&mut self) {
+        let state = self.tracks();
+        let menus = menus::track_menus(&state);
+        match menus::cycle_subtitle(&menus, &state) {
+            Cycle::Nothing => {}
+            Cycle::Locked(why) => self.show_notice(&why),
+            Cycle::Subtitle {
+                id,
+                external,
+                notice,
+            } => {
+                self.pb.select_subtitle(id, external);
+                self.show_notice(&notice);
+            }
+            Cycle::Audio { .. } => {}
+        }
+    }
+
+    // ---------------------------------------------------------------- settings and the look
+
+    fn choose_theme(&mut self, id: &str) {
+        self.look.choose(id);
+        self.settings.theme = self.look.theme.id.clone();
+        self.settings.look_chosen = true;
+        self.save();
+    }
+
+    /// What a press on one of the engine's pages asks for.
+    pub fn page_command(&mut self, command: Command) {
+        match command {
+            Command::OpenFile => self.pick_file(),
+            Command::OpenFolder => self.pick_folder(),
+            Command::Open(path) => self.open_path(&path),
+            Command::MakeImage(path) => self.open_image_dialog(Some(&path)),
+            Command::ClearRecent => {
+                self.settings.clear_recent();
+                self.save();
+            }
+            Command::Forget => self.disc_forget_main(),
+            Command::JavaFolder => {
+                if let Some(folder) = dialogs::java_folder(&self.settings.java_folder) {
+                    self.settings.java_folder = folder.display().to_string();
+                    self.apply_java();
+                    self.save();
+                }
+            }
+            Command::ModulesCheck => self.check_for_updates(true),
+            Command::ModulesAtStart(on) => {
+                self.settings.check_modules = on;
+                self.save();
+            }
+            Command::ThemeSet(id) => self.choose_theme(&id),
+            Command::ThemeImport => {
+                if let Some(zip) = dialogs::theme_zip(&self.settings.last_dir) {
+                    let result = self.look.themes().clone().import_zip(&zip);
+                    if result.ok {
+                        let notes = if result.notes.is_empty() {
+                            String::new()
+                        } else {
+                            format!(" {}", result.notes.join(" "))
+                        };
+                        self.pages.theme_note =
+                            format!("{} is imported and in use.{notes}", result.name);
+                        self.choose_theme(&result.id);
+                    } else {
+                        self.pages.theme_note =
+                            format!("That theme wasn't imported. {}", result.error);
+                    }
+                }
+            }
+            Command::ThemeRemove(id) => {
+                let in_use = self.look.theme.id == id;
+                if self.look.themes().remove_imported(&id) {
+                    self.pages.theme_note = "Removed.".into();
+                    if in_use {
+                        self.choose_theme("default");
+                    }
+                }
+            }
+            Command::FinishSet { flat } => {
+                self.look.set_flat(flat);
+                self.settings.flat_look = flat;
+                self.save();
+            }
+            Command::FirstRunDone => {
+                self.settings.look_chosen = true;
+                self.pages.first_run = false;
+                self.save();
+                self.pages.home();
+            }
+            Command::Disc { op, item, params } => match op.as_str() {
+                "app.disc.locks" => {
+                    self.settings.obey_locks = params["on"].as_bool().unwrap_or(true);
+                    self.save();
+                }
+                "app.disc.forced" => {
+                    self.settings.forced_subs = params["on"].as_bool().unwrap_or(true);
+                    self.save();
+                    self.disc_forced_changed();
+                }
+                other => self.disc_page_command(other, &item),
+            },
+            Command::Cd { op, item, params } => self.cd_command(&op, &item, &params),
+            Command::Remote { op, item, params } => self.remote_command(&op, &item, &params),
+        }
+        self.pages.changed();
+    }
+
+    // ---------------------------------------------------------------- keys
+
+    fn key_context(&self) -> Context {
+        let on_pages = self.screen == Screen::Pages;
+        let cd = self.cd.is_some() && matches!(self.screen, Screen::Cd | Screen::Visualizer);
+        Context {
+            screen: if cd { KeyScreen::Cd } else { KeyScreen::Player },
+            cd_stream_open: self.cd.as_ref().is_some_and(|c| c.streaming),
+            cd_effects_showing: cd && self.viz_showing(),
+            cd_effects_focused: self.screen == Screen::Cd
+                && self.focused == Some(NodeId::of("cd-visual")),
+            cd_visual_full: cd && self.screen == Screen::Visualizer,
+            focus: if self.message.is_some() || self.opening_shown() || self.dialog.is_some() {
+                Focus::Message
+            } else if on_pages {
+                Focus::StartPage
+            } else if self.screen == Screen::Cd {
+                self.cd_focus.0
+            } else if self.disc_in_menu() {
+                Focus::DiscButton
+            } else {
+                Focus::Picture
+            },
+            fullscreen: self.fullscreen,
+            disc_active: self.disc.is_some(),
+            in_menu: self.disc_in_menu(),
+            popup_open: self.disc_popup_open(),
+            message_visible: self.message.is_some() || self.opening_shown(),
+            has_media: self.pb.has_media,
+            duration_known: self.pb.duration() > 0.0,
+            visualizer_showing: self.screen == Screen::Visualizer,
+            visualizer_focused: self.screen == Screen::Visualizer,
+        }
+    }
+
+    /// A key, whatever the shell's event it came from. Returns whether the window used it; what it doesn't use is the
+    /// shell's (focus, the system's).
+    pub fn key(&mut self, key: Key, mods: Mods, ask: &mut Ask) -> bool {
+        self.touch_controls();
+        if self.dialog.is_some() {
+            return self.dialog_key(key);
+        }
+        if key == Key::Escape && self.hide_remote() {
+            return true;
+        }
+        if key == Key::Escape && self.menu_open.take().is_some() {
+            return true;
+        }
+        let Some(action) = keys::action_for(key, mods, &self.key_context()) else {
+            // Escape with nothing else to close goes back: out of a page, or out of the film.
+            if key == Key::Escape && mods == Mods::NONE {
+                return self.back();
+            }
+            return false;
+        };
+        use keys::Action as A;
+        match action {
+            A::Nothing => {}
+            A::TogglePlay => self.toggle_play(),
+            A::CdTogglePlay => self.cd_toggle_play(),
+            A::Stop => self.go_home(),
+            A::CdStop => self.cd_stop_playing(),
+            A::SeekBy(d) => self.seek_by(d),
+            A::VolumeBy(p) => self.volume_by(p),
+            A::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
+            A::LeaveFullscreen => self.leave_fullscreen(),
+            A::DismissMessage => {
+                if self.message.take().is_none() {
+                    self.cancel_opening();
+                }
+            }
+            A::ToggleMute => self.toggle_mute(),
+            A::CycleAudio => self.cycle_audio(),
+            A::CycleSubtitle => self.cycle_subtitle(),
+            A::ToggleVisualizer | A::CdToggleVisuals => self.toggle_visualizer(),
+            A::CdToggleEffects => self.cd_toggle_visuals(),
+            A::Visualizer(k) => self.visualizer_key(k),
+            A::SeekTenths(d) => {
+                if self.disc.is_some() {
+                    let at = self.pb.duration() * f64::from(d) / 10.0;
+                    self.disc_seek_to(at, false);
+                } else if self.pb.has_media {
+                    self.pb.seek_fraction(f64::from(d) / 10.0);
+                    self.sync_bar();
+                }
+            }
+            A::OpenFile => self.pick_file(),
+            A::OpenFolder => self.pick_folder(),
+            A::MakeImage => self.run(Menu::MakeImage),
+            A::OpenSettings => self.run(Menu::Settings),
+            A::CloseMedia => self.go_home(),
+            A::Quit => ask.quit(),
+            A::ShowRemote => self.show_remote(),
+            // Keys of a disc and of the CD screen: those phases.
+            A::DiscMove(d) => self.disc_move(d),
+            A::DiscPressSelected => self.disc_press_selected(),
+            A::DiscBack => self.disc_back(),
+            A::DiscTogglePopup => self.disc_toggle_popup(),
+            A::DiscTitleMenu => self.disc_title_menu(),
+            A::NextChapter => self.disc_next_chapter(),
+            A::PrevChapter => self.disc_prev_chapter(),
+            A::DiscDigit(d) => self.disc_digit(d),
+            A::CdNext => self.cd_next(),
+            A::CdPrevious => self.cd_previous(),
+            A::CdRename => {
+                if let Some(item) = self.cd_focus.1.clone() {
+                    self.cd_command("app.cd.rename", &item, &serde_json::Value::Null);
+                }
+            }
+        }
+        true
+    }
+
+    fn visualizer_key(&mut self, key: VisualizerKey) {
+        let Some(viz) = &mut self.viz else { return };
+        let control = match key {
+            VisualizerKey::PreviousEffect => ControlKey::Previous,
+            VisualizerKey::NextEffect => ControlKey::Next,
+            VisualizerKey::Random => ControlKey::Random,
+            VisualizerKey::Favourite => ControlKey::Favourite,
+            VisualizerKey::Stronger => ControlKey::StrengthUp,
+            VisualizerKey::Weaker => ControlKey::StrengthDown,
+        };
+        viz.controls_mut().handle_key(control);
+        viz.settings_changed();
+        let name = viz.controls().current_name().to_string();
+        if self.cd.is_some()
+            && let Some(i) = Style::from_id(viz.controls().current())
+                .and_then(|s| Style::ALL.iter().position(|a| *a == s))
+        {
+            // The CD screen keeps its style.
+            self.settings.cd.visual = i as i32;
+            self.save();
+        }
+        self.show_notice(&name);
+    }
+
+    /// Back: a message, a menu, full screen, then a page, then the film.
+    fn back(&mut self) -> bool {
+        if self.dialog.is_some() {
+            self.dialog_cancel();
+            return true;
+        }
+        if self.hide_remote() {
+            return true;
+        }
+        if self.message.take().is_some() || self.menu_open.take().is_some() {
+            return true;
+        }
+        if self.cancel_opening() {
+            return true;
+        }
+        if self.fullscreen {
+            self.leave_fullscreen();
+            return true;
+        }
+        if self.screen == Screen::Pages && self.pages.close_options() {
+            return true;
+        }
+        match self.screen {
+            Screen::Pages
+                if self
+                    .resume
+                    .is_some_and(|(depth, _)| self.pages.depth() <= depth) =>
+            {
+                let playing = self.resume.take().is_some_and(|r| r.1);
+                self.screen = Screen::Playing;
+                self.pages.home();
+                if playing {
+                    self.pb.set_paused(false);
+                    self.start_tick();
+                }
+                true
+            }
+            Screen::Pages => self.pages.back(),
+            // Back from the visuals over the window is the CD screen they came from.
+            Screen::Visualizer if self.cd.is_some() => {
+                self.toggle_visualizer();
+                true
+            }
+            Screen::Playing | Screen::Visualizer | Screen::Cd => {
+                self.go_home();
+                true
+            }
+        }
+    }
+
+    // ---------------------------------------------------------------- drawing
+
+    fn space(&self, viewport: &Viewport) -> Space {
+        let mut insets = viewport.insets;
+        if self.menu_bar_shown() {
+            insets.top += MENU_H;
+        }
+        Space {
+            size: viewport.size,
+            insets,
+            letters: 0,
+            text_scale: viewport.comfort.text_scale,
+            right_to_left: false,
+            reduce_motion: viewport.comfort.reduce_motion,
+            high_contrast: viewport.comfort.high_contrast,
+            bold_text: viewport.comfort.bold_text,
+        }
+    }
+
+    fn area(&self, size: (f32, f32), controls: bool) -> Rect {
+        let top = if self.menu_bar_shown() { MENU_H } else { 0.0 };
+        let bottom = if controls { CONTROLS_H } else { 0.0 };
+        Rect::new(0.0, top, size.0, (size.1 - top - bottom).max(0.0))
+    }
+
+    /// The film's scene: the picture, subtitles, notices and the control bar.
+    fn playing_scene(&mut self, viewport: &Viewport, text: &mut Text) -> Scene {
+        let theme = self.look.scene.clone();
+        let finish = self.look.finish();
+        let mut scene = Scene::new("Playing", viewport.size, &theme);
+        scene.ring = None;
+        scene.background = Rgba([0, 0, 0, 255]);
+        let controls = self.controls_shown();
+        let area = self.area(viewport.size, controls);
+        self.sync_bar();
+        let visual = self.screen == Screen::Visualizer;
+        let mut ui = Ui {
+            theme: &theme,
+            finish: &finish,
+            text,
+        };
+
+        let picture = if visual {
+            Some(area)
+        } else {
+            self.pb.aspect().map(|a| {
+                let r = fit(
+                    a,
+                    wmp_core::theme::Rect::new(
+                        f64::from(area.x),
+                        f64::from(area.y),
+                        f64::from(area.w),
+                        f64::from(area.h),
+                    ),
+                );
+                Rect::new(r.x as f32, r.y as f32, r.w as f32, r.h as f32)
+            })
+        };
+        self.picture_known = picture.is_some();
+        if let Some(rect) = picture {
+            let node = scene.push("video", rect, None, Paint::Video);
+            let label = if visual {
+                format!("Visualizer for {}", self.pb.name)
+            } else {
+                format!("Video: {}", self.pb.name)
+            };
+            node.access = Some(Access::new(Role::Image, label));
+        } else if self.pb.has_media {
+            let words = if self.pb.ended {
+                menus::say::FINISHED.to_string()
+            } else if self.pb.is_audio_only() {
+                let title = self.pb.title();
+                if title.is_empty() {
+                    self.pb.name.clone()
+                } else {
+                    title
+                }
+            } else {
+                menus::say::OPENING.to_string()
+            };
+            chrome::centred(&mut ui, &mut scene, &words, area, 22.0);
+        }
+        let shape = picture.unwrap_or(area);
+        // Subtitles.
+        if !visual && self.pb.has_media {
+            let (track, _) = match &self.disc {
+                Some(d) => (d.title.as_ref().map_or(-1, |t| t.sub_n as i32), false),
+                None => self.pb.current_subtitle(),
+            };
+            if track >= 0 || self.settings.forced_subs {
+                for (slot, cue) in self.pb.cues(track < 0).iter().enumerate() {
+                    if let Some(image) = &cue.image {
+                        let url = format!("sub:{}", cue.id);
+                        if !self.pictures.contains(&url)
+                            && let Some(p) =
+                                Pictures::from_rgba(image.width, image.height, &image.rgba)
+                        {
+                            self.pictures.insert(url.clone(), p);
+                        }
+                        let [x, y, w, h] = image.rect;
+                        let at = Rect::new(
+                            shape.x + x * shape.w,
+                            shape.y + y * shape.h,
+                            w * shape.w,
+                            h * shape.h,
+                        );
+                        scene
+                            .push(
+                                "",
+                                at,
+                                None,
+                                Paint::Image {
+                                    url,
+                                    fill: false,
+                                    radius: 0.0,
+                                    placeholder: Rgba::TRANSPARENT,
+                                },
+                            )
+                            .id = NodeId(0);
+                    } else if !cue.text.is_empty() {
+                        chrome::subtitle(&mut ui, &mut scene, &cue.text, shape, slot);
+                    }
+                }
+            }
+        }
+        if self.disc.is_some() {
+            self.disc_scene(&mut ui, &mut scene, shape);
+        }
+        if self.pb.ended && picture.is_some() && self.disc.is_none() {
+            chrome::centred(&mut ui, &mut scene, menus::say::FINISHED, area, 26.0);
+        }
+        if let Some((words, until)) = &self.notice
+            && *until > Instant::now()
+        {
+            let words = words.clone();
+            chrome::notice(&mut ui, &mut scene, &words, area);
+        }
+        if controls {
+            let pictures = &mut self.pictures;
+            let view = BarView {
+                model: &self.pb.bar,
+                position: self.pb.position(),
+                duration: self.pb.duration(),
+                volume: self.pb.volume,
+                muted: self.pb.muted,
+                seek_name: "Seek",
+            };
+            chrome::control_bar(&mut ui, &mut scene, &view, &mut |icon, colour| {
+                iconpic::ensure(pictures, icon, 48, colour)
+            });
+            self.disc_hover_scene(&mut ui, &mut scene);
+        }
+        scene.default_focus = Some(NodeId::of("ctl:play-pause"));
+        scene
+    }
+
+    /// The scene under the menu bar.
+    fn body_scene(
+        &mut self,
+        viewport: &Viewport,
+        before: Option<&Scene>,
+        text: &mut Text,
+    ) -> Scene {
+        match self.screen {
+            Screen::Pages | Screen::Cd => {
+                let mut space = self.space(viewport);
+                let cd = self.screen == Screen::Cd;
+                if cd {
+                    // The CD's page stands over its now-playing strip and the control bar.
+                    space.size.1 = (space.size.1 - self.cd_foot()).max(0.0);
+                }
+                self.pages.disc = self.disc_page_state();
+                self.pages.cd = self.cd_page_state();
+                if cd {
+                    self.cd_look();
+                }
+                let classic = cd && self.settings.cd.classic;
+                let Player {
+                    pages,
+                    engine,
+                    settings,
+                    look,
+                    classic_look,
+                    drives,
+                    ..
+                } = self;
+                let look = classic_look.as_ref().filter(|_| classic).unwrap_or(&*look);
+                let mut scene = pages.scene(engine, settings, look, drives, &space, before, text);
+                if cd {
+                    scene.size = viewport.size;
+                    self.cd_chrome(&mut scene, text);
+                }
+                scene
+            }
+            Screen::Playing | Screen::Visualizer => self.playing_scene(viewport, text),
+        }
+    }
+
+    /// The menu bar, a drop-down when one is open, and the message box, over a scene.
+    fn overlay(&mut self, scene: &mut Scene, before: Option<&Scene>, text: &mut Text) {
+        self.remote_overlay(scene, text);
+        let theme = self.look.scene.clone();
+        let finish = self.look.finish();
+        let mut ui = Ui {
+            theme: &theme,
+            finish: &finish,
+            text,
+        };
+        let menus = menus::menu_bar(&self.menu_state());
+        if self.menu_bar_shown() {
+            let open = self.menu_open.filter(|i| *i < menus.len());
+            if open.is_some() {
+                chrome::inert(scene);
+            }
+            let titles = chrome::menu_bar(&mut ui, scene, &menus, open, scene.size.0);
+            if let Some(i) = open {
+                chrome::dropdown(&mut ui, scene, &menus[i], i, titles[i], before);
+            }
+        }
+        self.dialog_scene(&mut ui, scene);
+        if let Some(message) = &self.message {
+            chrome::inert(scene);
+            let ok = ("OK", APP_MESSAGE_OK);
+            chrome::message(&mut ui, scene, &message.title, &message.body, ok);
+        } else if let Some(opening) = self.opening.as_ref().filter(|o| o.shown) {
+            let drive = self.drives.iter().any(|d| d.path == opening.path);
+            let words = if drive {
+                menus::say::DRIVE_STARTING.to_string()
+            } else {
+                crate::disc::file_name(&opening.path).to_string()
+            };
+            chrome::inert(scene);
+            let cancel = ("Cancel", APP_OPEN_CANCEL);
+            chrome::message(&mut ui, scene, menus::say::OPENING, &words, cancel);
+        }
+    }
+
+    /// The scene at a size, for a test.
+    #[allow(dead_code)]
+    pub fn scene_at(&mut self, size: (f32, f32), text: &mut Text) -> Scene {
+        let viewport = Viewport {
+            size,
+            scale: 1.0,
+            insets: witty_scene::Insets::default(),
+            tv: false,
+            comfort: witty_shell::Comfort::USUAL,
+        };
+        self.scene(&viewport, None, text)
+    }
+}
+
+impl App for Player {
+    fn scene(&mut self, viewport: &Viewport, before: Option<&Scene>, text: &mut Text) -> Scene {
+        self.viewport = Some(*viewport);
+        let mut scene = self.body_scene(viewport, before, text);
+        scene.size = viewport.size;
+        self.overlay(&mut scene, before, text);
+        let shown = match self.screen {
+            Screen::Visualizer => Some(viewport.size),
+            Screen::Cd if self.cd_visuals_on() => Some((viewport.size.0, chrome::VISUALS_H)),
+            _ => None,
+        };
+        if let (Some((w, h)), Some(viz)) = (shown, &mut self.viz) {
+            viz.set_size(
+                (w * viewport.scale).max(2.0) as u32,
+                (h * viewport.scale).max(2.0) as u32,
+            );
+        }
+        scene
+    }
+
+    fn next(&self, scene: &Scene, from: NodeId, direction: Direction) -> Option<NodeId> {
+        if self.dialog.is_none()
+            && let Some(remote) = &self.remote
+        {
+            return remote.pages.page()?.next(scene, from, direction);
+        }
+        if matches!(self.screen, Screen::Pages | Screen::Cd)
+            && self.message.is_none()
+            && self.menu_open.is_none()
+        {
+            return self.pages.page()?.next(scene, from, direction);
+        }
+        None
+    }
+
+    fn focused(&mut self, scene: &Scene, id: NodeId) -> bool {
+        self.focused = Some(id);
+        if self.screen == Screen::Cd {
+            self.cd_focus = crate::cd::focus_of(scene, id);
+        }
+        if self.dialog.is_none()
+            && let Some(remote) = &mut self.remote
+            && let Some(page) = remote.pages.page_mut()
+        {
+            page.focused(scene, id);
+            return false;
+        }
+        if matches!(self.screen, Screen::Pages | Screen::Cd)
+            && let Some(page) = self.pages.page_mut()
+        {
+            page.focused(scene, id);
+        }
+        false
+    }
+
+    fn hovered(&mut self, _scene: &Scene, id: Option<NodeId>) -> bool {
+        let mut changed = false;
+        // The pointer over the picture brings the controls back in full screen.
+        if self.fullscreen && !self.controls_shown() {
+            self.touch_controls();
+            changed = true;
+        }
+        if self.disc.is_some() {
+            // Over a menu's button selects it; over the seek bar names a chapter.
+            if let Some(n) = id.and_then(|id| self.disc_button_at(id)) {
+                self.disc_hover(n);
+                changed = true;
+            }
+            let slice = id.and_then(|id| {
+                (0..chrome::SEEK_SLICES).find(|i| NodeId::of(&format!("seek-slice-{i}")) == id)
+            });
+            let fraction =
+                slice.map(|i| ((i as f32 + 0.5) / chrome::SEEK_SLICES as f32).clamp(0.0, 1.0));
+            changed |= self.disc_hover_seek(fraction);
+        }
+        changed
+    }
+
+    fn reveal(&self, scene: &mut Scene, id: NodeId) {
+        match (self.screen, self.pages.page()) {
+            (Screen::Pages | Screen::Cd, Some(page)) => page.reveal(scene, id),
+            _ => scene.reveal(id),
+        }
+    }
+
+    fn pictures(&mut self) -> &mut Pictures {
+        &mut self.pictures
+    }
+
+    fn sources(&mut self) -> (&mut Pictures, Option<Video<'_>>) {
+        let video = match self.screen {
+            Screen::Visualizer | Screen::Cd if self.viz_showing() => {
+                self.viz.as_mut().and_then(|v| v.frame()).map(|f| Video {
+                    width: f.width,
+                    height: f.height,
+                    pixels: Pixels::Rgba(f.pixels),
+                    hdr: None,
+                    full_range: false,
+                    serial: f.serial,
+                })
+            }
+            Screen::Playing => self.pb.video(),
+            Screen::Pages | Screen::Cd | Screen::Visualizer => None,
+        };
+        (&mut self.pictures, video)
+    }
+
+    fn act(&mut self, action: Action, ask: &mut Ask) {
+        self.touch_controls();
+        match action {
+            Action::Navigate(to) => match page_of(&to) {
+                Some(id) => self.show_page(id),
+                None => log::warn!("nothing opens {to}"),
+            },
+            Action::Back => {
+                self.back();
+            }
+            Action::Command {
+                op, item, params, ..
+            } if op.starts_with("app.") => match Command::parse(&op, &item, &params) {
+                Some(command) => self.page_command(command),
+                None => log::error!("nothing does {op}"),
+            },
+            Action::Command { op, item, .. } if op == chrome::SHEET_PICK => {
+                if let Ok(i) = item.parse::<usize>() {
+                    self.dialog_pick(i);
+                }
+            }
+            Action::Command { op, item, .. } => self.own_command(&op, &item, ask),
+            Action::App(APP_MESSAGE_OK) => self.message = None,
+            Action::App(APP_OPEN_CANCEL) => {
+                self.cancel_opening();
+            }
+            Action::App(
+                name @ (chrome::SHEET_OK | chrome::SHEET_CANCEL | chrome::SHEET_CHOOSE),
+            ) => self.dialog_button(name),
+            Action::App("sheet.cover" | "sheet.field") => {}
+            Action::App(APP_MENU_CLOSE) => self.menu_open = None,
+            Action::App(chrome::APP_CD_LCD) => self.cd_switch_time(),
+            Action::App(chrome::APP_CD_LOOK) => self.cd_switch_look(),
+            Action::App(chrome::APP_CD_VISUAL) => self.visualizer_key(VisualizerKey::NextEffect),
+            Action::App(witty_page::OPTIONS) => self.pages.toggle_options(),
+            Action::App(witty_page::OPTIONS_SHEET) => {}
+            Action::App(other) => log::debug!("nothing does {other}"),
+            Action::Play { .. } | Action::Frame(_) => {}
+        }
+        self.flush(ask);
+    }
+
+    fn event(&mut self, event: Event, ask: &mut Ask) -> bool {
+        if let Some(used) = self.dialog_event(&event) {
+            self.flush(ask);
+            return used;
+        }
+        if self.remote.is_some() && matches!(event, Event::Back) {
+            self.hide_remote();
+            self.flush(ask);
+            return true;
+        }
+        let Some((key, mods)) = shell_keys::from_event(&event) else {
+            return false;
+        };
+        let used = self.key(key, mods, ask);
+        if used {
+            self.flush(ask);
+        }
+        used
+    }
+
+    fn closing(&mut self, geometry: &Geometry) {
+        // A copy, an image, a lookup and what plays all stop; a copy's unfinished file is removed.
+        self.cd_close();
+        // In full screen the shell reports the size and place the window had before, which is what to come back to.
+        let (x, y) = geometry
+            .position
+            .or(self.settings.window.map(|w| (w.x, w.y)))
+            .unwrap_or((0, 0));
+        let (width, height) = (
+            geometry.size.0.round() as u32,
+            geometry.size.1.round() as u32,
+        );
+        self.settings.window = Some(WindowGeometry {
+            x,
+            y,
+            width,
+            height,
+            maximized: false,
+            fullscreen: geometry.fullscreen,
+        });
+        self.save();
+    }
+
+    fn goes_back(&self) -> bool {
+        self.message.is_some()
+            || self.opening.is_some()
+            || self.dialog.is_some()
+            || self.remote.is_some()
+            || self.menu_open.is_some()
+            || self.fullscreen
+            || self.pages.options_open()
+            || self.screen != Screen::Pages
+            || self.pages.can_go_back()
+    }
+
+    fn wake(&mut self, ask: &mut Ask) {
+        let heard = self.pb.hear();
+        let mut changed = false;
+        for event in heard.events {
+            changed = true;
+            match event {
+                Media::Opened => {
+                    if let Some(path) = self.pb.path.clone() {
+                        self.settings.remember_recent(&path);
+                        self.save();
+                        self.pages.changed();
+                    }
+                }
+                Media::TracksChanged | Media::FirstFrame | Media::Frame => {}
+                Media::Ended if self.disc.is_some() => self.disc_clip_ended(),
+                Media::Ended | Media::Failed(_) if self.cd_disc_gone() => {}
+                Media::Ended if self.cd_ended() => {}
+                Media::Failed(why) if self.disc.is_some() => self.show_notice(&why),
+                Media::Ended => {
+                    self.status(menus::say::FINISHED);
+                    self.tick_at = None;
+                    self.touch_controls();
+                }
+                Media::Failed(why) => {
+                    self.status("");
+                    self.go_home();
+                    self.show_message("", &why);
+                }
+            }
+        }
+        for done in self.work.take() {
+            changed = true;
+            self.work_done(done);
+        }
+        let now = Instant::now();
+        if self.disc_wake(now) {
+            changed = true;
+        }
+        if self.tick_at.is_some_and(|t| t <= now) {
+            self.tick_at = self.pb.playing().then_some(now + TICK);
+            self.cd_tick();
+            changed = true;
+        }
+        if let Some(opening) = self
+            .opening
+            .as_mut()
+            .filter(|o| !o.shown && o.show_at <= now)
+        {
+            opening.shown = true;
+            changed = true;
+        }
+        if self.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
+            self.notice = None;
+            changed = true;
+        }
+        if self.controls_until.is_some_and(|t| t <= now) {
+            self.controls_until = None;
+            changed = true;
+        }
+        if self.viz_showing()
+            && self.viz_due.is_some_and(|t| t <= now)
+            && let Some(viz) = &mut self.viz
+        {
+            match viz.step() {
+                Ok(true) => ask.redraw(),
+                Ok(false) => {}
+                Err(why) => log::warn!("the visualizer stopped: {why}"),
+            }
+            self.viz_due = viz.next_frame_in().map(|d| Instant::now() + d);
+        }
+        if heard.frame && self.screen == Screen::Playing {
+            // The picture came: if its shape is new the scene has to be made again, else only drawn.
+            if self.pb.aspect().is_some() && !self.picture_known {
+                changed = true;
+            } else {
+                ask.redraw();
+            }
+        }
+        if changed {
+            self.flush(ask);
+        }
+    }
+
+    fn alarm(&self) -> Option<Instant> {
+        [
+            self.tick_at,
+            self.disc_alarm(),
+            self.notice.as_ref().map(|(_, t)| *t),
+            self.opening
+                .as_ref()
+                .filter(|o| !o.shown)
+                .map(|o| o.show_at),
+            self.controls_until,
+            self.viz_due.filter(|_| self.viz_showing()),
+        ]
+        .into_iter()
+        .flatten()
+        .min()
+    }
+}
+
+impl Player {
+    /// What a worker thread or the updater left.
+    fn work_done(&mut self, done: Done) {
+        match done {
+            Done::Rip(g, notice) if self.cd.as_ref().is_some_and(|c| c.generation == g) => {
+                self.cd_rip_notice(notice)
+            }
+            Done::CdImage(g, line) if self.cd.as_ref().is_some_and(|c| c.generation == g) => {
+                self.cd_image_line(&line)
+            }
+            Done::Lookup(g, answer) => self.cd_lookup_answer(g, answer),
+            Done::Cover(g, answer) => self.cd_cover(g, answer),
+            Done::Update { asked, answer } => self.updates_answer(asked, answer),
+            Done::Image(line) => self.image_line(&line),
+            Done::Drives(drives) => self.drives_listed(drives),
+            Done::Opened(opened) => self.opened(*opened),
+            Done::Ejected(answer) => {
+                if let Err(why) = answer {
+                    self.status(&why);
+                }
+                self.refresh_drives();
+            }
+            Done::Rip(..) | Done::CdImage(..) => {}
+        }
+    }
+
+    /// The ops the window's own controls carry.
+    fn own_command(&mut self, op: &str, item: &str, ask: &mut Ask) {
+        match op {
+            "menu" => {
+                let Ok(i) = item.parse::<usize>() else { return };
+                if self.menu_open == Some(i) {
+                    self.menu_open = None;
+                } else {
+                    if i == 0 {
+                        self.refresh_drives();
+                    }
+                    self.menu_open = Some(i);
+                    let menus = menus::menu_bar(&self.menu_state());
+                    if let Some(id) = menus.get(i).and_then(|m| chrome::first_entry(i, m)) {
+                        ask.focus(id);
+                    }
+                }
+            }
+            "menu-item" => {
+                self.menu_open = None;
+                match self.menu_command(item) {
+                    Some(Menu::Quit) => ask.quit(),
+                    Some(command) => self.run(command),
+                    None => {}
+                }
+            }
+            "control" if self.screen == Screen::Cd && self.cd.is_some() => {
+                if let Some(id) = chrome::control_of(item) {
+                    self.cd_control(id);
+                }
+            }
+            "control" => match chrome::control_of(item) {
+                Some(menus::ControlId::PlayPause) => self.toggle_play(),
+                Some(menus::ControlId::Stop) => self.go_home(),
+                Some(menus::ControlId::Mute) => self.toggle_mute(),
+                Some(menus::ControlId::Audio) => self.menu_open = Some(2),
+                Some(menus::ControlId::Subtitles) => self.menu_open = Some(3),
+                Some(menus::ControlId::Visualizer) => self.toggle_visualizer(),
+                Some(menus::ControlId::Fullscreen) => self.set_fullscreen(!self.fullscreen),
+                Some(menus::ControlId::Previous) => self.run(Menu::PreviousChapter),
+                Some(menus::ControlId::Next) => self.run(Menu::NextChapter),
+                Some(menus::ControlId::DiscMenu) => self.run(Menu::DiscRootMenu),
+                Some(menus::ControlId::TitleMenu) => self.run(Menu::DiscTitleMenu),
+                None => log::debug!("no control called {item}"),
+            },
+            "disc-press" => {
+                if let Ok(n) = item.parse::<i64>() {
+                    self.disc_press(n);
+                }
+            }
+            "disc-pointer" => {
+                if let Some((x, y)) = item
+                    .split_once(',')
+                    .and_then(|(x, y)| Some((x.parse().ok()?, y.parse().ok()?)))
+                {
+                    self.disc_pointer(x, y);
+                }
+            }
+            "seek" if self.screen == Screen::Cd => {
+                if let Ok(fraction) = item.parse::<f64>() {
+                    self.cd_seek_in_track(fraction);
+                }
+            }
+            "seek" => {
+                if let Ok(fraction) = item.parse::<f64>() {
+                    if self.disc.is_some() {
+                        let d = self.disc.as_ref().map_or(0.0, Disc::title_duration);
+                        self.disc_seek_to(d * fraction.clamp(0.0, 1.0), false);
+                    } else {
+                        self.pb.seek_fraction(fraction);
+                    }
+                    self.sync_bar();
+                }
+            }
+            "volume" => {
+                if let Ok(percent) = item.parse::<i32>() {
+                    self.set_volume(percent);
+                }
+            }
+            other => log::debug!("nothing does {other}"),
+        }
+    }
+}

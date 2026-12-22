@@ -1,0 +1,65 @@
+//! wmp-media: decoding and playback (FFmpeg), sound output and the CD rip encoders.
+#![allow(
+    clippy::type_complexity,
+    clippy::needless_update,
+    clippy::chunks_exact_to_as_chunks,
+    clippy::collapsible_if
+)]
+//!
+//! Build note: with no pkg-config on a machine, point `FFMPEG_DIR` at an FFmpeg install before running cargo
+//! (macOS with Homebrew: `FFMPEG_DIR=/opt/homebrew/opt/ffmpeg`).
+
+pub mod audiooutput;
+pub mod cdstream;
+pub mod clock;
+#[cfg(feature = "device")]
+mod device;
+pub mod encoder;
+mod ff;
+mod layout;
+pub mod music;
+pub mod picture;
+pub mod player;
+pub mod ripper;
+pub mod subs;
+pub mod timeline;
+
+pub use audiooutput::{AudioOutput, NullSink, SampleTap};
+pub use cdstream::{CdPcmSource, CdStream, MemoryCd};
+pub use clock::{Clock, ManualClock, SharedClock, SystemClock};
+pub use encoder::{
+    AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
+};
+pub use music::Music;
+
+/// Whether this computer has a hardware video decoding device that starts (for tests and the about box).
+pub fn hardware_decoding_available() -> bool {
+    ff::hw_available()
+}
+
+pub use player::{
+    ByteSource, Chapter, CoverArt, Event, Hdr, HwTest, MAX_SPEED, MIN_SPEED, MediaSource,
+    OpenOptions, Pixels, Planes, Player, PlayerState, PlayerStats, Primaries, Status, Transfer,
+    VideoFrame,
+};
+pub use ripper::{
+    CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob,
+};
+pub use subs::{SubtitleCue, SubtitleImage, TrackInfo, language_name};
+pub use timeline::{TimeSegment, Timeline};
+
+/// What the linked FFmpeg was configured with, and the protocols it has: for the no-network check.
+pub mod build_info {
+    pub use crate::ff::{configuration, hardware_decoders, knows_protocol, protocol_names};
+}
+
+use std::sync::Once;
+
+/// Starts FFmpeg (once) and quietens its log. Every entry point calls this for itself.
+pub fn init() {
+    static ONCE: Once = Once::new();
+    ONCE.call_once(|| {
+        let _ = ffmpeg_next::init();
+        ffmpeg_next::util::log::set_level(ffmpeg_next::util::log::Level::Fatal);
+    });
+}

@@ -8,7 +8,6 @@
   Needs the WiX Toolset, on the PATH or at $env:WIX_EXE, with its two extensions:
     dotnet tool install --tool-path <folder> wix --version 6.0.2
     wix extension add -g WixToolset.UI.wixext/6.0.2 WixToolset.Util.wixext/6.0.2
-  and Go, which draws the wizard's pictures.
 .EXAMPLE
   packaging\windows\build-msi.ps1 -Version 0.1.1 -PackageDir .build\WittyMediaPlayer-0.1.1-windows-amd64 -OutDir .build
 #>
@@ -29,7 +28,7 @@ $OutDir = (Resolve-Path $OutDir).Path
 $numeric = ($Version -replace '^(\d+\.\d+\.\d+).*$', '$1')
 if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "$Version doesn't start with three numbers" }
 
-foreach ($need in "WittyMediaPlayer.exe", "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-engine.exe", "bin\wittymediaplayer-updater.exe") {
+foreach ($need in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe", "bin\witty-cd-drive.exe", "avcodec-62.dll") {
   if (-not (Test-Path -LiteralPath (Join-Path $PackageDir $need))) { throw "$need isn't in $PackageDir" }
 }
 

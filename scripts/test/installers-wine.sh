@@ -115,15 +115,15 @@ fi
 say "install just for me, silently, with a desktop shortcut and no music: $msi"
 run_msi /i "$msi" /qn "$JUST_ME" DESKTOPSHORTCUT=1 ASSOCMUSIC=0 || fail "install exit $code"
 snapshot > /tmp/installed.txt
-diff /tmp/before.txt /tmp/installed.txt | grep '^>' | grep -v 'OpenWithProgids\|SupportedTypes\|FileAssociations\|Software\\\\Classes\\\\\.[a-z0-9]*\]$\|Qt6\|\.dll$' | head -70
-dir=$(find "$C" -type f -name WittyMediaPlayer.exe | head -1)
+diff /tmp/before.txt /tmp/installed.txt | grep '^>' | grep -v 'OpenWithProgids\|SupportedTypes\|FileAssociations\|Software\\\\Classes\\\\\.[a-z0-9]*\]$\|\.dll$' | head -70
+dir=$(find "$C" -type f -name wittymediaplayer.exe | head -1)
 [ -n "$dir" ] || fail "the app wasn't installed"
 root=$(dirname "$dir")
 echo "installed to: $root"
-for f in "$UN" package-files.txt bin/wittymediaplayer-engine.exe bin/wittymediaplayer-updater.exe Qt6Core.dll avcodec-62.dll platforms/qwindows.dll licenses/THIRD-PARTY.txt; do
+for f in "$UN" bin/witty-cd-drive.exe package-files.txt bin/wittymediaplayer-updater.exe avcodec-62.dll avformat-62.dll licenses/THIRD-PARTY.txt; do
   [ -f "$root/$f" ] || fail "$f is missing"
 done
-[ ! -e "$root/wittymediaplayer-engine.exe" ] || fail "the engine is at the top"
+[ ! -e "$root/wittymediaplayer-updater.exe" ] || fail "the updater is at the top"
 find "$C" -iname 'WittyMediaPlayer.lnk' | sed 's/^/shortcut: /'
 find "$C" -path '*Start Menu*' -iname 'WittyMediaPlayer.lnk' | grep -q . || fail "no Start menu entry"
 find "$C" -ipath '*desktop*' -iname 'WittyMediaPlayer.lnk' | grep -q . || fail "no desktop shortcut"
@@ -143,14 +143,13 @@ has_key 'Software\\Classes\\.flac\\OpenWithProgids' && fail ".flac has an Open w
 grep -aF -A3 '[Software\\Classes\\.mkv]' "$WINEPREFIX/user.reg" | grep -a '^@' && fail "it took over what opens .mkv"
 
 say "the helpers run from bin"
-wine "$root/bin/wittymediaplayer-engine.exe" --version
-wine "$root/bin/wittymediaplayer-engine.exe" --drives; echo "(--drives exit $?)"
+wine "$root/bin/wittymediaplayer-updater.exe" --version
 wine "$(winepath -w "$root/$UN")" --dry-run --report 'C:\dry.txt'; cat "$C/dry.txt"; rm -f "$C/dry.txt"
 wineserver -w
 
 say "the window under Wine"
-# Worth trying, and not the point of this test: Qt's graphics under Wine vary. It says so if not.
-(QT_QPA_PLATFORM=windows timeout 60 wine "$root/WittyMediaPlayer.exe" --no-audio-device --script 'wait 8;windowgrab C:\window.png;quit'; echo "window exit code: $?") 2>&1 | tail -3
+# Worth trying, and not the point of this test: the graphics under Wine vary. It says so if not.
+(timeout 60 wine "$root/wittymediaplayer.exe" --no-audio-device --script 'wait 8;windowgrab C:\window.png;quit'; echo "window exit code: $?") 2>&1 | tail -3
 if [ -f "$C/window.png" ]; then cp "$C/window.png" /pkgs/results/window.png; echo "window grabbed"; rm -f "$C/window.png"; else echo "NOTE: no picture of the window under Wine"; fi
 wineserver -k; sleep 2
 # An automated check keeps its settings to itself: it's the uninstaller's to tidy, tested below.
@@ -167,9 +166,9 @@ echo "product code before $was after $is"
 [ "$was" != "$is" ] || fail "the product didn't change"
 reg_val "$ARP" DisplayVersion user.reg | tee /tmp/v
 grep -q 9.9.9 /tmp/v || fail "Installed apps still shows the old version"
-wine "$root/bin/wittymediaplayer-engine.exe" --version
+wine "$root/bin/wittymediaplayer-updater.exe" --version
 [ -f "$root/my-own-file.txt" ] || fail "the upgrade took a file it didn't make"
-[ "$(find "$C" -type f -name WittyMediaPlayer.exe | wc -l)" = 1 ] || fail "there are two copies now"
+[ "$(find "$C" -type f -name wittymediaplayer.exe | wc -l)" = 1 ] || fail "there are two copies now"
 find "$C" -ipath '*desktop*' -iname 'WittyMediaPlayer.lnk' | grep -q . || fail "the upgrade forgot the desktop shortcut"
 grep -a '^"Chose' "$WINEPREFIX/user.reg"
 has_key "$MUSIC" && fail "the upgrade forgot that music files were left out"
@@ -190,7 +189,7 @@ echo song > "$USERDIR/Music/A Made-Up Album/01 A Made-Up Song.flac"
 
 say "uninstall silently, keeping settings"
 run_uninstaller /S
-[ ! -e "$root/WittyMediaPlayer.exe" ] || fail "the program stayed"
+[ ! -e "$root/wittymediaplayer.exe" ] || fail "the program stayed"
 [ ! -e "$root/bin" ] || fail "bin stayed"
 [ -f "$settings/WittyMediaPlayer.ini" ] || fail "a keep-data uninstall took the settings"
 [ -f "$local_data/modules/wittydvd/state.json" ] || fail "a keep-data uninstall took the modules"
@@ -205,7 +204,7 @@ rm -f "$root/my-own-file.txt"; rmdir "$root" 2>/dev/null
 
 say "install again, for full removal"
 run_msi /i "$msi" /qn "$JUST_ME" DESKTOPSHORTCUT=1 || fail "reinstall exit $code"
-root=$(dirname "$(find "$C" -type f -name WittyMediaPlayer.exe | head -1)")
+root=$(dirname "$(find "$C" -type f -name wittymediaplayer.exe | head -1)")
 has_key "$MUSIC" || fail "a fresh install should offer music files again"
 
 say "uninstall silently, removing everything"
@@ -226,10 +225,10 @@ same_as_before "after a full removal, just for me"
 
 say "msiexec /x works too, and keeps settings"
 run_msi /i "$msi" /qn "$JUST_ME" || fail "install exit $code"
-root=$(dirname "$(find "$C" -type f -name WittyMediaPlayer.exe | head -1)")
+root=$(dirname "$(find "$C" -type f -name wittymediaplayer.exe | head -1)")
 mkdir -p "$settings"; echo x > "$settings/WittyMediaPlayer.ini"
 run_msi /x "$msi" /qn "$JUST_ME" || fail "msiexec /x exit $code"
-[ ! -e "$root/WittyMediaPlayer.exe" ] || fail "msiexec /x left the program"
+[ ! -e "$root/wittymediaplayer.exe" ] || fail "msiexec /x left the program"
 [ -f "$settings/WittyMediaPlayer.ini" ] || fail "msiexec /x took the settings"
 rm -rf "$settings"
 snapshot | ignore_parents > /tmp/now.txt
@@ -247,22 +246,22 @@ wineserver -w
 say "for everyone"
 run_msi /i "$msi" /qn 'MSIINSTALLPERUSER=""' DESKTOPSHORTCUT=1 || fail "machine install exit $code"
 root="$C/Program Files/WittyMediaPlayer"
-[ -f "$root/WittyMediaPlayer.exe" ] || fail "not in Program Files: $(find "$C" -name WittyMediaPlayer.exe)"
-[ -f "$root/bin/wittymediaplayer-engine.exe" ] || fail "no helpers in Program Files"
+[ -f "$root/wittymediaplayer.exe" ] || fail "not in Program Files: $(find "$C" -name wittymediaplayer.exe)"
+[ -f "$root/bin/wittymediaplayer-updater.exe" ] || fail "no helpers in Program Files"
 grep -aqF "[$ARP]" "$WINEPREFIX/system.reg" || fail "the Installed apps entry isn't for the machine"
 grep -aqF "[$VIDEO]" "$WINEPREFIX/system.reg" || fail "file types aren't for the machine"
 find "$C" -iname 'WittyMediaPlayer.lnk' | sed 's/^/shortcut: /'
 
 say "an upgrade of it stays for everyone"
 run_msi /i "$new" /qn || fail "machine upgrade exit $code"
-[ -f "$root/WittyMediaPlayer.exe" ] || fail "the program moved"
-[ "$(find "$C" -type f -name WittyMediaPlayer.exe | wc -l)" = 1 ] || fail "the upgrade made a second copy: $(find "$C" -name WittyMediaPlayer.exe)"
+[ -f "$root/wittymediaplayer.exe" ] || fail "the program moved"
+[ "$(find "$C" -type f -name wittymediaplayer.exe | wc -l)" = 1 ] || fail "the upgrade made a second copy: $(find "$C" -name wittymediaplayer.exe)"
 reg_val "$ARP" DisplayVersion system.reg
 
 say "uninstall it, removing everything"
 run_uninstaller /S /RemoveData --report 'C:\report.txt'
 cat "$C/report.txt" || fail "no report"; rm -f "$C/report.txt"
-[ ! -e "$root/WittyMediaPlayer.exe" ] || fail "the program stayed in Program Files"
+[ ! -e "$root/wittymediaplayer.exe" ] || fail "the program stayed in Program Files"
 same_as_before "after a full removal, for everyone"
 
 say "a portable copy, from the zip's files"
@@ -274,7 +273,7 @@ mkdir -p "$settings"; echo x > "$settings/WittyMediaPlayer.ini"
 root="$portable"
 run_uninstaller /S /RemoveData --report 'C:\report.txt'
 cat "$C/report.txt" || fail "no report"; rm -f "$C/report.txt"
-[ ! -e "$portable/WittyMediaPlayer.exe" ] || fail "the portable program stayed"
+[ ! -e "$portable/wittymediaplayer.exe" ] || fail "the portable program stayed"
 [ -f "$portable/my-own-file.txt" ] || fail "took a file it didn't make from the portable folder"
 [ ! -e "$settings" ] || fail "the settings stayed"
 rm -rf "$C/Tools"
@@ -283,7 +282,7 @@ same_as_before "after removing a portable copy"
 if [ -n "${SHOTS:-}" ]; then
   say "uninstall as a person does: the questions, the answers, the result"
   run_msi /i "$msi" /qn "$JUST_ME" || fail "install exit $code"
-  root=$(dirname "$(find "$C" -type f -name WittyMediaPlayer.exe | head -1)")
+  root=$(dirname "$(find "$C" -type f -name wittymediaplayer.exe | head -1)")
   mkdir -p "$settings"; echo x > "$settings/WittyMediaPlayer.ini"
   shoot() { import -window root "/pkgs/results/wizard/$1.png" 2>/dev/null; }
   wine "$(winepath -w "$root/$UN")" >/dev/null 2>&1 &
@@ -292,7 +291,7 @@ if [ -n "${SHOTS:-}" ]; then
   xdotool key Return; sleep 12; shoot 7-uninstall-says-what-it-did
   xdotool key Return; sleep 3
   wineserver -w
-  [ ! -e "$root/WittyMediaPlayer.exe" ] || fail "answering yes left the program"
+  [ ! -e "$root/wittymediaplayer.exe" ] || fail "answering yes left the program"
   [ ! -e "$settings/WittyMediaPlayer.ini" ] || fail "answering yes left the settings"
   rm -f "$USERDIR"/AppData/Local/Temp/WittyMediaPlayer-uninstall.txt
   same_as_before "after a person's uninstall"

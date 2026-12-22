@@ -1,0 +1,63 @@
+[package]
+name = "wmp-engine"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+# The page model, catalogue and validator; no drawing code (no `scene` feature).
+witty-screens = { workspace = true, features = ["scene"] }
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+log.workspace = true
+
+# modupdate
+ed25519-dalek = "2"
+sha2 = "0.10"
+base64 = "0.22"
+
+# disc, pages, helper
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "0cefb47445e72b87916d45a8486df6fc5dd502b4" }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "ef2c4dee9d0e1c6ece9e8445340cc037e1c9ca25" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
+# remote, drives: the disc and drive helpers, and what they are asked in
+witty-disc-drive = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
+witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
+wmp-sandbox = { path = "../wmp-sandbox" }
+
+# drives, imaging, cd
+witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958", features = ["audio"] }
+
+# imaging: the room on a disk
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# drives, imaging: Windows
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
+
+# disc, pages, helper: the scripted disc engine for other crates' tests
+[features]
+testing = []
+
+# The drive helper the tests talk to: built by cargo test, never shipped.
+[[example]]
+name = "fake-cd-drive"
+path = "examples/fake-cd-drive.rs"
+
+[[test]]
+name = "drive_helper"
+required-features = ["testing"]
+
+[dev-dependencies]
+# the tests of this crate use its own testing features
+wmp-engine = { path = ".", features = ["testing"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "ef2c4dee9d0e1c6ece9e8445340cc037e1c9ca25", features = ["testkit"] }
+tempfile.workspace = true
+
+[lints]
+workspace = true

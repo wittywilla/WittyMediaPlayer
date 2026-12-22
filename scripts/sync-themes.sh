@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 WittyWilla and contributors
 #
-# Copies WittyMediaServer's design tokens and its fifteen built-in themes into resources/, where the
+# Copies WittyMediaServer's design tokens and its fifteen built-in themes into crates/wmp-core/themes/, where the
 # player draws them from. The server's themes/ folder is the source: never edit the copies.
 #
 #   scripts/sync-themes.sh            write them
@@ -23,8 +23,8 @@ sync() { # source destination
     mkdir -p "$(dirname "$2")"; cp "$1" "$2"
   fi
 }
-sync "$server/themes/tokens.json" "$here/resources/tokens.json"
+sync "$server/themes/tokens.json" "$here/crates/wmp-core/themes/tokens.json"
 for id in default midnight cinema evergreen oled light paper contrast aeroday aeroaurora aeromeadow aerosunset cable satellite teletext; do
-  sync "$server/themes/$id/theme.json" "$here/resources/themes/$id.json"
+  sync "$server/themes/$id/theme.json" "$here/crates/wmp-core/themes/$id.json"
 done
 exit $bad
