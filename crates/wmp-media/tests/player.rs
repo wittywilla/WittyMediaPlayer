@@ -625,3 +625,65 @@ fn range_follows_the_stream() {
         1023
     );
 }
+
+#[test]
+fn seeking_and_stepping_show_pictures_while_paused() {
+    let dir = tempfile::tempdir().unwrap();
+    let (p, c) = player();
+    p.open(MediaSource::File(clip_in(&dir)));
+    assert!(wait_until(|| p.position() > 0.2));
+    p.set_paused(true);
+    let shown = c.frames.load(Ordering::Relaxed);
+    p.seek(2.0);
+    assert!(wait_until(
+        || c.frames.load(Ordering::Relaxed) > shown && (p.position() - 2.0).abs() < 0.1
+    ));
+    let at = p.position();
+    p.step_frame(true);
+    assert!(wait_until(|| p.position() > at));
+    let on = p.position();
+    assert!(on - at < 0.1, "one picture: {at} to {on}");
+    p.step_frame(false);
+    assert!(wait_until(|| p.position() < on));
+    assert!(on - p.position() < 0.1);
+    assert!(p.paused());
+}
+
+#[test]
+fn a_stretch_repeats() {
+    let dir = tempfile::tempdir().unwrap();
+    let (p, _c) = player();
+    p.open(MediaSource::File(clip_in(&dir)));
+    assert!(wait_until(|| p.position() > 0.2));
+    p.set_repeat(Some((1.0, 1.05)));
+    assert_eq!(p.repeat(), None, "too short to repeat");
+    p.set_repeat(Some((0.0, 1.0)));
+    assert!(wait_until(|| p.position() > 0.6));
+    assert!(wait_until(|| p.position() < 0.4));
+    assert_ne!(p.status(), Status::Ended);
+}
+
+#[test]
+fn broken_files_end_with_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let empty = dir.path().join("empty.mkv");
+    std::fs::write(&empty, b"").unwrap();
+    let (p, _c) = player();
+    p.open(MediaSource::File(empty));
+    assert!(wait_until(
+        || p.status() == Status::Failed("This file is empty.".to_string())
+    ));
+    // Cut in the middle: it plays what there is and ends, or says why not.
+    let whole = std::fs::read(clip_in(&dir)).unwrap();
+    for keep in [whole.len() / 2, whole.len() / 50, 64] {
+        let cut = dir.path().join("cut.mkv");
+        std::fs::write(&cut, &whole[..keep]).unwrap();
+        let (p, _c) = player();
+        p.set_speed(4.0);
+        p.open(MediaSource::File(cut));
+        assert!(wait_until(|| matches!(
+            p.status(),
+            Status::Ended | Status::Failed(_)
+        )));
+    }
+}
