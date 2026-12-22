@@ -1,112 +1,286 @@
 //! The real sound device, through cpal. The stream lives on a thread of its own (some systems' streams can't move
-//! between threads). Tests never come here: they use [`crate::NullSink`].
+//! between threads), which sleeps while the sound plays. Tests never come here: they use [`crate::NullSink`].
+//!
+//! The sound follows the system's usual output. When the one it plays on goes away (a headset unplugged, a screen
+//! turned off), the stream is opened again on the next, in the layout the player already mixes to: every system
+//! converts that for its device. On Linux the sound server (PulseAudio, or PipeWire by the same protocol) is asked
+//! over its socket, with no library, and says what speakers there are; ALSA is for computers without one.
 
 use crate::audiooutput::{AudioOutput, PullHandle};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SizedSample};
+use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample};
 use std::sync::Arc;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{self, RecvTimeoutError};
 use std::time::Duration;
+
+/// The most speakers the player mixes for (7.1).
+const MOST: u16 = 8;
+/// How often a device is looked for while there is none.
+const LOOK_AGAIN: Duration = Duration::from_secs(1);
+
+/// Tells the device thread that its stream is gone.
+#[derive(Clone)]
+struct Lost {
+    flag: Arc<AtomicBool>,
+    wake: mpsc::Sender<()>,
+}
+
+impl Lost {
+    fn heard(&self, e: &cpal::Error) {
+        match e.kind() {
+            ErrorKind::DeviceNotAvailable | ErrorKind::StreamInvalidated => {
+                if !self.flag.swap(true, Ordering::AcqRel) {
+                    log::info!("the sound device is gone: {e}");
+                    let _ = self.wake.send(());
+                }
+            }
+            // A gap in the sound, or the system having moved the stream by itself.
+            _ => log::debug!("audio device: {e}"),
+        }
+    }
+}
+
+/// Puts what the player mixed, `ring` samples a frame, in a device's buffer of `channels` a frame.
+fn lay<T: SizedSample + FromSample<i16>>(
+    mixed: &[i16],
+    ring: usize,
+    out: &mut [T],
+    channels: usize,
+) {
+    for (frame, out) in mixed.chunks_exact(ring).zip(out.chunks_exact_mut(channels)) {
+        if channels == 1 {
+            // The player mixes to a pair at least.
+            let both = i32::from(frame[0]) + i32::from(frame[1]);
+            out[0] = T::from_sample((both / 2) as i16);
+            continue;
+        }
+        for (i, o) in out.iter_mut().enumerate() {
+            *o = T::from_sample(frame.get(i).copied().unwrap_or(0));
+        }
+    }
+}
+
+/// How many samples a frame the player mixes for a device of `channels`.
+fn ring_of(channels: u16) -> usize {
+    usize::from(channels.clamp(2, MOST))
+}
 
 fn build<T: SizedSample + FromSample<i16> + Send + 'static>(
     device: &cpal::Device,
-    config: &cpal::StreamConfig,
+    config: cpal::StreamConfig,
     pull: PullHandle,
-) -> Result<cpal::Stream, String> {
-    let channels = config.channels as usize;
-    // The ring has at least a stereo pair, so a mono device gets the two mixed.
-    let ring = channels.clamp(2, 8);
+    lost: Lost,
+) -> Result<cpal::Stream, cpal::Error> {
+    let channels = usize::from(config.channels.max(1));
+    let ring = ring_of(config.channels);
     let mut scratch: Vec<i16> = Vec::new();
-    device
-        .build_output_stream(
-            config,
-            move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
-                let frames = data.len() / channels.max(1);
-                scratch.resize(frames * ring, 0);
-                let ts = info.timestamp();
-                let latency = ts
-                    .playback
-                    .duration_since(&ts.callback)
-                    .unwrap_or(Duration::ZERO);
-                pull.pull(&mut scratch, latency);
-                for (i, out) in data.chunks_exact_mut(channels).enumerate() {
-                    let frame = &scratch[i * ring..(i + 1) * ring];
-                    if channels == 1 {
-                        out[0] = T::from_sample(((frame[0] as i32 + frame[1] as i32) / 2) as i16);
-                    } else {
-                        for (o, s) in out.iter_mut().zip(frame) {
-                            *o = T::from_sample(*s);
-                        }
-                    }
-                }
-            },
-            |e| log::warn!("audio device: {e}"),
-            None,
-        )
-        .map_err(|e| e.to_string())
+    device.build_output_stream(
+        config,
+        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+            scratch.resize(data.len() / channels * ring, 0);
+            let ts = info.timestamp();
+            pull.pull(&mut scratch, ts.playback.duration_since(ts.callback));
+            lay(&scratch, ring, data, channels);
+        },
+        move |e| lost.heard(&e),
+        None,
+    )
+}
+
+/// Opens the stream and starts it.
+fn start(
+    device: &cpal::Device,
+    config: cpal::StreamConfig,
+    format: SampleFormat,
+    pull: &PullHandle,
+    lost: &Lost,
+) -> Result<cpal::Stream, String> {
+    let (pull, lost) = (pull.clone(), lost.clone());
+    let stream = match format {
+        SampleFormat::I8 => build::<i8>(device, config, pull, lost),
+        SampleFormat::I16 => build::<i16>(device, config, pull, lost),
+        SampleFormat::I24 => build::<cpal::I24>(device, config, pull, lost),
+        SampleFormat::I32 => build::<i32>(device, config, pull, lost),
+        SampleFormat::U8 => build::<u8>(device, config, pull, lost),
+        SampleFormat::U16 => build::<u16>(device, config, pull, lost),
+        SampleFormat::U32 => build::<u32>(device, config, pull, lost),
+        SampleFormat::F32 => build::<f32>(device, config, pull, lost),
+        SampleFormat::F64 => build::<f64>(device, config, pull, lost),
+        other => return Err(format!("Unsupported sample format {other:?}")),
+    }
+    .map_err(|e| e.to_string())?;
+    stream.play().map_err(|e| e.to_string())?;
+    Ok(stream)
+}
+
+/// How many speakers to ask for, best first, where a device's usual layout is `usual` and it `offers` others.
+///
+/// The usual one is what the speakers are on every system but bare ALSA, whose usual is a pair whatever is plugged
+/// in: there the widest is tried first. A device that offers more than eight takes anything and says nothing by it.
+fn layouts(usual: u16, offers: &[u16], bare_alsa: bool) -> Vec<u16> {
+    let usual = usual.min(MOST);
+    let widest = offers.iter().copied().max().unwrap_or(usual);
+    if bare_alsa && widest > usual && widest <= MOST {
+        vec![widest, usual]
+    } else {
+        vec![usual]
+    }
+}
+
+fn is_bare_alsa(host: &cpal::Host) -> bool {
+    host.id().name().eq_ignore_ascii_case("alsa")
+}
+
+/// The first of the device's layouts that opens.
+fn choose(
+    host: &cpal::Host,
+    device: &cpal::Device,
+) -> Result<(cpal::StreamConfig, SampleFormat), String> {
+    let default = device.default_output_config().map_err(|e| e.to_string())?;
+    let (rate, format) = (default.sample_rate(), default.sample_format());
+    let offers: Vec<u16> = device
+        .supported_output_configs()
+        .map(|c| {
+            c.filter(|c| c.sample_format() == format)
+                .filter(|c| c.min_sample_rate() <= rate && rate <= c.max_sample_rate())
+                .map(|c| c.channels())
+                .collect()
+        })
+        .unwrap_or_default();
+    let mut config = default.config();
+    let layouts = layouts(default.channels(), &offers, is_bare_alsa(host));
+    for (i, channels) in layouts.iter().enumerate() {
+        config.channels = *channels;
+        // The last is the device's own; whether that opens is found out by playing on it.
+        let last = i + 1 == layouts.len();
+        let opens = || {
+            device
+                .build_output_stream_raw(config, format, |_, _| {}, |_| {}, None)
+                .is_ok()
+        };
+        if last || opens() {
+            break;
+        }
+        log::info!("the sound device offers {channels} speakers and doesn't open with them");
+    }
+    Ok((config, format))
 }
 
 pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
     let (rate_tx, rate_rx) = mpsc::channel::<Result<(u32, usize), String>>();
     let (pull_tx, pull_rx) = mpsc::channel::<PullHandle>();
+    let (started_tx, started_rx) = mpsc::channel::<Result<(), String>>();
     let (stop_tx, stop_rx) = mpsc::channel::<()>();
+    let lost = Lost {
+        flag: Arc::default(),
+        wake: stop_tx.clone(),
+    };
     let thread = std::thread::Builder::new()
         .name("wmp-audio-device".into())
         .spawn(move || {
             let host = cpal::default_host();
-            let Some(device) = host.default_output_device() else {
-                let _ = rate_tx.send(Err("There is no sound output on this computer.".into()));
-                return;
-            };
-            let default = match device.default_output_config() {
+            let chosen = host
+                .default_output_device()
+                .ok_or_else(|| "There is no sound output on this computer.".to_string())
+                .and_then(|device| choose(&host, &device).map(|(c, f)| (device, c, f)));
+            let (device, config, mut format) = match chosen {
                 Ok(c) => c,
                 Err(e) => {
-                    let _ = rate_tx.send(Err(e.to_string()));
+                    let _ = rate_tx.send(Err(e));
                     return;
                 }
             };
-            // The widest layout the device offers at its usual rate (up to 8 speakers), else its default.
-            let rate = default.sample_rate();
-            let widest = device.supported_output_configs().ok().and_then(|configs| {
-                configs
-                    .filter(|c| {
-                        c.channels() <= 8
-                            && c.channels() > default.channels()
-                            && c.min_sample_rate() <= rate
-                            && rate <= c.max_sample_rate()
-                    })
-                    .max_by_key(|c| c.channels())
-                    .map(|c| c.with_sample_rate(rate))
-            });
-            let cfg = widest.unwrap_or(default);
-            let format = cfg.sample_format();
-            let config: cpal::StreamConfig = cfg.into();
-            let _ = rate_tx.send(Ok((config.sample_rate.0, config.channels as usize)));
+            let _ = rate_tx.send(Ok((config.sample_rate, ring_of(config.channels))));
             let Ok(pull) = pull_rx.recv() else { return };
-            let stream = match format {
-                cpal::SampleFormat::F32 => build::<f32>(&device, &config, pull),
-                cpal::SampleFormat::I16 => build::<i16>(&device, &config, pull),
-                cpal::SampleFormat::U16 => build::<u16>(&device, &config, pull),
-                other => Err(format!("Unsupported sample format {other:?}")),
-            };
-            match stream {
-                Ok(s) => {
-                    if let Err(e) = s.play() {
-                        log::warn!("audio device: {e}");
-                    }
-                    // Hold the stream until told to stop.
-                    let _ = stop_rx.recv();
-                    drop(s);
+            let mut stream = match start(&device, config, format, &pull, &lost) {
+                Ok(s) => Some(s),
+                Err(e) => {
+                    let _ = started_tx.send(Err(e));
+                    return;
                 }
-                Err(e) => log::warn!("audio device: {e}"),
+            };
+            let _ = started_tx.send(Ok(()));
+            drop(device);
+            loop {
+                // Asleep while there is a stream; without one, a look every so often.
+                let word = if stream.is_some() {
+                    stop_rx.recv().map_err(|_| RecvTimeoutError::Disconnected)
+                } else {
+                    stop_rx.recv_timeout(LOOK_AGAIN)
+                };
+                match word {
+                    Ok(()) if lost.flag.swap(false, Ordering::AcqRel) => stream = None,
+                    Err(RecvTimeoutError::Timeout) => {}
+                    Ok(()) | Err(RecvTimeoutError::Disconnected) => return,
+                }
+                if let Some(device) = host.default_output_device() {
+                    if let Ok(usual) = device.default_output_config() {
+                        format = usual.sample_format();
+                    }
+                    match start(&device, config, format, &pull, &lost) {
+                        Ok(s) => stream = Some(s),
+                        Err(e) => log::debug!("the next sound device doesn't open: {e}"),
+                    }
+                }
             }
         })
         .map_err(|e| e.to_string())?;
-    let (rate, channels) = rate_rx
-        .recv()
-        .map_err(|_| "The sound device didn't answer.".to_string())??;
+    let silent = |_| "The sound device didn't answer.".to_string();
+    let (rate, channels) = rate_rx.recv().map_err(silent)??;
     let out = AudioOutput::new_device_output(rate, channels);
     let _ = pull_tx.send(out.pull_handle());
     out.attach(stop_tx, thread);
+    started_rx.recv().map_err(silent)??;
     Ok(out)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_layout_is_the_speakers_and_not_what_a_sound_server_would_take() {
+        // A sound server or Windows says what the speakers are.
+        assert_eq!(layouts(6, &[1, 2, 6, 8, 32], false), [6]);
+        assert_eq!(layouts(2, &(1..=32).collect::<Vec<_>>(), false), [2]);
+        // Bare ALSA: a surround card says two, and offers more.
+        assert_eq!(layouts(2, &[2, 4, 6, 8], true), [8, 2]);
+        assert_eq!(layouts(2, &(1..=64).collect::<Vec<_>>(), true), [2]);
+        assert_eq!(layouts(2, &[], true), [2]);
+        // More speakers than the player mixes for.
+        assert_eq!(layouts(18, &[18], false), [8]);
+    }
+
+    #[test]
+    fn frames_are_laid_on_any_number_of_speakers() {
+        let mixed = [100i16, 300, -100, -300];
+        let mut mono = [9i16; 2];
+        lay(&mixed, 2, &mut mono, 1);
+        assert_eq!(mono, [200, -200]);
+        let mut pair = [9i16; 4];
+        lay(&mixed, 2, &mut pair, 2);
+        assert_eq!(pair, mixed);
+        // Speakers the player has nothing for are silent, not whatever was in the buffer.
+        let mut four = [9i16; 8];
+        lay(&mixed, 2, &mut four, 4);
+        assert_eq!(four, [100, 300, 0, 0, -100, -300, 0, 0]);
+        assert_eq!((ring_of(1), ring_of(6), ring_of(12)), (2, 6, 8));
+    }
+
+    #[test]
+    fn a_lost_device_is_told_once_and_a_gap_in_the_sound_not_at_all() {
+        let (wake, woken) = mpsc::channel();
+        let lost = Lost {
+            flag: Arc::default(),
+            wake,
+        };
+        lost.heard(&ErrorKind::Xrun.into());
+        assert!(woken.try_recv().is_err());
+        lost.heard(&ErrorKind::DeviceNotAvailable.into());
+        lost.heard(&ErrorKind::StreamInvalidated.into());
+        assert!(woken.try_recv().is_ok());
+        assert!(woken.try_recv().is_err());
+        assert!(lost.flag.load(Ordering::Acquire));
+    }
 }

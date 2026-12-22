@@ -656,6 +656,7 @@ impl Drop for AudioOutput {
 }
 
 /// What a device callback calls to be given sound.
+#[derive(Clone)]
 pub struct PullHandle(Arc<Shared>);
 
 impl PullHandle {
