@@ -5,7 +5,9 @@ use ffm::format::{self, Pixel, Sample, sample::Type as SampleType};
 use ffm::{ChannelLayout, Dictionary, Rational, codec, encoder, frame, media};
 use ffmpeg_next as ffm;
 use std::path::Path;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use wmp_media::{AudioOutput, ManualClock, NullSink, Player, Status};
 
 pub const WIDTH: u32 = 320;
 pub const HEIGHT: u32 = 240;
@@ -645,4 +647,67 @@ pub fn make_tenbit_clip(path: &Path, tags: Tags, full_range: bool) {
 pub fn encoder_required(id: &str) -> bool {
     std::env::var("WMP_REQUIRE_ENCODERS")
         .is_ok_and(|v| v.split(',').any(|n| n.trim().eq_ignore_ascii_case(id)))
+}
+
+// ---- a clock the test moves by hand
+//
+// The player's timing (the picture's clock, the window's four updates a second, the stall after a second, the null
+// sink playing in real time) all follow the audio output's clock. A test that gives the output a `ManualClock`
+// decides how much time has passed, so what happens in 2.5 s or at twice the speed is checked exactly, and the
+// computer's load changes how long the test takes, never what it finds.
+
+/// A null sink on a clock that only moves when the test moves it, and that clock.
+pub fn manual_sink() -> (Arc<AudioOutput>, Arc<ManualClock>) {
+    let clock = ManualClock::new();
+    (NullSink::with_clock(clock.clone()), clock)
+}
+
+/// Moves the clock on by `secs`, a step at a time, and before each step (and after the last) lets the player get
+/// ready for it: the sound for the step in the output, and the picture up to the time it is now. The time that
+/// takes is the computer's, the time that passes is the test's. (A device would have had the sound ready in the
+/// same way; a step that finds none is an underrun, which loses time.)
+pub fn run(p: &Player, out: &AudioOutput, clock: &ManualClock, secs: f64) {
+    let mut left = secs;
+    while left > 1e-9 {
+        let step = left.min(0.25);
+        feed(p, out, step);
+        clock.advance(Duration::from_secs_f64(step));
+        left -= step;
+    }
+    feed(p, out, 0.0);
+}
+
+/// Waits (in real time, for the decoders) until `step` seconds of sound are queued, or all that is left of the
+/// media is, and the picture shown is the one for the time it is. Not when nothing is being played. A decoder
+/// that has stopped delivering is given a long while, not for ever, and then the test finds out what it was by
+/// what it sees.
+pub fn feed(p: &Player, out: &AudioOutput, step: f64) {
+    let end = Instant::now() + Duration::from_secs(30);
+    loop {
+        let s = p.state();
+        if s.paused
+            || !matches!(s.status, Status::Playing | Status::Opening)
+            || Instant::now() > end
+        {
+            return;
+        }
+        let near_end = s.duration > 0.0 && s.position >= s.duration - 0.15;
+        let all_in =
+            s.duration > 0.0 && s.position + out.queued_sec() * s.speed >= s.duration - 0.15;
+        // A picture is shown every 40 ms of the media.
+        let picture = s.status == Status::Playing
+            && (s.is_audio_only
+                || near_end
+                || (p.latest_frame().is_some() && s.position >= out.position_sec() - 0.045));
+        if (out.queued_sec() >= step || all_in) && picture {
+            return;
+        }
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+/// A moment for what was just done to have happened, for a test that something did *not* happen. Waiting
+/// longer can only let a wrong thing show itself, so this is no measure of speed.
+pub fn settle() {
+    std::thread::sleep(Duration::from_millis(150));
 }
