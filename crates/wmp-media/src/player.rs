@@ -351,6 +351,8 @@ pub struct PlayerStats {
     /// Why hardware decoding was asked for but not used ("" when it was used, or not asked for).
     pub hw_note: String,
     /// The picture is being woven back together from two fields.
+    ///
+    /// For the window: a line in the playback details; the choice itself is `OpenOptions::deinterlace`.
     pub deinterlacing: bool,
     pub video_codec: String,
     pub audio_codec: String,
@@ -393,6 +395,8 @@ pub struct PlayerState {
     pub is_audio_only: bool,
     pub title: String,
     /// Something is wrong with the file, but it plays: words for the viewer.
+    ///
+    /// For the window: show it once when it changes (it can appear while playing).
     pub notice: Option<String>,
 }
 
@@ -1437,6 +1441,18 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
             return Err(tr("This picture is too large to play.").to_string());
         }
         notice = Some(tr("The picture is too large to play, so there is only sound.").to_string());
+    }
+    // Such Dolby Vision (profile 5) comes out green and purple without its own mapping: it is refused with words
+    // rather than shown wrong. The window doesn't show `notice` yet, so a notice alone wouldn't be seen.
+    if v_index >= 0
+        && input
+            .stream(v_index as usize)
+            .is_some_and(|s| ff::dolby_vision_only(&s))
+    {
+        return Err(tr(
+            "The colours of this file can't be shown correctly yet, so it isn't played.",
+        )
+        .to_string());
     }
     let test = sh.opts.hw_test;
     let hw = (sh.opts.hardware && v_index >= 0)
@@ -3725,6 +3741,8 @@ impl Player {
     }
 
     /// Pauses, and moves one picture on, or back.
+    ///
+    /// For the window: a key and a button for each direction while a file is open.
     pub fn step_frame(&self, forward: bool) {
         self.set_paused(true);
         let Some(s) = self.session() else { return };
@@ -3739,6 +3757,8 @@ impl Player {
         }
     }
 
+    /// For the window: a control that marks A, then B, then ends it, drawing [`repeat`](Self::repeat) on the bar.
+    ///
     /// Plays the stretch from `a` to `b`, in seconds as [`position`](Self::position) says them, over and over;
     /// None ends that. A stretch shorter than a tenth of a second is not taken. It ends with the file.
     pub fn set_repeat(&self, stretch: Option<(f64, f64)>) {

@@ -95,7 +95,7 @@ cp "$HERE/licenses/"* "$APP/usr/share/doc/wittymediaplayer/licenses/"
 
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
-cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$T/downloads"/libva-*.tar.bz2 "$T/downloads"/libdrm-*.tar.xz "$OUT/source/"
+cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$T/downloads"/libva-*.tar.bz2 "$T/downloads"/libdrm-*.tar.xz "$T/downloads"/Vulkan-Headers-*.tar.gz "$OUT/source/"
 # GPL: what the drive helper holds travels beside it too (scripts/build-cd-drive.sh says how it is built).
 if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
   cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"
