@@ -94,7 +94,7 @@ fetch_locked() { # <out> <name>
   [ -n "${want:-}" ] && [ -n "${url:-}" ] || { echo "$LOCK names no file for $name" >&2; return 1; }
   if [ -s "$out" ]; then got=$(sha256sum "$out" | cut -d' ' -f1); fi
   [ "$got" = "$want" ] && return 0
-  curl -fsSL --retry 3 -o "$out.part" "$url" || { rm -f "$out.part"; echo "download failed: $url" >&2; return 1; }
+  curl -fsSL --retry 5 --retry-all-errors -o "$out.part" "$url" || { rm -f "$out.part"; echo "download failed: $url" >&2; return 1; }
   got=$(sha256sum "$out.part" | cut -d' ' -f1)
   [ "$got" = "$want" ] || { rm -f "$out.part"; echo "$url does not match $LOCK" >&2; return 1; }
   mv "$out.part" "$out"

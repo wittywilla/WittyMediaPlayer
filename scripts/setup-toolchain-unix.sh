@@ -63,7 +63,7 @@ JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
 
 fetch() { # <url> <file> <sha256>
   local out="$T/downloads/$2"
-  [ -s "$out" ] || curl -fsSL --retry 3 -o "$out" "$1"
+  [ -s "$out" ] || curl -fsSL --retry 5 --retry-all-errors -o "$out" "$1"
   echo "$3  $out" | { if command -v sha256sum >/dev/null; then sha256sum -c --quiet -; else shasum -a 256 -c --quiet -; fi; } || { echo "$2 is not the file this script expects; stopping." >&2; exit 1; }
 }
 
@@ -111,7 +111,7 @@ if [ "$OS" = Linux ]; then
     aarch64) MULTIARCH=aarch64-linux-gnu ;;
   esac
   LIBVA_DRIVERS_DEFAULT="/usr/lib/$MULTIARCH/dri:/usr/lib64/dri:/usr/lib/dri"
-  if [ ! -f "$P/lib/libva.so.2" ] || [ ! -f "$P/lib/libva-drm.so.2" ] || [ "$(cat "$P/.libva-built-with" 2>/dev/null)" != "$LIBVA_VERSION|$LIBDRM_VERSION|$LIBVA_DRIVERS_DEFAULT" ]; then
+  if [ ! -f "$P/lib/libva.so.2" ] || [ ! -f "$P/lib/libva-drm.so.2" ] || [ "$(cat "$P/.libva-built-with" 2>/dev/null)" != "$LIBVA_VERSION|$LIBDRM_VERSION|$LIBVA_DRIVERS_DEFAULT|no-rpath" ]; then
     command -v python3 >/dev/null || { echo "python3 is missing: it runs the Meson that libdrm is built with." >&2; exit 1; }
     fetch "https://github.com/mesonbuild/meson/releases/download/$MESON_VERSION/meson-$MESON_VERSION.tar.gz" "meson-$MESON_VERSION.tar.gz" "$MESON_SHA256"
     fetch "https://dri.freedesktop.org/libdrm/libdrm-$LIBDRM_VERSION.tar.xz" "libdrm-$LIBDRM_VERSION.tar.xz" "$LIBDRM_SHA256"
@@ -119,6 +119,7 @@ if [ "$OS" = Linux ]; then
     untar "meson-$MESON_VERSION" "meson-$MESON_VERSION.tar.gz"
     untar "libdrm-$LIBDRM_VERSION" "libdrm-$LIBDRM_VERSION.tar.xz"
     untar "libva-$LIBVA_VERSION" "libva-$LIBVA_VERSION.tar.bz2"
+    # libtool would write this build folder into libva-drm as its run path; the package's libraries carry none.
     D="$T/libdrm" # libdrm's own prefix: it is only built into libva-drm, never shipped or linked by anything else
     rm -rf "$D"
     {
@@ -131,9 +132,10 @@ if [ "$OS" = Linux ]; then
       && (cd "$T/src/libva-$LIBVA_VERSION" \
         && PKG_CONFIG_PATH="$D/lib/pkgconfig" CFLAGS="-O2 -fPIC" ./configure --prefix="$P" --libdir="$P/lib" --enable-shared --disable-static \
           --enable-drm --disable-x11 --disable-glx --disable-wayland --disable-docs --with-drivers-path="$LIBVA_DRIVERS_DEFAULT" \
+        && sed -i 's|^hardcode_libdir_flag_spec=.*|hardcode_libdir_flag_spec=""|; s|^runpath_var=.*|runpath_var=NO_RUN_PATH|' libtool \
         && make -s -j"$JOBS" && make -s install)
     } >"$T/libva-build.log" 2>&1 || { tail -30 "$T/libva-build.log"; exit 1; }
-    printf '%s' "$LIBVA_VERSION|$LIBDRM_VERSION|$LIBVA_DRIVERS_DEFAULT" >"$P/.libva-built-with"
+    printf '%s' "$LIBVA_VERSION|$LIBDRM_VERSION|$LIBVA_DRIVERS_DEFAULT|no-rpath" >"$P/.libva-built-with"
     rm -f "$P/lib/libva.la" "$P/lib/libva-drm.la"
   fi
   VAAPI_CONFIGURE="--enable-vaapi --enable-hwaccel=$VAAPI_HWACCELS"
