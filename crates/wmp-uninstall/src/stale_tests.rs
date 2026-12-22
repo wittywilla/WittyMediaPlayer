@@ -283,16 +283,17 @@ fn file_types_agree() {
             "{prog_id}: the installer and the uninstaller differ"
         );
     }
-    let dialogs = read(&root.join("crates/wittymediaplayer/src/dialogs.rs"));
-    let list = Regex::new(r"(?s)const MEDIA: &\[&str\] = &\[(.*?)\];")
-        .unwrap()
-        .captures(&dialogs)
-        .expect("File, Open's list isn't where it was");
-    let opens: BTreeSet<String> = Regex::new(r#""(\w+)""#)
-        .unwrap()
-        .captures_iter(&list[1])
-        .map(|m| format!(".{}", &m[1]))
-        .collect();
+    let kinds = read(&root.join("crates/wmp-core/src/kinds.rs"));
+    let mut opens = BTreeSet::new();
+    for name in ["VIDEO", "AUDIO", "DISC_IMAGES"] {
+        let list = Regex::new(&format!(r"(?s)const {name}: &\[&str\] = &\[(.*?)\];"))
+            .unwrap()
+            .captures(&kinds)
+            .expect("File, Open's lists aren't where they were");
+        for m in Regex::new(r#""(\w+)""#).unwrap().captures_iter(&list[1]) {
+            opens.insert(format!(".{}", &m[1]));
+        }
+    }
     let offered: BTreeSet<&str> = all_exts().into_iter().collect();
     for ext in &offered {
         assert!(
