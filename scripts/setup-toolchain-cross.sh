@@ -169,7 +169,7 @@ fi
 
 CROSS_BUILT_WITH="cross-1|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}"
 LIB_MARK="$P/lib/libavcodec.a"
-[ "$SHARED" = 0 ] || LIB_MARK="$(ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null | head -1)"
+[ "$SHARED" = 0 ] || LIB_MARK="$({ ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null || true; } | head -1)"
 if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$CROSS_BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
@@ -199,7 +199,7 @@ if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/de
     for dll in "$P"/bin/av*.dll "$P"/bin/sw*.dll; do
       name="$(basename "$dll" .dll)"
       base="${name%-*}"
-      def="$(ls "$P/lib/$name.def" "$P/bin/$name.def" "$P/lib/$base.def" 2>/dev/null | head -1)"
+      def="$({ ls "$P/lib/$name.def" "$P/bin/$name.def" "$P/lib/$base.def" 2>/dev/null || true; } | head -1)"
       [ -n "$def" ] || { say "No .def file for $name."; exit 1; }
       aarch64-w64-mingw32-dlltool -m arm64 -d "$def" -l "$P/lib/$base.lib" -D "$name.dll"
     done

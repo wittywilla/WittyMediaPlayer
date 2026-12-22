@@ -125,10 +125,10 @@ pub const HW_FRAMES_IN_MEMORY: bool = cfg!(target_os = "android");
 /// configuration of FFmpeg's decoder for the codec: Android's MediaCodec wrappers (`h264_mediacodec`, ...).
 /// None elsewhere, and for codecs MediaCodec has no wrapper for.
 pub fn hw_decoder_name(id: codec::Id) -> Option<&'static str> {
-    if !cfg!(target_os = "android") {
-        return None;
-    }
     use codec::Id::*;
+    if !cfg!(target_os = "android") {
+        return Option::None;
+    }
     Some(match id {
         H264 => "h264_mediacodec",
         HEVC => "hevc_mediacodec",
@@ -137,7 +137,7 @@ pub fn hw_decoder_name(id: codec::Id) -> Option<&'static str> {
         AV1 => "av1_mediacodec",
         MPEG2VIDEO => "mpeg2_mediacodec",
         MPEG4 => "mpeg4_mediacodec",
-        _ => return None,
+        _ => return Option::None,
     })
 }
 
