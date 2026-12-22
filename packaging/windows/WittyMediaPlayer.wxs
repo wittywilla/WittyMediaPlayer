@@ -1,7 +1,8 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!--
   The Windows installer of WittyMediaPlayer, built with the WiX Toolset by build-msi.ps1 from the
-  folder scripts/build-windows.sh built. The wizard is in WittyUI.wxs.
+  folder scripts/build-windows.sh built. The wizard is in WittyUI.wxs. There is one MSI per
+  processor (x64, or Arm64); Windows Installer refuses the Arm one elsewhere.
 
   One MSI for both ways of installing: just for this account, needing no administrator, in
   %LOCALAPPDATA%\Programs; or for everyone, in Program Files. Every choice is a property, so an
@@ -16,6 +17,8 @@
 
   File types: Windows doesn't let an installer take over what opens a file, and this one doesn't
   try. It puts the player in the Open with list and in Default apps, and a person chooses.
+  Folders and drives get "Play with WittyMediaPlayer" in their right-click menu, never as what a
+  double click does.
 
   Anything added to the registry here must be something Uninstall WittyMediaPlayer.exe can remove:
   a test in crates/wmp-uninstall reads this file and fails otherwise.
@@ -23,10 +26,10 @@
 <Wix xmlns="http://wixtoolset.org/schemas/v4/wxs"
      xmlns:util="http://wixtoolset.org/schemas/v4/wxs/util">
 
-  <!-- What File, Open takes, but for .bin, which is a CD image only sometimes. -->
+  <!-- What File, Open takes. -->
   <?define VideoTypes = .mkv;.mp4;.m4v;.mov;.avi;.webm;.ts;.m2ts;.mts;.mpg;.mpeg;.vob;.wmv;.flv;.ogv;.3gp ?>
-  <?define MusicTypes = .mp3;.m4a;.aac;.flac;.wav;.ogg;.oga;.opus;.wma;.ac3;.dts ?>
-  <?define DiscTypes = .iso;.img;.cue;.toc;.ccd;.nrg;.chd ?>
+  <?define MusicTypes = .mp3;.m4a;.aac;.flac;.wav;.ogg;.oga;.opus;.wma;.aiff;.ape;.wv;.ac3;.dts ?>
+  <?define DiscTypes = .iso;.img;.udf;.cue;.bin;.mds;.toc;.ccd;.nrg;.chd ?>
 
   <Package Name="WittyMediaPlayer"
            Manufacturer="WittyWilla"
@@ -36,7 +39,7 @@
            Language="1033"
            InstallerVersion="500">
 
-    <SummaryInformation Description="WittyMediaPlayer: video, audio, DVDs and Blu-rays" Manufacturer="WittyWilla" />
+    <SummaryInformation Description="WittyMediaPlayer for $(var.ProcessorName): video, audio, DVDs and Blu-rays" Manufacturer="WittyWilla" />
 
     <!-- Reinstalling the same version works too, and a newer one replaces this in place. -->
     <MajorUpgrade Schedule="afterInstallInitialize"
@@ -202,7 +205,7 @@
         <?endforeach?>
       </Component>
 
-      <!-- Disc images. -->
+      <!-- Disc images, and folders and drives that hold a disc's files. -->
       <Component Id="OpenDisc" Guid="355fd39a-61d6-4920-b46e-fa3b82d318b3" Condition="ASSOCDISC=&quot;1&quot;">
         <RegistryValue Root="HKMU" Key="Software\Classes\WittyMediaPlayer.Disc" Type="string" Value="Disc image" KeyPath="yes" />
         <RegistryValue Root="HKMU" Key="Software\Classes\WittyMediaPlayer.Disc" Name="FriendlyTypeName" Type="string" Value="Disc image" />
@@ -213,6 +216,13 @@
         <RegistryValue Root="HKMU" Key="Software\Classes\Applications\WittyMediaPlayer.exe\SupportedTypes" Name="$(var.T)" Type="string" Value="[NOTHING]" />
         <RegistryValue Root="HKMU" Key="Software\WittyWilla\WittyMediaPlayer\Capabilities\FileAssociations" Name="$(var.T)" Type="string" Value="WittyMediaPlayer.Disc" />
         <?endforeach?>
+        <RegistryValue Root="HKMU" Key="Software\Classes\Directory\shell\WittyMediaPlayer" Type="string" Value="Play with WittyMediaPlayer" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Directory\shell\WittyMediaPlayer" Name="Icon" Type="string" Value="[INSTALLFOLDER]WittyMediaPlayer.exe,0" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Directory\shell\WittyMediaPlayer\command" Type="string" Value="&quot;[INSTALLFOLDER]WittyMediaPlayer.exe&quot; &quot;%1&quot;" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Drive\shell\WittyMediaPlayer" Type="string" Value="Play with WittyMediaPlayer" />
+        <RegistryValue Root="HKMU" Key="Software\Classes\Drive\shell\WittyMediaPlayer" Name="Icon" Type="string" Value="[INSTALLFOLDER]WittyMediaPlayer.exe,0" />
+        <!-- A drive is D:\ and in quotes its last backslash would take the quote with it; it has no spaces. -->
+        <RegistryValue Root="HKMU" Key="Software\Classes\Drive\shell\WittyMediaPlayer\command" Type="string" Value="&quot;[INSTALLFOLDER]WittyMediaPlayer.exe&quot; %1" />
       </Component>
     </ComponentGroup>
 

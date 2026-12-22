@@ -13,7 +13,8 @@ param(
   [Parameter(Mandatory)][string]$Msi,
   [Parameter(Mandatory)][string]$Version,
   [Parameter(Mandatory)][string]$Scratch,
-  [string]$PackageDir = ""
+  [string]$PackageDir = "",
+  [ValidateSet("x64", "arm64")][string]$Arch = "x64"
 )
 $ErrorActionPreference = "Stop"
 $Msi = (Resolve-Path $Msi).Path
@@ -60,6 +61,9 @@ foreach ($p in "DESKTOPSHORTCUT", "ASSOCVIDEO", "ASSOCMUSIC", "ASSOCDISC") { if 
 $summary = $db.GetType().InvokeMember("SummaryInformation", "GetProperty", $null, $db, @(0))
 $word = $summary.GetType().InvokeMember("Property", "GetProperty", $null, $summary, @(15))
 Write-Host "Summary word count: $word"
+$template = $summary.GetType().InvokeMember("Property", "GetProperty", $null, $summary, @(7))
+$wanted = @{ x64 = "x64"; arm64 = "Arm64" }[$Arch]
+if ($template -notmatch "^$wanted;") { Fail "the package is for $template, not $Arch" } else { Ok "the package is for $Arch" }
 if ($word -band 8) { Fail "the package says it never needs an administrator" } else { Ok "it can ask for an administrator when it's for everyone" }
 [void][Runtime.InteropServices.Marshal]::ReleaseComObject($summary)
 
@@ -86,6 +90,11 @@ if (($arp | Where-Object { $_.name -eq 'UninstallString' }).value -notmatch 'Uni
 if (($arp | Where-Object { $_.name -eq 'QuietUninstallString' }).value -notmatch '/S') { Fail "no quiet uninstall string" }
 if (($arp | Where-Object { $_.name -eq 'DisplayVersion' }).value -ne $Version) { Fail "the version shown isn't $Version" }
 if ($reg | Where-Object { $_.root -notin '-1' }) { Fail "some registry rows aren't in the install's own hive"; $reg | Where-Object { $_.root -notin '-1' } | ForEach-Object { Write-Host "  $($_.root) $($_.key)" } } else { Ok "every registry row follows per-user or per-machine (HKMU)" }
+foreach ($kind in "Directory", "Drive") {
+  $verb = ($reg | Where-Object { $_.key -eq "Software\Classes\$kind\shell\WittyMediaPlayer\command" }).value
+  if (-not $verb) { Fail "no right-click entry on a $kind" } else { Ok "$kind right-click: $verb" }
+}
+if ($reg | Where-Object { $_.key -match '^Software\\Classes\\(Directory|Drive)\\shell$' }) { Fail "something sets what a double click on a folder does" }
 foreach ($bad in '^Software\\Classes\\\.[^\\]+$') {
   if ($reg | Where-Object { $_.key -match $bad }) { Fail "something takes over a file type's default" } else { Ok "no file type's default is taken over: only Open with lists" }
 }
