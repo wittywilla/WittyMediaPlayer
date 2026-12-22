@@ -2026,7 +2026,12 @@ fn video_loop(
                 } else {
                     feed(&mut p, &mut dec, Some(&pkt), !w.simulated)
                 };
-                if fed.soft {
+                if fed.soft && w.fail_after.is_some() {
+                    // A test of a failure midway, on a chip that can't take this video at all: the pictures come in
+                    // ordinary memory, so this decoder stands in for the hardware one from here.
+                    w.simulated = true;
+                    w.frames += 1 + feed(&mut p, &mut dec, None, false).frames;
+                } else if fed.soft {
                     w.unsupported = true;
                 } else if fed.errored {
                     w.errors += 1;
