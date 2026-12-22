@@ -11,10 +11,13 @@ WittyMediaServer's `docs/plans/parity/discs-player.md` (rows MPL-001 to MPL-100)
 |---|---|---|
 | `wittymediaplayer` | The window and the command line (`--version`, `--self-test`) | `src/ui`, `src/sdui`, `src/main.cpp`, `engine/main.go` (flags) |
 | `wmp-core` | What the window knows without drawing: settings, recent list, themes and import, keys, menus, control bar, remote, subtitles, disc memory and guide, extent reader, rip names, CD formats | `src/ui/theme.cpp`, `src/disc`, `src/media/extentreader.cpp`, parts of `src/ui` and `src/cd` |
-| `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying, downloaded module versions | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
+| `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
 | `wmp-media` | Playback (FFmpeg, audio out), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
 | `wmp-visual` | The visualizer: WittyVisualizer v0.3.0's eighteen effects (the old README said seventeen), four processor-drawn styles, spectrum, flash limiter | `src/visual`, WittyVisualizer's player part |
 | `wmp-updater` | `wittymediaplayer-updater`: the only program with network code | `engine/cmd/wittymediaplayer-updater`, `engine/internal/cdlookup` |
+| `wmp-disc-helper` | The program that reads discs, apart from the window | `engine/main.go` (helper) |
+| `wmp-sandbox` | Starts a program under memory, network and process limits | new |
+| `wmp-winres` | The Windows icon, manifest and version details of each program | `.rc` files |
 | `wmp-uninstall` | `wittymediaplayer-uninstall` | `engine/cmd/wittymediaplayer-uninstall`, `engine/internal/uninstall` |
 
 ## Decisions
@@ -96,24 +99,20 @@ Each was made without waiting, as the owner asks; each can change.
 
 ## Windows handoff
 
-What a Windows machine has to check, because this port was written on a Mac:
+Checked on the Windows PC (x86_64-pc-windows-msvc, no sound, no disc drive), 2026-12-22, `disc-helper` 91cf764: every
+workspace test passes, the disc helper's and the sandbox's included. CI does the same with x86_64-pc-windows-gnu, and
+`release.yml` builds the MSI and the portable ZIP, installs them on a clean runner and plays a clip there.
 
-- Build: `bash scripts/setup-toolchain.sh` then `bash scripts/build-windows.sh` (FFmpeg, then `cargo build --release`).
-- `cargo test --workspace` on Windows runs the `#[cfg(windows)]` tests: drive letters, raw CD reads, free space, the
-  uninstaller's registry, shortcuts and other accounts, the module sandbox's job object.
-- D3D11VA hardware decoding on a real graphics card.
-- The MSI (`packaging/windows`) and the portable ZIP's uninstaller (`scripts/test/check-msi.ps1`, `uninstall-portable.ps1`).
-- A real disc in a real drive has never been played or copied by the Rust player.
+What only a Windows machine with the hardware can still show:
 
-### Run on Windows so far (2026-12-17, windows-pc, x86_64-pc-windows-msvc, Rust 1.100.1, no sound, no disc drive)
+- A real disc in a real drive: a DVD and a Blu-ray without copy protection, an audio CD (ideally scratched), one with a
+  data track. `witty-cd-drive.exe` reads them; the tests use a stand-in.
+- Speakers: a 5.1 or 7.1 device, and a headset pulled out while something plays (the sound should go on from the next
+  device).
+- Hardware decoding of 10-bit HDR film on an HDR display.
+- Blu-ray Java menus through `wmp-disc-helper.exe`, with Java installed.
 
-| Crate | Result |
-|---|---|
-| `wmp-core` | 61 passed |
-| `wmp-uninstall` | 26 passed (incl. the real registry, stopping programs and the Windows-only tests) |
-| `wmp-engine --features testing` at `01d7659` | 108 passed, 3 ignored (need a real disc), 1 failed: `modhost::tests::sums_are_read_strictly`, in the module-download code that decision 3 removes |
-
-Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-updater`, `wmp-visual`, the window, the MSI and the portable ZIP.
+To build: `bash scripts/setup-toolchain.sh` once, then `bash scripts/build-windows.sh`, in an MSYS2 MINGW64 shell.
 
 ## Player state for the client
 
