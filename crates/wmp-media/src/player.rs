@@ -2998,13 +2998,8 @@ fn pass_by(sh: &Shared, p: &mut Presenter, due: f64) {
         }
         sh.sleep(p.place.generation, since, Duration::from_millis(250));
     }
-    // A stretch played over and over goes back without its pictures too.
-    if let Some(a) = sh.repeat_back(p.last_shown, due) {
-        p.last_shown = -1.0;
-        sh.go_to(a);
-    } else {
-        p.last_shown = due;
-    }
+    // A stretch played over and over is the sound's to end meanwhile.
+    p.last_shown = due;
 }
 
 fn video_loop(
