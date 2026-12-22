@@ -178,7 +178,7 @@ pub struct Player {
     list_again: bool,
     message: Option<Message>,
     status: String,
-    notice: Option<(String, Instant)>,
+    pub(crate) notice: Option<(String, Instant)>,
     /// Said to people who can't see the screen, at the next chance.
     say: Vec<String>,
     fullscreen: bool,
@@ -186,7 +186,7 @@ pub struct Player {
     fullscreen_asked: Option<bool>,
     controls_until: Option<Instant>,
     pub(crate) tick_at: Option<Instant>,
-    focused: Option<NodeId>,
+    pub(crate) focused: Option<NodeId>,
     /// On the CD screen, what the focus is on as far as keys care, and the track when it is on one.
     pub(crate) cd_focus: (Focus, Option<String>),
     pub(crate) viz: Option<Visualizer>,
@@ -456,7 +456,11 @@ impl Player {
 
     /// A line over the picture for a moment, and said.
     pub(crate) fn show_notice(&mut self, words: &str) {
-        self.notice = Some((words.to_string(), Instant::now() + NOTICE_FOR));
+        self.notice_for(words, NOTICE_FOR);
+    }
+
+    pub(crate) fn notice_for(&mut self, words: &str, long: Duration) {
+        self.notice = Some((words.to_string(), Instant::now() + long));
         self.status(words);
     }
 
@@ -1011,6 +1015,7 @@ impl Player {
                 chapters: self.pb.chapters.clone(),
                 sound_delay: self.settings.choices.sound_delay,
                 subtitle_delay: self.settings.choices.subtitle_delay,
+                part: self.pb.part(),
             }),
             picture: self.pb.aspect().is_some(),
             steps: self.steps(),
@@ -1050,6 +1055,11 @@ impl Player {
             Menu::ShowQueue => self.show_page(wmp_engine::pages::PAGE_QUEUE),
             Menu::ShowDetails => self.show_page(wmp_engine::pages::PAGE_DETAILS),
             Menu::Speed(speed) => self.speed_set(speed),
+            Menu::FrameBack => self.frame_step(false),
+            Menu::FrameForward => self.frame_step(true),
+            Menu::RepeatFrom => self.part_from(),
+            Menu::RepeatTo => self.part_to(),
+            Menu::RepeatOff => self.part_off(),
             Menu::SoundBy(by) => self.delay_by(true, by),
             Menu::SubtitlesBy(by) => self.delay_by(false, by),
             Menu::AddSubtitles => {
@@ -1340,7 +1350,7 @@ impl Player {
 
     // ---------------------------------------------------------------- keys
 
-    fn key_context(&self) -> Context {
+    pub(crate) fn key_context(&self) -> Context {
         let on_pages = self.screen == Screen::Pages;
         let cd = self.cd.is_some() && matches!(self.screen, Screen::Cd | Screen::Visualizer);
         Context {
@@ -1586,6 +1596,12 @@ impl Player {
             A::Slower => self.speed_step(false),
             A::Faster => self.speed_step(true),
             A::NormalSpeed => self.speed_set(1.0),
+            A::Frame { forward } => self.frame_step(forward),
+            A::RepeatPart => match self.pb.part() {
+                (None, _) => self.part_from(),
+                (Some(_), None) => self.part_to(),
+                _ => self.part_off(),
+            },
             A::SubtitlesEarlier => self.delay_by(false, Some(-DELAY_STEP)),
             A::SubtitlesLater => self.delay_by(false, Some(DELAY_STEP)),
             A::NextShape => self.shape_next(),
@@ -2601,6 +2617,10 @@ impl App for Player {
         if self.notice.as_ref().is_some_and(|(_, until)| *until <= now) {
             self.notice = None;
             changed = true;
+        }
+        // Asked only when something was heard, or there is room again.
+        if changed {
+            changed |= self.notice_new();
         }
         if self.picture_pressed.is_some_and(|t| t + TWICE <= now) {
             self.picture_pressed = None;

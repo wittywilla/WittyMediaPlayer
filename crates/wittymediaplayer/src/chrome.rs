@@ -887,6 +887,27 @@ pub fn control_bar(
         box_paint(solid(ui.theme.accent), 3.0, None),
     );
     if view.duration > 0.0 {
+        // The part that is repeated: a band under the line, and a mark at each end.
+        let place =
+            |at: f64| line_rect.x + line_rect.w * (at / view.duration).clamp(0.0, 1.0) as f32;
+        let part = view.model.part();
+        if let (Some(from), Some(to)) = part {
+            let (from, to) = (place(from), place(to));
+            nobody(
+                scene,
+                Rect::new(from, line_rect.y + 8.0, (to - from).max(2.0), 3.0),
+                None,
+                box_paint(solid(ui.theme.accent), 1.5, None),
+            );
+        }
+        for at in [part.0, part.1].into_iter().flatten() {
+            nobody(
+                scene,
+                Rect::new(place(at) - 1.5, line_rect.y - 5.0, 3.0, 16.0),
+                None,
+                box_paint(solid(ui.theme.accent), 1.5, None),
+            );
+        }
         for chapter in view.model.chapters() {
             let at = (chapter / view.duration).clamp(0.0, 1.0) as f32;
             nobody(
@@ -924,7 +945,10 @@ pub fn control_bar(
         tr("Nothing to seek").to_string()
     };
     let mut a = access(Role::Slider, view.seek_name);
-    a.value = Some(words);
+    a.value = Some(match wmp_core::menus::part_text(view.model.part()) {
+        Some(part) => format!("{words}. {part}"),
+        None => words,
+    });
     if seekable {
         let mut range = Range::new(0.0, view.duration, view.position.clamp(0.0, view.duration));
         range.step = Some(10.0);

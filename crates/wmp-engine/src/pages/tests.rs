@@ -93,10 +93,7 @@ fn state() -> State {
             name: "Picture".into(),
             rows: vec![("Size".into(), "1920 by 1080".into())],
         }],
-        java: Some(Java {
-            folder: "/java".into(),
-            status: "Java 21".into(),
-        }),
+        java: "Java 21".into(),
         player_update: Some(PlayerUpdate {
             version: "0.2.1".into(),
             url: "https://github.com/example/releases/v0.2.1".into(),
@@ -857,7 +854,10 @@ fn every_choice_is_on_the_settings_page_and_every_section_can_be_set_back() {
     }
     for (section, _) in SECTIONS {
         for op in ["app.settings.reset", "app.settings.section"] {
-            assert!(commands.contains(&(op.into(), section.to_string())), "{op} {section}");
+            assert!(
+                commands.contains(&(op.into(), section.to_string())),
+                "{op} {section}"
+            );
         }
     }
     for op in [
@@ -892,7 +892,10 @@ fn a_search_leaves_what_has_its_words_and_a_section_only_its_own() {
     assert_eq!((n, first.as_deref()), (1, Some("opt-subtitles.colour-0")));
     assert!(!set.is_empty() && set.iter().all(|k| k == "subtitles.colour"));
     // By what can be picked, too.
-    assert_eq!(find("ogg vorbis", "").0.1.as_deref(), Some("opt-cds.format-0"));
+    assert_eq!(
+        find("ogg vorbis", "").0.1.as_deref(),
+        Some("opt-cds.format-0")
+    );
     assert_eq!(find("no such thing at all", "").0, (0, None));
     let (_, set) = find("", "picture");
     assert!(!set.is_empty() && set.iter().all(|k| k.starts_with("picture.")));

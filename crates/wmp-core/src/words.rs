@@ -104,7 +104,10 @@ fn read(file: &str) -> Words {
             .filter_map(|entry| {
                 let words = entry.msgstr.filter(|words| !words.is_empty())?;
                 if places(&words) != places(&entry.msgid) {
-                    log::warn!("a translation has other places than its text: {:?}", entry.msgid);
+                    log::warn!(
+                        "a translation has other places than its text: {:?}",
+                        entry.msgid
+                    );
                     return None;
                 }
                 Some((entry.msgid, &*words.leak()))
@@ -293,7 +296,13 @@ mod tests {
     fn the_template_has_every_text() {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut found = BTreeSet::new();
-        for part in ["wittymediaplayer", "wmp-core", "wmp-engine", "wmp-media", "wmp-uninstall"] {
+        for part in [
+            "wittymediaplayer",
+            "wmp-core",
+            "wmp-engine",
+            "wmp-media",
+            "wmp-uninstall",
+        ] {
             looked_up(&here.join("..").join(part).join("src"), &mut found);
         }
         for entry in std::fs::read_dir(here.join("themes")).unwrap() {

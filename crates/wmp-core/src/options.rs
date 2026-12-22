@@ -429,7 +429,9 @@ pub const CHOICES: &[Choice] = &[
         "cds.format",
         CDS,
         later!("Copy CDs as"),
-        later!("FLAC keeps every bit and most players know it; MP3 is smaller and plays everywhere."),
+        later!(
+            "FLAC keeps every bit and most players know it; MP3 is smaller and plays everywhere."
+        ),
         CD_FORMATS,
         cd.format
     ),
@@ -501,7 +503,9 @@ pub const CHOICES: &[Choice] = &[
         "updates.atStart",
         UPDATES,
         later!("Look for a newer player at the start"),
-        later!("Asks GitHub once each time the player starts; off, it never uses the internet by itself."),
+        later!(
+            "Asks GitHub once each time the player starts; off, it never uses the internet by itself."
+        ),
         check_modules
     ),
 ];
@@ -765,7 +769,11 @@ mod tests {
     fn the_sections_stand_in_the_order_of_the_table() {
         let mut order: Vec<&str> = CHOICES.iter().map(|c| c.page).collect();
         order.dedup();
-        let wanted: Vec<&str> = SECTIONS.iter().map(|s| s.0).filter(|s| *s != KEYS).collect();
+        let wanted: Vec<&str> = SECTIONS
+            .iter()
+            .map(|s| s.0)
+            .filter(|s| *s != KEYS)
+            .collect();
         assert_eq!(order, wanted);
     }
 

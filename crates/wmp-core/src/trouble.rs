@@ -8,6 +8,8 @@ pub enum Trouble {
     NotAllowed,
     /// It isn't video or sound this player reads.
     Unsupported,
+    /// It is video whose colours the player would show wrong.
+    Colours,
     Protected,
     /// The drive is empty.
     NoDisc,
@@ -32,6 +34,7 @@ impl Trouble {
         Gone,
         NotAllowed,
         Unsupported,
+        Colours,
         Protected,
         NoDisc,
         TakenOut,
@@ -47,6 +50,7 @@ impl Trouble {
             Gone => "gone",
             NotAllowed => "not-allowed",
             Unsupported => "unsupported",
+            Colours => "colours",
             Protected => "protected",
             NoDisc => "no-disc",
             TakenOut => "taken-out",
@@ -78,6 +82,7 @@ impl Trouble {
             Gone => tr("This isn't there any more"),
             NotAllowed => tr("The player isn't allowed to read this"),
             Unsupported => tr("The player can't read this kind of file"),
+            Colours => tr("The player can't show this one's colours yet"),
             Protected => tr("This disc is copy-protected"),
             NoDisc => tr("There is no disc in the drive"),
             TakenOut => tr("The disc was taken out of the drive"),
@@ -100,6 +105,9 @@ impl Trouble {
             }
             Unsupported => tr(
                 "It isn't video or sound the player knows, only a part of it was copied, or a shop or service has locked it.",
+            ),
+            Colours => tr(
+                "It is video in a kind of high dynamic range that would look wrong here, so it isn't played. Nothing is wrong with the file.",
             ),
             Protected => tr(
                 "WittyMediaPlayer doesn't play or copy protected discs, and it never unlocks one.",
@@ -135,6 +143,10 @@ impl Trouble {
                 ),
                 later!("See which files the player opens: Settings, Which files open."),
                 later!("Play something from a shop or a service in its own program."),
+            ],
+            Colours => &[
+                later!("If you have the same film in another version, open that one."),
+                later!("Look for a newer player: Settings, Updates."),
             ],
             Protected => &[
                 later!("Play it in a disc player made for protected discs."),
@@ -173,7 +185,21 @@ impl Trouble {
 
     /// Trying again can help.
     pub fn again(self) -> bool {
-        !matches!(self, Protected | NotVideo | EmptyFolder | Unsupported)
+        !matches!(
+            self,
+            Protected | NotVideo | EmptyFolder | Unsupported | Colours
+        )
+    }
+}
+
+/// What the decoder says of a file whose colours it would show wrong.
+const WRONG_COLOURS: &str =
+    later!("The colours of this file can't be shown correctly yet, so it isn't played.");
+
+impl Trouble {
+    /// What the decoder's refusal of a file is, when its words say.
+    pub fn of_playing(words: &str) -> Option<Trouble> {
+        (words == tr(WRONG_COLOURS)).then_some(Colours)
     }
 }
 
@@ -195,7 +221,9 @@ pub fn said(code: &str, words: &str) -> String {
         "unreadable" | "no-read" => {
             later!("The disc can't be read there. It may be dirty, scratched or damaged.")
         }
-        "missing" | "nothing-to-do" => later!("The disc doesn't have that, or doesn't allow it now."),
+        "missing" | "nothing-to-do" => {
+            later!("The disc doesn't have that, or doesn't allow it now.")
+        }
         "busy" => later!("The drive is busy. Try again in a moment."),
         "timeout" => later!("The drive took too long to answer."),
         "bad-page" | "bad-request" | "not-open" | "too-big" | "unsupported" => {
@@ -221,6 +249,8 @@ mod tests {
         assert_eq!(Trouble::of("anything"), Trouble::Other);
         assert_eq!(Trouble::of_refusal("no-media"), Trouble::NoDisc);
         assert_eq!(Trouble::of_refusal(""), Trouble::Other);
+        assert_eq!(Trouble::of_playing(WRONG_COLOURS), Some(Trouble::Colours));
+        assert_eq!(Trouble::of_playing("Something else"), None);
     }
 
     #[test]

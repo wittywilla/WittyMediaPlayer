@@ -10,7 +10,7 @@ use wmp_core::words::tr;
 
 use witty_paint::{Fit, Hdr, Pixels, Placement, Planes, Primaries, Transfer, Video};
 use witty_shell::Waker;
-use wmp_core::menus::{ControlBarModel, Track, TrackState};
+use wmp_core::menus::{ControlBarModel, Part, Track, TrackState};
 use wmp_media::{
     AudioOutput, Event, MediaSource, Music, OpenOptions, Player, SubtitleCue, TimeSegment,
     Timeline, TrackInfo, VideoFrame,
@@ -71,6 +71,10 @@ pub struct Playback {
     pub crop: [f32; 4],
     /// The subtitles in the scene on the screen.
     pub cues_shown: Option<Vec<u64>>,
+    /// The part of the file that is repeated, as far as it was chosen.
+    part: Part,
+    /// What the player noticed about what plays and was said.
+    said: Option<String>,
     /// The file the player was told comes next.
     next: Option<PathBuf>,
 }
@@ -107,7 +111,11 @@ fn tame(sound: &mut [i16], rate: u32) {
         (sum / s.len() as f64).sqrt()
     };
     let loud = sound.chunks(part).map(power).fold(0.0, f64::max);
-    let peak = sound.iter().map(|v| f64::from(v.unsigned_abs())).fold(0.0, f64::max) / full;
+    let peak = sound
+        .iter()
+        .map(|v| f64::from(v.unsigned_abs()))
+        .fold(0.0, f64::max)
+        / full;
     let by = (SHORT_LOUDNESS / loud.max(SHORT_LOUDNESS)).min(SHORT_PEAK / peak.max(SHORT_PEAK));
     if by < 1.0 {
         for v in sound {
@@ -148,6 +156,8 @@ impl Playback {
             chapters: Vec::new(),
             crop: WHOLE,
             cues_shown: None,
+            part: (None, None),
+            said: None,
             next: None,
         };
         playback.apply_volume();
@@ -185,10 +195,61 @@ impl Playback {
     }
 
     fn is_file(&mut self, path: &str) {
+        self.part_forget();
         self.path = Some(path.to_string());
         self.name = Path::new(path)
             .file_name()
             .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
+    }
+
+    /// Something else is played: its own part and its own notice.
+    fn part_forget(&mut self) {
+        self.part = (None, None);
+        self.said = None;
+        self.bar.set_part(self.part);
+    }
+
+    /// The part of the file that is repeated, as far as it was chosen.
+    pub fn part(&self) -> Part {
+        self.part
+    }
+
+    /// Chooses the part that is repeated, once it has a start and an end. `false` when it is too short for that, and
+    /// then it is as it was.
+    pub fn set_part(&mut self, part: Part) -> bool {
+        let whole = part.0.zip(part.1);
+        if whole.is_some_and(|(from, to)| to - from < 0.1) {
+            return false;
+        }
+        self.ff.set_repeat(whole);
+        if whole.is_some() && self.ff.repeat().is_none() {
+            return false;
+        }
+        self.part = part;
+        self.bar.set_part(part);
+        true
+    }
+
+    /// One picture on or back; it stands still from then on.
+    pub fn step_frame(&mut self, forward: bool) {
+        self.ff.step_frame(forward);
+        self.paused = true;
+        self.bar.set_playing(false);
+    }
+
+    /// What the player noticed about what plays, such as a file that ends early, for as long as it holds.
+    pub fn noticed(&self) -> Option<String> {
+        self.ff.state().notice.filter(|_| self.has_media)
+    }
+
+    /// The same, when it hasn't been said yet.
+    pub fn new_notice(&self) -> Option<String> {
+        self.noticed()
+            .filter(|words| self.said.as_ref() != Some(words))
+    }
+
+    pub fn notice_said(&mut self, words: String) {
+        self.said = Some(words);
     }
 
     /// Says which file the sound goes on into without a pause.
@@ -356,6 +417,7 @@ impl Playback {
 
     pub fn stop(&mut self) {
         self.stop_music();
+        self.part_forget();
         self.display_aspect = None;
         self.chapters.clear();
         self.crop = WHOLE;
@@ -390,6 +452,8 @@ impl Playback {
         if self.ended {
             self.ended = false;
             self.ff.restart();
+            self.part = (None, None);
+            self.bar.set_part(self.part);
             self.set_paused(false);
             return tr(wmp_core::menus::say::PLAYING);
         }
@@ -778,7 +842,11 @@ mod tests {
     fn a_discs_short_sound_is_never_louder_than_a_film() {
         let mut loud = vec![i16::MAX; 48_000];
         tame(&mut loud, 48_000);
-        assert!(loud.iter().all(|v| (3_000..=3_300).contains(v)), "{}", loud[0]);
+        assert!(
+            loud.iter().all(|v| (3_000..=3_300).contains(v)),
+            "{}",
+            loud[0]
+        );
         // One sample as high as can be: it is short, but not let through whole.
         let mut click = vec![0; 48_000];
         click[10] = i16::MIN;
@@ -786,7 +854,10 @@ mod tests {
         assert!((-10_400..-10_200).contains(&click[10]), "{}", click[10]);
         let mut quiet = vec![500; 9_600];
         tame(&mut quiet, 48_000);
-        assert!(quiet.iter().all(|v| *v == 500), "a quiet one stays as it is");
+        assert!(
+            quiet.iter().all(|v| *v == 500),
+            "a quiet one stays as it is"
+        );
         tame(&mut [], 48_000);
     }
 }

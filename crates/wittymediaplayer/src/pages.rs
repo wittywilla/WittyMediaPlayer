@@ -125,8 +125,11 @@ impl Command {
                 value: params.get("value").cloned().unwrap_or(Value::Null),
             },
             "app.settings.reset" => Command::Reset(item_s),
-            "app.settings.find" | "app.settings.letters" | "app.settings.clear"
-            | "app.settings.section" | "app.settings.open" => Command::Find {
+            "app.settings.find"
+            | "app.settings.letters"
+            | "app.settings.clear"
+            | "app.settings.section"
+            | "app.settings.open" => Command::Find {
                 what: op["app.settings.".len()..].into(),
                 item: item_s,
             },

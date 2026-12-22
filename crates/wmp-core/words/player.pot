@@ -824,7 +824,13 @@ msgstr ""
 msgid "French"
 msgstr ""
 
+msgid "From here"
+msgstr ""
+
 msgid "From what the files say about how loud they are. One that says nothing plays as it is."
+msgstr ""
+
+msgid "From {from} to here"
 msgstr ""
 
 msgid "Full screen"
@@ -858,6 +864,9 @@ msgid "Going on from {at}. 0 starts it over."
 msgstr ""
 
 msgid "Going on from {format_time}"
+msgstr ""
+
+msgid "Good to know"
 msgstr ""
 
 msgid "Greek"
@@ -956,6 +965,9 @@ msgstr ""
 msgid "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer."
 msgstr ""
 
+msgid "If you have the same film in another version, open that one."
+msgstr ""
+
 msgid "Image made: {path}. {fine}"
 msgstr ""
 
@@ -993,6 +1005,9 @@ msgid "It grows with the window too."
 msgstr ""
 
 msgid "It holds files, and isn't a DVD, a Blu-ray or an audio CD."
+msgstr ""
+
+msgid "It is video in a kind of high dynamic range that would look wrong here, so it isn't played. Nothing is wrong with the file."
 msgstr ""
 
 msgid "It isn't video or sound the player knows, only a part of it was copied, or a shop or service has locked it."
@@ -1113,6 +1128,9 @@ msgid "Look again"
 msgstr ""
 
 msgid "Look for a newer player at the start"
+msgstr ""
+
+msgid "Look for a newer player: Settings, Updates."
 msgstr ""
 
 msgid "Look for updates now"
@@ -1298,6 +1316,9 @@ msgstr ""
 msgid "No gloss, glass or bevel, whatever the theme has."
 msgstr ""
 
+msgid "No part is repeated any more."
+msgstr ""
+
 msgid "No part matches “{query}”."
 msgstr ""
 
@@ -1401,6 +1422,12 @@ msgid "On a controller"
 msgstr ""
 
 msgid "On the CD screen"
+msgstr ""
+
+msgid "One picture back"
+msgstr ""
+
+msgid "One picture forward"
 msgstr ""
 
 msgid "One that was saved here or on another computer."
@@ -1730,6 +1757,18 @@ msgstr ""
 msgid "Repeat"
 msgstr ""
 
+msgid "Repeat a part (L)"
+msgstr ""
+
+msgid "Repeat a part: from here, to here, stop"
+msgstr ""
+
+msgid "Repeat from {time}. Press {key} again where it ends."
+msgstr ""
+
+msgid "Repeating {from} to {to}"
+msgstr ""
+
 msgid "Resume"
 msgstr ""
 
@@ -1956,6 +1995,9 @@ msgid "Stop (S)"
 msgstr ""
 
 msgid "Stop copying"
+msgstr ""
+
+msgid "Stop repeating"
 msgstr ""
 
 msgid "Stopped"
@@ -2258,6 +2300,9 @@ msgstr ""
 msgid "The name of this language, in the language itself"
 msgstr ""
 
+msgid "The part has to end after it starts."
+msgstr ""
+
 msgid "The part of WittyMediaPlayer that plays discs is missing or can't run. Install WittyMediaPlayer again."
 msgstr ""
 
@@ -2268,6 +2313,9 @@ msgid "The picture is too large to play, so there is only sound."
 msgstr ""
 
 msgid "The player can't read this kind of file"
+msgstr ""
+
+msgid "The player can't show this one's colours yet"
 msgstr ""
 
 msgid "The player isn't allowed to read this"
@@ -3291,4 +3339,7 @@ msgid "{why}. Blu-rays with Java menus play from their playlists instead."
 msgstr ""
 
 msgid "{width} by {height}"
+msgstr ""
+
+msgid "{words}. {key} stops that."
 msgstr ""

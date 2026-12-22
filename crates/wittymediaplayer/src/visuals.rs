@@ -330,7 +330,10 @@ mod tests {
 
     #[test]
     fn every_simple_style_can_be_translated() {
-        let names: Vec<_> = wmp_visual::cpu::Style::ALL.iter().map(|s| s.name()).collect();
+        let names: Vec<_> = wmp_visual::cpu::Style::ALL
+            .iter()
+            .map(|s| s.name())
+            .collect();
         assert_eq!(names, STYLES);
     }
 }

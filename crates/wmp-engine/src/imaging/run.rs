@@ -172,7 +172,11 @@ pub fn run_image_on(
         return fail(stdout, CODE_PROTECTED, tr(MSG_DVD_PROTECTED));
     }
     if let Err(r) = checks.check_protected(Path::new(&path), &kind, drive) {
-        return fail(stdout, &r.code, &wmp_core::trouble::said(&r.code, &r.message));
+        return fail(
+            stdout,
+            &r.code,
+            &wmp_core::trouble::said(&r.code, &r.message),
+        );
     }
     let src = match open_source(helper, &path, device.as_deref()) {
         Ok(s) => s,
@@ -205,7 +209,11 @@ pub fn run_image_on(
             say(stdout, &done);
             0
         }
-        Err(ImagingError::Refused(r)) => fail(stdout, &r.code, &wmp_core::trouble::said(&r.code, &r.message)),
+        Err(ImagingError::Refused(r)) => fail(
+            stdout,
+            &r.code,
+            &wmp_core::trouble::said(&r.code, &r.message),
+        ),
         Err(ImagingError::Cancelled) => fail(
             stdout,
             "cancelled",

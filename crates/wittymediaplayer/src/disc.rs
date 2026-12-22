@@ -614,7 +614,11 @@ impl Player {
                 .disc
                 .as_ref()
                 .map_or_else(String::new, |d| d.path.clone());
-            self.show_trouble(Trouble::of_refusal(&why.code), &path, &said(&why.code, &why.message));
+            self.show_trouble(
+                Trouble::of_refusal(&why.code),
+                &path,
+                &said(&why.code, &why.message),
+            );
         } else {
             self.show_notice(&said(&why.code, &why.message));
         }

@@ -17,7 +17,8 @@ use std::time::{Duration, Instant};
 use ffmpeg_next::filter;
 use witty_paint::{Gpu, Marks, Pictures, Pixmap, Views};
 use witty_scene::{Rgba, Scene, TextStyle};
-use witty_shell::{App, Ask, Text, Waker};
+use witty_shell::{App, Ask, Waker};
+use witty_text::Text;
 use wmp_core::settings::Settings;
 use wmp_core::theme::Themes;
 use wmp_engine::drives::DriveError;
@@ -81,7 +82,8 @@ pub fn run() -> i32 {
 
 /// A new folder for this run only.
 fn own_folder() -> std::io::Result<PathBuf> {
-    let folder = std::env::temp_dir().join(format!("wittymediaplayer-check-{}", std::process::id()));
+    let folder =
+        std::env::temp_dir().join(format!("wittymediaplayer-check-{}", std::process::id()));
     // Not `create_dir_all`: one that is there already is somebody else's.
     std::fs::create_dir(&folder)?;
     Ok(folder)
@@ -272,8 +274,8 @@ fn card() -> Result<(String, wgpu::Device, wgpu::Queue), String> {
         return Err(format!("{} isn't a real one", info.name));
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_limits: wgpu::Limits::downlevel_webgl2_defaults()
-            .using_resolution(adapter.limits()),
+        required_limits:
+            wgpu::Limits::downlevel_webgl2_defaults().using_resolution(adapter.limits()),
         memory_hints: wgpu::MemoryHints::MemoryUsage,
         ..Default::default()
     }))

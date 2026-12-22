@@ -2447,3 +2447,47 @@ fn a_subtitle_file_is_added_to_the_film_that_plays() {
     w.player.subtitles_read(late, "other name.srt", file);
     assert_eq!(w.player.playback().subtitle_tracks().len(), before);
 }
+
+#[test]
+fn a_part_is_repeated_until_the_same_key_stops_it() {
+    let mut w = rig();
+    w.play(4.0);
+    assert!(w.key(Key::Char('l')));
+    let (from, to) = w.player.playback().part();
+    assert!(from.is_some() && to.is_none());
+    let start = from.unwrap();
+    assert!(
+        w.settle(8000, |p| p.playback().position() > start + 0.4),
+        "it plays on"
+    );
+    assert!(w.key(Key::Char('l')));
+    let to = w.player.playback().part().1.expect("it ends here");
+    assert!(to > start);
+    assert!(w.key(Key::Char('l')));
+    assert_eq!(w.player.playback().part(), (None, None));
+    // Another file has its own.
+    w.key(Key::Char('l'));
+    let path = clip(w.dir.path(), 2.0);
+    w.open(&path);
+    assert_eq!(w.player.playback().part(), (None, None));
+}
+
+#[test]
+fn a_picture_at_a_time_stands_still() {
+    let mut w = rig();
+    let path = w.dir.path().join("film.avi");
+    film(&path, 6);
+    w.open(&path.display().to_string());
+    assert!(
+        w.settle(8000, |p| p.playback().position() > 0.4),
+        "it plays"
+    );
+    assert!(w.key(Key::Char('.')));
+    assert!(w.player.playback().paused());
+    let at = w.player.playback().position();
+    w.key(Key::Char('.'));
+    assert!(w.settle(5000, |p| p.playback().position() > at), "one on");
+    let at = w.player.playback().position();
+    w.key(Key::Char(','));
+    assert!(w.settle(5000, |p| p.playback().position() < at), "one back");
+}
