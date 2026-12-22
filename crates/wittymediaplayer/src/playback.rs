@@ -7,7 +7,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
-use witty_paint::{Hdr, Pixels, Planes, Primaries, Transfer, Video};
+use witty_paint::{Fit, Hdr, Pixels, Placement, Planes, Primaries, Transfer, Video};
 use witty_shell::Waker;
 use wmp_core::menus::{ControlBarModel, Track, TrackState};
 use wmp_media::{
@@ -445,6 +445,15 @@ impl Playback {
     }
 }
 
+/// The scene's place for the picture has the shape it is shown in, which on a DVD isn't its pixels'.
+pub const AS_PLACED: Placement = Placement {
+    source: [0.0, 0.0, 1.0, 1.0],
+    shape: None,
+    fit: Fit::Stretch,
+    zoom: 1.0,
+    anaglyph: None,
+};
+
 /// A decoded picture as the drawing side takes it: the planes or RGBA as they are, with their HDR and range tags.
 pub fn as_video(f: &wmp_media::VideoFrame) -> Video<'_> {
     use wmp_media::Pixels as Mine;
@@ -476,6 +485,8 @@ pub fn as_video(f: &wmp_media::VideoFrame) -> Video<'_> {
         }),
         full_range: f.full_range,
         serial: f.serial,
+        placement: AS_PLACED,
+        subtitles: &[],
     }
 }
 

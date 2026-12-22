@@ -1846,6 +1846,8 @@ impl App for Player {
                     hdr: None,
                     full_range: false,
                     serial: f.serial,
+                    placement: crate::playback::AS_PLACED,
+                    subtitles: &[],
                 })
             }
             Screen::Playing => self.pb.video(),
@@ -1896,7 +1898,7 @@ impl App for Player {
             Action::App(witty_page::OPTIONS) => self.pages.toggle_options(),
             Action::App(witty_page::OPTIONS_SHEET) => {}
             Action::App(other) => log::debug!("nothing does {other}"),
-            Action::Play { .. } | Action::Frame(_) => {}
+            Action::Play { .. } | Action::Frame(_) | Action::Control { .. } => {}
         }
         self.flush(ask);
     }
