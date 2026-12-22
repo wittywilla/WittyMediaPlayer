@@ -24,16 +24,15 @@ Each was made without waiting, as the owner asks; each can change.
 1. **The window is built on WittyMediaClient's crates** (`witty-shell`, `witty-scene`, `witty-paint`, `witty-text`,
    `witty-page`), pinned by commit. *Why:* the player then looks and behaves like the client on every platform, and
    its SDUI pages are laid out by the same WittyScreens code as the client's. Qt goes.
-2. **No helper process** (refines the shared plan's decision 4). The built-in disc engines (`witty-dvd`,
-   `witty-bluray`, on WittyDisc's `witty-isofs` and `witty-disc-session`, with CD images through WittyDisc's `witty-disc-image` and its audio feature) are linked in. Every disc call
-   runs on a worker thread under `catch_unwind` with a time limit (`wmp_engine::guard`). A panic or a call that hangs
-   is reported as "This disc may be damaged" and the window keeps going, which is what MPL-089 asked of the helper.
-   *Why:* the Go helper existed because Go couldn't be linked into a Qt app; Rust engines are memory-safe, and one
-   process is lighter on a small machine.
+2. **Disc code runs in a program of its own, `wmp-disc-helper`** (see "Discs" below). The engines (`witty-dvd`,
+   `witty-bluray`, on WittyDisc's crates) are linked into it, under memory and network limits; the window asks it in
+   frames. A crash, a stack overflow, too much memory or a hang costs that disc and not the window. *Why:* a panic can
+   be caught inside one process, a stack overflow or an abort can't, and a disc is a stranger's data. Audio CDs, CD
+   images and the pages stay in the window.
 3. **The disc engines are the ones the player was built with; newer engines come as a player update.** The Disc
    modules page shows the built-in WittyDVD, WittyBluray and WittyCD versions, and **Look for updates now** (and the
    start-up check, off by default) asks GitHub for a newer signed player release. There are no per-module downloads,
-   no "Go back to the previous version" and no automatic rollback any more. *Why:* the Rust engines run inside the
+   no "Go back to the previous version" and no automatic rollback any more. *Why:* the Rust engines ship with the
    player, and the API 7 modules speak HTTP routes, not the old helper protocol, so a downloaded engine would need
    native code loaded at run time (unsafe and different on every platform) or a protocol that no longer exists.
    Going back to an older version also breaks the owner's rule against supporting older module versions. The
@@ -41,10 +40,10 @@ Each was made without waiting, as the owner asks; each can change.
    player's own update channel.
 4. **`--helper` and `--watch-stdin` are gone, and so are the other 0.9 engine flags** (`--drives`, `--image`,
    `--cd-image`, `--cd-rip`, `--cd-stream`): 0.10.0 keeps no backwards compatibility and no Rust code ran them, the
-   window calls the same functions in its own process. A copy started from the window runs on a thread and stops
+   window calls the same functions itself. A copy started from the window runs on a thread and stops
    through a cancel flag instead of a closed stdin. The program keeps `--version` and `--self-test`. The stdout-protocol
    wrappers (`run_image`, `run_cd_image`, `run_cd_rip`, `run_cd_stream`, `drives_json`, `watch_stop`) are deleted;
-   the `_with` forms stay. *Why:* there is no helper to start, and nothing else calls them.
+   `run_image_with` and `run_cd_image_with` stay. *Why:* nothing else calls them.
 5. **Decoding is FFmpeg through `ffmpeg-next`** (`avcodec`, `avformat`, `avfilter` for the speed control, `swresample`, `swscale`), opened with a
    protocol whitelist of `file` and the player's own byte reader, so nothing can reach the network even with a
    system FFmpeg. Release builds use the minimal FFmpeg from `scripts/setup-toolchain*.sh` (`--disable-network`, no
@@ -52,7 +51,9 @@ Each was made without waiting, as the owner asks; each can change.
    D3D11VA, VA-API where present, with software otherwise. *Why:* the same promises as before, MPL-093 and MPL-097.
    The client's `witty-player` (libmpv, AVPlayer) can't read a disc's byte extents or hand samples to the
    visualizer and the encoders, so the player keeps its own playback.
-6. **Sound goes out through `cpal`**; tests use a null sink and never open a sound device.
+6. **Sound goes out through `cpal`**; tests use a null sink and never open a sound device. On Linux it speaks to the
+   sound server (PulseAudio, or PipeWire by the same protocol) over its socket, with ALSA where there is none. A device
+   that goes away is replaced by the system's next one.
 7. **The visualizer draws with wgpu** (WittyVisualizer's GLSL through naga) with a processor fallback, and stops
    entirely while it is hidden.
 8. **Network code lives only in `wittymediaplayer-updater`** (`ureq` with rustls): GitHub for module updates,
@@ -83,7 +84,8 @@ Each was made without waiting, as the owner asks; each can change.
     `MediaSource::Stream` over its extents on the built-in engine, with its timeline for the title's time.
 
 13. **Sound goes out on as many speakers as the device has (2 to 8), and surround stays surround.** The output opens the
-    device's widest layout at its usual rate (`AudioOutput::channels`); a source with more than two channels is
+    layout the system says the speakers have (`AudioOutput::channels`); only bare ALSA, which always says two, is tried at
+    its widest first; a source with more than two channels is
     resampled to that layout (5.1 and 7.1 keep their channels) and mixed down only when the device has fewer. Mono and
     stereo sources play on the front pair and the other speakers stay silent: nothing is made up. *Why:* the owner's
     full-parity rule, once VLC (which played surround) was removed. *Checked:* `tests/surround.rs` reads each channel
