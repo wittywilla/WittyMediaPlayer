@@ -1,9 +1,10 @@
-//! Letters on the screen, for typing with a game controller or a pointer: over the text dialogs and the search of the
-//! credits, which have a button that opens them (and a controller's top button does). What is typed goes to the same
+//! Letters on the screen, for typing with a game controller or a pointer: over the text dialogs and the searches of
+//! the credits and the settings, which have a button that opens them (and a controller's top button does). What is typed goes to the same
 //! field the keyboard types in.
 
 use witty_scene::{Access, Direction, NodeId, Rect, Role, Scene, TextStyle};
 use wmp_core::words::tr;
+use wmp_engine::pages::SETTINGS_SEARCH;
 
 use crate::app::Player;
 use crate::chrome::{self, Ui, box_paint, solid};
@@ -93,7 +94,7 @@ impl Player {
     fn field_there(&self) -> bool {
         match &self.dialog {
             Some(dialog) => matches!(dialog, Dialog::Text { .. }),
-            None => self.credits_searching(),
+            None => self.credits_searching() || self.settings_searching(),
         }
     }
 
@@ -113,8 +114,10 @@ impl Player {
         if up {
             let field = if self.dialog.is_some() {
                 chrome::SHEET_FIELD
-            } else {
+            } else if self.credits.is_some() {
                 crate::credits::SEARCH
+            } else {
+                SETTINGS_SEARCH
             };
             self.focus_want = Some(NodeId::of(field));
         }
@@ -125,7 +128,8 @@ impl Player {
     fn field_text(&self) -> String {
         match &self.dialog {
             Some(Dialog::Text { value, .. }) => value.clone(),
-            _ => self.credits_query().to_owned(),
+            _ if self.credits.is_some() => self.credits_query().to_owned(),
+            _ => self.pages.find.words.clone(),
         }
     }
 
@@ -157,7 +161,8 @@ impl Player {
                 note.clear();
             }
             Some(_) => {}
-            None => self.credits_search(text),
+            None if self.credits.is_some() => self.credits_search(text),
+            None => self.settings_search(text),
         }
     }
 

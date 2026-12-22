@@ -27,7 +27,7 @@ use wmp_core::words::tr_any;
 use wmp_engine::disc::session::{
     self, Action, BdjPoll, Info, Media, Menu as MenuView, Presentation, SubEvent, TitleView,
 };
-use wmp_engine::disc::{Kind, Prefs};
+use wmp_engine::disc::{Kind, Prefs, Why};
 use wmp_engine::helper::{CallError, Reply};
 use wmp_engine::pages;
 
@@ -421,9 +421,17 @@ impl Player {
         })
     }
 
-    /// Tells the engines which Java to run, the viewer's own or the player's, and looks whether it is there.
+    /// Tells the engines whether discs' Java menus run, as the viewer chose or as is recommended for this computer, and
+    /// with which Java. It counts from the next disc.
     pub(crate) fn apply_java(&mut self) {
-        let folder = self.settings.java_folder.clone();
+        let folder = self.java_folder.clone();
+        let here = wmp_engine::disc::java_here();
+        self.java_told.clone_from(&self.settings.java_menus);
+        let wanted = match self.java_told.as_str() {
+            "on" => true,
+            "off" => false,
+            _ => here.on,
+        };
         let data_dir = self
             .settings_path
             .as_ref()
@@ -432,23 +440,36 @@ impl Player {
             // given, and the engine then runs no Java.
             .unwrap_or_default();
         let found = wmp_engine::disc::find_java(&folder);
-        self.java_found = found.is_ok();
+        self.java_found = wanted && found.is_ok();
         let place = wmp_engine::disc::JavaPlace { folder, data_dir };
         // Without Java the disc reader isn't given the memory Java would take.
         self.engine.set_java(self.java_found.then_some(&place));
         self.pages.java_status = match found {
-            Ok(program) => {
-                say!(
-                    "Java: {program}. Blu-ray menus that are Java programs run.",
-                    program
-                )
+            _ if self.java_told == "off" => {
+                tr("They are off: a disc that has one plays its film.").into()
             }
+            _ if !wanted => match here.why {
+                Why::NoSecondWall => tr(
+                    "They are off on this computer: its system refuses a part of what shuts a disc's program in. A disc that has one plays its film.",
+                ),
+                _ => tr(
+                    "They are off on this computer: nobody has proven yet that a disc's program stays shut in on this system. A disc that has one plays its film.",
+                ),
+            }
+            .into(),
             Err(why) => {
                 say!(
                     "{why}. Blu-rays with Java menus play from their playlists instead.",
                     why
                 )
             }
+            Ok(_) if here.on => {
+                tr("They run on this computer: that a disc's program stays shut in has been proven here.").into()
+            }
+            Ok(_) => tr(
+                "They run because you turned them on: nobody has proven yet that a disc's program stays shut in on this system.",
+            )
+            .into(),
         };
         self.pages.changed();
     }

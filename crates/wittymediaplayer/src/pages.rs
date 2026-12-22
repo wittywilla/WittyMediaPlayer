@@ -31,7 +31,6 @@ pub enum Command {
     ClearRecent,
     /// A disc's remembered main feature is forgotten (the page's own button).
     Forget,
-    JavaFolder,
     ModulesCheck,
     /// The page of a newer player, in the browser.
     UpdateOpen,
@@ -42,13 +41,17 @@ pub enum Command {
     },
     /// A settings page is set back, or `all` of them.
     Reset(String),
+    /// What the settings page shows: its search, its sections, its long lists.
+    Find {
+        what: String,
+        item: String,
+    },
     Export,
     Import,
     PicturesFolder,
     KeyChange(String),
     /// The system's own page of programs for files.
     FilesSystem,
-    JavaOwn,
     RecentRemove(String),
     /// What the Queue page asks for, and of which one.
     Queue {
@@ -115,7 +118,6 @@ impl Command {
             "app.makeImage" => Command::MakeImage(path()),
             "app.clearRecent" => Command::ClearRecent,
             "app.forget" => Command::Forget,
-            "app.java.folder" => Command::JavaFolder,
             "app.modules.check" => Command::ModulesCheck,
             "app.update.open" => Command::UpdateOpen,
             "app.set" => Command::Set {
@@ -123,12 +125,16 @@ impl Command {
                 value: params.get("value").cloned().unwrap_or(Value::Null),
             },
             "app.settings.reset" => Command::Reset(item_s),
+            "app.settings.find" | "app.settings.letters" | "app.settings.clear"
+            | "app.settings.section" | "app.settings.open" => Command::Find {
+                what: op["app.settings.".len()..].into(),
+                item: item_s,
+            },
             "app.settings.export" => Command::Export,
             "app.settings.import" => Command::Import,
             "app.pictures.folder" => Command::PicturesFolder,
             "app.key.change" => Command::KeyChange(item_s),
             "app.files.system" => Command::FilesSystem,
-            "app.java.own" => Command::JavaOwn,
             "app.recent.remove" => Command::RecentRemove(item_s),
             "app.theme.set" => Command::ThemeSet(item_s),
             "app.theme.import" => Command::ThemeImport,
@@ -205,7 +211,9 @@ pub struct Pages {
     pub disc: Option<pages::Disc>,
     /// What plays, for the Details page.
     pub details: Vec<pages::Details>,
-    /// What the Settings page says of Java.
+    /// What is looked for on the settings page.
+    pub find: pages::Find,
+    /// What the settings page says of Java.
     pub java_status: String,
     /// The visualizer's calm mode is on.
     pub calm: bool,
@@ -232,6 +240,7 @@ impl Default for Pages {
             visualizer: false,
             disc: None,
             details: Vec::new(),
+            find: pages::Find::default(),
             java_status: String::new(),
             calm: false,
         }
@@ -267,6 +276,7 @@ impl Pages {
                     .push(std::mem::replace(&mut self.current, id.to_string()));
             }
             self.current = id.to_string();
+            self.find = pages::Find::default();
             self.page = None;
             self.notice.clear();
         }
@@ -361,12 +371,24 @@ impl Pages {
                         }),
                 })
                 .collect(),
-            options: if on(pages::PAGE_WELCOME) {
-                options::first_rows(settings)
-            } else {
-                options::rows(settings, &self.current)
+            options: match self.current.as_str() {
+                pages::PAGE_SETTINGS => options::rows(settings),
+                pages::PAGE_WELCOME => options::first_rows(settings),
+                pages::PAGE_LOOK if self.first_run => options::look_rows(settings),
+                _ => Vec::new(),
             },
-            keys: if on(pages::PAGE_KEYS) || on(pages::PAGE_HELP) {
+            find: self.find.clone(),
+            cd_copies: if on(pages::PAGE_SETTINGS) {
+                let copies = crate::cd::copies(settings);
+                pages::CdCopies {
+                    folder: copies.folder,
+                    template: copies.template,
+                    offset: copies.offset,
+                }
+            } else {
+                pages::CdCopies::default()
+            },
+            keys: if on(pages::PAGE_SETTINGS) || on(pages::PAGE_HELP) {
                 choices::key_rows(&settings.choices.keys)
             } else {
                 Vec::new()
@@ -416,10 +438,7 @@ impl Pages {
             notice: self.notice.clone(),
             visualizer: self.visualizer,
             disc: self.disc.clone(),
-            java: Some(pages::Java {
-                folder: settings.java_folder.clone(),
-                status: self.java_status.clone(),
-            }),
+            java: self.java_status.clone(),
             theme_import: true,
             calm: Some(self.calm),
         }

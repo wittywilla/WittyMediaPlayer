@@ -91,6 +91,31 @@ fn convert(t: &TrackInfo) -> Track {
     }
 }
 
+/// The loudest a disc's short sound may be over a twentieth of a second, as a part of full scale: what people speaking
+/// in a film come to (20 dB under full scale).
+const SHORT_LOUDNESS: f64 = 0.1;
+/// And its highest sample: 10 dB under full scale, so that a click isn't a crack.
+const SHORT_PEAK: f64 = 0.316;
+
+/// Makes a short sound (two channels) quieter when it is louder than a film. Discs store them as loud as can be, and the
+/// film's own sound, folded from many channels to two, comes out much lower. One that is quiet stays as it is.
+fn tame(sound: &mut [i16], rate: u32) {
+    let full = f64::from(i16::MAX);
+    let part = (rate as usize / 20).max(1) * 2;
+    let power = |s: &[i16]| {
+        let sum: f64 = s.iter().map(|v| (f64::from(*v) / full).powi(2)).sum();
+        (sum / s.len() as f64).sqrt()
+    };
+    let loud = sound.chunks(part).map(power).fold(0.0, f64::max);
+    let peak = sound.iter().map(|v| f64::from(v.unsigned_abs())).fold(0.0, f64::max) / full;
+    let by = (SHORT_LOUDNESS / loud.max(SHORT_LOUDNESS)).min(SHORT_PEAK / peak.max(SHORT_PEAK));
+    if by < 1.0 {
+        for v in sound {
+            *v = (f64::from(*v) * by) as i16;
+        }
+    }
+}
+
 impl Playback {
     pub fn new(audio: Arc<AudioOutput>, waker: Waker, volume: i32, muted: bool) -> Playback {
         let ff = Player::new(audio.clone());
@@ -303,12 +328,19 @@ impl Playback {
     }
 
     /// A short sound over what plays, from the bytes of its file.
+    /// A disc's short sound out of its file, made no louder than a film is.
     pub fn short_sound(&self, wav: Vec<u8>) -> Arc<[i16]> {
-        wmp_media::short_sound(&self.audio, wav).into()
+        let mut sound = wmp_media::short_sound(&self.audio, wav);
+        tame(&mut sound, self.audio.sample_rate());
+        sound.into()
     }
 
+    /// Plays one over the film, with the film's volume. Muted, it isn't even queued: turning the sound on in the middle
+    /// of it mustn't let the rest out.
     pub fn chime(&self, sound: &[i16]) {
-        self.audio.chime(sound);
+        if !self.muted && self.volume > 0 {
+            self.audio.chime(sound);
+        }
     }
 
     pub fn stop_music(&mut self) {
@@ -740,5 +772,21 @@ mod tests {
         assert!(bad.load(Ordering::Relaxed) > 0, "bad blocks are counted");
         pb.stop();
         assert!(!pb.has_media);
+    }
+
+    #[test]
+    fn a_discs_short_sound_is_never_louder_than_a_film() {
+        let mut loud = vec![i16::MAX; 48_000];
+        tame(&mut loud, 48_000);
+        assert!(loud.iter().all(|v| (3_000..=3_300).contains(v)), "{}", loud[0]);
+        // One sample as high as can be: it is short, but not let through whole.
+        let mut click = vec![0; 48_000];
+        click[10] = i16::MIN;
+        tame(&mut click, 48_000);
+        assert!((-10_400..-10_200).contains(&click[10]), "{}", click[10]);
+        let mut quiet = vec![500; 9_600];
+        tame(&mut quiet, 48_000);
+        assert!(quiet.iter().all(|v| *v == 500), "a quiet one stays as it is");
+        tame(&mut [], 48_000);
     }
 }

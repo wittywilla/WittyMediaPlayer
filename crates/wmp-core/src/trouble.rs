@@ -133,7 +133,7 @@ impl Trouble {
                 later!(
                     "Copy it again if it came from elsewhere, and check that both are the same size."
                 ),
-                later!("See which files the player opens: Settings, File types."),
+                later!("See which files the player opens: Settings, Which files open."),
                 later!("Play something from a shop or a service in its own program."),
             ],
             Protected => &[
@@ -155,7 +155,7 @@ impl Trouble {
             )],
             EmptyFolder => &[
                 later!("Open the folder inside it that has the files."),
-                later!("See which files the player opens: Settings, File types."),
+                later!("See which files the player opens: Settings, Which files open."),
             ],
             NoSound => &[
                 later!(

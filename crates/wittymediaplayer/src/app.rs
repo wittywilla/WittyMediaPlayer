@@ -27,9 +27,9 @@ use wmp_core::settings::{Place, Settings, WindowGeometry};
 use wmp_core::theme::Themes;
 use wmp_core::trouble::Trouble;
 use wmp_core::words::{self, tr};
-use wmp_engine::disc::Engines;
 use wmp_engine::drives::Drive;
-use wmp_engine::helper::{Config, Engine};
+use wmp_engine::helper::Engine;
+use wmp_engine::pages::{PAGE_SETTINGS, SETTINGS_SEARCH};
 use wmp_media::{AudioOutput, Event as Media, NullSink};
 use wmp_visual::Visualizer;
 
@@ -156,6 +156,10 @@ pub struct Player {
     pub(crate) focus_want: Option<NodeId>,
     pub(crate) art_fetched: usize,
     pub(crate) java_found: bool,
+    /// The Java for them. Empty is the one that comes with the player; only a test names another.
+    pub(crate) java_folder: String,
+    /// The choice about them the engines were last told of.
+    pub(crate) java_told: String,
     pub(crate) screen: Screen,
     pub(crate) cd: Option<CdScreen>,
     pub(crate) cd_generation: u64,
@@ -265,15 +269,11 @@ impl Player {
             silent = true;
             NullSink::new()
         });
-        let mut config = Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin());
-        // Discs are read in a program of their own, never here (see `wmp_engine::remote`).
-        config.helper = Some(crate::work::program(wmp_engine::remote::PROGRAM));
-        let engine = Engine::new(config);
         let mut player = Player::with(Parts {
             waker,
             audio,
             sound: Some(AudioOutput::device),
-            engine,
+            engine: work::engine(),
             settings: Settings::load_default(),
             settings_path: Some(Settings::default_path()),
             themes: Themes::at_default_location(),
@@ -327,6 +327,8 @@ impl Player {
             focus_want: None,
             art_fetched: 0,
             java_found: false,
+            java_folder: String::new(),
+            java_told: String::new(),
             screen: Screen::Pages,
             cd: None,
             cd_generation: 0,
@@ -1055,7 +1057,7 @@ impl Player {
                     self.drop_subtitles(&path);
                 }
             }
-            Menu::SubtitleLook => self.show_page(wmp_engine::pages::PAGE_SUBTITLES),
+            Menu::SubtitleLook => self.settings_find("section", wmp_core::options::SUBTITLES),
             Menu::KeepPicture => self.picture_keep(),
             Menu::Shape(id) => self.shape_set(&id),
             Menu::SmallWindow => self.small_set(!self.small),
@@ -1278,16 +1280,9 @@ impl Player {
             | Command::Import
             | Command::PicturesFolder
             | Command::KeyChange(_)
-            | Command::FilesSystem
-            | Command::JavaOwn) => self.settings_command(command),
+            | Command::FilesSystem) => self.settings_command(command),
             Command::Forget => self.disc_forget_main(),
-            Command::JavaFolder => {
-                if let Some(folder) = dialogs::java_folder(&self.settings.java_folder) {
-                    self.settings.java_folder = folder.display().to_string();
-                    self.apply_java();
-                    self.save();
-                }
-            }
+            Command::Find { what, item } => self.settings_find(&what, &item),
             Command::ModulesCheck => self.check_for_updates(true),
             Command::ThemeSet(id) => self.choose_theme(&id),
             Command::ThemeImport => {
@@ -1635,6 +1630,10 @@ impl Player {
             return true;
         }
         if self.screen == Screen::Pages && self.pages.close_options() {
+            return true;
+        }
+        if self.settings_searching() && !self.pages.find.words.is_empty() {
+            self.settings_search(String::new());
             return true;
         }
         match self.screen {
@@ -1996,6 +1995,8 @@ impl Player {
                     let page = scene.nodes.len();
                     self.cd_chrome(&mut scene, text);
                     after(&mut scene.nodes[page..], 1_000_000);
+                } else if pages.current == PAGE_SETTINGS {
+                    settings_field(&mut scene, &pages.find.words);
                 }
                 // The menu bar comes before the page, for the keys.
                 after(&mut scene.nodes, 1000);
@@ -2076,6 +2077,21 @@ impl Player {
             comfort: witty_shell::Comfort::USUAL,
         };
         self.scene(&viewport, None, text)
+    }
+}
+
+/// The settings page's search is a field to the keyboard and to a screen reader, which also hears how many were found.
+fn settings_field(scene: &mut Scene, words: &str) {
+    let [field, count] = [SETTINGS_SEARCH, "settings-count"].map(NodeId::of);
+    for node in &mut scene.nodes {
+        if node.id == field {
+            let name = tr("Search the settings");
+            node.access = Some(Access::new(Role::SearchField, name).value(words));
+        } else if node.id == count
+            && let Some(access) = &mut node.access
+        {
+            access.role = Role::Status;
+        }
     }
 }
 
@@ -2460,6 +2476,10 @@ impl App for Player {
         }
         if self.remote.is_some() && matches!(event, Event::Back) {
             self.hide_remote();
+            self.flush(ask);
+            return true;
+        }
+        if self.settings_typing(&event) {
             self.flush(ask);
             return true;
         }

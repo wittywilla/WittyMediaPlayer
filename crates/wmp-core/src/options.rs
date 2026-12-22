@@ -1,5 +1,5 @@
-//! What the settings pages change, as one table: each choice's page, words, values and place in [`Settings`]. The
-//! pages are drawn from it, a page is set back from it, and settings are exported and imported by it, so a file from
+//! What the settings page changes, as one table: each choice's section, words, values and place in [`Settings`]. The
+//! page is drawn from it, a section is set back from it, and settings are exported and imported by it, so a file from
 //! elsewhere can only choose what a person could have chosen here.
 
 use crate::later;
@@ -14,18 +14,41 @@ use crate::settings::Settings;
 use crate::subtitles::language_name;
 use crate::words::{self, tr};
 
-pub const PLAYBACK: &str = "settings";
+pub const PLAYBACK: &str = "playback";
 pub const PICTURE: &str = "picture";
 pub const SOUND: &str = "sound";
 pub const SUBTITLES: &str = "subtitles";
 pub const DISCS: &str = "discs";
-pub const KEYS: &str = "keys";
+pub const CDS: &str = "cds";
 pub const LOOK: &str = "look";
-pub const UPDATES: &str = "modules";
-/// Every page that can be set back.
-pub const PAGES: &[&str] = &[
-    PLAYBACK, PICTURE, SOUND, SUBTITLES, DISCS, KEYS, LOOK, UPDATES,
+pub const KEYS: &str = "keys";
+pub const UPDATES: &str = "updates";
+/// The sections of the settings page, in the order they stand in. Every one can be set back.
+pub const SECTIONS: &[(&str, &str)] = &[
+    (PLAYBACK, later!("Playback")),
+    (PICTURE, later!("Picture")),
+    (SOUND, later!("Sound")),
+    (SUBTITLES, later!("Subtitles")),
+    (DISCS, later!("Discs")),
+    (CDS, later!("CDs")),
+    (LOOK, later!("Look")),
+    (KEYS, later!("Keys")),
+    (UPDATES, later!("Updates")),
 ];
+
+/// Whether there is such a section.
+pub fn is_section(id: &str) -> bool {
+    SECTIONS.iter().any(|s| s.0 == id)
+}
+
+/// Whether a search finds something: every word of it is somewhere in these. An empty one finds all.
+pub fn finds(search: &str, texts: &[&str]) -> bool {
+    let all = texts.join("\n").to_lowercase();
+    search
+        .to_lowercase()
+        .split_whitespace()
+        .all(|word| all.contains(word))
+}
 
 /// What the viewer chose for the player itself. The table below says what each may be.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -198,7 +221,7 @@ pub const CHOICES: &[Choice] = &[
         "playback.resume",
         PLAYBACK,
         later!("Go on from where a file was left"),
-        later!("0 on the keyboard starts it over."),
+        later!("Asks nothing and just goes on; 0 on the keyboard starts it over."),
         choices.resume
     ),
     switch!(
@@ -214,28 +237,14 @@ pub const CHOICES: &[Choice] = &[
         "playback.goOn",
         PLAYBACK,
         later!("Go on with the queue when a file ends"),
-        "",
+        later!("Off, the player stops after each file."),
         choices.go_on
-    ),
-    switch!(
-        "playback.awake",
-        PLAYBACK,
-        later!("Keep the computer awake while something plays"),
-        "",
-        choices.awake
-    ),
-    switch!(
-        "playback.hardware",
-        PLAYBACK,
-        later!("Use the graphics hardware for video"),
-        later!("Turn this off if pictures come out broken. It counts from the next file."),
-        choices.hardware
     ),
     pick!(
         "playback.repeat",
         PLAYBACK,
         later!("Repeat"),
-        "",
+        later!("What starts again by itself when it ends."),
         &[
             ("off", later!("Off")),
             ("one", later!("This file")),
@@ -247,15 +256,37 @@ pub const CHOICES: &[Choice] = &[
         "playback.step",
         PLAYBACK,
         later!("How far back and forward go"),
-        "",
+        later!("With the Left and Right keys, and the two buttons beside Play."),
         &[
-            ("5", "5 seconds"),
-            ("10", "10 seconds"),
-            ("15", "15 seconds"),
-            ("30", "30 seconds"),
-            ("60", "1 minute")
+            ("5", later!("5 seconds")),
+            ("10", later!("10 seconds")),
+            ("15", later!("15 seconds")),
+            ("30", later!("30 seconds")),
+            ("60", later!("1 minute"))
         ],
         choices.step
+    ),
+    switch!(
+        "playback.awake",
+        PLAYBACK,
+        later!("Keep the computer awake while something plays"),
+        later!("The screen doesn't go dark in the middle of a film."),
+        choices.awake
+    ),
+    switch!(
+        "playback.hardware",
+        PLAYBACK,
+        later!("Use the graphics hardware for video"),
+        later!("Turn this off if pictures come out broken. It counts from the next file."),
+        choices.hardware
+    ),
+    pick!(
+        "picture.shape",
+        PICTURE,
+        later!("Picture shape"),
+        later!("For films that come out too narrow, too wide or with black edges."),
+        SHAPES,
+        choices.shape
     ),
     switch!(
         "picture.previews",
@@ -264,29 +295,17 @@ pub const CHOICES: &[Choice] = &[
         later!("A small picture of the place the pointer is at."),
         choices.previews
     ),
-    switch!(
-        "picture.onTop",
-        PICTURE,
-        later!("Keep the window over the others"),
-        "",
-        choices.on_top
-    ),
-    pick!(
-        "picture.shape",
-        PICTURE,
-        later!("Picture shape"),
-        "",
-        SHAPES,
-        choices.shape
-    ),
-    step!(
-        "sound.volume",
-        SOUND,
-        later!("Volume"),
-        "",
-        (0, 100, 5, "%"),
-        volume
-    ),
+    Choice {
+        key: "sound.language",
+        page: SOUND,
+        title: later!("Language to hear"),
+        note: later!("Used when a file or a disc has it."),
+        kind: Kind::Language,
+        get: |s| json!(s.audio_language.clone().unwrap_or_default()),
+        put: |s, v| {
+            s.audio_language = v.as_str().filter(|v| !v.is_empty()).map(str::to_string);
+        },
+    },
     pick!(
         "sound.level",
         SOUND,
@@ -301,13 +320,6 @@ pub const CHOICES: &[Choice] = &[
         ],
         choices.level
     ),
-    switch!(
-        "sound.visuals",
-        SOUND,
-        later!("Show the visualizer while music plays"),
-        later!("V turns it off and on at any time."),
-        choices.visuals
-    ),
     step!(
         "sound.delay",
         SOUND,
@@ -316,22 +328,34 @@ pub const CHOICES: &[Choice] = &[
         (-DELAY_MOST, DELAY_MOST, DELAY_STEP, "ms"),
         choices.sound_delay
     ),
-    Choice {
-        key: "sound.language",
-        page: SOUND,
-        title: later!("Language to hear"),
-        note: later!("Used when a file or a disc has it."),
-        kind: Kind::Language,
-        get: |s| json!(s.audio_language.clone().unwrap_or_default()),
-        put: |s, v| {
-            s.audio_language = v.as_str().filter(|v| !v.is_empty()).map(str::to_string);
-        },
-    },
+    switch!(
+        "sound.visuals",
+        SOUND,
+        later!("Show the visualizer while music plays"),
+        later!("V turns it off and on at any time."),
+        choices.visuals
+    ),
+    pick!(
+        "subtitles.language",
+        SUBTITLES,
+        later!("Language to read"),
+        later!("Turned on when a file or a disc has it."),
+        &[],
+        subtitle_language
+    )
+    .language(),
+    switch!(
+        "subtitles.forced",
+        SUBTITLES,
+        later!("Show forced captions when subtitles are off"),
+        later!("The few lines that put a foreign language or a sign into words."),
+        forced_subs
+    ),
     pick!(
         "subtitles.size",
         SUBTITLES,
-        later!("Size"),
-        "",
+        later!("Subtitle size"),
+        later!("It grows with the window too."),
         &[
             ("75", later!("Small")),
             ("100", later!("Usual")),
@@ -344,8 +368,8 @@ pub const CHOICES: &[Choice] = &[
     pick!(
         "subtitles.colour",
         SUBTITLES,
-        later!("Colour"),
-        "",
+        later!("Subtitle colour"),
+        later!("Yellow is easier to read over a bright picture."),
         &[
             ("white", later!("White")),
             ("yellow", later!("Yellow")),
@@ -358,10 +382,10 @@ pub const CHOICES: &[Choice] = &[
         "subtitles.back",
         SUBTITLES,
         later!("Behind the words"),
-        "",
+        later!("What keeps the words apart from the picture."),
         &[
             ("edge", later!("A dark edge")),
-            ("shade", "A shade"),
+            ("shade", later!("A shade")),
             ("solid", later!("Solid black"))
         ],
         choices.subtitle_back
@@ -369,8 +393,8 @@ pub const CHOICES: &[Choice] = &[
     pick!(
         "subtitles.place",
         SUBTITLES,
-        later!("Place"),
-        "",
+        later!("Where subtitles stand"),
+        later!("Higher up keeps them off a black edge or a television's rim."),
         &[
             ("low", later!("At the foot")),
             ("raised", later!("Higher up")),
@@ -378,25 +402,6 @@ pub const CHOICES: &[Choice] = &[
         ],
         choices.subtitle_place
     ),
-    step!(
-        "subtitles.delay",
-        SUBTITLES,
-        later!("Subtitles later or earlier"),
-        later!(
-            "For the file that plays: the next one starts without. Less than nothing is earlier."
-        ),
-        (-DELAY_MOST, DELAY_MOST, DELAY_STEP, "ms"),
-        choices.subtitle_delay
-    ),
-    pick!(
-        "subtitles.language",
-        SUBTITLES,
-        later!("Language to read"),
-        later!("Turned on when a file or a disc has it."),
-        &[],
-        subtitle_language
-    )
-    .language(),
     switch!(
         "discs.locks",
         DISCS,
@@ -406,32 +411,47 @@ pub const CHOICES: &[Choice] = &[
         ),
         obey_locks
     ),
-    switch!(
-        "discs.forced",
+    pick!(
+        "discs.java",
         DISCS,
-        later!("Show forced captions when subtitles are off"),
-        "",
-        forced_subs
+        later!("Blu-ray menus that are programs"),
+        later!(
+            "A program from a disc runs shut in, and only where that has been proven to hold; without its menu the disc plays its film."
+        ),
+        &[
+            ("auto", later!("As recommended for this computer")),
+            ("on", later!("On")),
+            ("off", later!("Off"))
+        ],
+        java_menus
+    ),
+    pick!(
+        "cds.format",
+        CDS,
+        later!("Copy CDs as"),
+        later!("FLAC keeps every bit and most players know it; MP3 is smaller and plays everywhere."),
+        CD_FORMATS,
+        cd.format
     ),
     switch!(
-        "discs.secure",
-        DISCS,
+        "cds.secure",
+        CDS,
         later!("Read a CD twice when copying it"),
         later!("Slower, and finds what a scratch hides."),
         cd.secure
     ),
     switch!(
-        "discs.compare",
-        DISCS,
+        "cds.compare",
+        CDS,
         later!("Compare copies of a CD with other people's"),
         later!("Sends the disc's table of contents to two databases, and nothing else."),
         cd.compare
     ),
     switch!(
-        "discs.classic",
-        DISCS,
+        "cds.classic",
+        CDS,
         later!("The CD screen's classic look"),
-        "",
+        later!("The look of an early desktop's CD player, in place of the theme."),
         cd.classic
     ),
     pick!(
@@ -457,6 +477,13 @@ pub const CHOICES: &[Choice] = &[
         choices.text_size
     ),
     switch!(
+        "look.flat",
+        LOOK,
+        later!("Flat"),
+        later!("No gloss, glass or bevel, whatever the theme has."),
+        flat_look
+    ),
+    switch!(
         "look.motion",
         LOOK,
         later!("Less motion"),
@@ -473,10 +500,21 @@ pub const CHOICES: &[Choice] = &[
     switch!(
         "updates.atStart",
         UPDATES,
-        later!("Look when the player starts"),
-        "",
+        later!("Look for a newer player at the start"),
+        later!("Asks GitHub once each time the player starts; off, it never uses the internet by itself."),
         check_modules
     ),
+];
+
+/// What a CD can be copied as: the formats of [`crate::rip::rip_formats`], by their short names.
+const CD_FORMATS: &[(&str, &str)] = &[
+    ("flac", "FLAC"),
+    ("alac", "ALAC"),
+    ("wav", "WAV"),
+    ("mp3", "MP3"),
+    ("aac", "AAC"),
+    ("opus", "Opus"),
+    ("vorbis", "Ogg Vorbis"),
 ];
 
 impl Choice {
@@ -508,6 +546,10 @@ impl Choice {
 #[serde(default)]
 pub struct Row {
     pub key: String,
+    /// Its section of the page.
+    pub section: String,
+    /// Its words in English, for who searches with those.
+    pub english: String,
     pub title: String,
     pub note: String,
     /// A switch, and whether it is on.
@@ -522,9 +564,14 @@ fn choice(key: &str) -> Option<&'static Choice> {
     CHOICES.iter().find(|c| c.key == key)
 }
 
-/// A page's choices, as they are now.
-pub fn rows(s: &Settings, page: &str) -> Vec<Row> {
-    rows_of(s, |c| c.page == page)
+/// Every choice, as it is now.
+pub fn rows(s: &Settings) -> Vec<Row> {
+    rows_of(s, |_| true)
+}
+
+/// The choices of the first run's look page.
+pub fn look_rows(s: &Settings) -> Vec<Row> {
+    rows_of(s, |c| c.page == LOOK && c.key != "look.flat")
 }
 
 /// The choices the first run asks for.
@@ -543,6 +590,8 @@ fn rows_of(s: &Settings, wanted: impl Fn(&Choice) -> bool) -> Vec<Row> {
             let is = now.as_str().unwrap_or_default();
             let mut row = Row {
                 key: c.key.into(),
+                section: c.page.into(),
+                english: format!("{} {}", c.title, c.note),
                 title: tr(c.title).into(),
                 note: tr(c.note).into(),
                 ..Row::default()
@@ -593,32 +642,32 @@ fn rows_of(s: &Settings, wanted: impl Fn(&Choice) -> bool) -> Vec<Row> {
 pub fn set(s: &mut Settings, key: &str, value: &Value) -> Result<(), String> {
     let c = choice(key).ok_or_else(|| say!("There is no setting called {key}.", key))?;
     if !c.allows(value) {
-        return Err(say!("{title} can't be set to that.", title = c.title));
+        return Err(say!("{title} can't be set to that.", title = tr(c.title)));
     }
     (c.put)(s, value);
     Ok(())
 }
 
-/// Sets a page back as it was when the player was new. Nothing that was opened is forgotten by it.
+/// Sets a section back as it was when the player was new. Nothing that was opened is forgotten by it.
 pub fn reset(s: &mut Settings, page: &str) {
     let new = Settings::default();
     for c in CHOICES.iter().filter(|c| c.page == page) {
         (c.put)(s, &(c.get)(&new));
     }
     match page {
-        PLAYBACK => {
+        SOUND => {
             // The visualizer's own choices, but not that the notice about flashing light was read.
             if let Some(v) = s.extra.get_mut("visualizer").and_then(Value::as_object_mut) {
                 v.retain(|k, _| k == "notice");
             }
         }
         PICTURE => s.choices.pictures.clear(),
-        DISCS => s.java_folder.clear(),
-        KEYS => s.choices.keys.clear(),
-        LOOK => {
-            s.theme = new.theme;
-            s.flat_look = new.flat_look;
+        CDS => {
+            (s.cd.folder, s.cd.template, s.cd.offset) = (None, None, 0);
+            s.cd.quality.clear();
         }
+        KEYS => s.choices.keys.clear(),
+        LOOK => s.theme = new.theme,
         _ => {}
     }
 }
@@ -631,6 +680,7 @@ pub(crate) fn tidy(s: &mut Settings) {
             (c.put)(s, &(c.get)(&new));
         }
     }
+    s.choices.subtitle_delay = s.choices.subtitle_delay.clamp(-DELAY_MOST, DELAY_MOST);
     let had = std::mem::take(&mut s.choices.keys);
     for (id, key) in had {
         let _ = keys::bind(&mut s.choices.keys, &id, key);
@@ -650,7 +700,6 @@ pub fn export(s: &Settings) -> String {
         "file": FILE_IS,
         "choices": choices,
         "theme": s.theme,
-        "flat": s.flat_look,
         "keys": s.choices.keys,
     });
     serde_json::to_string_pretty(&file).unwrap_or_default()
@@ -669,9 +718,6 @@ pub fn import(s: &mut Settings, text: &str) -> Result<usize, String> {
     }
     if let Some(theme) = file["theme"].as_str() {
         s.theme = theme.into();
-    }
-    if let Some(flat) = file["flat"].as_bool() {
-        s.flat_look = flat;
     }
     if let Some(changed) = file["keys"].as_object() {
         s.choices.keys.clear();
@@ -696,7 +742,8 @@ mod tests {
         let s = Settings::default();
         for c in CHOICES {
             assert!(c.allows(&(c.get)(&s)), "{}", c.key);
-            assert!(PAGES.contains(&c.page), "{}", c.key);
+            assert!(is_section(c.page), "{}", c.key);
+            assert!(!c.note.is_empty(), "{} has its plain sentence", c.key);
             assert_eq!(
                 CHOICES.iter().filter(|o| o.key == c.key).count(),
                 1,
@@ -704,14 +751,29 @@ mod tests {
                 c.key
             );
         }
-        for page in PAGES {
-            for row in rows(&s, page) {
-                let shown = row.on.is_some()
-                    || row.number.is_some()
-                    || row.picks.iter().filter(|p| p.2).count() == 1;
-                assert!(shown, "{}", row.key);
-            }
+        for row in rows(&s) {
+            let shown = row.on.is_some()
+                || row.number.is_some()
+                || row.picks.iter().filter(|p| p.2).count() == 1;
+            assert!(shown, "{}", row.key);
         }
+        let formats: Vec<_> = crate::rip::rip_formats().iter().map(|f| f.id).collect();
+        assert_eq!(CD_FORMATS.iter().map(|f| f.0).collect::<Vec<_>>(), formats);
+    }
+
+    #[test]
+    fn the_sections_stand_in_the_order_of_the_table() {
+        let mut order: Vec<&str> = CHOICES.iter().map(|c| c.page).collect();
+        order.dedup();
+        let wanted: Vec<&str> = SECTIONS.iter().map(|s| s.0).filter(|s| *s != KEYS).collect();
+        assert_eq!(order, wanted);
+    }
+
+    #[test]
+    fn a_search_finds_every_word_of_it_in_any_order() {
+        let texts = ["Subtitle size", "It grows with the window too."];
+        assert!(finds("", &texts) && finds("  SIZE sub", &texts) && finds("window", &texts));
+        assert!(!finds("size colour", &texts));
     }
 
     #[test]
@@ -751,7 +813,8 @@ mod tests {
         keys::bind(&mut s.choices.keys, "play", 'x').unwrap();
         s.theme = "paper".into();
         s.flat_look = true;
-        s.java_folder = "/java".into();
+        s.cd.folder = Some("/copies".into());
+        s.cd.offset = 6;
         s.choices.pictures = "/pictures".into();
         s.remember_recent("/films/a.mkv");
         s.queue.add(["/films/b.mkv".to_string()]);
@@ -759,8 +822,8 @@ mod tests {
     }
 
     #[test]
-    fn a_page_is_set_back_and_the_others_and_the_history_stay() {
-        for page in PAGES {
+    fn a_section_is_set_back_and_the_others_and_the_history_stay() {
+        for (page, _) in SECTIONS {
             let mut s = changed();
             let before = s.clone();
             reset(&mut s, page);
@@ -774,12 +837,13 @@ mod tests {
             }
             assert_eq!(s.choices.keys.is_empty(), *page == KEYS, "{page}");
             assert_eq!(s.theme == "default", *page == LOOK, "{page}");
-            assert_eq!(s.java_folder.is_empty(), *page == DISCS, "{page}");
+            let copies = s.cd.folder.is_none() && s.cd.offset == 0;
+            assert_eq!(copies, *page == CDS, "{page}");
             assert_eq!(s.choices.pictures.is_empty(), *page == PICTURE, "{page}");
             assert_eq!((&s.recent, &s.queue), (&before.recent, &before.queue));
         }
         let mut s = changed();
-        for page in PAGES {
+        for (page, _) in SECTIONS {
             reset(&mut s, page);
         }
         let mut new = Settings::default();
@@ -788,11 +852,11 @@ mod tests {
     }
 
     #[test]
-    fn setting_playback_back_does_not_ask_about_flashing_light_again() {
+    fn setting_sound_back_does_not_ask_about_flashing_light_again() {
         let mut s = Settings::default();
         s.extra
             .insert("visualizer".into(), json!({"notice": true, "calm": 1}));
-        reset(&mut s, PLAYBACK);
+        reset(&mut s, SOUND);
         assert!(s.flashing_notice_seen());
         assert_eq!(s.extra["visualizer"], json!({"notice": true}));
     }
@@ -801,7 +865,7 @@ mod tests {
     fn settings_go_to_another_computer_without_its_history_or_folders() {
         let s = changed();
         let file = export(&s);
-        for private in ["/films", "/java", "/pictures"] {
+        for private in ["/films", "/copies", "/pictures"] {
             assert!(!file.contains(private), "{private} stays here");
         }
         let mut there = Settings::default();

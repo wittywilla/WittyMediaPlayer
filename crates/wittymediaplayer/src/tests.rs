@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use witty_scene::{Action, Node, NodeId, Paint, Scene};
+use witty_scene::{Action, Node, NodeId, Paint, Role, Scene};
 use witty_shell::{App, Ask, Event, Geometry, Waker};
 use witty_text::Text;
 use wmp_core::keys::{Key, Mods};
@@ -504,7 +504,7 @@ fn recent_files_are_listed_and_cleared() {
 #[test]
 fn settings_page_chooses_the_disc_options_and_saves_them() {
     let mut w = rig();
-    w.player.show_page(wmp_engine::pages::PAGE_DISCS);
+    w.player.show_page(wmp_engine::pages::PAGE_SETTINGS);
     // A row's words change with its state, so rows are found by a part of them.
     let row = |w: &mut Rig, part: &str| {
         names(&w.scene())
@@ -1249,10 +1249,12 @@ fn java_is_optional() {
         .ok()
         .filter(|_| required)
         .unwrap_or_default();
-    let w = rig_with(Settings {
-        java_folder,
+    let mut w = rig_with(Settings {
+        java_menus: "on".into(),
         ..Settings::default()
     });
+    w.player.java_folder = java_folder;
+    w.player.apply_java();
     assert!(
         !w.player.pages.java_status.is_empty(),
         "the Settings page says whether Java is there"
@@ -2169,28 +2171,69 @@ fn saved(w: &Rig) -> Settings {
 fn a_choice_is_made_saved_and_set_back_once_it_is_confirmed() {
     let mut w = rig();
     set(&mut w, "playback.step", "30".into());
-    set(&mut w, "sound.volume", 40.into());
-    assert_eq!(w.player.playback().volume, 40);
+    set(&mut w, "sound.level", "off".into());
     assert_eq!(saved(&w).choices.step, 30);
     // What it can't be is refused in words, and nothing changes.
     set(&mut w, "playback.step", "7".into());
     assert!(w.player.status_text().contains("can't be set"));
     assert_eq!(saved(&w).choices.step, 30);
     w.player.show_page(wmp_engine::pages::PAGE_SETTINGS);
-    w.press("Set this page back");
+    w.press("Playback: back to the usual");
     assert!(w.key(Key::Escape));
     assert_eq!(saved(&w).choices.step, 30, "Escape changes nothing");
-    w.press("Set this page back");
+    w.press("Playback: back to the usual");
     w.press("Set back");
     let now = saved(&w);
-    assert_eq!((now.choices.step, now.volume), (10, 40), "only this page");
+    assert_eq!(
+        (now.choices.step, now.choices.level.as_str()),
+        (10, "off"),
+        "only this section"
+    );
+}
+
+#[test]
+fn typing_on_the_settings_page_searches_it_and_escape_ends_that_first() {
+    let mut w = rig();
+    w.player.run(wmp_core::menus::Command::Settings);
+    for c in "less motion".chars() {
+        // Space types only in the field, which has the focus once something was typed.
+        w.player.focused = Some(NodeId::of(wmp_engine::pages::SETTINGS_SEARCH));
+        assert!(w.event(typed(c, false)), "{c:?}");
+    }
+    assert_eq!(w.player.pages.find.words, "less motion");
+    let shown = names(&w.scene());
+    assert!(shown.iter().any(|n| n.contains("Less motion")), "{shown:?}");
+    assert!(!shown.iter().any(|n| n.contains("Subtitle size")));
+    let scene = w.scene();
+    let field = scene.node(NodeId::of(wmp_engine::pages::SETTINGS_SEARCH));
+    let access = field.and_then(|n| n.access.as_ref()).expect("the field");
+    assert_eq!(access.role, Role::SearchField);
+    assert!(w.key(Key::Escape));
+    assert!(w.player.pages.find.words.is_empty());
+    assert_eq!(w.player.screen(), Screen::Pages, "still there");
+    // The menu's way to how subtitles look is that section alone.
+    w.player.run(wmp_core::menus::Command::SubtitleLook);
+    let shown = names(&w.scene());
+    assert!(shown.iter().any(|n| n.contains("Subtitle colour")));
+    assert!(!shown.iter().any(|n| n.contains("Less motion")));
+}
+
+#[test]
+fn java_menus_follow_the_choice_and_say_why() {
+    let mut w = rig();
+    let here = wmp_engine::disc::java_here();
+    assert_eq!(here.on, cfg!(target_os = "linux"));
+    assert!(!w.player.pages.java_status.is_empty());
+    set(&mut w, "discs.java", "off".into());
+    assert!(!w.player.java_found);
+    assert!(w.player.pages.java_status.contains("plays its film"));
 }
 
 #[test]
 fn everything_is_set_back_and_what_was_opened_stays() {
     let mut s = Settings::default();
     s.recent = vec!["/nowhere/a film.mkv".into()];
-    s.java_folder = "/nowhere/java".into();
+    s.java_menus = "off".into();
     s.choices.contrast = true;
     let mut w = rig_with(s);
     w.player
@@ -2198,7 +2241,7 @@ fn everything_is_set_back_and_what_was_opened_stays() {
     assert!(w.player.settings.choices.contrast, "it is asked first");
     w.press("Set back");
     let now = saved(&w);
-    assert!(!now.choices.contrast && now.java_folder.is_empty());
+    assert!(!now.choices.contrast && now.java_menus == "auto");
     assert_eq!(now.recent.len(), 1);
 }
 

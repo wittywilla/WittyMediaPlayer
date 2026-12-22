@@ -25,6 +25,7 @@ use wmp_core::cd::{
 use wmp_core::keys::Focus;
 use wmp_core::menus::{ControlBarModel, ControlId};
 use wmp_core::rip::{RipOptions, rip_format, rip_formats, rip_relative_path};
+use wmp_core::settings::Settings;
 use wmp_core::trouble::Trouble;
 use wmp_engine::cd::{self as disc_cd, ripsum};
 use wmp_engine::pages::{self, CD, CDTrack};
@@ -122,6 +123,11 @@ impl CdScreen {
 }
 
 /// Where a copy goes unless the viewer chose: the Music folder, when there is one.
+/// How copies of CDs are made, as the settings have it.
+pub(crate) fn copies(settings: &Settings) -> RipOptions {
+    RipOptions::from_settings(&settings.cd, &music_folder())
+}
+
 fn music_folder() -> String {
     let home = std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" });
     home.map(|h| Path::new(&h).join("Music"))
@@ -548,7 +554,7 @@ impl Player {
                 .file_name()
                 .map_or_else(|| info.path.clone(), |n| n.to_string_lossy().into_owned())
         };
-        let opts = RipOptions::from_settings(&self.settings.cd, &music_folder());
+        let opts = copies(&self.settings);
         let rows = vec![Row::default(); info.tracks.len()];
         let current = info.first_track();
         self.cd_generation += 1;
@@ -718,6 +724,24 @@ impl Player {
 
     /// What a press on the CD page asks for.
     pub(crate) fn cd_command(&mut self, op: &str, item: &str, params: &Value) {
+        // These three are on the settings page too, with no disc open.
+        match op {
+            "app.cd.folder" => return self.cd_choose_folder(),
+            "app.cd.offset" => {
+                let value = self.cd_options().offset.to_string();
+                return self.ask_text(
+                    tr("Drive offset").into(),
+                    tr("Samples (most drives: 0)").into(),
+                    value,
+                    TextFor::Offset,
+                );
+            }
+            "app.cd.template" => {
+                let value = self.cd_options().template;
+                return self.ask_text(tr("How files are named").into(), tr("You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder.").into(), value, TextFor::Template);
+            }
+            _ => {}
+        }
         let Some(cd) = &mut self.cd else { return };
         let row = item.parse::<i32>().ok().and_then(|n| cd.row_of(n));
         match op {
@@ -781,7 +805,6 @@ impl Player {
                 cd.opts.select_quality_labelled(item);
                 self.cd_save_options();
             }
-            "app.cd.folder" => self.cd_choose_folder(),
             "app.cd.secure" => {
                 cd.opts.secure = params.get("on").and_then(Value::as_bool).unwrap_or(false);
                 self.cd_save_options();
@@ -789,19 +812,6 @@ impl Player {
             "app.cd.compare" => {
                 cd.opts.compare = params.get("on").and_then(Value::as_bool).unwrap_or(false);
                 self.cd_save_options();
-            }
-            "app.cd.offset" => {
-                let value = cd.opts.offset.to_string();
-                self.ask_text(
-                    tr("Drive offset").into(),
-                    tr("Samples (most drives: 0)").into(),
-                    value,
-                    TextFor::Offset,
-                );
-            }
-            "app.cd.template" => {
-                let value = cd.opts.template.clone();
-                self.ask_text(tr("How files are named").into(), tr("You can use {albumartist} {artist} {album} {title} {track} {tracks} {disc} {year}. A slash makes a folder.").into(), value, TextFor::Template);
             }
             other => log::debug!("the CD screen has nothing for {other}"),
         }
@@ -811,6 +821,24 @@ impl Player {
     /// What a name dialog was given.
     pub(crate) fn cd_text(&mut self, what: TextFor, text: &str) -> Result<(), String> {
         let text = text.trim();
+        match what {
+            TextFor::Template => {
+                if !text.is_empty() {
+                    self.cd_options_change(|o| o.template = text.to_string());
+                }
+                return Ok(());
+            }
+            TextFor::Offset => {
+                return match text.parse::<i32>() {
+                    Ok(n) if (-5000..=5000).contains(&n) => {
+                        self.cd_options_change(|o| o.offset = n);
+                        Ok(())
+                    }
+                    _ => Err(tr("Type a whole number between -5000 and 5000.").into()),
+                };
+            }
+            TextFor::Track(_) | TextFor::Field(_) => {}
+        }
         let Some(cd) = &mut self.cd else {
             return Ok(());
         };
@@ -825,19 +853,37 @@ impl Player {
                 "year" => cd.sheet.year = text.to_string(),
                 _ => cd.sheet.album = text.to_string(),
             },
-            TextFor::Template => {
-                if !text.is_empty() {
-                    cd.opts.template = text.to_string();
-                }
-            }
-            TextFor::Offset => match text.parse::<i32>() {
-                Ok(n) if (-5000..=5000).contains(&n) => cd.opts.offset = n,
-                _ => return Err(tr("Type a whole number between -5000 and 5000.").into()),
-            },
+            TextFor::Template | TextFor::Offset => {}
         }
-        self.cd_save_options();
         self.pages.changed();
         Ok(())
+    }
+
+    /// How copies are made: the open disc's choices, else the kept ones.
+    fn cd_options(&self) -> RipOptions {
+        self.cd
+            .as_ref()
+            .map_or_else(|| copies(&self.settings), |cd| cd.opts.clone())
+    }
+
+    /// Changes how copies are made and keeps it, with a disc open or without.
+    fn cd_options_change(&mut self, change: impl FnOnce(&mut RipOptions)) {
+        let mut opts = self.cd_options();
+        change(&mut opts);
+        opts.save_to(&mut self.settings.cd);
+        if let Some(cd) = &mut self.cd {
+            cd.opts = opts;
+        }
+        self.save();
+        self.pages.changed();
+    }
+
+    /// The settings page changed them: the open disc takes them too. A copy that runs goes on as it began.
+    pub(crate) fn cd_options_again(&mut self) {
+        let opts = copies(&self.settings);
+        if let Some(cd) = &mut self.cd {
+            cd.opts = opts;
+        }
     }
 
     fn cd_save_options(&mut self) {
@@ -1485,17 +1531,13 @@ impl Player {
     }
 
     fn cd_choose_folder(&mut self) {
-        let Some(cd) = &self.cd else { return };
-        if let Some(folder) = crate::dialogs::rip_folder(&cd.opts.folder) {
+        if let Some(folder) = crate::dialogs::rip_folder(&self.cd_options().folder) {
             self.cd_set_folder(&folder.display().to_string());
         }
     }
 
     pub(crate) fn cd_set_folder(&mut self, folder: &str) {
-        if let Some(cd) = &mut self.cd {
-            cd.opts.folder = folder.to_string();
-        }
-        self.cd_save_options();
+        self.cd_options_change(|o| o.folder = folder.to_string());
     }
 
     // ---------------------------------------------------------------- names

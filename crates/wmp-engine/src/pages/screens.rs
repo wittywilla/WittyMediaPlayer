@@ -81,7 +81,7 @@ fn sel_mark(on: bool) -> &'static str {
 }
 
 impl Builder {
-    /// The row of buttons that moves between the app's pages, and under it the settings' own.
+    /// The row of buttons that moves between the app's pages.
     pub(super) fn nav(&mut self, current: &str) {
         let entries = [
             (PAGE_START, tr("Start"), "home"),
@@ -105,9 +105,6 @@ impl Builder {
             kids.push(n);
         }
         self.add(row("nav", kids));
-        if settings {
-            self.settings_nav(current);
-        }
         self.now_row();
     }
 
@@ -371,7 +368,6 @@ impl Builder {
             Some(command("app.modules.check", "", None)),
         );
         set(&mut check, "icon", json!("refresh"));
-        self.options();
         let mut buttons = vec![check];
         if self.st().player_update.is_some() {
             buttons.push(button(
@@ -382,7 +378,7 @@ impl Builder {
             ));
         }
         self.add(row("updates-row", buttons));
-        self.settings_end(PAGE_MODULES);
+        self.add(dock("dock", &["select", "back"], vec![]));
     }
 
     /// The theme picker, with the finish choice and theme import.
@@ -399,7 +395,7 @@ impl Builder {
             ));
             self.add(caption(
                 "welcome-note",
-                tr("You can change this any time in Settings, Look."),
+                tr("You can change this any time in Settings."),
             ));
             let on = || Some(command("app.firstRun.next", "", None));
             self.add(row(
@@ -509,12 +505,7 @@ impl Builder {
         set(&mut imp, "icon", json!("plus"));
         self.add(row("tools", vec![imp]));
         self.add(caption("import-note", tr("A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named.")));
-        if self.st().first_run {
-            self.add(dock("dock", &["select", "back"], vec![]));
-        } else {
-            self.options();
-            self.settings_end(PAGE_LOOK);
-        }
+        self.add(dock("dock", &["select", "back"], vec![]));
     }
 
     pub(super) fn about(&mut self) {
