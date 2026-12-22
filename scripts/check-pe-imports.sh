@@ -33,6 +33,8 @@ while IFS= read -r f; do
   for dll in $("$OBJDUMP" -p "$f" 2>/dev/null | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r'); do
     low="$(echo "$dll" | tr A-Z a-z)"
     stem="${low%.dll}"
+    # A package for Windows on Arm (WMP_UCRT=1) may use the UCRT: Windows 10 and later has it, and Arm has no older.
+    if [ "${WMP_UCRT:-}" = 1 ]; then case "$low" in ucrtbase.dll|api-ms-win-crt-*) continue ;; esac; fi
     # Never from outside: the C and C++ runtimes aren't on a clean Windows.
     case "$low" in
       vcruntime*|msvcp*|ucrtbase*|api-ms-win-crt-*|libgcc_s*|libwinpthread*|libstdc++*)
