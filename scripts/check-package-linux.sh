@@ -46,7 +46,7 @@ for lib in libva.so.2 libva-drm.so.2; do
   if command -v readelf >/dev/null; then
     for need in $(readelf -d "$APP/usr/lib/$lib" | sed -n 's/.*(NEEDED).*\[\(.*\)\]/\1/p'); do
       case "$need" in
-        libc.so*|libm.so*|libdl.so*|libpthread.so*|ld-linux*) ;;
+        libc.so*|libm.so*|libmvec.so*|libdl.so*|libpthread.so*|ld-linux*) ;;
         libva.so.2) [ "$lib" != libva.so.2 ] || say "$lib needs itself" ;;
         *) say "$lib needs $need, which the package doesn't carry" ;;
       esac

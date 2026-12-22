@@ -22,7 +22,7 @@ case "$OS" in
     command -v readelf >/dev/null || { echo "check-package-libs: readelf is missing (binutils)" >&2; exit 1; }
     # On every desktop: the C library and its loader, the compiler's runtime, sound (it has to match the
     # computer's sound server) and udev with the libcap it needs (game controllers).
-    system='^(ld-linux[^/]*|libc|libm|libdl|libpthread|librt|libgcc_s|libasound|libudev|libcap)\.so(\.|$)'
+    system='^(ld-linux[^/]*|libc|libm|libmvec|libdl|libpthread|librt|libgcc_s|libasound|libudev|libcap)\.so(\.|$)'
     # Only for Java's window libraries, which only a desktop's own X11 can serve.
     java_system='^(libz|libX11|libXext|libXi|libXrender|libXtst)\.so(\.|$)'
     while IFS= read -r -d '' f; do
