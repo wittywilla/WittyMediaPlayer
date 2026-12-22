@@ -803,8 +803,14 @@ pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue, String)> {
     let instance = INSTANCE.get_or_init(|| {
         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
     });
+    // One look at a time: it tries OpenGL too, whose one context for the instance only one thread may hold.
+    static LOOKING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let looking = LOOKING
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     let adapter =
         pollster_block(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
+    drop(looking);
     let name = adapter.get_info().name;
     let (device, queue) =
         pollster_block(adapter.request_device(&wgpu::DeviceDescriptor::default())).ok()?;
