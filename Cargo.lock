@@ -5361,19 +5361,19 @@ dependencies = [
 [[package]]
 name = "witty-page"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=b8912c3#b8912c341267c8c0f747a9820f05de67694393da"
 dependencies = [
  "log",
  "self_cell",
  "serde_json",
  "witty-scene",
- "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=6c277c9)",
+ "witty-screens",
 ]
 
 [[package]]
 name = "witty-paint"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=b8912c3#b8912c341267c8c0f747a9820f05de67694393da"
 dependencies = [
  "log",
  "parley",
@@ -5383,14 +5383,14 @@ dependencies = [
  "vello_hybrid",
  "wgpu",
  "witty-scene",
- "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=6c277c9)",
+ "witty-screens",
  "witty-text",
 ]
 
 [[package]]
 name = "witty-scene"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=b8912c3#b8912c341267c8c0f747a9820f05de67694393da"
 
 [[package]]
 name = "witty-screens"
@@ -5407,27 +5407,14 @@ dependencies = [
 ]
 
 [[package]]
-name = "witty-screens"
-version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
-dependencies = [
- "jiff",
- "regex-lite",
- "serde",
- "serde_json",
- "sha2",
- "thiserror 2.0.21",
-]
-
-[[package]]
 name = "witty-screens-assets"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=6c277c9#6c277c91c5b1ae5813da44e1c5547f1154287269"
+source = "git+https://github.com/wittywilla/WittyModule?rev=3c0665c#3c0665c964ab24c7511c884d9f9500e75aa5cfb1"
 
 [[package]]
 name = "witty-shell"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=b8912c3#b8912c341267c8c0f747a9820f05de67694393da"
 dependencies = [
  "accesskit",
  "accesskit_android",
@@ -5454,7 +5441,7 @@ dependencies = [
 [[package]]
 name = "witty-text"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=6e9dbd2#6e9dbd2011669a6650d6723d1396f950f2fde41b"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=b8912c3#b8912c341267c8c0f747a9820f05de67694393da"
 dependencies = [
  "fontique",
  "parley",
@@ -5478,7 +5465,7 @@ dependencies = [
  "witty-page",
  "witty-paint",
  "witty-scene",
- "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=3c0665c)",
+ "witty-screens",
  "witty-shell",
  "witty-text",
  "wmp-core",
@@ -5532,7 +5519,7 @@ dependencies = [
  "witty-disc-session",
  "witty-disc-wire",
  "witty-dvd",
- "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=3c0665c)",
+ "witty-screens",
  "wmp-sandbox",
 ]
 

@@ -28,11 +28,11 @@ tempfile = "3"
 witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "3c0665c", default-features = false }
 
 # WittyMediaClient's drawing stack, so the player looks like the client on every platform. Pinned by commit.
-witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2" }
-witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2" }
-witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2" }
-witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2" }
-witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "6e9dbd2" }
+witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "b8912c3" }
+witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "b8912c3" }
+witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "b8912c3" }
+witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "b8912c3" }
+witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "b8912c3" }
 
 # ffmpeg-sys-next 9.1.1 with its bindgen restricted to FFmpeg's own API: vendor/ffmpeg-sys-next/PATCH.md.
 [patch.crates-io]

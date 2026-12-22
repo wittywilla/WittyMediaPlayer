@@ -123,7 +123,7 @@ if (-not $root) {
 } else {
   $dir = $root.Directory.FullName
   Write-Host "extracted to: $dir"
-  foreach ($f in "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swresample-6.dll", "swscale-9.dll", "avfilter-11.dll", "LICENSE", "NOTICE", "README.md", "licenses\THIRD-PARTY.txt", "licenses\LGPL-3.0.txt", "licenses\GPL-3.0.txt", "licenses\AGPL-3.0.txt") {
+  foreach ($f in "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe", "avcodec-62.dll", "avformat-62.dll", "avutil-60.dll", "swresample-6.dll", "swscale-9.dll", "avfilter-11.dll", "LICENSE", "NOTICE", "README.md", "licenses\THIRD-PARTY.txt", "licenses\LGPL-3.0.txt", "licenses\GPL-3.0.txt", "licenses\AGPL-3.0.txt") {
     if (-not (Test-Path -LiteralPath (Join-Path $dir $f))) { Fail "$f is missing" }
   }
   $decrypt = Get-ChildItem -LiteralPath $target -Recurse -File | Where-Object { $_.Name -match 'dvdcss|aacs|bdplus' }
@@ -141,7 +141,7 @@ if (-not $root) {
   }
 
   # What Properties and Task Manager will say.
-  foreach ($exe in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "bin\wittymediaplayer-updater.exe") {
+  foreach ($exe in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe") {
     $v = (Get-Item -LiteralPath (Join-Path $dir $exe)).VersionInfo
     Write-Host ("{0,-36} description=[{1}] product=[{2}] version=[{3}] file=[{4}] original=[{5}] copyright=[{6}]" -f $exe, $v.FileDescription, $v.ProductName, $v.ProductVersion, $v.FileVersion, $v.OriginalFilename, $v.LegalCopyright)
     # Every program carries the same full set of details (crates/wmp-winres).

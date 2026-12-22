@@ -27,7 +27,7 @@ for f in "$PKG"/av*.dll; do
   if grep -qa -- "http_protocol\|tcp_protocol\|tls_protocol" "$f"; then say "$(basename "$f") has network code"; fi
 done
 for dll in winhttp.dll wininet.dll; do
-  if grep -qai -- "$dll" "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe"; then say "the window or the uninstaller imports $dll"; fi
+  if grep -qai -- "$dll" "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG/bin/wmp-disc-helper.exe"; then say "a program other than the updater imports $dll"; fi
 done
 # Copying CDs needs every encoder the screen offers.
 for enc in libmp3lame libopus libvorbis; do
@@ -50,7 +50,7 @@ wittymediaplayer.exe"
 got_exes="$(cd "$PKG" && ls -1 *.exe | LC_ALL=C sort)"
 [ "$got_exes" = "$want_exes" ] || say "the package's top folder has these programs: $got_exes"
 got_bin="$(cd "$PKG/bin" && ls -1 | LC_ALL=C sort)"
-[ "$got_bin" = "wittymediaplayer-updater.exe" ] || say "bin has these: $got_bin"
+[ "$got_bin" = "$(printf 'wittymediaplayer-updater.exe\nwmp-disc-helper.exe')" ] || say "bin has these: $got_bin"
 # No Qt, and no Go: this is a Rust program.
 for f in "$PKG"/Qt6*.dll; do [ ! -e "$f" ] || say "$(basename "$f") must not ship"; done
 

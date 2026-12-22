@@ -166,6 +166,15 @@ fn read_body(mut b: Vec<u8>) -> Option<Reply> {
 
 // ------------------------------------------------------------------ the window's side
 
+/// Whether the helper at `program` starts, under its limits, and answers: what a package is tried with.
+pub fn check(program: &Path) -> Result<(), String> {
+    let folder = program.parent().unwrap_or(program).display().to_string();
+    Helper::start(program, None)
+        .and_then(|h| h.classify(&folder, Duration::from_secs(20)))
+        .map(|_| ())
+        .map_err(|e| e.to_string())
+}
+
 /// What came for a request: the last frame's header, and everything they carried.
 type Answer = (Header, Vec<u8>);
 

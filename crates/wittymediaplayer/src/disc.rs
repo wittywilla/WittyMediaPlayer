@@ -426,12 +426,11 @@ impl Player {
             // With no settings folder there is nowhere the uninstaller knows to write Java's files: none is
             // given, and the engine then runs no Java.
             .unwrap_or_default();
-        self.engine.set_java(Some(&wmp_engine::disc::JavaPlace {
-            folder: folder.clone(),
-            data_dir,
-        }));
         let found = wmp_engine::disc::find_java(&folder);
         self.java_found = found.is_ok();
+        let place = wmp_engine::disc::JavaPlace { folder, data_dir };
+        // Without Java the disc reader isn't given the memory Java would take.
+        self.engine.set_java(self.java_found.then_some(&place));
         self.pages.java_status = match found {
             Ok(program) => {
                 format!("Java found: {program}. Blu-ray menus that are Java programs run.")

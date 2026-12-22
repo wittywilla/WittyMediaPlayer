@@ -51,7 +51,7 @@ case "$OS" in
     # desktop provides (an AppImage never carries libasound: it has to match the computer's sound
     # server). Everything else must be inside the package.
     allowed='^(ld-linux[^/]*|libc|libm|libdl|libpthread|librt|libgcc_s|libasound)\.so'
-    elfs=("$PROG" "$ROOT/usr/bin/bin/wittymediaplayer-updater")
+    elfs=("$PROG" "$ROOT"/usr/bin/bin/*)
     for f in "${elfs[@]}"; do
       name="${f#$ROOT/}"
       out="$(ldd "$f" 2>&1)" || { say "ldd can't read $name: $out"; continue; }
@@ -74,7 +74,7 @@ case "$OS" in
     done
     ;;
   macos)
-    machos=("$PROG" "$ROOT/Contents/Helpers/wittymediaplayer-updater")
+    machos=("$PROG" "$ROOT"/Contents/Helpers/*)
     for f in "$LIBDIR"/*.dylib; do [ -L "$f" ] || machos+=("$f"); done
     for f in "${machos[@]}"; do
       name="${f#$ROOT/}"

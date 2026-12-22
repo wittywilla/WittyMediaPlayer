@@ -40,7 +40,7 @@ for f in $(machos); do
 done
 
 # The programs, the plist and the signature.
-for f in Contents/MacOS/wittymediaplayer Contents/Helpers/wittymediaplayer-updater; do [ -x "$APP/$f" ] || say "$f is missing or can't run"; done
+for f in Contents/MacOS/wittymediaplayer Contents/Helpers/wittymediaplayer-updater Contents/Helpers/wmp-disc-helper; do [ -x "$APP/$f" ] || say "$f is missing or can't run"; done
 for f in Contents/Info.plist Contents/Resources/WittyMediaPlayer.icns; do [ -s "$APP/$f" ] || say "$f is missing"; done
 if grep -q "@VERSION@\|@BUILD@" "$APP/Contents/Info.plist" 2>/dev/null; then say "Info.plist has no version"; fi
 codesign --verify --strict "$APP" 2>/dev/null || say "the bundle's signature doesn't verify"

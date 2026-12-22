@@ -48,12 +48,12 @@ fi
 # No Qt, no Go: this is a Rust program.
 for f in "$APP"/usr/lib/libQt*; do [ ! -e "$f" ] || say "$(basename "$f") must not ship"; done
 
-# The programs: the window, and the updater where it looks for it.
-for f in AppRun usr/bin/wittymediaplayer usr/bin/bin/wittymediaplayer-updater; do
+# The programs: the window, and the updater and the disc reader where it looks for them.
+for f in AppRun usr/bin/wittymediaplayer usr/bin/bin/wittymediaplayer-updater usr/bin/bin/wmp-disc-helper; do
   [ -x "$APP/$f" ] || say "$f is missing or can't run"
 done
 got_bin="$(cd "$APP/usr/bin/bin" && ls -1 | LC_ALL=C sort)"
-[ "$got_bin" = "wittymediaplayer-updater" ] || say "usr/bin/bin has these: $got_bin"
+[ "$got_bin" = "$(printf 'wittymediaplayer-updater\nwmp-disc-helper')" ] || say "usr/bin/bin has these: $got_bin"
 
 # The menu entry, its icon and its description.
 APP_ID=com.wittywilla.WittyMediaPlayer

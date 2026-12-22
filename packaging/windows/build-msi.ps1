@@ -28,7 +28,7 @@ $OutDir = (Resolve-Path $OutDir).Path
 $numeric = ($Version -replace '^(\d+\.\d+\.\d+).*$', '$1')
 if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "$Version doesn't start with three numbers" }
 
-foreach ($need in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "avcodec-62.dll") {
+foreach ($need in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe", "avcodec-62.dll") {
   if (-not (Test-Path -LiteralPath (Join-Path $PackageDir $need))) { throw "$need isn't in $PackageDir" }
 }
 
