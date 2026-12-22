@@ -1457,6 +1457,31 @@ pub fn message(
     scene.default_focus = Some(id);
 }
 
+/// An outline around the window and words in its middle, while files are dragged over it.
+pub fn drop_here(ui: &mut Ui<'_>, scene: &mut Scene, words: &str) {
+    let (w, h) = scene.size;
+    let around = Rect::new(8.0, 8.0, (w - 16.0).max(0.0), (h - 16.0).max(0.0));
+    let edge = Some((3.0, ui.theme.focus));
+    nobody(
+        scene,
+        around,
+        None,
+        box_paint(solid(Rgba([0, 0, 0, 90])), 12.0, edge),
+    );
+    let width = (w - 60.0).clamp(120.0, 420.0);
+    let sign = Rect::new((w - width) / 2.0, h / 2.0 - 28.0, width, 56.0);
+    let border = Some((1.0, ui.theme.border));
+    nobody(
+        scene,
+        sign,
+        None,
+        box_paint(solid(ui.theme.card), 10.0, border),
+    );
+    let words_style = style(TEXT + 2.0, ui.theme.text).centered().bold();
+    line(ui, scene, None, sign, words, words_style);
+    scene.push("drop-here", sign, None, Paint::None).access = Some(access(Role::Status, words));
+}
+
 /// A panel over everything with the rest dimmed: presses outside it do nothing. Its words for a screen reader are
 /// `name`. What goes in it is the caller's.
 pub fn panel(ui: &Ui<'_>, scene: &mut Scene, rect: Rect, name: &str) {

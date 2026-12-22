@@ -370,6 +370,10 @@ impl Playback {
         self.ff.set_subtitle_track(id, external);
     }
 
+    pub fn add_subtitles(&self, file: wmp_core::subtitles::SidecarTrack) {
+        self.ff.add_subtitles(file);
+    }
+
     /// What the track menus and the A and S keys are made from.
     pub fn track_state(&self) -> TrackState {
         let (sub, external) = self.current_subtitle();

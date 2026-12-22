@@ -16,6 +16,7 @@ Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
 Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
@@ -364,6 +365,7 @@ Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
 Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
@@ -681,6 +683,7 @@ Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
 List drives: {"text":{"title":"Disc drives"},"buttons":[]}
 ListItem no-drive: {"text":{"title":"No disc drive found"},"buttons":[]}
 List recent: {"text":{"title":"Recent"},"buttons":[]}

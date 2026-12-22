@@ -1,0 +1,82 @@
+//! Files and folders dropped on the window: one opens as **File, Open file** opens it, and a subtitle file goes with the
+//! video that plays.
+
+use std::path::{Path, PathBuf};
+
+use wmp_core::subtitles;
+
+use crate::app::Player;
+use crate::work::Done;
+
+impl Player {
+    /// They are over the window. `false` refuses them, while a question waits for its answer.
+    pub(crate) fn files_over(&mut self, count: usize) -> bool {
+        let takes = self.dialog.is_none() && self.letters.is_none();
+        self.dragged = takes.then_some(count);
+        takes
+    }
+
+    /// The words over the window while they are.
+    pub(crate) fn drop_words(&self) -> Option<&'static str> {
+        Some(match self.dragged? {
+            0 | 1 => "Drop it here to play it",
+            _ => "Drop them here to play the first",
+        })
+    }
+
+    pub(crate) fn files_dropped(&mut self, paths: &[PathBuf]) {
+        self.dragged = None;
+        let subtitle = |p: &&PathBuf| subtitles::is_subtitle_file(p);
+        let Some(path) = paths.iter().find(|p| !subtitle(p)) else {
+            if let Some(path) = paths.first() {
+                self.drop_subtitles(path);
+            }
+            return;
+        };
+        self.open_path(&path.to_string_lossy());
+        // Subtitles beside the video are found by their names.
+        if paths.iter().filter(|p| !subtitle(p)).count() > 1 && self.shown_message().is_none() {
+            self.show_notice("One thing plays at a time, so only the first was opened.");
+        }
+    }
+
+    fn drop_subtitles(&mut self, path: &Path) {
+        let film = self.pb.has_media && self.disc.is_none() && self.cd.is_none();
+        if !film || self.pb.is_audio_only() {
+            let why = if self.disc.is_some() {
+                "A disc has its own subtitles. Subtitle files go with a video file."
+            } else {
+                "Open the video first, then drop its subtitles on it."
+            };
+            return self.show_message("", why);
+        }
+        let (path, plays) = (path.to_path_buf(), self.pb.path.clone());
+        self.work.spawn("subtitles", move || {
+            let name = crate::disc::file_name(&path.to_string_lossy()).to_string();
+            Done::Subtitles {
+                plays,
+                name,
+                file: subtitles::read_file(&path).map(Box::new),
+            }
+        });
+    }
+
+    /// A subtitle file was read, for the video that played then.
+    pub(crate) fn subtitles_read(
+        &mut self,
+        plays: Option<String>,
+        name: &str,
+        file: Option<subtitles::SidecarTrack>,
+    ) {
+        if self.pb.path != plays || !self.pb.has_media {
+            return;
+        }
+        match file {
+            Some(file) => {
+                self.pb.add_subtitles(file);
+                self.show_notice(&format!("Subtitles: {name}"));
+            }
+            None => self.show_message("", &format!("There are no subtitles to read in {name}.")),
+        }
+    }
+}

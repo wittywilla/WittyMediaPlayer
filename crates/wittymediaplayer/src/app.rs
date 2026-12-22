@@ -176,6 +176,10 @@ pub struct Player {
     pub(crate) viz_card_failed: bool,
     /// The visualizer moved between the card and the processor, which the scene has to follow.
     pub(crate) viz_swapped: bool,
+    /// This many files are being dragged over the window.
+    pub(crate) dragged: Option<usize>,
+    /// Nothing of the window can be seen: it plays on, and draws nothing.
+    hidden: bool,
     /// The open-source credits, while they are open.
     pub(crate) credits: Option<Box<crate::credits::Open>>,
     /// Letters on the screen, for a field.
@@ -290,6 +294,8 @@ impl Player {
             gpu: None,
             viz_card_failed: false,
             viz_swapped: false,
+            dragged: None,
+            hidden: false,
             credits: None,
             letters: None,
             focus_act: None,
@@ -1679,6 +1685,9 @@ impl Player {
             let cancel = ("Cancel", APP_OPEN_CANCEL);
             chrome::message(&mut ui, scene, menus::say::OPENING, &words, cancel, before);
         }
+        if let Some(words) = self.drop_words() {
+            chrome::drop_here(&mut ui, scene, words);
+        }
     }
 
     /// The scene at a size, for a test.
@@ -1904,6 +1913,38 @@ impl App for Player {
     }
 
     fn event(&mut self, event: Event, ask: &mut Ask) -> bool {
+        match &event {
+            Event::FilesOver(count) => return self.files_over(*count),
+            Event::FilesLeft => {
+                self.dragged = None;
+                return true;
+            }
+            Event::FilesDropped(paths) => {
+                self.files_dropped(paths);
+                ask.front();
+                self.flush(ask);
+                return true;
+            }
+            Event::Hidden => {
+                self.hidden = true;
+                return false;
+            }
+            Event::Shown => {
+                self.hidden = false;
+                self.viz_due = Some(Instant::now());
+                ask.redraw();
+                return true;
+            }
+            // Enter on an empty field, with a controller.
+            Event::Typing(_) => return self.letters_open(),
+            // What a controller's left button does, which is this too: to the controls and the menus.
+            Event::Context(_) if self.letters.is_none() => {
+                let used = self.controller(Button::Options, ask).unwrap_or(false);
+                self.flush(ask);
+                return used;
+            }
+            _ => {}
+        }
         if self.letters.is_some() {
             match event {
                 // The left button takes a letter away, as a console's keyboard does.
@@ -2087,7 +2128,7 @@ impl App for Player {
             self.controls_until = None;
             changed = true;
         }
-        if self.viz_showing() && self.viz_due.is_some_and(|t| t <= now) {
+        if self.viz_showing() && !self.hidden && self.viz_due.is_some_and(|t| t <= now) {
             let (drawn, again) = self.viz_step();
             changed |= again;
             if drawn {
@@ -2098,7 +2139,7 @@ impl App for Player {
             // The picture came: if its shape is new the scene has to be made again, else only drawn.
             if self.pb.aspect().is_some() && !self.picture_known {
                 changed = true;
-            } else {
+            } else if !self.hidden {
                 ask.redraw();
             }
         }
@@ -2117,7 +2158,7 @@ impl App for Player {
                 .filter(|o| !o.shown)
                 .map(|o| o.show_at),
             self.controls_until,
-            self.viz_due.filter(|_| self.viz_showing()),
+            self.viz_due.filter(|_| self.viz_showing() && !self.hidden),
         ]
         .into_iter()
         .flatten()
@@ -2140,6 +2181,9 @@ impl Player {
             Done::Update { asked, answer } => self.updates_answer(asked, answer),
             Done::Image(line) => self.image_line(&line),
             Done::Drives(drives) => self.drives_listed(drives),
+            Done::Subtitles { plays, name, file } => {
+                self.subtitles_read(plays, &name, file.map(|f| *f))
+            }
             Done::Opened(opened) => self.opened(*opened),
             Done::Ejected(answer) => {
                 if let Err(why) = answer {

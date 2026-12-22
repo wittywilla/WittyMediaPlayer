@@ -15,6 +15,8 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 - WittyVisualizer's effects are drawn by the graphics card, with the simple styles where there is none. The effect, favourites, strength and calm mode are kept, and calm mode is in Settings.
 - The arrow keys stay with the picture and a disc's menu, also on Blu-rays whose menus are Java programs. The seek bar and the volume have the arrow keys, Home and End, and a screen reader can set them.
 - Media keys work on the CD screen.
+- Subtitle files can be dropped on the video that plays. Files and disc folders dropped on the window open, as before.
+- A window that is fully covered draws nothing, and the sound goes on.
 - **Audio hidden before track 1 of a CD** is track 00: listed, played and copied.
 - **Copies of a CD's tracks join without a gap.** A track's copy runs to where the next one starts, Opus files are converted across the join, and AAC files carry the tag players look for, as MP3, Opus and Vorbis files already do.
 - **Copies can be compared with other people's**, in the AccurateRip and CUETools databases: off until turned on, sending only the disc's table of contents. The report says how each track compares.

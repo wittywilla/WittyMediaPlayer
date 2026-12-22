@@ -480,6 +480,8 @@ struct Requests {
     restart: bool,
     audio: Option<i32>,
     sub: Option<(i32, bool)>,
+    /// A subtitle file the viewer gives while this plays.
+    add_sub: Option<wmp_core::subtitles::SidecarTrack>,
 }
 
 #[derive(Default)]
@@ -967,6 +969,30 @@ fn cue_from(
     (cue.image.is_some() || !cue.text.is_empty()).then_some(cue)
 }
 
+/// Keeps a subtitle file's lines, and says how it is listed.
+fn sidecar(
+    sh: &Shared,
+    side: wmp_core::subtitles::SidecarTrack,
+    sidecars: &mut Vec<Vec<SubtitleCue>>,
+) -> TrackInfo {
+    let line = |c: wmp_core::subtitles::SubtitleCue| SubtitleCue {
+        start: c.start,
+        end: c.end,
+        text: c.text,
+        image: None,
+        forced: false,
+        id: sh.next_cue.fetch_add(1, Ordering::Relaxed),
+    };
+    sidecars.push(side.cues.into_iter().map(line).collect());
+    TrackInfo {
+        index: sidecars.len() as i32 - 1,
+        external: true,
+        language: side.language,
+        title: side.title,
+        ..Default::default()
+    }
+}
+
 fn open_session(
     sh: &Arc<Shared>,
     src: MediaSource,
@@ -980,26 +1006,7 @@ fn open_session(
     let mut embedded_subs: Vec<TrackInfo> = Vec::new();
     if let (Some(p), false) = (&path, is_cd) {
         for side in wmp_core::subtitles::find_sidecars(p) {
-            sub_tracks.push(TrackInfo {
-                index: sidecars.len() as i32,
-                external: true,
-                language: side.language,
-                title: side.title,
-                ..Default::default()
-            });
-            sidecars.push(
-                side.cues
-                    .iter()
-                    .map(|c| SubtitleCue {
-                        start: c.start,
-                        end: c.end,
-                        text: c.text.clone(),
-                        image: None,
-                        forced: false,
-                        id: sh.next_cue.fetch_add(1, Ordering::Relaxed),
-                    })
-                    .collect(),
-            );
+            sub_tracks.push(sidecar(sh, side, &mut sidecars));
         }
     }
     let mut cover = None;
@@ -1251,16 +1258,24 @@ impl Demux {
     }
 
     fn handle_requests(&mut self) {
-        let (seek, restart, audio, sub) = {
+        let (seek, restart, audio, sub, add_sub) = {
             let mut r = lock(&self.sh.req);
             (
                 r.seek.take(),
                 std::mem::take(&mut r.restart),
                 r.audio.take(),
                 r.sub.take(),
+                r.add_sub.take(),
             )
         };
         let mut seek = seek;
+        if let Some(side) = add_sub {
+            let track = sidecar(&self.sh, side, &mut self.sidecars);
+            let index = track.index;
+            lock(&self.sh.info).sub_tracks.push(track);
+            self.switch_subtitle(index, true);
+            self.sh.out.emit(Event::TracksChanged);
+        }
         if let Some((i, ext)) = sub {
             self.switch_subtitle(i, ext);
         }
@@ -2913,6 +2928,13 @@ impl Player {
     pub fn set_subtitle_track(&self, index: i32, external: bool) {
         let Some(s) = self.session() else { return };
         lock(&s.req).sub = Some((index, external));
+        s.demux.notify();
+    }
+
+    /// Adds a subtitle file to what plays, and shows it.
+    pub fn add_subtitles(&self, file: wmp_core::subtitles::SidecarTrack) {
+        let Some(s) = self.session() else { return };
+        lock(&s.req).add_sub = Some(file);
         s.demux.notify();
     }
 

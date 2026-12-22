@@ -9,6 +9,7 @@ mod cli;
 mod credits;
 mod dialogs;
 mod disc;
+mod drops;
 #[cfg(target_os = "macos")]
 mod finder;
 mod iconpic;

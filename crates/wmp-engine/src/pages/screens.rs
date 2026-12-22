@@ -133,6 +133,10 @@ impl Builder {
         );
         set(&mut folder, "icon", json!("disc"));
         self.add(row("open", vec![open, folder]));
+        self.add(caption(
+            "drop",
+            "Or drop a file, a disc image or a disc folder on this window.",
+        ));
 
         if self.req.drives.is_empty() {
             self.add(list(

@@ -1110,6 +1110,32 @@ fn key_events_give_the_right_actions() {
     );
 }
 
+#[test]
+fn what_is_dropped_opens_and_a_dialog_refuses_it() {
+    let mut w = rig();
+    let film = clip(w.dir.path(), 30.0);
+    assert!(w.event(Event::FilesOver(2)));
+    assert!(find(&w.scene(), "Drop them here to play the first").is_some());
+    assert!(w.event(Event::FilesLeft));
+    assert!(find(&w.scene(), "Drop them here to play the first").is_none());
+    // Subtitles alone have nothing to go with.
+    let lines = w.dir.path().join("lines.srt");
+    std::fs::write(&lines, "1\n00:00:00,000 --> 00:00:20,000\nHello\n").unwrap();
+    assert!(w.event(Event::FilesDropped(vec![lines.clone()])));
+    assert!(w.player.shown_message().is_some());
+    w.press("OK");
+    // The film opens, whatever comes with it.
+    assert!(w.event(Event::FilesDropped(vec![lines, film.into()])));
+    assert!(w.settle(10_000, |p| p.playback().has_media));
+    // Sound goes on out of sight.
+    w.event(Event::Hidden);
+    assert!(!w.player.playback().paused());
+    w.event(Event::Shown);
+    w.key(Key::Char('v'));
+    assert!(w.player.dialog_is_open());
+    assert!(!w.event(Event::FilesOver(1)), "a question waits");
+}
+
 /// Gives the focus to a node, as the shell does when the viewer moves to it.
 fn focus(w: &mut Rig, key: &str) -> NodeId {
     let id = NodeId::of(key);
