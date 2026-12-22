@@ -15,13 +15,16 @@ path = "src/main.rs"
 
 [dependencies]
 wmp-engine.workspace = true
-serde.workspace = true
 serde_json.workspace = true
-log.workspace = true
-thiserror.workspace = true
 base64 = "0.22"
-# The only crate with network code: HTTPS with rustls, no native TLS.
-ureq = { version = "3", default-features = false, features = ["rustls"] }
+# The only crate with network code: HTTPS with rustls, no native TLS, and one TLS provider for both.
+ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
+# WittyCD's lookup of names, covers and other people's copies.
+wittycd-lookup = { git = "https://github.com/wittywilla/WittyCD", rev = "37c23d57a757ef8b590201f3ea6eaeb43bdb07e1" }
+
+[dev-dependencies]
+wittycd-lookup = { git = "https://github.com/wittywilla/WittyCD", rev = "37c23d57a757ef8b590201f3ea6eaeb43bdb07e1", features = ["stand-in"] }
 
 [lints]
 workspace = true

@@ -9,7 +9,7 @@ use rfd::FileDialog;
 const MEDIA: &[&str] = &[
     "mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "wmv",
     "flv", "ogv", "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "ape",
-    "wv", "cue", "toc", "ccd", "nrg", "chd", "bin", "iso", "img",
+    "wv", "cue", "toc", "ccd", "mds", "nrg", "chd", "bin", "iso", "img", "udf",
 ];
 
 fn start(dialog: FileDialog, dir: &str) -> FileDialog {
@@ -99,7 +99,8 @@ mod tests {
     #[test]
     fn the_open_dialog_lists_video_audio_and_disc_images() {
         for e in [
-            "mkv", "mp4", "flac", "cue", "toc", "ccd", "nrg", "chd", "bin", "iso", "img",
+            "mkv", "mp4", "flac", "cue", "toc", "ccd", "mds", "nrg", "chd", "bin", "iso", "img",
+            "udf",
         ] {
             assert!(lists(e), "{e}");
         }

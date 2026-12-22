@@ -20,17 +20,17 @@ sha2 = "0.10"
 base64 = "0.22"
 
 # disc, pages, helper
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "2a4af2a395eb896e6ccab362e1553d923db47797" }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "24179a6346bf004d7f438f6263b4965c366f8392" }
-witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "001d2d4676b79c88a46f2790e15034c37a06f80a" }
-witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "001d2d4676b79c88a46f2790e15034c37a06f80a" }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "be9138d85f1992dc5e34496fd828f68225dee605" }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "222a660b04c8f19f13bbb1a542f5acf5c47b3670" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
 # remote, drives: the disc and drive helpers, and what they are asked in
-witty-disc-drive = { git = "https://github.com/wittywilla/WittyDisc", rev = "001d2d4676b79c88a46f2790e15034c37a06f80a" }
-witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "001d2d4676b79c88a46f2790e15034c37a06f80a" }
+witty-disc-drive = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
+witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd" }
 wmp-sandbox = { path = "../wmp-sandbox" }
 
 # drives, imaging, cd
-witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "001d2d4676b79c88a46f2790e15034c37a06f80a", features = ["audio"] }
+witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "6f168e2e401845c3057bfd72fff2713d1583dbfd", features = ["audio"] }
 
 # imaging: the room on a disk
 [target.'cfg(unix)'.dependencies]
@@ -56,7 +56,7 @@ required-features = ["testing"]
 [dev-dependencies]
 # the tests of this crate use its own testing features
 wmp-engine = { path = ".", features = ["testing"] }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "24179a6346bf004d7f438f6263b4965c366f8392", features = ["testkit"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "222a660b04c8f19f13bbb1a542f5acf5c47b3670", features = ["testkit"] }
 tempfile.workspace = true
 
 [lints]

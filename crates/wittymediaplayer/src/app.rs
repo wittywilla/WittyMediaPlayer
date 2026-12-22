@@ -195,9 +195,9 @@ pub struct Player {
 }
 
 impl Player {
-    /// The program's own: the system's sound, the real drives, the viewer's settings. Opens a file given on the
-    /// command line.
-    pub fn new(waker: Waker, path_arg: Option<String>) -> Player {
+    /// The program's own: the system's sound, the real drives, the viewer's settings. What it is started
+    /// with comes from the shell, once there is a window.
+    pub fn new(waker: Waker) -> Player {
         let mut note = None;
         let audio = AudioOutput::device().unwrap_or_else(|why| {
             log::warn!("no sound device: {why}");
@@ -223,13 +223,9 @@ impl Player {
         if let Some(note) = note {
             player.status(&note);
         }
-        match path_arg {
-            Some(path) => player.open_path(&path),
-            None if !player.settings.look_chosen => {
-                player.pages.first_run = true;
-                player.pages.show(wmp_engine::pages::PAGE_LOOK);
-            }
-            None => {}
+        if !player.settings.look_chosen {
+            player.pages.first_run = true;
+            player.pages.show(wmp_engine::pages::PAGE_LOOK);
         }
         player
     }
@@ -1925,6 +1921,11 @@ impl App for Player {
                 self.flush(ask);
                 return true;
             }
+            Event::FilesOpened(paths) => {
+                self.files_opened(paths);
+                self.flush(ask);
+                return true;
+            }
             Event::Hidden => {
                 self.hidden = true;
                 return false;
@@ -2066,10 +2067,6 @@ impl App for Player {
     }
 
     fn wake(&mut self, ask: &mut Ask) {
-        #[cfg(target_os = "macos")]
-        if let Some(path) = crate::finder::asked() {
-            self.open_path(&path);
-        }
         let heard = self.pb.hear();
         let mut changed = false;
         for event in heard.events {

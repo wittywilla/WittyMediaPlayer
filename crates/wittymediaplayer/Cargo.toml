@@ -24,17 +24,11 @@ rfd = "0.18.0"
 wmp-visual.workspace = true
 png = "0.18"
 
-# Files opened from Finder.
-[target.'cfg(target_os = "macos")'.dependencies]
-objc2 = "0.6.4"
-objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std", "NSApplication", "NSResponder"] }
-objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSArray", "NSString", "NSURL"] }
-
 [dev-dependencies]
 tempfile.workspace = true
 wmp-engine = { workspace = true, features = ["testing"] }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "24179a6346bf004d7f438f6263b4965c366f8392", features = ["testkit"] }
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "2a4af2a395eb896e6ccab362e1553d923db47797", features = ["synth"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "222a660b04c8f19f13bbb1a542f5acf5c47b3670", features = ["testkit"] }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "be9138d85f1992dc5e34496fd828f68225dee605", features = ["synth"] }
 
 [lints]
 workspace = true

@@ -1,4 +1,4 @@
-//! CD images (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, `.iso`, `.img`, `.bin`): a thin adapter over `witty_disc_image::Disc`,
+//! CD images (`.cue`, `.toc`, `.ccd`, `.mds`, `.nrg`, `.chd`, `.iso`, `.img`, `.bin`): a thin adapter over `witty_disc_image::Disc`,
 //! which knows every form they come in.
 
 use std::path::Path;
@@ -15,8 +15,10 @@ struct ImageSource {
 }
 
 pub(super) fn open_image(path: &Path) -> Result<Box<dyn CdSource>, CdError> {
-    let disc =
-        Disc::open_audio(Arc::new(StdFs), path).map_err(|e| CdError::Other(e.to_string()))?;
+    let disc = Disc::open_audio(Arc::new(StdFs), path).map_err(|e| match e {
+        witty_disc_image::Error::NoAudio => CdError::NoAudio,
+        e => CdError::Other(e.to_string()),
+    })?;
     let mut info = Info::new();
     info.path = path.to_string_lossy().into_owned();
     info.title = disc.text.title.clone();
@@ -48,9 +50,6 @@ pub(super) fn open_image(path: &Path) -> Result<Box<dyn CdSource>, CdError> {
     }
     info.hidden = disc.hidden_track;
     info.warnings = disc.warnings.iter().map(|w| w.message.clone()).collect();
-    if disc.audio_tracks().is_empty() {
-        return Err(CdError::Other("this image has no audio tracks".into()));
-    }
     info_of_toc(&mut info, &disc.toc());
     Ok(Box::new(ImageSource { disc, info }))
 }

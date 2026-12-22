@@ -25,15 +25,15 @@ thiserror = "2"
 log = "0.4"
 tempfile = "3"
 
-witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "e727b06f247810a567570a669821976c534dff94", default-features = false }
+witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "1a48f7a96185fcec5dd194e1b4852981763abf12", default-features = false }
 
 # WittyMediaClient's drawing stack, so the player looks like the client on every platform. Pinned by commit.
-witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "e961e22fd4451e5cf849af80c07b5b5f90afd45d" }
-witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "e961e22fd4451e5cf849af80c07b5b5f90afd45d" }
-witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "e961e22fd4451e5cf849af80c07b5b5f90afd45d" }
-witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "e961e22fd4451e5cf849af80c07b5b5f90afd45d" }
-witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "e961e22fd4451e5cf849af80c07b5b5f90afd45d" }
-witty-credits = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "e961e22fd4451e5cf849af80c07b5b5f90afd45d" }
+witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "54dd51aca259792b77d4ea818b287df65000ffec" }
+witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "54dd51aca259792b77d4ea818b287df65000ffec" }
+witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "54dd51aca259792b77d4ea818b287df65000ffec" }
+witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "54dd51aca259792b77d4ea818b287df65000ffec" }
+witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "54dd51aca259792b77d4ea818b287df65000ffec" }
+witty-credits = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "54dd51aca259792b77d4ea818b287df65000ffec" }
 
 # ffmpeg-sys-next 9.1.1 with its bindgen restricted to FFmpeg's own API: vendor/ffmpeg-sys-next/PATCH.md.
 [patch.crates-io]

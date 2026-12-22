@@ -32,6 +32,9 @@ use sha2::{Digest, Sha256};
 
 pub use guide::{Guide, GuideChoice};
 pub use witty_disc_fs::{self as fs, DiscFs};
+use witty_disc_image::Disc;
+use witty_disc_image::UserData;
+use witty_disc_image::fs::{ReadAt, StdFs};
 pub use witty_disc_session as session;
 pub use witty_disc_session::{Action, Info, Prefs, Presentation, RefusalError, Start, TitleInfo};
 
@@ -91,11 +94,67 @@ pub fn module_for(kind: Kind) -> &'static str {
     }
 }
 
+/// Image files that keep a disc's sectors in a form of their own, or a sheet that names the file they are in.
+const TRACK_IMAGES: [&str; 7] = ["bin", "nrg", "chd", "cue", "ccd", "toc", "mds"];
+
 /// Whether a path names a disc image by its extension.
 fn is_image_path(p: &Path) -> bool {
     p.file_name()
         .and_then(|n| n.to_str())
         .is_some_and(fs::is_image_name)
+        || TRACK_IMAGES.iter().any(|e| has_ending(p, e))
+}
+
+fn has_ending(p: &Path, ending: &str) -> bool {
+    p.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ending))
+}
+
+/// An image's bytes, as the file system reader asks for them: every read filled unless the image ends.
+struct Bytes(UserData);
+
+impl fs::Image for Bytes {
+    fn read_at(&self, buf: &mut [u8], offset: i64) -> io::Result<usize> {
+        let offset =
+            u64::try_from(offset).map_err(|_| io::Error::from(io::ErrorKind::InvalidInput))?;
+        let mut done = 0;
+        while done < buf.len() {
+            match self.0.read_at(&mut buf[done..], offset + done as u64)? {
+                0 => break,
+                n => done += n,
+            }
+        }
+        Ok(done)
+    }
+}
+
+/// Opens a disc image's file system: one of plain 2048-byte sectors as it is, and any other through its data tracks,
+/// taking the one that holds a film.
+fn open_image(p: &Path) -> io::Result<fs::ImageFs> {
+    if !TRACK_IMAGES.iter().any(|e| has_ending(p, e)) || has_ending(p, "bin") {
+        match fs::ImageFs::open(p) {
+            Err(e) if has_ending(p, "udf") || e.kind() == io::ErrorKind::NotFound => return Err(e),
+            Err(_) => {}
+            opened => return opened,
+        }
+    }
+    let disc =
+        Arc::new(Disc::open(Arc::new(StdFs), p).map_err(|e| io::Error::other(e.to_string()))?);
+    let mut data = None;
+    for track in disc.tracks.iter().filter(|t| !t.audio) {
+        let Some(sectors) = disc.user_data(track.number) else {
+            continue;
+        };
+        let size = sectors.len();
+        let Ok(found) = fs::ImageFs::from_image(&p.to_string_lossy(), Bytes(sectors), size) else {
+            continue;
+        };
+        if fs::kind(&found).is_some() {
+            return Ok(found);
+        }
+        data = data.or(Some(found));
+    }
+    data.ok_or_else(|| io::Error::other("no track of this image holds files"))
 }
 
 /// Whether a folder has an entry called `name` (a path with `/` between parts), ignoring case.
@@ -151,8 +210,13 @@ pub fn classify(path: impl AsRef<Path>) -> io::Result<Kind> {
     if !is_image_path(p) {
         return Ok(Kind::File);
     }
-    let Ok(disc) = fs::ImageFs::open(p) else {
-        return Ok(Kind::Data); // not a file system this reader knows
+    let Ok(disc) = open_image(p) else {
+        // Not a file system this reader knows. Files of any kind are called `.bin`, so that one may still play.
+        return Ok(if has_ending(p, "bin") {
+            Kind::File
+        } else {
+            Kind::Data
+        });
     };
     let (mut dvd, mut bd) = (false, false);
     for f in disc.files() {
@@ -432,7 +496,12 @@ impl Engines {
 }
 
 fn open_fs(path: &Path) -> Result<Box<dyn DiscFs>, DiscError> {
-    fs::open_path(path).map_err(|e| {
+    let opened = if is_image_path(path) && !path.is_dir() {
+        open_image(path).map(|fs| Box::new(fs) as Box<dyn DiscFs>)
+    } else {
+        fs::open_path(path)
+    };
+    opened.map_err(|e| {
         DiscError::refuse(
             session::CODE_UNREADABLE,
             &format!("This disc couldn't be read: {e}"),

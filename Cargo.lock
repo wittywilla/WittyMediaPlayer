@@ -798,7 +798,7 @@ dependencies = [
  "jni",
  "js-sys",
  "libc",
- "mach2",
+ "mach2 0.6.0",
  "ndk",
  "ndk-context",
  "num-derive",
@@ -917,6 +917,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "deranged"
+version = "0.5.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e9de72ce2ad1f90dc62fa25f0f430ef85eb4b0d8fa0be4f30373bc40a21d28e"
+
+[[package]]
 name = "derive_more"
 version = "2.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1001,6 +1007,12 @@ checksum = "ab8ecd87370524b461f8557c119c405552c396ed91fc0a8eec68679eab26f94a"
 dependencies = [
  "libloading 0.8.9",
 ]
+
+[[package]]
+name = "doctest-file"
+version = "1.1.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2db04e74f0a9a93103b50e90b96024c9b2bdca8bce6a632ec71b88736d3d359"
 
 [[package]]
 name = "document-features"
@@ -1822,6 +1834,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "interprocess"
+version = "2.4.11"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3224ab05fe77e9d2dc7bb73963d0f6fdcac2df6cbc2f40d4fae55920193a7e3b"
+dependencies = [
+ "doctest-file",
+ "libc",
+ "recvmsg",
+ "widestring",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "is-docker"
 version = "0.2.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2065,6 +2090,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lazycell"
+version = "1.3.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "830d08ce1d1d941e6b30645f1a0eb5643013d835ce3779a5fc208261dbe10f55"
+
+[[package]]
 name = "lexical"
 version = "7.0.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2262,6 +2293,12 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "dae608c151f68243f2b000364e1f7b186d9c29845f7d2d85bd31b9ad77ad552b"
 
 [[package]]
+name = "mach2"
+version = "0.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b0d28e293f2b8c9d2b2d1c0193bd3c1cbdc0d2cf396888dc01162f7cf9d6c3f3"
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2428,6 +2465,12 @@ checksum = "df9761775871bdef83bee530e60050f7e54b1105350d6884eb0fb4f46c2f9405"
 dependencies = [
  "memchr",
 ]
+
+[[package]]
+name = "num-conv"
+version = "0.2.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
 
 [[package]]
 name = "num-derive"
@@ -2672,6 +2715,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-core-haptics"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dbf2dae8a5e651adec3af54059cbce15e3aadbf8913da9782e1e1affc29aa512"
+dependencies = [
+ "objc2 0.6.5",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-core-image"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2770,13 +2823,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "objc2-game-controller"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1962c1882c5abcedb18e5f01acffeaad7b3cbd0a9d4cd8f5ca259ba8a64cb9a3"
+dependencies = [
+ "bitflags",
+ "block2 0.6.2",
+ "dispatch2",
+ "objc2 0.6.5",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-core-haptics",
+ "objc2-foundation 0.3.2",
+]
+
+[[package]]
 name = "objc2-io-kit"
 version = "0.3.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "33fafba39597d6dc1fb709123dfa8289d39406734be322956a69f0931c73bb15"
 dependencies = [
  "bitflags",
+ "block2 0.6.2",
+ "dispatch2",
  "libc",
+ "objc2 0.6.5",
  "objc2-core-foundation",
 ]
 
@@ -3253,6 +3325,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4596b6d070b27117e987119b4dac604f3c58cfb0b191112e24771b2faeac1a6"
 
 [[package]]
+name = "plist"
+version = "1.10.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cb7a42747bbcc4374e6922a15040dccacf720e4ce48a77e668f7116b9aa19a0a"
+dependencies = [
+ "base64 0.23.1",
+ "indexmap",
+ "quick-xml 0.42.0",
+ "serde",
+ "time",
+]
+
+[[package]]
 name = "png"
 version = "0.18.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3325,6 +3410,12 @@ dependencies = [
  "writeable",
  "zerovec",
 ]
+
+[[package]]
+name = "powerfmt"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4a6394b9e965e73d0a289ee54f589087e2c676aedf60885baf52c76b771e4958"
 
 [[package]]
 name = "pp-rs"
@@ -3403,6 +3494,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "quick-xml"
+version = "0.42.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "41b1177fdf999d2321d3fb46ff47159d9c1fb9ad66a4879f8c50a0b504615e9b"
+dependencies = [
+ "memchr",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3474,6 +3574,12 @@ dependencies = [
  "smallvec",
  "yoke",
 ]
+
+[[package]]
+name = "recvmsg"
+version = "1.0.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3edd4d5d42c92f0a659926464d4cce56b562761267ecf0f469d85b7de384175"
 
 [[package]]
 name = "redox_event"
@@ -3999,6 +4105,25 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6ce2be8dc25455e1f91df71bfa12ad37d7af1092ae736f3a6cd0e37bc7810596"
 
 [[package]]
+name = "starship-battery"
+version = "0.12.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a39fd9579fda6d69713f9a2ce793e4488a25a21583006ec7197c5eb73e110bf7"
+dependencies = [
+ "cfg-if",
+ "lazycell",
+ "libc",
+ "mach2 0.7.0",
+ "nix 0.31.4",
+ "num-traits",
+ "objc2-core-foundation",
+ "objc2-io-kit",
+ "plist",
+ "uom",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "static_assertions"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4121,6 +4246,36 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "time"
+version = "0.3.55"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134"
+dependencies = [
+ "deranged",
+ "num-conv",
+ "powerfmt",
+ "serde_core",
+ "time-core",
+ "time-macros",
+]
+
+[[package]]
+name = "time-core"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9e1c906769ad99c88eaa54e728060edef082f8e358ff32030cb7c7d315e81109"
+
+[[package]]
+name = "time-macros"
+version = "0.2.32"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
+dependencies = [
+ "num-conv",
+ "time-core",
 ]
 
 [[package]]
@@ -4360,6 +4515,16 @@ name = "untrusted"
 version = "0.9.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ecb6da28b8a351d773b68d5825ac39017e680750f980f3a1a85cd8dd28a47c1"
+
+[[package]]
+name = "uom"
+version = "0.38.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a739f83872836c82a4f2527d4e54b37007b3de68cafe7edde95fd695968bf4b9"
+dependencies = [
+ "num-traits",
+ "typenum",
+]
 
 [[package]]
 name = "ureq"
@@ -4686,7 +4851,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "338e30461b3a2b67d70eb30a6d89f8e0c93a833e07d2ae89085cd070c4a00ac0"
 dependencies = [
  "proc-macro2",
- "quick-xml",
+ "quick-xml 0.41.0",
  "quote",
 ]
 
@@ -4953,6 +5118,12 @@ dependencies = [
  "itertools",
  "num-traits",
 ]
+
+[[package]]
+name = "widestring"
+version = "1.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "72069c3113ab32ab29e5584db3c6ec55d416895e60715417b5b883a357c3e471"
 
 [[package]]
 name = "winapi-util"
@@ -5465,7 +5636,7 @@ dependencies = [
 [[package]]
 name = "witty-bluray"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyBluray?rev=2a4af2a395eb896e6ccab362e1553d923db47797#2a4af2a395eb896e6ccab362e1553d923db47797"
+source = "git+https://github.com/wittywilla/WittyBluray?rev=be9138d85f1992dc5e34496fd828f68225dee605#be9138d85f1992dc5e34496fd828f68225dee605"
 dependencies = [
  "fast_image_resize",
  "libc",
@@ -5483,7 +5654,7 @@ dependencies = [
 [[package]]
 name = "witty-credits"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=e961e22fd4451e5cf849af80c07b5b5f90afd45d#e961e22fd4451e5cf849af80c07b5b5f90afd45d"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=54dd51aca259792b77d4ea818b287df65000ffec#54dd51aca259792b77d4ea818b287df65000ffec"
 dependencies = [
  "miniz_oxide 0.8.9",
  "serde",
@@ -5494,7 +5665,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-check"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=001d2d4676b79c88a46f2790e15034c37a06f80a#001d2d4676b79c88a46f2790e15034c37a06f80a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5507,7 +5678,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-drive"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=001d2d4676b79c88a46f2790e15034c37a06f80a#001d2d4676b79c88a46f2790e15034c37a06f80a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
 dependencies = [
  "serde",
  "serde_json",
@@ -5517,7 +5688,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=001d2d4676b79c88a46f2790e15034c37a06f80a#001d2d4676b79c88a46f2790e15034c37a06f80a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
 dependencies = [
  "witty-isofs",
 ]
@@ -5525,7 +5696,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-image"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=001d2d4676b79c88a46f2790e15034c37a06f80a#001d2d4676b79c88a46f2790e15034c37a06f80a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
 dependencies = [
  "base64 0.22.1",
  "miniz_oxide 0.8.9",
@@ -5536,7 +5707,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=001d2d4676b79c88a46f2790e15034c37a06f80a#001d2d4676b79c88a46f2790e15034c37a06f80a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
 dependencies = [
  "serde",
  "serde_json",
@@ -5547,7 +5718,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-wire"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=001d2d4676b79c88a46f2790e15034c37a06f80a#001d2d4676b79c88a46f2790e15034c37a06f80a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
 dependencies = [
  "serde",
  "serde_json",
@@ -5557,7 +5728,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=24179a6346bf004d7f438f6263b4965c366f8392#24179a6346bf004d7f438f6263b4965c366f8392"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=222a660b04c8f19f13bbb1a542f5acf5c47b3670#222a660b04c8f19f13bbb1a542f5acf5c47b3670"
 dependencies = [
  "fast_image_resize",
  "png",
@@ -5574,7 +5745,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=001d2d4676b79c88a46f2790e15034c37a06f80a#001d2d4676b79c88a46f2790e15034c37a06f80a"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5583,7 +5754,7 @@ dependencies = [
 [[package]]
 name = "witty-page"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=e961e22fd4451e5cf849af80c07b5b5f90afd45d#e961e22fd4451e5cf849af80c07b5b5f90afd45d"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=54dd51aca259792b77d4ea818b287df65000ffec#54dd51aca259792b77d4ea818b287df65000ffec"
 dependencies = [
  "log",
  "self_cell",
@@ -5595,7 +5766,7 @@ dependencies = [
 [[package]]
 name = "witty-paint"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=e961e22fd4451e5cf849af80c07b5b5f90afd45d#e961e22fd4451e5cf849af80c07b5b5f90afd45d"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=54dd51aca259792b77d4ea818b287df65000ffec#54dd51aca259792b77d4ea818b287df65000ffec"
 dependencies = [
  "log",
  "parley",
@@ -5612,12 +5783,12 @@ dependencies = [
 [[package]]
 name = "witty-scene"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=e961e22fd4451e5cf849af80c07b5b5f90afd45d#e961e22fd4451e5cf849af80c07b5b5f90afd45d"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=54dd51aca259792b77d4ea818b287df65000ffec#54dd51aca259792b77d4ea818b287df65000ffec"
 
 [[package]]
 name = "witty-screens"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=e727b06f247810a567570a669821976c534dff94#e727b06f247810a567570a669821976c534dff94"
+source = "git+https://github.com/wittywilla/WittyModule?rev=1a48f7a96185fcec5dd194e1b4852981763abf12#1a48f7a96185fcec5dd194e1b4852981763abf12"
 dependencies = [
  "flate2",
  "jiff",
@@ -5634,12 +5805,12 @@ dependencies = [
 [[package]]
 name = "witty-screens-assets"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyModule?rev=e727b06f247810a567570a669821976c534dff94#e727b06f247810a567570a669821976c534dff94"
+source = "git+https://github.com/wittywilla/WittyModule?rev=1a48f7a96185fcec5dd194e1b4852981763abf12#1a48f7a96185fcec5dd194e1b4852981763abf12"
 
 [[package]]
 name = "witty-shell"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=e961e22fd4451e5cf849af80c07b5b5f90afd45d#e961e22fd4451e5cf849af80c07b5b5f90afd45d"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=54dd51aca259792b77d4ea818b287df65000ffec#54dd51aca259792b77d4ea818b287df65000ffec"
 dependencies = [
  "accesskit",
  "accesskit_android",
@@ -5649,20 +5820,25 @@ dependencies = [
  "accesskit_windows",
  "arboard",
  "gilrs",
+ "interprocess",
  "libc",
  "log",
  "ndk",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
+ "objc2-core-haptics",
  "objc2-foundation 0.3.2",
+ "objc2-game-controller",
  "objc2-ui-kit 0.3.2",
  "open",
  "percent-encoding",
  "pollster 0.4.0",
  "raw-window-handle",
  "softbuffer",
+ "starship-battery",
  "wgpu",
  "winit",
+ "winit-android",
  "witty-paint",
  "witty-scene",
 ]
@@ -5670,7 +5846,7 @@ dependencies = [
 [[package]]
 name = "witty-text"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaClient?rev=e961e22fd4451e5cf849af80c07b5b5f90afd45d#e961e22fd4451e5cf849af80c07b5b5f90afd45d"
+source = "git+https://github.com/wittywilla/WittyMediaClient?rev=54dd51aca259792b77d4ea818b287df65000ffec#54dd51aca259792b77d4ea818b287df65000ffec"
 dependencies = [
  "fontique",
  "parley",
@@ -5679,13 +5855,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "wittycd-lookup"
+version = "0.5.0"
+source = "git+https://github.com/wittywilla/WittyCD?rev=37c23d57a757ef8b590201f3ea6eaeb43bdb07e1#37c23d57a757ef8b590201f3ea6eaeb43bdb07e1"
+dependencies = [
+ "rustls",
+ "serde",
+ "serde_json",
+ "ureq",
+ "witty-disc-image",
+]
+
+[[package]]
 name = "wittymediaplayer"
 version = "0.10.0-alpha"
 dependencies = [
  "log",
- "objc2 0.6.5",
- "objc2-app-kit 0.3.2",
- "objc2-foundation 0.3.2",
  "png",
  "rfd",
  "serde",
@@ -5822,11 +6007,10 @@ name = "wmp-updater"
 version = "0.10.0-alpha"
 dependencies = [
  "base64 0.22.1",
- "log",
- "serde",
+ "rustls",
  "serde_json",
- "thiserror 2.0.21",
  "ureq",
+ "wittycd-lookup",
  "wmp-engine",
  "wmp-winres",
 ]
