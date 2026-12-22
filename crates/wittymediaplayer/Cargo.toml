@@ -23,6 +23,22 @@ witty-screens = { workspace = true, features = ["scene"] }
 rfd = "0.18.0"
 wmp-visual.workspace = true
 png = "0.18"
+# The media keys and the card that says what plays.
+souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
+
+# The computer stays awake while something plays.
+[target.'cfg(any(windows, target_os = "macos", target_os = "linux"))'.dependencies]
+keepawake = "0.6"
+
+# The window over the others.
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.101", features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-app-kit = { version = "0.3", default-features = false, features = ["std", "NSResponder", "NSView", "NSWindow"] }
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = "0.14"
 
 [dev-dependencies]
 tempfile.workspace = true

@@ -4,13 +4,12 @@
 use std::path::{Path, PathBuf};
 
 use rfd::FileDialog;
+use wmp_core::kinds;
 
 /// What the Open dialog lists first; "All files" is always there for anything else.
-const MEDIA: &[&str] = &[
-    "mkv", "mp4", "m4v", "mov", "avi", "webm", "ts", "m2ts", "mts", "mpg", "mpeg", "vob", "wmv",
-    "flv", "ogv", "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "ape",
-    "wv", "cue", "toc", "ccd", "mds", "nrg", "chd", "bin", "iso", "img", "udf",
-];
+fn media() -> Vec<&'static str> {
+    [kinds::VIDEO, kinds::AUDIO, kinds::DISC_IMAGES].concat()
+}
 
 fn start(dialog: FileDialog, dir: &str) -> FileDialog {
     if !dir.is_empty() && Path::new(dir).is_dir() {
@@ -25,15 +24,70 @@ pub fn open_file(last_dir: &str) -> Option<PathBuf> {
     start(
         FileDialog::new()
             .set_title("Open a file")
-            .add_filter("Video, audio and disc images", MEDIA),
+            .add_filter("Video, audio and disc images", &media()),
         last_dir,
     )
     .pick_file()
 }
 
-/// Open a folder that is a disc: VIDEO_TS, BDMV, or a folder holding one.
-pub fn open_disc_folder(last_dir: &str) -> Option<PathBuf> {
-    start(FileDialog::new().set_title("Open a disc folder"), last_dir).pick_folder()
+/// Files for the queue.
+pub fn open_files(last_dir: &str) -> Vec<PathBuf> {
+    start(
+        FileDialog::new()
+            .set_title("Add to the queue")
+            .add_filter("Video and audio", &[kinds::VIDEO, kinds::AUDIO].concat()),
+        last_dir,
+    )
+    .pick_files()
+    .unwrap_or_default()
+}
+
+/// A subtitle file for the video that plays.
+pub fn subtitle_file(last_dir: &str) -> Option<PathBuf> {
+    start(
+        FileDialog::new()
+            .set_title("Add a subtitle file")
+            .add_filter("Subtitles", kinds::SUBTITLES),
+        last_dir,
+    )
+    .pick_file()
+}
+
+/// Open a folder: a disc (VIDEO_TS, BDMV, or a folder holding one), or one of video and audio.
+pub fn open_folder(last_dir: &str) -> Option<PathBuf> {
+    start(FileDialog::new().set_title("Open a folder"), last_dir).pick_folder()
+}
+
+/// Where pictures of the film are kept.
+pub fn pictures_folder(current: &str) -> Option<PathBuf> {
+    start(
+        FileDialog::new().set_title("Keep pictures in which folder?"),
+        current,
+    )
+    .pick_folder()
+}
+
+/// Where the settings are saved as a file.
+pub fn save_settings(dir: &str) -> Option<PathBuf> {
+    start(
+        FileDialog::new()
+            .set_title("Save the settings as")
+            .add_filter("Settings", &["json"])
+            .set_file_name("WittyMediaPlayer settings.json"),
+        dir,
+    )
+    .save_file()
+}
+
+/// A file of settings to use.
+pub fn settings_file(dir: &str) -> Option<PathBuf> {
+    start(
+        FileDialog::new()
+            .set_title("Use the settings of a file")
+            .add_filter("Settings", &["json"]),
+        dir,
+    )
+    .pick_file()
 }
 
 /// Where Java is installed.
@@ -89,7 +143,7 @@ pub fn theme_zip(last_dir: &str) -> Option<PathBuf> {
 /// Whether a media filter lists a kind of file, for the tests.
 #[cfg(test)]
 pub fn lists(extension: &str) -> bool {
-    MEDIA.contains(&extension)
+    media().contains(&extension)
 }
 
 #[cfg(test)]

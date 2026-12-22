@@ -4,9 +4,11 @@
 mod app;
 mod bdj;
 mod cd;
+mod choices;
 mod chrome;
 mod cli;
 mod credits;
+mod desktop;
 mod dialogs;
 mod disc;
 mod drops;
@@ -22,6 +24,7 @@ mod sheets;
 mod thumbs;
 mod updates;
 mod visuals;
+mod watching;
 mod work;
 
 #[cfg(test)]

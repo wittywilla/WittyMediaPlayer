@@ -1,0 +1,60 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+# The .deb and the .rpm (nfpm, pinned in tools.lock). scripts/build-linux.sh fills in the @...@ and
+# adds the list of files. Everything the player is made of is in the package; what is named below is
+# only what desktops already have.
+name: wittymediaplayer
+arch: @ARCH@
+platform: linux
+version: @VERSION@
+version_schema: semver
+section: video
+priority: optional
+maintainer: WittyWilla and contributors
+vendor: WittyWilla
+homepage: https://github.com/wittywilla/WittyMediaPlayer
+license: GPL-3.0-or-later
+description: |
+  Plays video, audio, DVDs and Blu-rays with their menus, and copies CDs.
+  No server and no account. Copy-protected discs are refused: nothing is decrypted.
+overrides:
+  deb:
+    depends:
+      - libc6 (>= @GLIBC@)
+      - libgcc-s1
+      - libasound2t64 | libasound2
+      - libudev1
+      # The window loads these as it starts.
+      - libxkbcommon0
+      - libxkbcommon-x11-0
+      - libx11-6
+      - libx11-xcb1
+      - libxcursor1
+      - libxi6
+      - libwayland-client0
+      - libgl1
+      - libegl1
+    recommends:
+      - libwayland-cursor0
+      - libwayland-egl1
+      - libvulkan1
+      - va-driver-all
+  rpm:
+    depends:
+      - glibc >= @GLIBC@
+      - libgcc
+      - alsa-lib
+      - systemd-libs
+      - libxkbcommon
+      - libxkbcommon-x11
+      - libX11
+      - libX11-xcb
+      - libXcursor
+      - libXi
+      - libwayland-client
+      - libglvnd-glx
+      - libglvnd-egl
+    recommends:
+      - libwayland-cursor
+      - libwayland-egl
+      - vulkan-loader

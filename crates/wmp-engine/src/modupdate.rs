@@ -197,7 +197,7 @@ pub fn allowed(raw: &str) -> bool {
     host == "github.com" || host == "api.github.com" || host.ends_with(".githubusercontent.com")
 }
 
-/// How steady a release is, from least to most. Nightlies never carry a `v*` tag (RELEASE-CHANNELS.md), so no
+/// How steady a release is, from least to most. Nightlies never carry a `v*` tag, so no
 /// tagged release is one; the variant is there for a nightly player, which takes alpha and steadier releases.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize)]
 #[serde(rename_all = "lowercase")]

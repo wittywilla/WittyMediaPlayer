@@ -1,4 +1,4 @@
-//! The start page, Settings, Disc modules, Look and About.
+//! The start page, Updates, Look and About. The other settings pages are in `choices`.
 
 use serde_json::json;
 
@@ -79,18 +79,19 @@ fn sel_mark(on: bool) -> &'static str {
 }
 
 impl Builder {
-    /// The row of buttons that moves between the app's pages.
-    fn nav(&mut self, current: &str) {
+    /// The row of buttons that moves between the app's pages, and under it the settings' own.
+    pub(super) fn nav(&mut self, current: &str) {
         let entries = [
             (PAGE_START, "Start", "home"),
-            (PAGE_SETTINGS, "Playback", "settings"),
-            (PAGE_MODULES, "Disc modules", "plug"),
-            (PAGE_LOOK, "Look", "palette"),
+            (PAGE_QUEUE, "Queue", "play"),
+            (PAGE_SETTINGS, "Settings", "settings"),
             (PAGE_CREDITS, "About", "info"),
         ];
+        let settings = choices::is_settings(current);
         let mut kids = Vec::with_capacity(entries.len());
         for (id, label, icon) in entries {
-            let v = if id == current { "primary" } else { "ghost" };
+            let here = id == current || (id == PAGE_SETTINGS && settings);
+            let v = if here { "primary" } else { "ghost" };
             let to = if id == PAGE_START {
                 "/".to_string()
             } else {
@@ -101,6 +102,9 @@ impl Builder {
             kids.push(n);
         }
         self.add(row("nav", kids));
+        if settings {
+            self.settings_nav(current);
+        }
     }
 
     pub(super) fn page_notice(&mut self) {
@@ -127,15 +131,22 @@ impl Builder {
         set(&mut open, "icon", json!("folder"));
         let mut folder = button(
             "open-folder",
-            "Open a disc folder",
+            "Open a folder",
             "secondary",
             Some(command("app.openFolder", "", None)),
         );
         set(&mut folder, "icon", json!("disc"));
-        self.add(row("open", vec![open, folder]));
+        let mut queue = button(
+            "open-queue",
+            "Queue",
+            "secondary",
+            Some(navigate(&format!("/page/{PAGE_QUEUE}"))),
+        );
+        set(&mut queue, "icon", json!("play"));
+        self.add(row("open", vec![open, folder, queue]));
         self.add(caption(
             "drop",
-            "Or drop a file, a disc image or a disc folder on this window.",
+            "Or drop files, a disc image or a folder on this window.",
         ));
 
         if self.req.drives.is_empty() {
@@ -220,6 +231,8 @@ impl Builder {
                 if r.gone {
                     trailing = "not found";
                     a = None;
+                } else if !r.left.is_empty() {
+                    trailing = &r.left;
                 }
                 rows.push(item(
                     &format!("recent-{i}"),
@@ -230,13 +243,32 @@ impl Builder {
                     a,
                 ));
             }
-            rows.push(button(
+            self.add(list("recent", "Recent", rows));
+            let mut tools = Vec::new();
+            for (i, r) in self.st().recent.iter().enumerate().filter(|(_, r)| r.gone) {
+                let name = base_name(&r.path);
+                let mut out = button(
+                    &format!("recent-{i}-out"),
+                    &format!("Forget {name}"),
+                    "ghost",
+                    Some(command("app.recent.remove", &r.path, None)),
+                );
+                set(
+                    &mut out,
+                    "a11y",
+                    json!(format!(
+                        "Take {name} off this list, it isn't there any more"
+                    )),
+                );
+                tools.push(out);
+            }
+            tools.push(button(
                 "recent-clear",
                 "Clear this list",
                 "ghost",
                 Some(command("app.clearRecent", "", None)),
             ));
-            self.add(list("recent", "Recent", rows));
+            self.add(row("recent-tools", tools));
         }
         let d = dock(
             "dock",
@@ -259,81 +291,9 @@ impl Builder {
         self.add(d);
     }
 
-    /// File, Settings: the disc options, Java and the module updates.
-    pub(super) fn settings(&mut self) {
-        self.page("Settings", "settings");
-        self.nav(PAGE_SETTINGS);
-        self.page_notice();
-        let (locks, forced) = (self.st().obey_locks, self.st().forced_subs);
-        self.add(list(
-            "disc-options",
-            "Discs",
-            vec![
-                item(
-                    "obey-locks",
-                    "Obey the disc's restrictions",
-                    "Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.",
-                    on_off(locks),
-                    "lock",
-                    Some(command("app.disc.locks", "", Some(props(json!({ "on": !locks }))))),
-                ),
-                item(
-                    "forced",
-                    "Show forced captions when subtitles are off",
-                    "",
-                    on_off(forced),
-                    "subtitles",
-                    Some(command("app.disc.forced", "", Some(props(json!({ "on": !forced }))))),
-                ),
-            ],
-        ));
-        if let Some(calm) = self.st().calm {
-            self.add(list(
-                "visuals",
-                "Visualizer",
-                vec![item(
-                    "calm",
-                    "Calm mode",
-                    "Slower and softer light, and only the gentle effects.",
-                    on_off(calm),
-                    "",
-                    Some(command(
-                        "app.visuals.calm",
-                        "",
-                        Some(props(json!({ "on": !calm }))),
-                    )),
-                )],
-            ));
-        }
-        if let Some(java) = self.st().java.clone() {
-            let folder = if java.folder.is_empty() {
-                "The one that comes with the player".to_string()
-            } else {
-                java.folder.clone()
-            };
-            self.add(list(
-                "java",
-                "Java, for Blu-ray menus that are programs",
-                vec![item(
-                    "java-folder",
-                    "Use another Java",
-                    &folder,
-                    "Choose…",
-                    "folder",
-                    Some(command("app.java.folder", "", None)),
-                )],
-            ));
-            if !java.status.is_empty() {
-                let n = notice("java-status", "info", "", &java.status);
-                self.add(n);
-            }
-        }
-        self.add(dock("dock", &["select", "back"], vec![]));
-    }
-
     /// The disc modules and their updates.
     pub(super) fn modules(&mut self) {
-        self.page("Disc modules", "plug");
+        self.page("Updates", "plug");
         self.nav(PAGE_MODULES);
         self.page_notice();
         self.add(para("modules-note", "WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."));
@@ -383,25 +343,18 @@ impl Builder {
             Some(command("app.modules.check", "", None)),
         );
         set(&mut check, "icon", json!("refresh"));
-        let at_start = self.st().check_modules;
-        self.add(list(
-            "updates",
-            "Updates",
-            vec![item(
-                "at-start",
-                "Look when the player starts",
-                "",
-                on_off(at_start),
-                "refresh",
-                Some(command(
-                    "app.modules.atStart",
-                    "",
-                    Some(props(json!({ "on": !at_start }))),
-                )),
-            )],
-        ));
-        self.add(check);
-        self.add(dock("dock", &["select", "back"], vec![]));
+        self.options();
+        let mut buttons = vec![check];
+        if self.st().player_update.is_some() {
+            buttons.push(button(
+                "update-open",
+                "Open its page in the browser",
+                "secondary",
+                Some(command("app.update.open", "", None)),
+            ));
+        }
+        self.add(row("updates-row", buttons));
+        self.settings_end(PAGE_MODULES);
     }
 
     /// The theme picker, with the finish choice and theme import.
@@ -518,8 +471,11 @@ impl Builder {
                 Some(command("app.firstRun.done", "", None)),
             );
             self.add(row("first-run", vec![done]));
+            self.add(dock("dock", &["select", "back"], vec![]));
+        } else {
+            self.options();
+            self.settings_end(PAGE_LOOK);
         }
-        self.add(dock("dock", &["select", "back"], vec![]));
     }
 
     pub(super) fn about(&mut self) {

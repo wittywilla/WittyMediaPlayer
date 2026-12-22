@@ -19,10 +19,11 @@ use witty_shell::{
 };
 use witty_text::Text;
 use wmp_core::keys::{self, Context, Focus, Key, Mods, Screen as KeyScreen, VisualizerKey};
+use wmp_core::kinds;
 use wmp_core::menus::{self, Command as Menu, Cycle, MenuState};
-use wmp_core::settings::{Settings, WindowGeometry};
+use wmp_core::options::DELAY_STEP;
+use wmp_core::settings::{Place, Settings, WindowGeometry};
 use wmp_core::theme::Themes;
-use wmp_core::video::fit;
 use wmp_engine::disc::Engines;
 use wmp_engine::drives::Drive;
 use wmp_engine::helper::{Config, Engine};
@@ -33,13 +34,14 @@ use crate::cd::CdScreen;
 use crate::chrome::{
     self, APP_MENU_CLOSE, APP_MESSAGE_OK, APP_OPEN_CANCEL, BarView, CONTROLS_H, MENU_H, Ui,
 };
+use crate::desktop::Desktop;
 use crate::disc::Disc;
 use crate::letters::Letters;
 use crate::look::Look;
 use crate::pages::{Command, Pages, page_of};
 use crate::playback::Playback;
 use crate::remote::Remote;
-use crate::sheets::{Dialog, Visuals};
+use crate::sheets::{Dialog, Sure, Visuals};
 use crate::thumbs::Thumbs;
 use crate::work::{self, Done, Opened, Work};
 use crate::{dialogs, iconpic, keys as shell_keys};
@@ -106,6 +108,8 @@ const NOTICE_FOR: Duration = Duration::from_millis(2800);
 const CONTROLS_STAY: Duration = Duration::from_secs(3);
 /// Opening something that takes longer than this is said over the window, with a way out.
 const SHOW_OPENING: Duration = Duration::from_millis(400);
+/// Two presses on the picture this close together are full screen.
+const TWICE: Duration = Duration::from_millis(400);
 
 /// What is being opened, on a thread of its own.
 struct Opening {
@@ -192,6 +196,26 @@ pub struct Player {
     title_sent: String,
     /// The scene on the screen has the film's picture in it.
     picture_known: bool,
+    pub(crate) desktop: Desktop,
+    /// The window is the small one in a corner, and whether it was full screen before.
+    pub(crate) small: bool,
+    pub(crate) small_asked: Option<bool>,
+    pub(crate) full_before: bool,
+    /// The window was told to stay over the others.
+    pub(crate) on_top_is: bool,
+    /// When the place in what plays is written down next.
+    pub(crate) keep_at: Option<Instant>,
+    /// Where the open disc was left.
+    pub(crate) disc_left: Option<Place>,
+    /// Where the pointer is on a file's time line, and where it holds it, from 0 to 1.
+    pub(crate) hover_at: Option<f32>,
+    pub(crate) dragging: Option<f32>,
+    /// Where the time line and the volume are.
+    pub(crate) sliders: [Option<Rect>; 2],
+    /// A page to open in the browser.
+    pub(crate) link: Option<String>,
+    /// The picture was pressed then: a second press soon after is full screen.
+    picture_pressed: Option<Instant>,
 }
 
 impl Player {
@@ -299,7 +323,21 @@ impl Player {
             title: String::new(),
             title_sent: APP_TITLE.into(),
             picture_known: false,
+            desktop: Desktop::new(waker),
+            small: false,
+            small_asked: None,
+            full_before: false,
+            on_top_is: false,
+            keep_at: None,
+            disc_left: None,
+            hover_at: None,
+            dragging: None,
+            sliders: [None, None],
+            link: None,
+            picture_pressed: None,
         };
+        player.pb.hardware = player.settings.choices.hardware;
+        player.apply_delays();
         player.refresh_drives();
         player.apply_java();
         player
@@ -395,11 +433,35 @@ impl Player {
         })
     }
 
-    /// The room a panel of this size lays a page out in, with the viewer's comfort settings.
-    pub(crate) fn space_of(&self, size: (f32, f32)) -> Space {
-        let c = self
+    /// What makes the window easy on the viewer: what the system asks for, and what was chosen on top of it.
+    pub(crate) fn comfort(&self) -> witty_shell::Comfort {
+        let mut c = self
             .viewport
             .map_or(witty_shell::Comfort::USUAL, |v| v.comfort);
+        let own = &self.settings.choices;
+        c.text_scale = (c.text_scale * own.text_size as f32 / 100.0).min(witty_shell::MOST_TEXT);
+        c.reduce_motion |= own.less_motion;
+        c.high_contrast |= own.contrast;
+        c
+    }
+
+    /// The colours of the window's own screens.
+    pub(crate) fn scene_theme(&self) -> witty_scene::Theme {
+        self.contrasted(self.look.scene.clone())
+    }
+
+    /// A theme with plain words and edges, when high contrast is asked for.
+    pub(crate) fn contrasted(&self, mut theme: witty_scene::Theme) -> witty_scene::Theme {
+        if self.comfort().high_contrast {
+            theme.text_secondary = theme.text;
+            theme.border = theme.text;
+        }
+        theme
+    }
+
+    /// The room a panel of this size lays a page out in, with the viewer's comfort settings.
+    pub(crate) fn space_of(&self, size: (f32, f32)) -> Space {
+        let c = self.comfort();
         Space {
             size,
             insets: witty_scene::Insets::default(),
@@ -418,9 +480,24 @@ impl Player {
             ask.announce(words);
         }
         self.say.clear();
+        // The small window is for what plays, and too small for a question.
+        let watching = matches!(self.screen, Screen::Playing | Screen::Visualizer);
+        if self.small && (!watching || self.message.is_some() || self.dialog.is_some()) {
+            self.small_set(false);
+        }
         if let Some(on) = self.fullscreen_asked.take() {
             ask.fullscreen(on);
         }
+        if let Some(on) = self.small_asked.take() {
+            ask.small_window(on);
+            // The shell puts the window among the others as it comes back, so it goes over them after that, in `wake`.
+            self.on_top_is = false;
+            self.waker.wake();
+        }
+        if let Some(url) = self.link.take() {
+            ask.open_link(url);
+        }
+        self.desktop_follow();
         let title = if self.title.is_empty() {
             APP_TITLE
         } else {
@@ -452,12 +529,20 @@ impl Player {
             self.show_message("", wmp_core::cd::say::busy_opening());
             return;
         }
+        if self.refuse_address(path) {
+            return;
+        }
         self.message = None;
         self.menu_open = None;
         self.credits = None;
-        if let Some(dir) = std::path::Path::new(path).parent() {
+        if self.settings.choices.remember
+            && let Some(dir) = std::path::Path::new(path).parent()
+        {
             self.settings.last_dir = dir.display().to_string();
         }
+        self.keep_place();
+        self.settings.queue.opened(path);
+        self.time_forget();
         let prefs = self.disc_prefs();
         self.give_up_opening();
         self.cd_close();
@@ -482,10 +567,14 @@ impl Player {
         let at = path.to_string();
         if !self.work.spawn("open", move || {
             let answer = engine.open(&at, &prefs);
+            let folder = std::path::Path::new(&at);
+            let files = (answer.is_err() && folder.is_dir() && !kinds::is_disc_folder(folder))
+                .then(|| kinds::media_in(folder));
             Done::Opened(Box::new(Opened {
                 number,
                 engine,
                 answer,
+                files,
             }))
         }) {
             self.couldnt_open("");
@@ -505,6 +594,7 @@ impl Player {
             number,
             mut engine,
             answer,
+            files,
         } = opened;
         let Some(opening) = self.opening.take_if(|_| number == self.openings) else {
             // The viewer chose something else, or nothing. Closing a disc can take a moment, so not here.
@@ -516,6 +606,12 @@ impl Player {
         engine.back_for(&self.engine);
         self.engine = engine;
         let path = opening.path.as_str();
+        // A folder that is no disc is played file by file.
+        match files {
+            Some(files) if files.is_empty() => return self.couldnt_open(menus::say::EMPTY_FOLDER),
+            Some(files) => return self.play_these(&files),
+            None => {}
+        }
         match answer {
             Err(why) => self.couldnt_open(&why.message),
             Ok(reply) => match reply.json["kind"].as_str().unwrap_or_default() {
@@ -570,18 +666,21 @@ impl Player {
     }
 
     fn play_file(&mut self, path: &str) {
-        if let Err(why) = self.pb.open_file(path) {
-            self.status("");
-            self.go_home();
-            self.show_message("", &why);
-            return;
-        }
+        let left = self.left_at(path);
+        // How late subtitles are is one file's own.
+        self.settings.choices.subtitle_delay = 0;
+        self.apply_delays();
+        self.pb.open_file(path, left.as_ref().map_or(0.0, |p| p.at));
         self.screen = Screen::Playing;
         self.pages.home();
         self.resume = None;
         self.title = menus::say::window_title(&self.pb.name);
         let words = menus::say::playing_file(&self.pb.name);
         self.status(&words);
+        if let Some(place) = left {
+            let at = wmp_core::video::format_time(place.at);
+            self.show_notice(&format!("Going on from {at}. 0 starts it over."));
+        }
         self.tick_at = Some(Instant::now() + TICK);
         self.touch_controls();
     }
@@ -592,10 +691,13 @@ impl Player {
             self.show_notice(wmp_core::cd::say::busy_opening());
             return;
         }
+        self.keep_place();
         self.credits = None;
         self.give_up_opening();
         self.cd_close();
         self.disc_close();
+        self.time_forget();
+        self.pb.set_speed(1.0);
         self.engine.close();
         self.pb.stop();
         self.resume = None;
@@ -652,6 +754,12 @@ impl Player {
                 .bar
                 .set_has_tracks(m.has_audio_choice, m.has_subtitles);
             self.disc_sync_bar();
+        } else {
+            self.pb.bar.set_queued(self.queued());
+            if let Some(at) = self.dragging {
+                let length = self.pb.duration();
+                self.pb.bar.set_position(f64::from(at) * length, length);
+            }
         }
     }
 
@@ -690,11 +798,20 @@ impl Player {
     // ---------------------------------------------------------------- full screen and the visualizer
 
     pub fn set_fullscreen(&mut self, on: bool) {
+        if self.small {
+            // Out of the small window first, which is as it was before.
+            return self.small_set(false);
+        }
         if self.fullscreen == on {
             return;
         }
-        self.fullscreen = on;
         self.fullscreen_asked = Some(on);
+        self.fullscreen_is(on);
+    }
+
+    /// The window is full screen, or isn't.
+    pub(crate) fn fullscreen_is(&mut self, on: bool) {
+        self.fullscreen = on;
         self.pb.bar.set_fullscreen(on);
         self.touch_controls();
     }
@@ -705,11 +822,13 @@ impl Player {
 
     /// The controls are wanted: in full screen they hide again after a few seconds.
     fn touch_controls(&mut self) {
-        self.controls_until = self.fullscreen.then(|| Instant::now() + CONTROLS_STAY);
+        let hides = self.fullscreen || self.small;
+        self.controls_until = hides.then(|| Instant::now() + CONTROLS_STAY);
     }
 
     fn controls_shown(&self) -> bool {
-        !self.fullscreen
+        !(self.fullscreen || self.small)
+            || self.dragging.is_some()
             || self.message.is_some()
             || self.menu_open.is_some()
             || self.pb.paused()
@@ -718,7 +837,8 @@ impl Player {
     }
 
     fn menu_bar_shown(&self) -> bool {
-        !(self.fullscreen && matches!(self.screen, Screen::Playing | Screen::Visualizer))
+        !((self.fullscreen || self.small)
+            && matches!(self.screen, Screen::Playing | Screen::Visualizer))
             || self.menu_open.is_some()
     }
 
@@ -806,6 +926,19 @@ impl Player {
             obey_locks: self.settings.obey_locks,
             forced_captions: self.settings.forced_subs,
             visualizer_showing: self.screen == Screen::Visualizer,
+            file: self.file_plays().then(|| menus::FileState {
+                speed: self.pb.speed(),
+                chapters: self.pb.chapters.clone(),
+                sound_delay: self.settings.choices.sound_delay,
+                subtitle_delay: self.settings.choices.subtitle_delay,
+            }),
+            picture: self.pb.aspect().is_some(),
+            steps: self.steps(),
+            step: self.settings.choices.step,
+            shape: self.settings.choices.shape.clone(),
+            small: self.small,
+            on_top: self.settings.choices.on_top,
+            disc_left: self.disc_left.as_ref().map(|p| (p.title, p.at)),
         }
     }
 
@@ -831,11 +964,26 @@ impl Player {
             Menu::OpenFile => self.pick_file(),
             Menu::OpenFolder => self.pick_folder(),
             Menu::OpenDrive(path) | Menu::OpenRecent(path) => self.open_path(&path),
-            Menu::ClearRecent => {
-                self.settings.clear_recent();
-                self.save();
-                self.pages.changed();
+            Menu::ClearRecent => self.ask_first(Sure::History),
+            Menu::AddToQueue => self.queue_command("add", ""),
+            Menu::ShowQueue => self.show_page(wmp_engine::pages::PAGE_QUEUE),
+            Menu::ShowDetails => self.show_page(wmp_engine::pages::PAGE_DETAILS),
+            Menu::Speed(speed) => self.speed_set(speed),
+            Menu::SoundBy(by) => self.delay_by(true, by),
+            Menu::SubtitlesBy(by) => self.delay_by(false, by),
+            Menu::AddSubtitles => {
+                if let Some(path) = dialogs::subtitle_file(&self.settings.last_dir) {
+                    self.drop_subtitles(&path);
+                }
             }
+            Menu::SubtitleLook => self.show_page(wmp_engine::pages::PAGE_SUBTITLES),
+            Menu::KeepPicture => self.picture_keep(),
+            Menu::Shape(id) => self.shape_set(&id),
+            Menu::SmallWindow => self.small_set(!self.small),
+            Menu::ToggleOnTop => self.on_top_toggle(),
+            Menu::PreviousChapter => self.step_previous(),
+            Menu::NextChapter => self.step_next(),
+            Menu::PlayChapter(i) if self.disc.is_none() => self.chapter_play(i),
             Menu::MakeImage => {
                 let source = self
                     .pb
@@ -849,8 +997,8 @@ impl Player {
             // THE SPOT FOR QUIT: the menu has no `Ask`, so `act` and `key` end the program for it.
             Menu::Quit => {}
             Menu::TogglePlay => self.toggle_play(),
-            Menu::SeekBack => self.seek_by(-10.0),
-            Menu::SeekForward => self.seek_by(10.0),
+            Menu::SeekBack => self.step_by(-1.0),
+            Menu::SeekForward => self.step_by(1.0),
             Menu::VolumeUp => self.volume_by(5),
             Menu::VolumeDown => self.volume_by(-5),
             Menu::SelectAudio(id) if self.disc.is_some() => self.disc_switch_audio(i64::from(id)),
@@ -875,8 +1023,7 @@ impl Player {
             Menu::ShowShortcuts => self.show_message(menus::SHORTCUTS_TITLE, menus::SHORTCUTS_TEXT),
             Menu::ShowAbout => self.show_page(wmp_engine::pages::PAGE_CREDITS),
             // Disc menus, chapters, titles and angles: the disc phase.
-            Menu::PreviousChapter
-            | Menu::NextChapter
+            Menu::DiscGoOn
             | Menu::DiscRootMenu
             | Menu::DiscTitleMenu
             | Menu::DiscResume
@@ -907,6 +1054,7 @@ impl Player {
         }
         self.screen = Screen::Pages;
         self.viz_off();
+        self.keep_place();
         self.pages.show(id);
         if let Some(r) = self.resume.as_mut()
             && r.0 == 0
@@ -922,7 +1070,7 @@ impl Player {
     }
 
     fn pick_folder(&mut self) {
-        if let Some(path) = dialogs::open_disc_folder(&self.settings.last_dir) {
+        if let Some(path) = dialogs::open_folder(&self.settings.last_dir) {
             self.open_path(&path.display().to_string());
         }
     }
@@ -938,9 +1086,15 @@ impl Player {
             return;
         }
         let words = self.pb.toggle_pause();
+        self.keep_place();
         self.sync_bar();
         self.show_notice(words);
         self.tick_at = self.pb.playing().then(|| Instant::now() + TICK);
+    }
+
+    /// Back or forward by the viewer's step.
+    fn step_by(&mut self, way: f64) {
+        self.seek_by(way.signum() * self.settings.choices.step as f64);
     }
 
     pub(crate) fn seek_by(&mut self, delta: f64) {
@@ -1024,10 +1178,21 @@ impl Player {
             Command::OpenFolder => self.pick_folder(),
             Command::Open(path) => self.open_path(&path),
             Command::MakeImage(path) => self.open_image_dialog(Some(&path)),
-            Command::ClearRecent => {
-                self.settings.clear_recent();
+            Command::ClearRecent => self.ask_first(Sure::History),
+            Command::RecentRemove(path) => {
+                self.settings.forget(&path);
                 self.save();
             }
+            Command::Queue { what, item } => self.queue_command(&what, &item),
+            Command::UpdateOpen => self.update_open(),
+            command @ (Command::Set { .. }
+            | Command::Reset(_)
+            | Command::Export
+            | Command::Import
+            | Command::PicturesFolder
+            | Command::KeyChange(_)
+            | Command::FilesSystem
+            | Command::JavaOwn) => self.settings_command(command),
             Command::Forget => self.disc_forget_main(),
             Command::JavaFolder => {
                 if let Some(folder) = dialogs::java_folder(&self.settings.java_folder) {
@@ -1037,10 +1202,6 @@ impl Player {
                 }
             }
             Command::ModulesCheck => self.check_for_updates(true),
-            Command::ModulesAtStart(on) => {
-                self.settings.check_modules = on;
-                self.save();
-            }
             Command::ThemeSet(id) => self.choose_theme(&id),
             Command::ThemeImport => {
                 if let Some(zip) = dialogs::theme_zip(&self.settings.last_dir) {
@@ -1082,18 +1243,7 @@ impl Player {
                 self.save();
                 self.pages.home();
             }
-            Command::Disc { op, item, params } => match op.as_str() {
-                "app.disc.locks" => {
-                    self.settings.obey_locks = params["on"].as_bool().unwrap_or(true);
-                    self.save();
-                }
-                "app.disc.forced" => {
-                    self.settings.forced_subs = params["on"].as_bool().unwrap_or(true);
-                    self.save();
-                    self.disc_forced_changed();
-                }
-                other => self.disc_page_command(other, &item),
-            },
+            Command::Disc { op, item, .. } => self.disc_page_command(&op, &item),
             Command::Cd { op, item, params } => self.cd_command(&op, &item, &params),
             Command::Remote { op, item, params } => self.remote_command(&op, &item, &params),
         }
@@ -1128,6 +1278,7 @@ impl Player {
             popup_open: self.disc_popup_open(),
             message_visible: self.message.is_some() || self.opening_shown(),
             has_media: self.pb.has_media,
+            steps: self.steps(),
             duration_known: self.pb.duration() > 0.0,
             visualizer_showing: self.screen == Screen::Visualizer,
             visualizer_focused: self.screen == Screen::Visualizer
@@ -1213,7 +1364,7 @@ impl Player {
     }
 
     /// How long what the seek bar is of lasts.
-    fn seek_length(&self) -> f64 {
+    pub(crate) fn seek_length(&self) -> f64 {
         self.disc
             .as_ref()
             .map_or_else(|| self.pb.duration(), Disc::title_duration)
@@ -1266,8 +1417,8 @@ impl Player {
                 self.own_command("menu", "0", ask)
             }
             Button::RightStick if open && playing => self.set_fullscreen(!self.fullscreen),
-            Button::LeftTrigger if open && playing => self.seek_by(-10.0),
-            Button::RightTrigger if open && playing => self.seek_by(10.0),
+            Button::LeftTrigger if open && playing => self.step_by(-1.0),
+            Button::RightTrigger if open && playing => self.step_by(1.0),
             _ => return None,
         }
         Some(true)
@@ -1286,6 +1437,11 @@ impl Player {
         if key == Key::Escape && self.menu_open.take().is_some() {
             return true;
         }
+        let key = if mods.ctrl || mods.meta || mods.alt {
+            key
+        } else {
+            keys::translate(&self.settings.choices.keys, key)
+        };
         let Some(action) = keys::action_for(key, mods, &self.key_context()) else {
             // Escape with nothing else to close goes back: out of a page, or out of the film.
             if key == Key::Escape && mods == Mods::NONE {
@@ -1300,7 +1456,7 @@ impl Player {
             A::CdTogglePlay => self.cd_toggle_play(),
             A::Stop => self.go_home(),
             A::CdStop => self.cd_stop_playing(),
-            A::SeekBy(d) => self.seek_by(d),
+            A::SeekBy(d) => self.step_by(d),
             A::VolumeBy(p) => self.volume_by(p),
             A::ToggleFullscreen => self.set_fullscreen(!self.fullscreen),
             A::LeaveFullscreen => self.leave_fullscreen(),
@@ -1337,8 +1493,19 @@ impl Player {
             A::DiscBack => self.disc_back(),
             A::DiscTogglePopup => self.disc_toggle_popup(),
             A::DiscTitleMenu => self.disc_title_menu(),
-            A::NextChapter => self.disc_next_chapter(),
-            A::PrevChapter => self.disc_prev_chapter(),
+            A::NextChapter => self.step_next(),
+            A::PrevChapter => self.step_previous(),
+            A::Slower => self.speed_step(false),
+            A::Faster => self.speed_step(true),
+            A::NormalSpeed => self.speed_set(1.0),
+            A::SubtitlesEarlier => self.delay_by(false, Some(-DELAY_STEP)),
+            A::SubtitlesLater => self.delay_by(false, Some(DELAY_STEP)),
+            A::NextShape => self.shape_next(),
+            A::KeepPicture => self.picture_keep(),
+            A::SmallWindow => self.small_set(!self.small),
+            A::ToggleOnTop => self.on_top_toggle(),
+            A::ShowQueue => self.run(Menu::ShowQueue),
+            A::ShowDetails => self.run(Menu::ShowDetails),
             A::DiscDigit(d) => self.disc_digit(d),
             A::CdNext => self.cd_next(),
             A::CdPrevious => self.cd_previous(),
@@ -1369,7 +1536,7 @@ impl Player {
         if self.cancel_opening() || self.credits_back() {
             return true;
         }
-        if self.fullscreen {
+        if self.fullscreen || self.small {
             self.leave_fullscreen();
             return true;
         }
@@ -1412,14 +1579,8 @@ impl Player {
             insets.top += MENU_H;
         }
         Space {
-            size: viewport.size,
             insets,
-            letters: 0,
-            text_scale: viewport.comfort.text_scale,
-            right_to_left: false,
-            reduce_motion: viewport.comfort.reduce_motion,
-            high_contrast: viewport.comfort.high_contrast,
-            bold_text: viewport.comfort.bold_text,
+            ..self.space_of(viewport.size)
         }
     }
 
@@ -1431,13 +1592,14 @@ impl Player {
 
     /// The film's scene: the picture, subtitles, notices and the control bar.
     fn playing_scene(&mut self, viewport: &Viewport, text: &mut Text) -> Scene {
-        let theme = self.look.scene.clone();
+        let theme = self.scene_theme();
         let finish = self.look.finish();
         let mut scene = Scene::new("Playing", viewport.size, &theme);
         scene.ring = None;
         scene.background = Rgba([0, 0, 0, 255]);
         let controls = self.controls_shown();
-        let area = self.area(viewport.size, controls);
+        // The small window's bar lies on the picture.
+        let area = self.area(viewport.size, controls && !self.small);
         self.sync_bar();
         let visual = self.screen == Screen::Visualizer;
         let mut ui = Ui {
@@ -1446,22 +1608,15 @@ impl Player {
             text,
         };
 
-        let picture = if visual {
-            Some(area)
+        let (picture, whole) = if visual {
+            (Some(area), area)
         } else {
-            self.pb.aspect().map(|a| {
-                let r = fit(
-                    a,
-                    wmp_core::theme::Rect::new(
-                        f64::from(area.x),
-                        f64::from(area.y),
-                        f64::from(area.w),
-                        f64::from(area.h),
-                    ),
-                );
-                Rect::new(r.x as f32, r.y as f32, r.w as f32, r.h as f32)
-            })
+            match self.picture_at(area) {
+                Some((shown, whole)) => (Some(shown), whole),
+                None => (None, area),
+            }
         };
+        let subtitle_look = crate::watching::subtitle_look(&self.settings.choices);
         self.picture_known = picture.is_some();
         let label = if visual {
             format!("Visualizer for {}", self.pb.name)
@@ -1525,12 +1680,14 @@ impl Player {
                             self.pictures.insert(url.clone(), p);
                         }
                         let [x, y, w, h] = image.rect;
-                        let at = Rect::new(
-                            shape.x + x * shape.w,
-                            shape.y + y * shape.h,
-                            w * shape.w,
-                            h * shape.h,
+                        let mut at = Rect::new(
+                            whole.x + x * whole.w,
+                            whole.y + y * whole.h,
+                            w * whole.w,
+                            h * whole.h,
                         );
+                        // Where the picture's foot is cut off, its subtitles still show.
+                        at.y = at.y.min(shape.bottom() - at.h).max(shape.y.min(at.y));
                         scene
                             .push(
                                 "",
@@ -1545,13 +1702,20 @@ impl Player {
                             )
                             .id = NodeId(0);
                     } else if !cue.text.is_empty() {
-                        chrome::subtitle(&mut ui, &mut scene, &cue.text, shape, slot);
+                        chrome::subtitle(
+                            &mut ui,
+                            &mut scene,
+                            &cue.text,
+                            shape,
+                            slot,
+                            &subtitle_look,
+                        );
                     }
                 }
             }
         }
         if self.disc.is_some() {
-            self.disc_scene(&mut ui, &mut scene, shape);
+            self.disc_scene(&mut ui, &mut scene, whole);
         }
         if self.pb.ended && picture.is_some() && self.disc.is_none() {
             chrome::centred(&mut ui, &mut scene, menus::say::FINISHED, area, 26.0);
@@ -1564,18 +1728,25 @@ impl Player {
         }
         if controls {
             let pictures = &mut self.pictures;
+            let duration = self.pb.duration();
             let view = BarView {
                 model: &self.pb.bar,
-                position: self.pb.position(),
-                duration: self.pb.duration(),
+                position: self
+                    .dragging
+                    .map_or_else(|| self.pb.position(), |at| f64::from(at) * duration),
+                duration,
                 volume: self.pb.volume,
                 muted: self.pb.muted,
                 seek_name: "Seek",
             };
-            chrome::control_bar(&mut ui, &mut scene, &view, &mut |icon, colour| {
-                iconpic::ensure(pictures, icon, 48, colour)
-            });
+            let mut icons = |icon, colour| iconpic::ensure(pictures, icon, 48, colour);
+            if self.small {
+                chrome::small_bar(&mut ui, &mut scene, &view, &mut icons);
+            } else {
+                chrome::control_bar(&mut ui, &mut scene, &view, &mut icons);
+            }
             self.disc_hover_scene(&mut ui, &mut scene);
+            self.time_scene(&mut ui, &mut scene);
         }
         if scene.default_focus.is_none() {
             scene.default_focus = Some(NodeId::of("ctl:play-pause"));
@@ -1591,7 +1762,7 @@ impl Player {
         text: &mut Text,
     ) -> Scene {
         if let Some(mut credits) = self.credits.take() {
-            let theme = self.look.scene.clone();
+            let theme = self.scene_theme();
             let finish = self.look.finish();
             let mut ui = Ui {
                 theme: &theme,
@@ -1614,6 +1785,11 @@ impl Player {
                 self.pages.disc = self.disc_page_state();
                 self.pages.cd = self.cd_page_state();
                 self.pages.calm = self.calm();
+                self.pages.details = if self.pages.current == wmp_engine::pages::PAGE_DETAILS {
+                    self.details()
+                } else {
+                    Vec::new()
+                };
                 if cd {
                     self.cd_look();
                 }
@@ -1646,7 +1822,7 @@ impl Player {
     /// The menu bar, a drop-down when one is open, and the message box, over a scene.
     fn overlay(&mut self, scene: &mut Scene, before: Option<&Scene>, text: &mut Text) {
         self.remote_overlay(scene, text);
-        let theme = self.look.scene.clone();
+        let theme = self.scene_theme();
         let finish = self.look.finish();
         let mut ui = Ui {
             theme: &theme,
@@ -1721,6 +1897,7 @@ impl App for Player {
         if let Some((w, h)) = shown {
             self.viz_sized(w * viewport.scale, h * viewport.scale);
         }
+        self.sliders = [SEEK, VOLUME].map(|name| scene.node(NodeId::of(name)).map(|n| n.rect));
         self.focus_start = scene.default_focus;
         self.focus_act = self.focused.and_then(|id| {
             scene
@@ -1752,8 +1929,61 @@ impl App for Player {
     }
 
     /// A press beside a disc's buttons chooses none of them: the picture's action is for its Enter.
-    fn pointed(&mut self, id: NodeId, _x: f32, _y: f32, _ask: &mut Ask) -> bool {
-        id == NodeId::of(PICTURE)
+    /// Two of them are full screen.
+    fn pointed(&mut self, id: NodeId, _x: f32, _y: f32, ask: &mut Ask) -> bool {
+        if id != NodeId::of(PICTURE) {
+            return false;
+        }
+        self.touch_controls();
+        let now = Instant::now();
+        let twice = self
+            .picture_pressed
+            .replace(now)
+            .is_some_and(|before| now - before < TWICE);
+        if twice && !self.covered() && !self.disc_in_menu() && !self.disc_java_on() {
+            self.picture_pressed = None;
+            self.set_fullscreen(!self.fullscreen);
+        }
+        self.flush(ask);
+        true
+    }
+
+    fn attach(&mut self, window: witty_shell::RawWindowHandle) {
+        self.desktop.attach(window);
+        self.on_top_is = false;
+        self.on_top_apply();
+    }
+
+    /// The time line and the volume are held on to and moved.
+    fn grabs(&self, scene: &Scene, id: NodeId) -> bool {
+        !self.covered() && self.letters.is_none() && self.slider_at(scene, id).is_some()
+    }
+
+    fn grabbed(&mut self, id: NodeId, x: f32, _y: f32, done: bool, ask: &mut Ask) {
+        self.touch_controls();
+        let volume = id == NodeId::of(VOLUME)
+            || (0..=10).any(|i| NodeId::of(&format!("volume-slice-{i}")) == id);
+        self.slide(!volume, x, done, ask);
+        self.flush(ask);
+    }
+
+    /// The pointer brings the controls back where they hide.
+    fn stirred(&mut self, ask: &mut Ask) {
+        if self.fullscreen || self.small {
+            let hidden = !self.controls_shown();
+            self.touch_controls();
+            if hidden {
+                ask.refresh();
+            }
+        }
+    }
+
+    /// Only the film is on the screen.
+    fn bare(&self) -> bool {
+        self.fullscreen
+            && matches!(self.screen, Screen::Playing | Screen::Visualizer)
+            && !self.covered()
+            && !self.controls_shown()
     }
 
     fn views(&mut self, gpu: Option<&Handles>, views: &mut Views) {
@@ -1812,18 +2042,24 @@ impl App for Player {
             self.touch_controls();
             changed = true;
         }
+        if !self.pb.has_media {
+            return changed;
+        }
+        // Over the seek bar, the place is named.
+        let slice = id.and_then(|id| {
+            (0..chrome::SEEK_SLICES).find(|i| NodeId::of(&format!("seek-slice-{i}")) == id)
+        });
+        let fraction =
+            slice.map(|i| ((i as f32 + 0.5) / chrome::SEEK_SLICES as f32).clamp(0.0, 1.0));
         if self.disc.is_some() {
-            // Over a menu's button selects it; over the seek bar names a chapter.
+            // Over a menu's button selects it.
             if let Some(n) = id.and_then(|id| self.disc_button_at(id)) {
                 self.disc_hover(n);
                 changed = true;
             }
-            let slice = id.and_then(|id| {
-                (0..chrome::SEEK_SLICES).find(|i| NodeId::of(&format!("seek-slice-{i}")) == id)
-            });
-            let fraction =
-                slice.map(|i| ((i as f32 + 0.5) / chrome::SEEK_SLICES as f32).clamp(0.0, 1.0));
             changed |= self.disc_hover_seek(fraction);
+        } else {
+            changed |= self.time_hover(fraction);
         }
         changed
     }
@@ -2031,6 +2267,7 @@ impl App for Player {
     }
 
     fn closing(&mut self, geometry: &Geometry) {
+        self.keep_place();
         // A copy, an image, a lookup and what plays all stop; a copy's unfinished file is removed.
         self.cd_close();
         // In full screen the shell reports the size and place the window had before, which is what to come back to.
@@ -2061,6 +2298,7 @@ impl App for Player {
             || self.remote.is_some()
             || self.menu_open.is_some()
             || self.fullscreen
+            || self.small
             || self.pages.options_open()
             || self.screen != Screen::Pages
             || self.pages.can_go_back()
@@ -2084,6 +2322,7 @@ impl App for Player {
                 Media::Ended | Media::Failed(_) if self.cd_disc_gone() => {}
                 Media::Ended if self.cd_ended() => {}
                 Media::Failed(why) if self.disc.is_some() => self.show_notice(&why),
+                Media::Ended if self.file_ended() => {}
                 Media::Ended => {
                     self.status(menus::say::FINISHED);
                     self.tick_at = None;
@@ -2100,6 +2339,12 @@ impl App for Player {
             changed = true;
             self.work_done(done);
         }
+        for heard in self.desktop.take() {
+            changed = true;
+            self.desktop_heard(heard, ask);
+        }
+        changed |= self.time_pictures();
+        self.on_top_apply();
         let now = Instant::now();
         if self.disc_wake(now) {
             changed = true;
@@ -2107,6 +2352,9 @@ impl App for Player {
         if self.tick_at.is_some_and(|t| t <= now) {
             self.tick_at = self.pb.playing().then_some(now + TICK);
             self.cd_tick();
+            if self.keep_at.is_none_or(|t| t <= now) {
+                self.keep_place();
+            }
             changed = true;
         }
         if let Some(opening) = self
@@ -2182,6 +2430,7 @@ impl Player {
                 self.subtitles_read(plays, &name, file.map(|f| *f))
             }
             Done::Opened(opened) => self.opened(*opened),
+            Done::Picture(kept) => self.picture_kept(kept),
             Done::Ejected(answer) => {
                 if let Err(why) = answer {
                     self.status(&why);
@@ -2193,7 +2442,7 @@ impl Player {
     }
 
     /// The ops the window's own controls carry.
-    fn own_command(&mut self, op: &str, item: &str, ask: &mut Ask) {
+    pub(crate) fn own_command(&mut self, op: &str, item: &str, ask: &mut Ask) {
         match op {
             "menu" => {
                 let Ok(i) = item.parse::<usize>() else { return };
@@ -2239,6 +2488,7 @@ impl Player {
             },
             crate::credits::OP => self.credits_command(item, ask),
             crate::letters::OP => self.letters_command(item),
+            "small" => self.small_set(false),
             "disc-choose" => self.disc_press_selected(),
             "disc-press" => {
                 if let Ok(n) = item.parse::<i64>() {

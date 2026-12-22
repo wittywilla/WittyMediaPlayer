@@ -413,7 +413,12 @@ fn recent_files_are_listed_and_cleared() {
         "{:?}",
         names(&scene)
     );
+    // It is asked first, and Escape keeps the list.
     w.press("Clear this list");
+    assert!(w.key(Key::Escape));
+    assert_eq!(w.player.settings.recent.len(), 1);
+    w.press("Clear this list");
+    w.press("Clear");
     assert!(w.player.settings.recent.is_empty());
     assert!(
         Settings::load(&w.dir.path().join("settings.json"))
@@ -431,7 +436,7 @@ fn recent_files_are_listed_and_cleared() {
 #[test]
 fn settings_page_chooses_the_disc_options_and_saves_them() {
     let mut w = rig();
-    w.player.run(wmp_core::menus::Command::Settings);
+    w.player.show_page(wmp_engine::pages::PAGE_DISCS);
     // A row's words change with its state, so rows are found by a part of them.
     let row = |w: &mut Rig, part: &str| {
         names(&w.scene())
@@ -762,7 +767,15 @@ fn every_page_command_is_carried_out_or_says_why_not() {
     for op in wmp_engine::pages::ACTIONS {
         if matches!(
             *op,
-            "app.openFile" | "app.openFolder" | "app.java.folder" | "app.theme.import"
+            "app.openFile"
+                | "app.openFolder"
+                | "app.java.folder"
+                | "app.theme.import"
+                | "app.pictures.folder"
+                | "app.settings.export"
+                | "app.settings.import"
+                | "app.queue.add"
+                | "app.files.system"
         ) {
             continue; // Those open the system's pickers.
         }
@@ -1115,9 +1128,9 @@ fn what_is_dropped_opens_and_a_dialog_refuses_it() {
     let mut w = rig();
     let film = clip(w.dir.path(), 30.0);
     assert!(w.event(Event::FilesOver(2)));
-    assert!(find(&w.scene(), "Drop them here to play the first").is_some());
+    assert!(find(&w.scene(), "Drop them here to play them one after another").is_some());
     assert!(w.event(Event::FilesLeft));
-    assert!(find(&w.scene(), "Drop them here to play the first").is_none());
+    assert!(find(&w.scene(), "Drop them here to play them one after another").is_none());
     // Subtitles alone have nothing to go with.
     let lines = w.dir.path().join("lines.srt");
     std::fs::write(&lines, "1\n00:00:00,000 --> 00:00:20,000\nHello\n").unwrap();
@@ -1907,4 +1920,207 @@ fn updates_are_asked_of_the_updater_and_offered_on_the_modules_page() {
         "{}",
         w.player.pages.module_note
     );
+}
+
+// ---------------------------------------------------------------- settings, the queue and going on
+
+fn set(w: &mut Rig, key: &str, value: serde_json::Value) {
+    w.player.page_command(crate::pages::Command::Set {
+        key: key.into(),
+        value,
+    });
+}
+
+fn saved(w: &Rig) -> Settings {
+    Settings::load(&w.dir.path().join("settings.json"))
+}
+
+#[test]
+fn a_choice_is_made_saved_and_set_back_once_it_is_confirmed() {
+    let mut w = rig();
+    set(&mut w, "playback.step", "30".into());
+    set(&mut w, "sound.volume", 40.into());
+    assert_eq!(w.player.playback().volume, 40);
+    assert_eq!(saved(&w).choices.step, 30);
+    // What it can't be is refused in words, and nothing changes.
+    set(&mut w, "playback.step", "7".into());
+    assert!(w.player.status_text().contains("can't be set"));
+    assert_eq!(saved(&w).choices.step, 30);
+    w.player.show_page(wmp_engine::pages::PAGE_SETTINGS);
+    w.press("Set this page back");
+    assert!(w.key(Key::Escape));
+    assert_eq!(saved(&w).choices.step, 30, "Escape changes nothing");
+    w.press("Set this page back");
+    w.press("Set back");
+    let now = saved(&w);
+    assert_eq!((now.choices.step, now.volume), (10, 40), "only this page");
+}
+
+#[test]
+fn everything_is_set_back_and_what_was_opened_stays() {
+    let mut s = Settings::default();
+    s.recent = vec!["/nowhere/a film.mkv".into()];
+    s.java_folder = "/nowhere/java".into();
+    s.choices.contrast = true;
+    let mut w = rig_with(s);
+    w.player
+        .page_command(crate::pages::Command::Reset("all".into()));
+    assert!(w.player.settings.choices.contrast, "it is asked first");
+    w.press("Set back");
+    let now = saved(&w);
+    assert!(!now.choices.contrast && now.java_folder.is_empty());
+    assert_eq!(now.recent.len(), 1);
+}
+
+#[test]
+fn settings_go_to_a_file_and_come_from_one() {
+    let mut w = rig();
+    let file = w.dir.path().join("mine.json");
+    set(&mut w, "look.text", "150".into());
+    w.player.settings_save_to(&file);
+    let mut other = rig();
+    other.player.settings_take_from(&file);
+    assert_eq!(saved(&other).choices.text_size, 150);
+    // A file that is something else is refused, and changes nothing.
+    std::fs::write(&file, "{\"choices\":{\"look.text\":\"200\"}}").unwrap();
+    other.player.settings_take_from(&file);
+    assert!(other.player.status_text().contains("Nothing was changed"));
+    assert_eq!(saved(&other).choices.text_size, 150);
+}
+
+#[test]
+fn a_key_is_changed_by_pressing_it() {
+    let mut w = rig();
+    w.play(30.0);
+    let change = || crate::pages::Command::KeyChange("mute".into());
+    w.player.page_command(change());
+    // One that is taken is refused, and the question stays.
+    assert!(w.event(typed('f', false)));
+    assert!(w.player.dialog_is_open());
+    assert!(w.event(typed('x', false)));
+    assert!(!w.player.dialog_is_open());
+    assert_eq!(saved(&w).choices.keys["mute"], 'x');
+    assert!(w.key(Key::Char('x')));
+    assert!(w.player.playback().muted);
+    w.key(Key::Char('m'));
+    assert!(w.player.playback().muted, "its old key does nothing");
+}
+
+#[test]
+fn an_address_is_refused_and_nothing_of_it_is_kept() {
+    let mut w = rig();
+    for address in ["https://example.test/a.mkv", "rtsp://example.test/live"] {
+        w.player.open_path(address);
+        assert!(!w.player.is_opening());
+        assert!(message_of(&w).contains("never plays from an address"));
+        w.press("OK");
+        w.player.not_there(address);
+        assert!(message_of(&w).contains("never plays from an address"));
+        w.press("OK");
+    }
+    assert!(w.player.settings.recent.is_empty() && w.player.settings.last_dir.is_empty());
+}
+
+#[test]
+fn a_folder_of_files_is_queued_and_plays_on() {
+    let mut w = rig();
+    let folder = w.dir.path().join("songs");
+    std::fs::create_dir(&folder).unwrap();
+    for n in ["2.wav", "10.wav", "1.wav"] {
+        tone(&folder.join(n), 1.0);
+    }
+    let path = |n: &str| Some(folder.join(n).display().to_string());
+    w.player.open_path(&folder.display().to_string());
+    assert!(w.settle(20_000, |p| p.playback().path == path("1.wav")));
+    assert_eq!(w.player.settings.queue.items.len(), 3);
+    assert!(
+        w.settle(20_000, |p| p.playback().path == path("2.wav")),
+        "the next one begins by itself"
+    );
+    w.key(Key::Char('n'));
+    assert!(w.settle(20_000, |p| p.playback().path == path("10.wav")));
+    assert_eq!(saved(&w).queue.items.len(), 3, "it is kept");
+    // Emptying it is asked first.
+    w.player.queue_command("clear", "");
+    assert_eq!(w.player.settings.queue.items.len(), 3);
+    w.press("Empty");
+    assert!(saved(&w).queue.items.is_empty());
+}
+
+#[test]
+fn a_long_file_goes_on_from_where_it_was_left() {
+    let mut w = rig();
+    let path = clip(w.dir.path(), 1300.0);
+    w.open(&path);
+    assert!(w.settle(8000, |p| p.playback().position() > 0.1));
+    w.key(Key::Digit(5));
+    assert!(w.settle(8000, |p| p.playback().position() > 600.0));
+    w.player.go_home();
+    assert!(saved(&w).place(&path).is_some_and(|p| p.at > 600.0));
+    assert!(names(&w.scene()).iter().any(|n| n.contains("of 21:40")));
+    w.open(&path);
+    assert!(w.player.shown_notice().starts_with("Going on from 10:"));
+    assert!(w.settle(8000, |p| p.playback().position() > 600.0));
+    // Clearing the history forgets the place too.
+    w.player.go_home();
+    w.press("Clear this list");
+    w.press("Clear");
+    assert!(saved(&w).places.is_empty());
+}
+
+#[test]
+fn nothing_is_kept_of_what_is_opened_when_the_viewer_wants_that() {
+    let mut w = rig();
+    set(&mut w, "playback.remember", false.into());
+    w.play(30.0);
+    w.player.go_home();
+    w.player.queue_add(&["/nowhere/a film.mkv".into()]);
+    let now = saved(&w);
+    assert!(now.queue.items.is_empty() && !w.player.settings.queue.items.is_empty());
+    assert!(now.recent.is_empty() && now.places.is_empty() && now.last_dir.is_empty());
+}
+
+#[test]
+fn speed_small_window_and_details() {
+    let mut w = rig();
+    w.play(30.0);
+    w.key(Key::Char(']'));
+    assert_eq!(w.player.playback().speed(), 1.25);
+    w.key(Key::Char('\\'));
+    assert_eq!(w.player.playback().speed(), 1.0);
+    w.key(Key::Char('b'));
+    let scene = w.scene();
+    assert!(find(&scene, "Back to the window as it was").is_some());
+    assert!(find(&scene, "File").is_none(), "no menus there");
+    let mut ask = Ask::default();
+    w.player.event(typed('b', false), &mut ask);
+    assert!(format!("{ask:?}").contains("small: Some(false)"));
+    w.key(Key::Char('i'));
+    assert_eq!(w.player.screen(), Screen::Pages);
+    assert!(names(&w.scene()).iter().any(|n| n.contains("tone.wav")));
+    assert!(w.key(Key::Escape));
+    assert_eq!(w.player.screen(), Screen::Playing);
+    // Nothing on it is a picture to keep.
+    w.key(Key::Char('c'));
+    assert!(w.player.shown_notice().contains("no picture"));
+}
+
+#[test]
+fn the_time_line_is_held_and_moved() {
+    let mut w = rig();
+    w.play(30.0);
+    let scene = w.scene();
+    let id = NodeId::of("seek-slice-10");
+    assert!(w.player.grabs(&scene, id));
+    let bar = scene.node(NodeId::of("seek")).unwrap().rect;
+    let mut ask = Ask::default();
+    let x = bar.x + bar.w * 0.8;
+    w.player.grabbed(id, x, bar.y, false, &mut ask);
+    assert!(
+        w.player.playback().position() < 10.0,
+        "it moves when it is let go"
+    );
+    assert!(find(&w.scene(), "0:24").is_some(), "the time is shown");
+    w.player.grabbed(id, x, bar.y, true, &mut ask);
+    assert!(w.settle(5000, |p| p.playback().position() > 20.0));
 }

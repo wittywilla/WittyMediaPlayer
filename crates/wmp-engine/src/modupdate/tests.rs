@@ -238,7 +238,7 @@ fn sums_are_read_strictly() {
     assert!(verify_sums(b"x", b"!!", &default_keys()).is_err());
 }
 
-// New: RELEASE-CHANNELS.md. A player is offered its own channel's releases and steadier ones, never less steady.
+// A player is offered its own channel's releases and steadier ones, never less steady.
 #[test]
 fn releases_follow_the_players_channel() {
     assert_eq!(Channel::of("0.1.4-alpha"), Channel::Alpha);
