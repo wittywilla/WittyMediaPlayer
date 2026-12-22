@@ -1,7 +1,8 @@
 # What scripts/java-runtime.sh downloads: name, version, SHA-256, address.
 # The Java: Eclipse Temurin's OpenJDK 21 (GPL-2.0-only WITH Classpath-exception-2.0). Its checksums are the
 # publisher's: <address>.sha256.txt, and "checksum" at https://api.adoptium.net/v3/assets/latest/21/hotspot.
-# The sources entry is the source of these very builds, for whoever ships them.
+# The sources entries are the source of these very builds, for whoever ships them. A system whose build is another
+# version has its own.
 # The font: IBM Plex Sans (OFL-1.1). Its checksum is the "digest" GitHub gives for the release's file.
 # To move to a newer Java, change every line of it here, and the versions in the third-party lists.
 linux-x64 21.0.13.1+2 bb8a93f9ae6e7a693b2b721e85dbeff26ae1a77447985a8d7afcdd9c7cf6222e https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_linux_hotspot_21.0.13.1_2.tar.gz
@@ -11,4 +12,5 @@ macos-arm64 21.0.13.1+2 48067f2b7c958ed104a9d8a5749be7d25220b0a356b4d2d1bcfaab3e
 windows-x64 21.0.13.1+2 bbebea1469996b276683c9299c227b294f85c847039c82633218186a4ad4fbf2 https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk_x64_windows_hotspot_21.0.13.1_2.zip
 windows-arm64 21.0.12.1+1 ccf2e51f527d542a70ba5794a600d3aac04b4e967950e227834c7566cb1bec7b https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk_aarch64_windows_hotspot_21.0.12.1_1.zip
 sources 21.0.13.1+2 427e3eaec042f61c93258b5a42c86f3ddbad45a2ba95132dd4a3e3c07414bc8c https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz
+sources-windows-arm64 21.0.12.1+1 573057d03584ae793fb7ec9a14c76d826d9187a53efeefd99da47403a5308234 https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk-sources_21.0.12.1_1.tar.gz
 font 1.3.6 a52bd405930040a6bfdb5c8aff67f1b7205538999986e2186d8f8895ca6a5de1 https://github.com/IBM/plex/releases/download/%40ibm/plex-sans%401.3.6/ibm-plex-sans.zip

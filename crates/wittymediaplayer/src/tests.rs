@@ -997,16 +997,26 @@ fn engine_client_survives_its_helper_crashing() {
     assert!(w.player.disc.is_some(), "the next disc opens");
 }
 
-// The Blu-ray Java menus need Java: where it is absent the window says so and carries on.
+// The Blu-ray Java menus need Java: in a copy without the player's own, as a developer's is, the window says so and
+// carries on.
 #[test]
 fn java_is_optional() {
-    let w = rig();
+    // CI's JDK is named as a viewer's own is: the player looks for none.
+    let required = std::env::var("WMP_REQUIRE_JAVA").is_ok_and(|v| !v.is_empty() && v != "0");
+    let java_folder = std::env::var("JAVA_HOME")
+        .ok()
+        .filter(|_| required)
+        .unwrap_or_default();
+    let w = rig_with(Settings {
+        java_folder,
+        ..Settings::default()
+    });
     assert!(
         !w.player.pages.java_status.is_empty(),
         "the Settings page says whether Java is there"
     );
-    // WMP_REQUIRE_JAVA=1: CI has a JDK, so not finding it is a failure, not a skip.
-    if std::env::var("WMP_REQUIRE_JAVA").is_ok_and(|v| !v.is_empty() && v != "0") {
+    // CI has a JDK, so not finding it is a failure, not a skip.
+    if required {
         assert!(
             w.player.java_found,
             "WMP_REQUIRE_JAVA is set: {}",

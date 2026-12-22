@@ -93,7 +93,8 @@ pub struct Settings {
     pub forced_subs: bool,
     /// The first-run look has been chosen.
     pub look_chosen: bool,
-    /// Where Java is, for a Blu-ray's menus that are Java programs (BD-J). Empty looks for it.
+    /// A Java of the viewer's own, for a Blu-ray's menus that are Java programs (BD-J). Empty is the one that comes
+    /// with the player.
     pub java_folder: String,
     /// Look for disc module updates at start (default off: then the player never touches the network).
     pub check_modules: bool,

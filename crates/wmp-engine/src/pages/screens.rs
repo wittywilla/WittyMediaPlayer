@@ -303,7 +303,7 @@ impl Builder {
         }
         if let Some(java) = self.st().java.clone() {
             let folder = if java.folder.is_empty() {
-                "Not chosen: look for Java on this computer".to_string()
+                "The one that comes with the player".to_string()
             } else {
                 java.folder.clone()
             };
@@ -312,7 +312,7 @@ impl Builder {
                 "Java, for Blu-ray menus that are programs",
                 vec![item(
                     "java-folder",
-                    "Java's folder",
+                    "Use another Java",
                     &folder,
                     "Choose…",
                     "folder",

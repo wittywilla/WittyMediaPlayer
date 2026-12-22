@@ -110,7 +110,7 @@ What only a Windows machine with the hardware can still show:
 - Speakers: a 5.1 or 7.1 device, and a headset pulled out while something plays (the sound should go on from the next
   device).
 - Hardware decoding of 10-bit HDR film on an HDR display.
-- Blu-ray Java menus through `wmp-disc-helper.exe`, with Java installed.
+- Blu-ray Java menus through `wmp-disc-helper.exe`, with the Java in the package.
 
 To build: `bash scripts/setup-toolchain.sh` once, then `bash scripts/build-windows.sh`, in an MSYS2 MINGW64 shell.
 
@@ -176,7 +176,7 @@ CI sets them, on machines where it installs the real pieces.
 | Switch | What runs for real | Where |
 |---|---|---|
 | `WMP_REQUIRE_GPU=1` | the five `wmp-visual` GPU tests on a real Vulkan or Direct3D 12 device | Linux CI (mesa lavapipe, `mesa-vulkan-drivers`), Windows CI (WARP), the PC's WSL (llvmpipe) |
-| `WMP_REQUIRE_JAVA=1` | `java_is_optional`: the Java for Blu-ray menus is found | CI on all three systems (`actions/setup-java`, Temurin 21) |
+| `WMP_REQUIRE_JAVA=1` | `java_is_optional`: the JDK in `JAVA_HOME` is taken as the Java for Blu-ray menus | CI on all three systems (`actions/setup-java`, Temurin 21) |
 | `WMP_REQUIRE_ENCODERS=mp3,opus,vorbis,flac,h264` | `every_format_encodes` for each named format; the H.264 clip the hardware tests make with libopenh264 | CI on all three systems (the toolchain builds LAME, Opus and Vorbis from source; libopenh264 comes from apt, brew or MSYS2 and joins the test FFmpeg only under `WMP_FFMPEG_TEST_CODECS=1`, never a release) |
 
 Hardware decoding leaves a decoder that stops mid-stream (errors, no pictures, a picture left in ordinary memory, a failed copy out of graphics memory): the video thread starts a software decoder from the last keyframe, drops what was already shown and sets `hw_note`; `HwTest::fail_after_frames` tests it (a software decoder stands in where there is no hardware). What is offered is chosen per picture from `avcodec_get_hw_config` and the device's frame constraints: H.264 8-bit, HEVC/VP9/AV1 8 and 10-bit (10-bit comes out as P010), MPEG-2 and VC-1 above SD. FFV1 is the never-hardware check.

@@ -18,7 +18,6 @@ built app.
 
 Third-party components that ship with the built app are listed in
 licenses/THIRD-PARTY.txt:
-- Qt, The Qt Company Ltd. and other contributors - LGPL 3.0 (shared libraries)
 - FFmpeg, the FFmpeg developers - LGPL 3.0 or later (shared libraries)
 - zlib, Jean-loup Gailly and Mark Adler - zlib licence
 - LAME, the LAME developers - LGPL 2.0 or later (inside FFmpeg's libraries)
@@ -27,6 +26,11 @@ licenses/THIRD-PARTY.txt:
 - GCC runtime libraries, Free Software Foundation - GPL 3.0 with the GCC
   Runtime Library Exception
 - mingw-w64 winpthreads - MIT and BSD licences
+- OpenJDK, Oracle and/or its affiliates and the OpenJDK contributors, built by
+  Eclipse Temurin - GPL 2.0 with the Classpath Exception (a program of its own,
+  for Blu-rays' Java menus)
+- IBM Plex Sans, IBM Corp. - SIL Open Font License 1.1 (Linux packages, for
+  those menus)
 
 If the viewer asks, CD names come from MusicBrainz (https://musicbrainz.org) and
 covers from the Cover Art Archive (https://coverartarchive.org).

@@ -76,7 +76,7 @@ mkdir -p "$OUT/source"
 cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$OUT/source/"
 cp "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
 # GPL: so does the Java runtime's, with how it is made.
-sh "$HERE/scripts/java-runtime.sh" sources "$OUT/source"
+sh "$HERE/scripts/java-runtime.sh" sources windows x64 "$OUT/source"
 cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 

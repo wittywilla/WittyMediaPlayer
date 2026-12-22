@@ -33,8 +33,8 @@ objc2-foundation = { version = "0.3.2", default-features = false, features = ["s
 [dev-dependencies]
 tempfile.workspace = true
 wmp-engine = { workspace = true, features = ["testing"] }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "ef2c4dee9d0e1c6ece9e8445340cc037e1c9ca25", features = ["testkit"] }
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "0cefb47445e72b87916d45a8486df6fc5dd502b4", features = ["synth"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "24179a6346bf004d7f438f6263b4965c366f8392", features = ["testkit"] }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "2a4af2a395eb896e6ccab362e1553d923db47797", features = ["synth"] }
 
 [lints]
 workspace = true
