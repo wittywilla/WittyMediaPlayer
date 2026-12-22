@@ -15,6 +15,8 @@ struct DriveSource {
     info: Info,
     /// Windows' own reads give silence for a sector that never read, and say so only for a verified read.
     silent_failures: bool,
+    /// The helper checks its reads against each other.
+    verified: bool,
     _held: InUse,
 }
 
@@ -50,28 +52,46 @@ fn open(helper: &Helper, path: &str, silent_failures: bool) -> Result<Box<dyn Cd
     })?;
     let mut info = info_of_disc(&disc)?;
     info.path.clone_from(&path);
-    Ok(Box::new(DriveSource {
+    let mut src = DriveSource {
         helper: helper.clone(),
         path,
         disc,
         info,
         silent_failures,
+        verified: false,
         _held: held,
-    }))
+    };
+    src.info.hidden = super::sound_before(&mut src);
+    Ok(Box::new(src))
 }
 
 impl DriveSource {
     /// Reads whole sectors into `p`; how many bytes came, and why no more.
     fn chunk(&self, lba: i64, p: &mut [u8]) -> ReadResult {
         let count = p.len() / SECTOR_BYTES;
-        let got = match self
-            .helper
-            .read_audio(&self.path, &self.disc, lba, count as u32, false)
-        {
-            Ok(s) => s,
-            Err(e) => return ReadResult::failed(0, refused(e)),
-        };
+        let got =
+            match self
+                .helper
+                .read_audio(&self.path, &self.disc, lba, count as u32, self.verified)
+            {
+                Ok(s) => s,
+                Err(e) => return ReadResult::failed(0, refused(e)),
+            };
         p.copy_from_slice(&got.bytes);
+        if self.verified {
+            // What never read is silence there; what never read the same twice is as good as that.
+            let lost = |&f: &u8| f & (flags::UNREADABLE | flags::UNSURE) != 0;
+            return match got.flags.iter().position(lost) {
+                Some(bad) => ReadResult::failed(
+                    bad * SECTOR_BYTES,
+                    CdError::Other(format!(
+                        "the drive couldn't read sector {}",
+                        lba + bad as i64
+                    )),
+                ),
+                None => ReadResult::ok(p.len()),
+            };
+        }
         if self.silent_failures {
             // A sector of nothing but zeros is asked for again, verified, to tell silence from a failure.
             let zero = |s: &[u8]| s.iter().all(|&b| b == 0);
@@ -125,6 +145,10 @@ impl CdSource for DriveSource {
 
     fn exact(&self) -> bool {
         false
+    }
+
+    fn set_verified(&mut self, on: bool) {
+        self.verified = on;
     }
 
     /// Reads raw audio. What lies before the disc or past its end is silence, which offset correction can reach for.

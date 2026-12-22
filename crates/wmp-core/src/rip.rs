@@ -323,6 +323,8 @@ pub struct RipOptions {
     pub template: String,
     pub secure: bool,
     pub offset: i32,
+    /// Compare copies with other people's, by the databases that keep their checksums.
+    pub compare: bool,
     last_quality: std::collections::BTreeMap<String, String>,
 }
 
@@ -348,6 +350,7 @@ impl RipOptions {
                 .unwrap_or_else(|| DEFAULT_RIP_TEMPLATE.to_string()),
             secure: s.secure,
             offset: s.offset,
+            compare: s.compare,
             last_quality: s.quality.clone(),
         };
         o.refill_qualities();
@@ -363,6 +366,7 @@ impl RipOptions {
         s.template = Some(self.template.clone());
         s.secure = self.secure;
         s.offset = self.offset;
+        s.compare = self.compare;
     }
 
     /// The format's quality: the one last used with it, else its default.

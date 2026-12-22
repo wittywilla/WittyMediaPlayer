@@ -6,9 +6,11 @@
 //! wittymediaplayer-updater --check [--channel nightly|alpha|beta|stable]
 //! wittymediaplayer-updater --cd-lookup <disc id> <toc> <tracks>
 //! wittymediaplayer-updater --cd-cover <release id>
+//! wittymediaplayer-updater --cd-copies <AccurateRip's path> <the CUETools database's path>
 //! ```
 //!
-//! It looks CDs up in MusicBrainz only when asked, sending only the disc's table of contents.
+//! It looks CDs up in MusicBrainz only when asked, and in the databases of other people's copies only when the viewer
+//! has turned that on, sending only the disc's table of contents.
 
 mod cdlookup;
 
@@ -17,6 +19,7 @@ use serde_json::{Value, json};
 use std::io::Write;
 use std::process::ExitCode;
 use std::time::Duration;
+use wmp_engine::cd::ripsum;
 use wmp_engine::modupdate::{self, Checker, Fetch};
 
 /// The player's version.
@@ -34,12 +37,19 @@ enum Where {
     Modules,
     /// Lookups go to MusicBrainz and the Cover Art Archive, which hands covers on to the Internet Archive.
     Lookups,
+    /// Checksums of other people's copies come from AccurateRip and the CUETools database.
+    Copies,
 }
 
 impl Where {
     fn ok(self, url: &str) -> bool {
         match self {
             Where::Modules => modupdate::allowed(url),
+            Where::Copies => ripsum::VERIFY_HOSTS.iter().any(|h| {
+                url.strip_prefix("https://")
+                    .and_then(|u| u.strip_prefix(h))
+                    .is_some_and(|rest| rest.starts_with('/'))
+            }),
             Where::Lookups => {
                 let Some(rest) = url.strip_prefix("https://") else {
                     return false;
@@ -181,9 +191,26 @@ fn run(args: &[String]) -> ExitCode {
                 Err(e) => fail(e),
             }
         }
+        ["--cd-copies", accurate_rip, ctdb] => {
+            let net = Net::new(Where::Copies, Duration::from_secs(30));
+            match cdlookup::copies(&net, accurate_rip, ctdb) {
+                Ok(answers) => {
+                    let answers = answers.map(|a| match a {
+                        Ok(Some(b)) => {
+                            json!({"body": base64::engine::general_purpose::STANDARD.encode(b)})
+                        }
+                        Ok(None) => json!({}),
+                        Err(e) => json!({"error": e}),
+                    });
+                    say(&json!({"answers": answers}));
+                    ExitCode::SUCCESS
+                }
+                Err(e) => fail(e),
+            }
+        }
         _ => {
             eprintln!(
-                "wittymediaplayer-updater --check [--channel <name>] | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id>"
+                "wittymediaplayer-updater --check [--channel <name>] | --cd-lookup <disc id> <toc> <tracks> | --cd-cover <release id> | --cd-copies <path> <path>"
             );
             ExitCode::from(2)
         }
@@ -209,6 +236,13 @@ mod tests {
         assert!(
             Where::Lookups.ok("https://musicbrainz.org/ws/2/x")
                 && Where::Lookups.ok("https://ia800000.us.archive.org/x.jpg")
+        );
+        assert!(
+            Where::Copies.ok("https://www.accuraterip.com/x")
+                && Where::Copies.ok("https://db.cue.tools/x")
+                && !Where::Copies.ok("http://db.cue.tools/x")
+                && !Where::Copies.ok("https://db.cue.tools.evil.example/x")
+                && !Where::Copies.ok("https://musicbrainz.org/x")
         );
         assert!(
             !Where::Lookups.ok("https://archive.org.evil.example/x")

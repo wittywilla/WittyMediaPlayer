@@ -7,6 +7,7 @@
 
 use ffmpeg_next::ffi::*;
 use std::ffi::{CStr, CString, c_int, c_void};
+use std::path::PathBuf;
 use std::ptr;
 
 const IN_RATE: i32 = 44100;
@@ -300,6 +301,14 @@ struct State {
     cover: Vec<u8>,
     cover_stream: *mut AVStream,
     header_written: bool,
+    /// Frames of the track taken in, and how many of the encoder's own came of them.
+    taken: i64,
+    converted: i64,
+    /// The encoder's frames that belong to the audio before the track, still to be dropped.
+    skip: i64,
+    packets: u64,
+    /// The file, for a format whose gapless tag is added once it is closed.
+    tag_after: Option<PathBuf>,
 }
 
 impl State {
@@ -317,7 +326,23 @@ impl State {
             cover: Vec::new(),
             cover_stream: ptr::null_mut(),
             header_written: false,
+            taken: 0,
+            converted: 0,
+            skip: 0,
+            packets: 0,
+            tag_after: None,
         }
+    }
+
+    /// How many of the encoder's frames this many of the disc's come to. A sector is a whole number of either.
+    fn frames_out(&self, frames: i64) -> i64 {
+        // SAFETY: ctx is live for as long as the State is.
+        let rate = i64::from(unsafe { (*self.ctx).sample_rate });
+        frames * rate / i64::from(IN_RATE)
+    }
+
+    fn converts(&self) -> bool {
+        self.frames_out(i64::from(IN_RATE)) != i64::from(IN_RATE)
     }
 }
 
@@ -416,6 +441,7 @@ impl AudioEncoder {
             );
         };
         let mut st = State::empty();
+        st.tag_after = (f.id == "aac").then(|| path.to_path_buf());
         // SAFETY: the whole block follows FFmpeg's documented encode-setup order; every pointer stays owned by `st`,
         // whose Drop frees it on every early return.
         unsafe {
@@ -627,25 +653,48 @@ impl AudioEncoder {
         Ok(st)
     }
 
+    /// What the disc holds just before this track, given before any of the track itself. A format with another sample
+    /// rate is converted on from there, so the copy joins the one before it without a seam; the rest don't need it.
+    pub fn lead_in(&mut self, pcm: &[u8]) -> Result<(), String> {
+        let Some(mut st) = self.st.take() else {
+            return self.fail("Nothing is open.", 0);
+        };
+        let mut r = Ok(());
+        if st.converts() {
+            st.skip = st.frames_out((pcm.len() / BYTES_PER_FRAME) as i64);
+            r = self.convert(&mut st, Some(pcm), i64::MAX);
+        }
+        self.st = Some(st);
+        r
+    }
+
     /// 16-bit stereo at 44.1 kHz, any amount at a time.
     pub fn write(&mut self, pcm: &[u8]) -> Result<(), String> {
         let Some(mut st) = self.st.take() else {
             return self.fail("Nothing is open.", 0);
         };
-        let r = self.write_inner(&mut st, pcm);
+        st.taken += (pcm.len() / BYTES_PER_FRAME) as i64;
+        let r = self
+            .convert(&mut st, Some(pcm), i64::MAX)
+            .and_then(|()| self.drain(&mut st, false));
         self.st = Some(st);
         r
     }
 
-    fn write_inner(&mut self, st: &mut State, pcm: &[u8]) -> Result<(), String> {
-        let in_frames = (pcm.len() / BYTES_PER_FRAME) as c_int;
-        if in_frames == 0 {
+    /// Converts the disc's audio, or with `None` what the converter still holds, and keeps at most `most` frames of
+    /// it for the encoder.
+    fn convert(&mut self, st: &mut State, pcm: Option<&[u8]>, most: i64) -> Result<(), String> {
+        let in_frames = pcm.map_or(0, |p| p.len() / BYTES_PER_FRAME) as c_int;
+        if pcm.is_some() && in_frames == 0 {
             return Ok(());
         }
         // SAFETY: `out` is allocated for `room` samples of the encoder's format and freed below; swr_convert reads
         // exactly `in_frames` frames from `pcm`, which holds at least that many.
         unsafe {
             let room = swr_get_out_samples(st.swr, in_frames);
+            if room <= 0 {
+                return Ok(());
+            }
             let mut out: *mut *mut u8 = ptr::null_mut();
             let rc = av_samples_alloc_array_and_samples(
                 &mut out,
@@ -658,11 +707,20 @@ impl AudioEncoder {
             if rc < 0 {
                 return self.fail("Not enough memory.", 0);
             }
-            let input = pcm.as_ptr();
-            let got = swr_convert(st.swr, out, room, &input, in_frames);
+            let input = pcm.map_or(ptr::null(), <[u8]>::as_ptr);
+            let from: *const *const u8 = if pcm.is_some() { &input } else { ptr::null() };
+            let got = swr_convert(st.swr, out, room, from, in_frames);
             let mut ok = got >= 0;
-            if ok && got > 0 {
-                ok = av_audio_fifo_write(st.fifo, out as *mut *mut c_void, got) == got;
+            // What comes of the audio before the track is taken out of the front again.
+            let keep = i64::from(got).min(most.saturating_add(st.skip)) as c_int;
+            if ok && keep > 0 {
+                ok = av_audio_fifo_write(st.fifo, out as *mut *mut c_void, keep) == keep;
+                let drop = st.skip.min(i64::from(keep)) as c_int;
+                if ok && drop > 0 {
+                    ok = av_audio_fifo_drain(st.fifo, drop) >= 0;
+                    st.skip -= i64::from(drop);
+                }
+                st.converted += i64::from(keep - drop);
             }
             av_freep(out as *mut c_void);
             av_freep(&mut out as *mut _ as *mut c_void);
@@ -670,7 +728,7 @@ impl AudioEncoder {
                 return self.fail("The audio couldn't be converted.", 0);
             }
         }
-        self.drain(st, false)
+        Ok(())
     }
 
     fn encode_frame(&mut self, st: &mut State, frame: *mut AVFrame) -> Result<(), String> {
@@ -690,6 +748,7 @@ impl AudioEncoder {
                 }
                 av_packet_rescale_ts(st.pkt, (*st.ctx).time_base, (*st.stream).time_base);
                 (*st.pkt).stream_index = (*st.stream).index;
+                st.packets += 1;
                 let rc = av_interleaved_write_frame(st.fmt, st.pkt);
                 if rc < 0 {
                     return self.fail("Couldn't write the file. Is the disk full?", rc);
@@ -730,36 +789,25 @@ impl AudioEncoder {
 
     /// Ends the file properly. It isn't complete until this returns Ok.
     pub fn finish(&mut self) -> Result<(), String> {
+        self.finish_before(&[])
+    }
+
+    /// Ends the file properly, `next` being what the disc holds just after this track: see [`Self::lead_in`].
+    pub fn finish_before(&mut self, next: &[u8]) -> Result<(), String> {
         let Some(mut st) = self.st.take() else {
             return self.fail("Nothing is open.", 0);
         };
         if !st.header_written {
             return self.fail("Nothing is open.", 0);
         }
-        // SAFETY: as in write_inner; `st` is dropped (closing the file) at the end of this function.
-        unsafe {
-            // What the converter still holds.
-            let room = swr_get_out_samples(st.swr, 0);
-            if room > 0 {
-                let mut out: *mut *mut u8 = ptr::null_mut();
-                if av_samples_alloc_array_and_samples(
-                    &mut out,
-                    ptr::null_mut(),
-                    2,
-                    room,
-                    (*st.ctx).sample_fmt,
-                    0,
-                ) >= 0
-                {
-                    let got = swr_convert(st.swr, out, room, ptr::null(), 0);
-                    if got > 0 {
-                        av_audio_fifo_write(st.fifo, out as *mut *mut c_void, got);
-                    }
-                    av_freep(out as *mut c_void);
-                    av_freep(&mut out as *mut _ as *mut c_void);
-                }
-            }
+        // The copy is exactly as long as the track: what comes of the audio after it stays out.
+        let left = |st: &State| (st.frames_out(st.taken) - st.converted).max(0);
+        if st.converts() {
+            let most = left(&st);
+            self.convert(&mut st, Some(next), most)?;
         }
+        let most = left(&st);
+        self.convert(&mut st, None, most)?;
         self.drain(&mut st, true)?;
         self.encode_frame(&mut st, ptr::null_mut())?;
         // SAFETY: the header was written; the trailer closes the stream and the io is closed once.
@@ -771,6 +819,20 @@ impl AudioEncoder {
             let closed = avio_closep(&mut (*st.fmt).pb);
             if closed < 0 {
                 return self.fail("Couldn't finish writing the file.", closed);
+            }
+        }
+        // MP3, Opus, Vorbis and the lossless formats say how long they are to the sample by themselves.
+        if let Some(path) = st.tag_after.take() {
+            // SAFETY: ctx is live for as long as the State is.
+            let (delay, size) = unsafe { ((*st.ctx).initial_padding, (*st.ctx).frame_size) };
+            let whole = st.packets as i64 * i64::from(size);
+            let after = whole - i64::from(delay) - st.converted;
+            if let (Ok(delay), Ok(after)) = (u32::try_from(delay), u32::try_from(after))
+                && let Err(e) =
+                    crate::gapless::tag_m4a(&path, delay, after, st.converted.max(0) as u64)
+            {
+                self.error = format!("Couldn't finish writing the file. ({e})");
+                return Err(self.error.clone());
             }
         }
         Ok(())

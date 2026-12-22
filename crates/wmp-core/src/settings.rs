@@ -56,6 +56,8 @@ pub struct CdSettings {
     pub template: Option<String>,
     pub secure: bool,
     pub offset: i32,
+    /// Compare copies with other people's. It asks two databases, so it is off until somebody turns it on.
+    pub compare: bool,
 }
 
 impl Default for CdSettings {
@@ -70,6 +72,7 @@ impl Default for CdSettings {
             template: None,
             secure: true,
             offset: 0,
+            compare: false,
         }
     }
 }

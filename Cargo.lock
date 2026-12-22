@@ -5505,7 +5505,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-drive"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=08e94274ed68dde5bb89d60a630dfd6f28163958#08e94274ed68dde5bb89d60a630dfd6f28163958"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=9411616960bed673233f7e96aff5dd762c0e445e#9411616960bed673233f7e96aff5dd762c0e445e"
 dependencies = [
  "serde",
  "serde_json",
@@ -5523,7 +5523,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-image"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=08e94274ed68dde5bb89d60a630dfd6f28163958#08e94274ed68dde5bb89d60a630dfd6f28163958"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=9411616960bed673233f7e96aff5dd762c0e445e#9411616960bed673233f7e96aff5dd762c0e445e"
 dependencies = [
  "base64 0.22.1",
  "miniz_oxide 0.8.9",
@@ -5545,7 +5545,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-wire"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=08e94274ed68dde5bb89d60a630dfd6f28163958#08e94274ed68dde5bb89d60a630dfd6f28163958"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=9411616960bed673233f7e96aff5dd762c0e445e#9411616960bed673233f7e96aff5dd762c0e445e"
 dependencies = [
  "serde",
  "serde_json",

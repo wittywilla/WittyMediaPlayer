@@ -16,6 +16,7 @@ pub mod clock;
 mod device;
 pub mod encoder;
 mod ff;
+mod gapless;
 mod layout;
 pub mod music;
 pub mod picture;
