@@ -1,0 +1,27 @@
+[package]
+name = "wmp-updater"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[build-dependencies]
+wmp-winres.workspace = true
+
+[[bin]]
+name = "wittymediaplayer-updater"
+path = "src/main.rs"
+
+[dependencies]
+wmp-engine.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+thiserror.workspace = true
+base64 = "0.22"
+# The only crate with network code: HTTPS with rustls, no native TLS.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
+
+[lints]
+workspace = true

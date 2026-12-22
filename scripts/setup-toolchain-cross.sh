@@ -1,0 +1,212 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+# The player's own FFmpeg for a system other than the one building it, with the same component lists as the desktop
+# builds (scripts/ffmpeg-components.sh): every decoder, demuxer, parser, bitstream filter and filter, no network code,
+# no disc-decryption library, never non-free.
+#
+#   bash scripts/setup-toolchain-cross.sh <Rust target>
+#
+#   aarch64-apple-ios, aarch64-apple-ios-sim,           on macOS with Xcode: static libraries (an iPhone, iPad or
+#   aarch64-apple-tvos, aarch64-apple-tvos-sim           Apple TV app links them in), VideoToolbox decoding
+#   aarch64-linux-android, armv7-linux-androideabi,     on Linux (x86-64) with the Android NDK (ANDROID_NDK_HOME, or
+#   x86_64-linux-android                                 r29 is fetched): shared libraries for the APK, MediaCodec
+#   x86_64-unknown-freebsd                              on Linux with clang and lld: FreeBSD 14.5's own base system
+#                                                        is fetched as the sysroot; shared libraries, software decoding
+#   aarch64-pc-windows-msvc, aarch64-pc-windows-gnullvm on Linux (x86-64): llvm-mingw is fetched; DLLs with both
+#                                                        MinGW (.dll.a) and MSVC (.lib) import libraries, D3D11VA
+#
+# The iPhone, iPad, Apple TV and Android builds are for app stores: they are always the "store" profile, LGPL only,
+# and the guard in ffmpeg-components.sh stops the build otherwise. The others follow WMP_FFMPEG_PROFILE.
+# The encoders CD copying uses from outside FFmpeg (LAME, Opus, Vorbis) are desktop-only and left out here: FFmpeg's
+# own encoders stay. zlib is the system's on Apple, Android and FreeBSD (each has it as a public library), and built
+# here for Windows.
+#
+# Everything lands in $WMP_TOOLCHAIN/<target> (default ~/.wittymediaplayer-toolchain-cross); delete it to remove it.
+# The last line printed is the folder to give cargo as FFMPEG_DIR. Lines before it starting "export " are the rest of
+# what cargo needs for the target (the sysroot for bindgen, the linker), for `eval`.
+set -euo pipefail
+
+TARGET="${1:?which Rust target? see the top of this script}"
+FFMPEG_VERSION=8.1
+FFMPEG_SHA256=b072aed6871998cce9b36e7774033105ca29e33632be5b6347f3206898e0756a
+ZLIB_VERSION=1.3.1
+ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
+NDK_VERSION=r29
+NDK_SHA256=4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf
+ANDROID_API=26
+APPLE_MIN=16.0
+FREEBSD_VERSION=14.5-RELEASE
+FREEBSD_BASE_SHA256=d16b68fe0e9e136ce67ab1084042c848bbffecd1eb295f206bd1c6785deb45a4
+LLVM_MINGW_VERSION=20261215
+LLVM_MINGW_SHA256=7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+ROOT="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-cross}"
+mkdir -p "$ROOT/downloads"
+ROOT="$(cd "$ROOT" && pwd)"
+T="$ROOT/$TARGET"
+P="$T/ffmpeg-min"
+mkdir -p "$T/src" "$P/include" "$P/lib"
+JOBS="$(nproc 2>/dev/null || sysctl -n hw.ncpu)"
+say() { echo "$*" >&2; }
+
+fetch() { # <url> <file> <sha256>
+  local out="$ROOT/downloads/$2"
+  if [ ! -s "$out" ]; then
+    curl -fsSL --retry 3 -o "$out.part" "$1"
+    mv "$out.part" "$out"
+  fi
+  echo "$3  $out" | { if command -v sha256sum >/dev/null; then sha256sum -c --quiet -; else shasum -a 256 -c --quiet -; fi; } \
+    || { say "$2 is not the file this script expects; stopping."; exit 1; }
+}
+
+# The licence profile: the store builds are LGPL only, whatever the environment says.
+case "$TARGET" in
+  *-apple-ios*|*-apple-tvos*|*-android*) export WMP_FFMPEG_PROFILE=store ;;
+  *) export WMP_FFMPEG_PROFILE="${WMP_FFMPEG_PROFILE:-desktop}" ;;
+esac
+. "$HERE/scripts/ffmpeg-components.sh"
+# Windows' hardware decoders, as the desktop build (setup-toolchain.sh) has them.
+D3D11VA_HWACCELS="h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2"
+
+# What each target is built with: FFmpeg's names for the system and processor, the compiler, and what decodes on the
+# hardware.
+EXTRA_CONF=()
+SYSROOT=""
+EXPORTS=()
+SHARED=1
+case "$TARGET" in
+  aarch64-apple-ios|aarch64-apple-ios-sim|aarch64-apple-tvos|aarch64-apple-tvos-sim)
+    [ "$(uname -s)" = Darwin ] || { say "$TARGET is built on macOS, with Xcode."; exit 1; }
+    case "$TARGET" in
+      aarch64-apple-ios) SDK=iphoneos; TRIPLE="arm64-apple-ios$APPLE_MIN" ;;
+      aarch64-apple-ios-sim) SDK=iphonesimulator; TRIPLE="arm64-apple-ios$APPLE_MIN-simulator" ;;
+      aarch64-apple-tvos) SDK=appletvos; TRIPLE="arm64-apple-tvos$APPLE_MIN" ;;
+      aarch64-apple-tvos-sim) SDK=appletvsimulator; TRIPLE="arm64-apple-tvos$APPLE_MIN-simulator" ;;
+    esac
+    SYSROOT="$(xcrun --sdk "$SDK" --show-sdk-path)"
+    CC="$(xcrun --sdk "$SDK" -f clang)"
+    FLAGS="-target $TRIPLE -isysroot $SYSROOT"
+    OS=darwin ARCH=aarch64 SHARED=0
+    EXTRA_CONF=(--ar="$(xcrun --sdk "$SDK" -f ar)" --ranlib="$(xcrun --sdk "$SDK" -f ranlib)" --nm="$(xcrun --sdk "$SDK" -f nm) -g"
+      --strip="$(xcrun --sdk "$SDK" -f strip)" --enable-zlib
+      --enable-videotoolbox --enable-hwaccel="$VIDEOTOOLBOX_HWACCELS")
+    ;;
+  aarch64-linux-android|armv7-linux-androideabi|x86_64-linux-android)
+    if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "$ANDROID_NDK_HOME/toolchains" ]; then
+      fetch "https://dl.google.com/android/repository/android-ndk-$NDK_VERSION-linux.zip" "android-ndk-$NDK_VERSION-linux.zip" "$NDK_SHA256"
+      [ -d "$ROOT/android-ndk-$NDK_VERSION" ] || (cd "$ROOT" && unzip -q "downloads/android-ndk-$NDK_VERSION-linux.zip")
+      ANDROID_NDK_HOME="$ROOT/android-ndk-$NDK_VERSION"
+    fi
+    BIN="$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)"
+    SYSROOT="$(dirname "$BIN")/sysroot"
+    case "$TARGET" in
+      aarch64-linux-android) CC="$BIN/aarch64-linux-android$ANDROID_API-clang"; ARCH=aarch64 ;;
+      armv7-linux-androideabi) CC="$BIN/armv7a-linux-androideabi$ANDROID_API-clang"; ARCH=arm; EXTRA_CONF=(--cpu=armv7-a --enable-neon) ;;
+      x86_64-linux-android) CC="$BIN/x86_64-linux-android$ANDROID_API-clang"; ARCH=x86_64; EXTRA_CONF=(--x86asmexe=nasm) ;;
+    esac
+    # Pages of 16 KB, as Android 15 devices may have.
+    FLAGS="-fPIC"
+    LDFLAGS_EXTRA="-Wl,-z,max-page-size=16384"
+    OS=android
+    EXTRA_CONF+=(--ar="$BIN/llvm-ar" --ranlib="$BIN/llvm-ranlib" --nm="$BIN/llvm-nm" --strip="$BIN/llvm-strip"
+      --enable-zlib --enable-jni --enable-mediacodec)
+    EXPORTS+=("export SYSROOT=$SYSROOT")
+    ;;
+  x86_64-unknown-freebsd)
+    command -v clang >/dev/null && command -v ld.lld >/dev/null || { say "clang and lld build for FreeBSD."; exit 1; }
+    fetch "https://download.freebsd.org/releases/amd64/$FREEBSD_VERSION/base.txz" "freebsd-$FREEBSD_VERSION-base.txz" "$FREEBSD_BASE_SHA256"
+    SYSROOT="$ROOT/freebsd-$FREEBSD_VERSION-sysroot"
+    if [ ! -f "$SYSROOT/usr/include/stdio.h" ]; then
+      mkdir -p "$SYSROOT"
+      tar -xf "$ROOT/downloads/freebsd-$FREEBSD_VERSION-base.txz" -C "$SYSROOT" ./lib ./usr/include ./usr/lib ./usr/libdata 2>/dev/null \
+        || tar -xf "$ROOT/downloads/freebsd-$FREEBSD_VERSION-base.txz" -C "$SYSROOT" lib usr/include usr/lib usr/libdata
+    fi
+    # The compiler and linker for FreeBSD: the build machine's clang, told the target and the sysroot.
+    mkdir -p "$T/bin"
+    cat >"$T/bin/cc" <<CC
+#!/bin/sh
+exec clang --target=x86_64-unknown-freebsd14 --sysroot="$SYSROOT" -fuse-ld=lld "\$@"
+CC
+    chmod +x "$T/bin/cc"
+    CC="$T/bin/cc"
+    FLAGS="-fPIC"
+    OS=freebsd ARCH=x86_64
+    EXTRA_CONF=(--ar=ar --ranlib=ranlib --nm=nm --strip=strip --x86asmexe=nasm --enable-zlib)
+    EXPORTS+=("export SYSROOT=$SYSROOT" "export CARGO_TARGET_X86_64_UNKNOWN_FREEBSD_LINKER=$T/bin/cc"
+      "export CC_x86_64_unknown_freebsd=$T/bin/cc" "export AR_x86_64_unknown_freebsd=ar")
+    ;;
+  aarch64-pc-windows-msvc|aarch64-pc-windows-gnullvm)
+    [ "$(uname -s)" = Linux ] || { say "Windows on ARM is built on Linux (x86-64), with llvm-mingw."; exit 1; }
+    fetch "https://github.com/mstorsjo/llvm-mingw/releases/download/$LLVM_MINGW_VERSION/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64.tar.xz" \
+      "llvm-mingw-$LLVM_MINGW_VERSION.tar.xz" "$LLVM_MINGW_SHA256"
+    MINGW="$ROOT/llvm-mingw-$LLVM_MINGW_VERSION-ucrt-ubuntu-22.04-x86_64"
+    [ -d "$MINGW" ] || tar -xf "$ROOT/downloads/llvm-mingw-$LLVM_MINGW_VERSION.tar.xz" -C "$ROOT"
+    export PATH="$MINGW/bin:$PATH"
+    CC=aarch64-w64-mingw32-clang
+    FLAGS=""
+    OS=mingw32 ARCH=aarch64
+    # Windows' own threads, so no winpthread DLL; the C runtime is the UCRT that is part of Windows 10 and later.
+    # Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring a C++ runtime.
+    EXTRA_CONF=(--cross-prefix=aarch64-w64-mingw32- --enable-w32threads --disable-pthreads --enable-zlib --disable-filter=gfxcapture
+      --enable-d3d11va --enable-dxva2 --enable-hwaccel="$D3D11VA_HWACCELS")
+    ;;
+  *) say "No cross build for $TARGET: see the top of this script."; exit 1 ;;
+esac
+[ "$OS" = mingw32 ] || EXTRA_CONF+=(--enable-pthreads)
+# Only FFmpeg's own encoders here (see the top).
+ENC="$(echo $ENC_NATIVE | tr ' ' ',')"
+MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
+
+# zlib for Windows (the other systems have their own).
+if [ "$OS" = mingw32 ] && [ ! -f "$P/lib/libz.a" ]; then
+  fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz" "$ZLIB_SHA256"
+  rm -rf "$T/src/zlib-$ZLIB_VERSION"
+  tar -xf "$ROOT/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$T/src"
+  (cd "$T/src/zlib-$ZLIB_VERSION" && make -s -f win32/Makefile.gcc CC=aarch64-w64-mingw32-clang AR=aarch64-w64-mingw32-ar RC=aarch64-w64-mingw32-windres libz.a CFLAGS="-O2 -w" >/dev/null \
+    && cp libz.a "$P/lib/" && cp zlib.h zconf.h "$P/include/")
+fi
+
+CROSS_BUILT_WITH="cross-1|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}"
+LIB_MARK="$P/lib/libavcodec.a"
+[ "$SHARED" = 0 ] || LIB_MARK="$({ ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null || true; } | head -1)"
+if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$CROSS_BUILT_WITH" ]; then
+  fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
+  rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
+  tar -xf "$ROOT/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"
+  if [ "$SHARED" = 1 ]; then LINK=(--enable-shared --disable-static); else LINK=(--enable-static --disable-shared); fi
+  ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} "${EXTRA_CONF[@]}"
+  (
+    cd "$T/src/ffmpeg-$FFMPEG_VERSION"
+    ./configure --prefix="$P" --enable-cross-compile --target-os="$OS" --arch="$ARCH" --cc="$CC" \
+      ${SYSROOT:+--sysroot="$SYSROOT"} "${LINK[@]}" --enable-version3 --pkg-config=false --enable-pic \
+      --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
+      --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels \
+      --enable-encoder="$ENC" --enable-muxer="$MUX" --enable-protocol="$PROTOCOLS" \
+      "${EXTRA_CONF[@]}" ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} \
+      --extra-cflags="$FLAGS -I$P/include" --extra-ldflags="$FLAGS -L$P/lib ${LDFLAGS_EXTRA:-}" \
+      >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log" >&2; tail -30 ffbuild/config.log >&2; exit 1; }
+    ffmpeg_guard_configured
+    {
+      echo "FFmpeg components ($TARGET, $WMP_FFMPEG_PROFILE): $(for k in DECODER ENCODER DEMUXER MUXER PARSER BSF FILTER PROTOCOL HWACCEL; do printf '%s=%s ' "$k" "$(grep -c "^#define CONFIG_[A-Z0-9_]*_$k 1" config_components.h)"; done)"
+    } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}" >&2
+    make -s -j"$JOBS" >"$T/ffmpeg-build.log" 2>&1 || { tail -30 "$T/ffmpeg-build.log" >&2; exit 1; }
+    make -s install >>"$T/ffmpeg-build.log" 2>&1
+  )
+  grep -i "^License" "$T/ffmpeg-configure.log" >&2 || true
+  # Rust's MSVC target links import libraries by their MSVC names (avcodec.lib), made from FFmpeg's .def files.
+  if [ "$OS" = mingw32 ]; then
+    for dll in "$P"/bin/av*.dll "$P"/bin/sw*.dll; do
+      name="$(basename "$dll" .dll)"
+      base="${name%-*}"
+      def="$({ ls "$P/lib/$name.def" "$P/bin/$name.def" "$P/lib/$base.def" 2>/dev/null || true; } | head -1)"
+      [ -n "$def" ] || { say "No .def file for $name."; exit 1; }
+      aarch64-w64-mingw32-dlltool -m arm64 -d "$def" -l "$P/lib/$base.lib" -D "$name.dll"
+    done
+  fi
+  printf '%s' "$CROSS_BUILT_WITH" >"$P/.built-with"
+fi
+
+for e in ${EXPORTS[@]+"${EXPORTS[@]}"}; do echo "$e"; done
+echo "$P"

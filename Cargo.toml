@@ -1,0 +1,51 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+# vendor/ holds third-party source (see vendor/*/PATCH.md): not a member, and not formatted or linted here.
+exclude = ["vendor"]
+
+[workspace.package]
+version = "0.10.0-alpha"
+edition = "2024"
+rust-version = "1.96"
+license = "GPL-3.0-or-later"
+repository = "https://github.com/wittywilla/WittyMediaPlayer"
+publish = false
+
+[workspace.dependencies]
+wmp-core = { path = "crates/wmp-core" }
+wmp-winres = { path = "crates/wmp-winres" }
+wmp-engine = { path = "crates/wmp-engine" }
+wmp-media = { path = "crates/wmp-media" }
+wmp-visual = { path = "crates/wmp-visual" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+thiserror = "2"
+log = "0.4"
+tempfile = "3"
+
+witty-screens = { git = "https://github.com/wittywilla/WittyModule", rev = "86125d3c35e99d0511fd0cd207973772d66d908d", default-features = false }
+
+# WittyMediaClient's drawing stack, so the player looks like the client on every platform. Pinned by commit.
+witty-shell = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
+witty-scene = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
+witty-paint = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
+witty-text = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
+witty-page = { git = "https://github.com/wittywilla/WittyMediaClient", rev = "20aa0a4e64fe4d054c3c0d04a9a7ca9e148c033a" }
+
+# ffmpeg-sys-next 9.1.1 with its bindgen restricted to FFmpeg's own API: vendor/ffmpeg-sys-next/PATCH.md.
+[patch.crates-io]
+ffmpeg-sys-next = { path = "vendor/ffmpeg-sys-next" }
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+
+[workspace.lints.clippy]
+all = "warn"
+
+[profile.dev.package."*"]
+opt-level = 2
+
+[profile.release]
+lto = "thin"
+strip = "symbols"

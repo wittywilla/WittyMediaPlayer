@@ -4,97 +4,71 @@
 # Builds WittyMediaPlayer for Linux into an AppImage: one file that runs on most desktops with
 # nothing installed. Runs on Linux, x86_64 or aarch64, for that machine's processor.
 #
-#   bash scripts/setup-toolchain-linux.sh    (once)
+#   bash scripts/setup-toolchain-unix.sh    (once)
 #   bash scripts/build-linux.sh
 #
 # The result lands in .build/linux/ , which Git ignores:
 #   WittyMediaPlayer-<version>-linux-<arch>.AppDir/      the folder the image is made from
 #   WittyMediaPlayer-<version>-linux-<arch>.AppImage     the image, to share
-#   source/                                             FFmpeg's source, to go beside it
+#   source/                                             FFmpeg's and libcdio's source, to go beside it
 #
-# In a worktree, set WITTYVISUALIZER_DIR to a checkout of WittyVisualizer: the default is one
-# beside the repository. APPIMAGETOOL=<program> uses your own appimagetool instead of the
-# pinned download in packaging/linux/tools.lock.
+# APPIMAGETOOL=<program> uses your own appimagetool instead of the pinned download in
+# packaging/linux/tools.lock. The window needs the desktop's own libasound, X11 or Wayland and
+# graphics drivers, as for every AppImage; those come from the computer.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
-T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-linux}"
-QT_VERSION=6.10.3
+T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-unix}"
 FFMPEG_VERSION=8.1
 APP_ID=com.wittywilla.WittyMediaPlayer
 LOCK="$HERE/packaging/linux/tools.lock"
 
 [ "$(uname -s)" = Linux ] || { echo "This builds the Linux AppImage: run it on Linux." >&2; exit 1; }
 case "$(uname -m)" in
-  x86_64|amd64) ARCH=amd64; IMAGE_ARCH=x86_64; GOARCH=amd64; QT_DIR=gcc_64 ;;
-  aarch64|arm64) ARCH=arm64; IMAGE_ARCH=aarch64; GOARCH=arm64; QT_DIR=gcc_arm64 ;;
+  x86_64|amd64) ARCH=amd64; IMAGE_ARCH=x86_64 ;;
+  aarch64|arm64) ARCH=arm64; IMAGE_ARCH=aarch64 ;;
   *) echo "No Linux build for $(uname -m) yet." >&2; exit 1 ;;
 esac
-QT="$T/qt/$QT_VERSION/$QT_DIR"
 FF="$T/ffmpeg-min"
 OUT="$HERE/.build/linux"
-VERSION="$(sed -n 's/^project(WittyMediaPlayer VERSION \([0-9.]*\).*/\1/p' "$HERE/CMakeLists.txt")"
+VERSION="$(bash "$HERE/scripts/version.sh")"
 NAME="WittyMediaPlayer-$VERSION-linux-$ARCH"
 APP="$OUT/$NAME.AppDir"
 
-[ -d "$QT/lib" ] && [ -f "$FF/lib/libavcodec.so" ] || { echo "Run scripts/setup-toolchain-linux.sh first." >&2; exit 1; }
-mkdir -p "$OUT/cmake/bin" "$OUT/tools"
+[ -f "$FF/lib/libavcodec.so" ] || { echo "Run scripts/setup-toolchain-unix.sh first." >&2; exit 1; }
+mkdir -p "$OUT/tools"
 
-# The helpers: no cgo, and no record of where they were built.
-go_program() { # <source folder> <out>
-  (cd "$HERE/engine/$1" && CGO_ENABLED=0 GOOS=linux GOARCH="$GOARCH" go build -trimpath -ldflags "-s -w -X main.Version=$VERSION" -o "$2" .)
-}
-go_program . "$OUT/cmake/bin/wittymediaplayer-engine"
-go_program cmd/wittymediaplayer-updater "$OUT/cmake/bin/wittymediaplayer-updater"
-
-# The window. Its own libraries are found beside it in the image, through AppRun.
-WV_ARGS=()
-if [ -n "${WITTYVISUALIZER_DIR:-}" ]; then WV_ARGS=(-DWITTYVISUALIZER_DIR="$WITTYVISUALIZER_DIR"); fi
-cmake -S "$HERE" -B "$OUT/cmake" -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_PREFIX_PATH="$QT" -DFFMPEG_DIR="$FF" \
-  -DCMAKE_EXE_LINKER_FLAGS="-s" -DCMAKE_BUILD_RPATH_USE_ORIGIN=ON "${WV_ARGS[@]}" >/dev/null
-cmake --build "$OUT/cmake"
+# The programs. Their libraries are found beside them in the image, through AppRun.
+export FFMPEG_DIR="$FF"
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
+# The window looks for FFmpeg in ../lib from its own folder ($ORIGIN), so it needs no LD_LIBRARY_PATH.
+# It is a DT_RPATH (not RUNPATH) on purpose: that one is passed on to the libraries it loads, so FFmpeg's
+# own libraries find each other in the same folder too.
+(cd "$HERE" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--disable-new-dtags,-rpath,\$ORIGIN/../lib" cargo build --release --locked -p wittymediaplayer -p wmp-updater -p wmp-disc-helper)
+REL="$CARGO_TARGET_DIR/release"
 
 # The AppDir: nothing in it but what's needed to run and what its licences ask for.
 rm -rf "$APP"
-mkdir -p "$APP/usr/bin/bin" "$APP/usr/lib" "$APP/usr/plugins" "$APP/usr/share/doc/wittymediaplayer/licenses" \
+mkdir -p "$APP/usr/bin/bin" "$APP/usr/lib" "$APP/usr/share/doc/wittymediaplayer/licenses" \
   "$APP/usr/share/applications" "$APP/usr/share/metainfo" "$APP/usr/share/icons/hicolor/256x256/apps" "$APP/usr/share/icons/hicolor/scalable/apps"
-cp "$OUT/cmake/WittyMediaPlayer" "$APP/usr/bin/"
-cp "$OUT/cmake/bin/wittymediaplayer-engine" "$OUT/cmake/bin/wittymediaplayer-updater" "$APP/usr/bin/bin/"
+install -m 0755 "$REL/wittymediaplayer" "$APP/usr/bin/wittymediaplayer"
+install -m 0755 "$REL/wittymediaplayer-updater" "$REL/wmp-disc-helper" "$APP/usr/bin/bin/"
+bash "$HERE/scripts/build-cd-drive.sh" "$APP/usr/bin/bin"
+strip --strip-unneeded "$APP/usr/bin/wittymediaplayer" "$APP"/usr/bin/bin/*
 install -m 0755 "$HERE/packaging/linux/AppRun" "$APP/AppRun"
-
-# Qt: the libraries the window links to, found the way the loader finds them, from Qt's folder
-# only. What every desktop has (the C library, OpenGL, X and Wayland's own, fonts) comes from
-# the computer, as for every AppImage.
-qt_libs() { ldd "$1" | awk '{print $3}' | grep "^$QT/lib/" || true; }
-copy_deps() { # <elf>...
-  local f lib
-  for f in "$@"; do
-    for lib in $(qt_libs "$f"); do
-      [ -e "$APP/usr/lib/$(basename "$lib")" ] && continue
-      cp -L "$lib" "$APP/usr/lib/"
-      copy_deps "$lib"
-    done
-  done
-}
-copy_deps "$APP/usr/bin/WittyMediaPlayer"
-# The plugins a desktop needs: X11 and Wayland windows, their OpenGL, Wayland's shells and
-# decorations, and the picture formats Qt doesn't have built in that the app reads (JPEG covers).
-for d in platforms xcbglintegrations wayland-decoration-client wayland-graphics-integration-client wayland-shell-integration; do
-  [ -d "$QT/plugins/$d" ] && cp -R "$QT/plugins/$d" "$APP/usr/plugins/"
-done
-mkdir -p "$APP/usr/plugins/imageformats"
-cp "$QT/plugins/imageformats/libqjpeg.so" "$APP/usr/plugins/imageformats/"
-# Only the X11 and Wayland windows: no VNC, no framebuffer, no off-screen test platform.
-find "$APP/usr/plugins/platforms" -type f ! -name 'libqxcb.so' ! -name 'libqwayland*.so' -delete
-copy_deps $(find "$APP/usr/plugins" -name '*.so')
-# Qt's own FFmpeg media backend isn't used, and it's a general build with network code: this
-# player decodes through the libraries built for it. Qt6Network comes only with Qt's sound
-# library, which won't load without it; nothing calls it.
-rm -f "$APP"/usr/lib/libQt6Svg* "$APP"/usr/lib/libav* "$APP"/usr/lib/libsw*
-for lib in libavcodec.so.62 libavformat.so.62 libavfilter.so.11 libavutil.so.60 libswresample.so.6 libswscale.so.9; do
+# FFmpeg: the libraries the window links to, at the versions it links to.
+for lib in libavcodec.so.62 libavformat.so.62 libavutil.so.60 libswresample.so.6 libswscale.so.9 libavfilter.so.11; do
   cp -L "$FF/lib/$lib" "$APP/usr/lib/"
 done
-printf '[Paths]\nPrefix = ..\nPlugins = plugins\n' > "$APP/usr/bin/qt.conf"
+# VA-API (hardware decoding): libva and libva-drm, built by the toolchain script (MIT), never the computer's.
+# The VA drivers stay the system's own, found in its standard folders (or LIBVA_DRIVERS_PATH), like the GPU drivers.
+for lib in libva.so.2 libva-drm.so.2; do
+  cp -L "$FF/lib/$lib" "$APP/usr/lib/"
+done
+if [ -d "$HERE/resources/themes" ]; then
+  mkdir -p "$APP/usr/share/wittymediaplayer"
+  cp -R "$HERE/resources/themes" "$HERE/resources/tokens.json" "$APP/usr/share/wittymediaplayer/"
+fi
 
 # The menu entry, its icon and the description software centres read, where AppImage tools look.
 cp "$HERE/packaging/linux/$APP_ID.desktop" "$APP/$APP_ID.desktop"
@@ -109,8 +83,12 @@ cp "$HERE/licenses/"* "$APP/usr/share/doc/wittymediaplayer/licenses/"
 
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
-cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$OUT/source/"
-{ cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-linux.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
+cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$T/downloads"/libva-*.tar.bz2 "$T/downloads"/libdrm-*.tar.xz "$OUT/source/"
+# GPL: what the drive helper holds travels beside it too (scripts/build-cd-drive.sh says how it is built).
+if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
+  cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"
+fi
+{ cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 bash "$HERE/scripts/check-package-linux.sh" "$APP"
 
@@ -121,7 +99,7 @@ fetch_locked() { # <out> <name>
   [ -n "${want:-}" ] && [ -n "${url:-}" ] || { echo "$LOCK names no file for $name" >&2; return 1; }
   if [ -s "$out" ]; then got=$(sha256sum "$out" | cut -d' ' -f1); fi
   [ "$got" = "$want" ] && return 0
-  curl -fsSL --retry 3 -o "$out.part" "$url" || { rm -f "$out.part"; echo "download failed: $url" >&2; return 1; }
+  curl -fsSL --retry 5 --retry-all-errors -o "$out.part" "$url" || { rm -f "$out.part"; echo "download failed: $url" >&2; return 1; }
   got=$(sha256sum "$out.part" | cut -d' ' -f1)
   [ "$got" = "$want" ] || { rm -f "$out.part"; echo "$url does not match $LOCK" >&2; return 1; }
   mv "$out.part" "$out"

@@ -1,0 +1,8 @@
+# The MSVC builds (developers' and the PC's) carry their C runtime inside the program, so a clean
+# Windows needs no Visual C++ Redistributable. The release is built with MinGW (x86_64-pc-windows-gnu),
+# which imports only Windows's own msvcrt; scripts/check-pe-imports.sh holds both to the same list.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]
+
+[target.aarch64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

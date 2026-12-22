@@ -1,0 +1,36 @@
+[package]
+name = "wittymediaplayer"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish = false
+
+[dependencies]
+wmp-core.workspace = true
+wmp-engine.workspace = true
+wmp-media.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+log.workspace = true
+witty-shell.workspace = true
+witty-scene.workspace = true
+witty-paint.workspace = true
+witty-text.workspace = true
+witty-page.workspace = true
+witty-screens = { workspace = true, features = ["scene"] }
+rfd = "0.18.0"
+wmp-visual.workspace = true
+png = "0.18"
+
+[dev-dependencies]
+tempfile.workspace = true
+wmp-engine = { workspace = true, features = ["testing"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "ef2c4dee9d0e1c6ece9e8445340cc037e1c9ca25", features = ["testkit"] }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "0cefb47445e72b87916d45a8486df6fc5dd502b4", features = ["synth"] }
+
+[lints]
+workspace = true
+
+[build-dependencies]
+wmp-winres.workspace = true

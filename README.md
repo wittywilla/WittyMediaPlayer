@@ -6,7 +6,7 @@
 
 A desktop player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. It works straight from a drive, a disc image or a folder, with no server and no account. You need it if you want to play discs and files on a PC.
 
-It's a standalone Qt app, not a module: it needs no [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer), and shares that project's disc engines, themes and look ([wittymediaserver.com](https://wittymediaserver.com)). It's under the GNU GPL v3.0 or later.
+It's a standalone Rust program, not a module: it needs no [WittyMediaServer](https://github.com/wittywilla/WittyMediaServer), and shares that project's disc engines, themes and look ([wittymediaserver.com](https://wittymediaserver.com)). It's under the GNU GPL v3.0 or later.
 
 <p align="center">
   <img src="docs/images/player-start.webp" width="49%" alt="The start page: open a file or a disc folder, the disc drives, and what played recently">
@@ -36,21 +36,16 @@ It's a standalone Qt app, not a module: it needs no [WittyMediaServer](https://g
   to audio files, full screen, with a flash limiter and a calm mode. It's off until you turn it on (V).
 - **Says no plainly:** a copy-protected disc gets a clear message. Nothing here unlocks copy protection.
 - **Runs well on small machines:** the picture is drawn by the graphics card, and hardware decoding is used where the card has it.
-- **Can use the VLC libraries:** if you have [VLC](https://www.videolan.org/vlc/) installed, **File, Settings** can play
-  through its libraries instead of the built-in FFmpeg, for formats the built-in choice can't play, and for surround
-  sound. VLC and its libraries (libVLC) are made by VideoLAN and the VLC contributors. They aren't included here and
-  aren't needed.
 - **Updates its disc modules one at a time:** WittyDVD and WittyBluray can each take a newer signed version without a new
   player, from **File, Settings**. A version that keeps failing is taken back out by itself, and the built-in copy always works.
 - **Keeps to itself:** no telemetry, and nothing leaves your computer unless you press a button that says so. **Look for
   updates** talks only to GitHub. **Look up names** on the CD screen sends only the disc's track layout to MusicBrainz,
-  and fetches its cover from the Cover Art Archive. Its FFmpeg and its disc helper are built with no network code, and
-  only a small updater program has any. (`Qt6Network.dll` is in the folder only because Qt's sound library won't load
-  without it. Nothing calls it.)
+  and fetches its cover from the Cover Art Archive. Its FFmpeg is built with no network code, and
+  only a small updater program has any.
 
 It doesn't do these yet:
 
-- Blu-ray menus written in Java don't run. The disc plays its titles instead, and the window says so.
+- Blu-ray menus written in Java run where Java is found. Without it the disc plays its titles instead, and the window says so.
 - Sound is stereo with the built-in playback. Surround tracks are mixed down.
 - Packages are for Windows, and an AppImage for Linux that hasn't been tried on Linux yet. None for macOS. Nothing in
   the design stops other systems: see [DESIGN.md](DESIGN.md).
@@ -59,7 +54,7 @@ It doesn't do these yet:
 
 Every screen that isn't playback (the start page, Settings, Disc modules, Look, a disc's guide and health, WittyRemote) is
 a page of [WittyMediaServer's server-driven UI](https://github.com/wittywilla/WittyMediaServer/blob/master/docs/SDUI.md),
-made on your computer by the player's own helper and drawn by the player. The themes are WittyMediaServer's fifteen, and
+made on your computer by the player itself and drawn by the player with WittyMediaClient's drawing crates. The themes are WittyMediaServer's fifteen, and
 **View, Look** imports your own (a ZIP of `theme.json` and `theme.css`, as
 [its THEMES guide](https://github.com/wittywilla/WittyMediaServer/blob/master/docs/THEMES.md) says). Aero's gloss and
 glass, and the Satellite theme's bevel, are drawn too; **Flat** turns them off. [DESIGN.md](DESIGN.md) says how.
@@ -67,11 +62,10 @@ glass, and the Satellite theme's bevel, are drawn too; **Flat** turns them off. 
 ## What it needs, and where it runs
 
 - Windows 10 version 1809 or newer, 64-bit, or 64-bit Linux for the AppImage (not tried yet: see the table).
-- VLC, only if you choose to play through its libraries.
 - A disc drive, only to play or copy from one.
 
-It's built on Qt and FFmpeg, which come with it, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule, built
-in. WittyVisualizer's effects are built in too.
+It's written in Rust, on FFmpeg (which comes with it), WittyMediaClient's drawing crates, and WittyDVD, WittyBluray,
+WittyCD, WittyDisc and WittyModule, built in. WittyVisualizer's effects are built in too.
 
 | System | Where it stands |
 |---|---|
@@ -170,7 +164,6 @@ WittyMediaPlayer.exe D:
 |---|---|
 | `WittyMediaPlayer.exe` | The player. This is the one you open |
 | `Uninstall WittyMediaPlayer.exe` | Removes it |
-| `bin\wittymediaplayer-engine.exe` | Reads discs for the player, and makes disc images from a command line. No network code |
 | `bin\wittymediaplayer-updater.exe` | Downloads updates to the disc modules and looks up CD names, only when you press a button that says so |
 
 The rest are the libraries the player is built on, which Windows needs beside it. `licenses\` says what they are and
@@ -221,11 +214,7 @@ still refused. The Blu-ray engine's optional comparison with a `libbluray` of yo
 
 Put the disc in a drive, then choose **File, Make disc image** or the button beside the drive on the start page. To use
 the image in WittyMediaServer, save it in (or move it to) a folder one of your disc libraries watches, and scan the
-library. The same copy runs from a command line, and never overwrites anything:
-
-```bash
-bin\wittymediaplayer-engine.exe --image D: "C:\Discs\film.iso"
-```
+library. The copy never overwrites anything.
 
 Discs protected with CSS or AACS are refused before anything is written. Audio CDs are imaged from the CD screen.
 
@@ -256,39 +245,40 @@ drawn by your graphics card. Everything goes through a flash limiter that no sty
 
 ## Building and testing
 
-You need Git for Windows, Python 3 and Go, and a clone of [WittyVisualizer](https://github.com/wittywilla/WittyVisualizer)
-beside this one (or `WITTYVISUALIZER_DIR` set to one, in a worktree). Everything else is fetched for your user only,
-with no administrator rights and no accounts. Run these in Git Bash from the repository's top folder. The first takes
-about ten minutes and 4 GB:
+WittyMediaPlayer is one Cargo workspace in Rust (`crates/`), with no Qt, C++, CMake or Go. [CLAUDE.md](CLAUDE.md) lists
+the crates and [docs/RUST-PORT.md](docs/RUST-PORT.md) records the decisions.
+
+You need Rust (the version `rust-toolchain.toml` names; `rustup` picks it up by itself), a C compiler and `pkg-config`,
+and FFmpeg's development libraries (`libavcodec`, `libavformat`, `libswresample`, `libswscale`, `libavfilter`, version 8). Point
+`FFMPEG_DIR` at the folder holding `include/` and `lib/`:
 
 ```bash
-bash scripts/setup-toolchain.sh
+export FFMPEG_DIR=/opt/homebrew/opt/ffmpeg
 ```
+
+On Linux, `apt install libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libvulkan-dev` and the
+FFmpeg `-dev` packages are enough for development. A release uses FFmpeg built by the project itself, with no network
+code and no decryption parts (`bash scripts/setup-toolchain-unix.sh` on Linux and macOS, `scripts/setup-toolchain.sh`
+in MSYS2 on Windows; `scripts/ffmpeg-components.sh` is the list).
 
 ```bash
-bash scripts/build-windows.sh
+cargo build --release
 ```
-
-The portable folder and zip land in `.build/`. The installer is made from that folder, with the
-[WiX Toolset](https://wixtoolset.org) 6 on the `PATH` or at `WIX_EXE` (the top of the script says how to get it). Run
-this in PowerShell, with the version from `CMakeLists.txt`:
-
-```powershell
-packaging\windows\build-msi.ps1 -Version <version> -PackageDir .build\WittyMediaPlayer-<version>-windows-amd64 -OutDir .build
-```
-
-To run the tests:
 
 ```bash
 bash scripts/test.sh
 ```
 
-They need no one at the screen and use Qt's offscreen platform. `WITTY_TEST_DVD` and `WITTY_TEST_BD` add real disc
-images, which are only ever read. The disc engines' synthetic discs (a film among decoys, a film cut into titles, TV
-discs, a film with two cuts) are played too: the engine's tests write them when WittyDVD and WittyBluray are cloned
-beside this repository, and the window's tests play them when `WITTY_TEST_SYNTH_DVD` and `WITTY_TEST_SYNTH_BD` name the
-folders those engines' `TestExportSyntheticDiscs` wrote. CI only tests `engine/`, because the whole player needs the
-toolchain above.
+The tests need no one at the screen and never open an audio device: sound goes to a null sink. `WITTY_TEST_DVD` and
+`WITTY_TEST_BD` add real disc images, which are only ever read. `cargo clippy --workspace --all-targets -- -D warnings`
+must stay clean. The WGSL shaders in `crates/wmp-core/shaders` are checked with naga by `cargo test -p wmp-core`.
+
+### Packages
+
+Packages are made by CI, from the same scripts you can run: `scripts/build-windows.sh` (the portable folder and ZIP, then
+`packaging/windows/build-msi.ps1` for the installer, with the [WiX Toolset](https://wixtoolset.org) 6),
+`scripts/build-linux.sh` (an AppImage) and `scripts/build-macos.sh`. Each lands in `.build/`. `scripts/check-package*.sh`
+stops a build if a package carries or loads a disc-decryption library or a key database, or a Qt library.
 
 To test the installer, neither of these installs anything on the computer you run it on:
 
@@ -296,30 +286,10 @@ To test the installer, neither of these installs anything on the computer you ru
 - `scripts/test/installers-wine.sh` really installs, upgrades and removes it, for one person and for everyone, in a
   throwaway Docker container with Wine, and compares every file and registry entry from before and after.
 
-`engine/internal/uninstall` has tests that read the player's source and the installer's: they fail if the player starts
-writing somewhere the uninstaller doesn't know, or the installer writes something it wouldn't remove.
+`wmp-uninstall`'s tests read the player's source and the installer's: they fail if the player starts writing somewhere
+the uninstaller doesn't know, or the installer writes something it wouldn't remove.
 
-`scripts/check-package.sh` stops the build if a package carries or loads a disc-decryption library or a key database.
-
-### On Linux
-
-On a 64-bit Linux machine with the compilers and libraries the top of `scripts/setup-toolchain-linux.sh` lists, and a
-clone of WittyVisualizer beside this one, run these from the repository's top folder. The first fetches Qt and builds
-the same network-free FFmpeg as the Windows build (`scripts/ffmpeg-components.sh`), for your user only:
-
-```bash
-bash scripts/setup-toolchain-linux.sh
-```
-
-```bash
-bash scripts/build-linux.sh
-```
-
-The AppImage lands in `.build/linux/`, with FFmpeg's source beside it. `scripts/check-package-linux.sh` checks the
-folder it is made from by the same rules as the Windows package, and the AppImage tools are exactly the files
-`packaging/linux/tools.lock` names. The image carries its own Qt and FFmpeg; X11 or Wayland, OpenGL and PulseAudio or
-PipeWire come from the computer. Modules updated from **File, Settings** go into `~/.cache/WittyMediaPlayer/modules`,
-since nothing can change a file inside the image.
+Licences: [docs/LICENSES.md](docs/LICENSES.md).
 
 ### Trying a real CD
 
@@ -351,11 +321,11 @@ GNU GPL v3.0 (or later): see [LICENSE](LICENSE) and [NOTICE](NOTICE). If you red
 the NOTICE attribution. The Witty disc libraries it is built from are under the GNU AGPL v3.0 (or later), as
 WittyMediaServer is.
 
-Qt and FFmpeg ship as separate libraries under the LGPL, so you can replace them. LAME, Opus, Vorbis and Ogg are inside
-FFmpeg's libraries, and zlib and the GCC and mingw-w64 runtimes ship beside them.
-[licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) has each one's licence and source.
+FFmpeg ships as separate libraries under the LGPL, so you can replace them. LAME, Opus, Vorbis and Ogg are inside
+FFmpeg's libraries, and zlib and the GCC and mingw-w64 runtimes ship beside them. The Rust crates it is built from are
+listed in [docs/LICENSES.md](docs/LICENSES.md), and
+[licenses/THIRD-PARTY.txt](licenses/THIRD-PARTY.txt) has each shipped library's licence and source.
 
-- **[Qt](https://www.qt.io)**, by The Qt Company and contributors, for the window.
 - **[FFmpeg](https://ffmpeg.org)**, by the FFmpeg developers, for built-in decoding.
 - **WittyDVD**, **WittyBluray**, **WittyCD**, **WittyDisc** and **WittyModule**, by WittyWilla, for discs.
 - If you ask, CD names come from [MusicBrainz](https://musicbrainz.org) and covers from the [Cover Art Archive](https://coverartarchive.org).
@@ -369,11 +339,6 @@ host, own or check them. No media comes with it, encrypted discs are refused, no
 and you're responsible for having the rights to what you open or rip. CD names and covers it looks
 up when you ask come from third-party services on the web, and aren't created by, associated with,
 endorsed by or checked by the WittyMediaServer project, its contributors or affiliates.
-
-The optional playback libraries it can use, [VLC and libVLC](https://www.videolan.org/vlc/libvlc.html),
-are by VideoLAN and the VLC contributors, under the LGPL 2.1 or later. WittyMediaPlayer loads them
-from your own VLC when you choose them in Settings, and doesn't ship them. It isn't part of VLC or
-made by VideoLAN. Thank you to them for making these libraries.
 
 Any third-party names here only describe what it works with, and belong to their owners. It's
 provided “as is”, with no warranty; see [LICENSE](LICENSE). Local law applies to how you use it.

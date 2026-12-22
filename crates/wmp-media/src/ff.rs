@@ -1,0 +1,745 @@
+//! The small parts of FFmpeg's C interface the safe wrapper doesn't cover. All `unsafe` for playback is here, each
+//! use with its reason.
+#![allow(unsafe_code)]
+
+use ffmpeg_next::ffi::*;
+use ffmpeg_next::{Rational, codec, format, frame};
+use std::ffi::{CStr, c_int, c_void};
+use std::ptr;
+use std::sync::Arc;
+
+/// Names of every protocol this FFmpeg has built in (inputs when `output` is false).
+pub fn protocol_names(output: bool) -> Vec<String> {
+    let mut names = Vec::new();
+    let mut opaque: *mut c_void = ptr::null_mut();
+    loop {
+        // SAFETY: avio_enum_protocols walks FFmpeg's static protocol table; the names it returns are static.
+        let p = unsafe { avio_enum_protocols(&mut opaque, output as c_int) };
+        if p.is_null() {
+            break;
+        }
+        // SAFETY: a non-null result is a NUL-terminated static string.
+        names.push(unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned());
+    }
+    names
+}
+
+/// Whether a URL names a protocol (not a plain file path) this FFmpeg knows, for `scheme:` strings.
+pub fn knows_protocol(url: &str) -> bool {
+    let Ok(c) = std::ffi::CString::new(url) else {
+        return false;
+    };
+    // SAFETY: a valid NUL-terminated string; the result is a static name or null.
+    !unsafe { avio_find_protocol_name(c.as_ptr()) }.is_null()
+}
+
+/// The configure line this FFmpeg was built with.
+pub fn configuration() -> String {
+    format::configuration().to_string()
+}
+
+/// Stops a stream from being demuxed (or lets it be again).
+pub fn set_discard(input: &mut format::context::Input, index: usize, discard: bool) {
+    // SAFETY: `index` is checked against nb_streams, and the streams array is valid while the context is.
+    unsafe {
+        let ctx = input.as_mut_ptr();
+        if index < (*ctx).nb_streams as usize {
+            let st = *(*ctx).streams.add(index);
+            (*st).discard = if discard {
+                AVDiscard::AVDISCARD_ALL
+            } else {
+                AVDiscard::AVDISCARD_DEFAULT
+            };
+        }
+    }
+}
+
+/// The start of the file in microseconds (what to take off every timestamp), or 0.
+pub fn start_time_us(input: &format::context::Input) -> i64 {
+    // SAFETY: reads one field of a live context.
+    let t = unsafe { (*input.as_ptr()).start_time };
+    if t == AV_NOPTS_VALUE { 0 } else { t }
+}
+
+/// The picture a stream carries as cover art, as the bytes of the image file.
+pub fn attached_pic(input: &format::context::Input, index: usize) -> Option<Vec<u8>> {
+    // SAFETY: the stream exists (checked) and its attached_pic packet's data/size describe one allocation.
+    unsafe {
+        let ctx = input.as_ptr();
+        if index >= (*ctx).nb_streams as usize {
+            return None;
+        }
+        let st = *(*ctx).streams.add(index);
+        let pkt = &(*st).attached_pic;
+        if pkt.data.is_null() || pkt.size <= 0 {
+            return None;
+        }
+        Some(std::slice::from_raw_parts(pkt.data, pkt.size as usize).to_vec())
+    }
+}
+
+/// A hardware device for decoding, shared by decoders.
+pub struct HwDevice(*mut AVBufferRef, bool);
+
+// SAFETY: an AVBufferRef to a device context is reference counted atomically and FFmpeg allows its use across threads.
+unsafe impl Send for HwDevice {}
+unsafe impl Sync for HwDevice {}
+
+impl Drop for HwDevice {
+    fn drop(&mut self) {
+        // SAFETY: we own this one reference.
+        unsafe { av_buffer_unref(&mut self.0) };
+    }
+}
+
+// Apple's VideoToolbox on every Apple system (macOS, iOS, iPadOS, tvOS); Android's MediaCodec; Windows' D3D11VA;
+// VA-API on the other Unix systems.
+#[cfg(target_vendor = "apple")]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX);
+#[cfg(target_os = "android")]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC);
+#[cfg(windows)]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA);
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+const HW_TYPE: Option<AVHWDeviceType> = Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI);
+#[cfg(not(any(unix, windows)))]
+const HW_TYPE: Option<AVHWDeviceType> = None;
+
+#[cfg(target_vendor = "apple")]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VIDEOTOOLBOX;
+#[cfg(target_os = "android")]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_MEDIACODEC;
+#[cfg(windows)]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_D3D11;
+#[cfg(all(unix, not(target_vendor = "apple"), not(target_os = "android")))]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_VAAPI;
+#[cfg(not(any(unix, windows)))]
+const HW_PIX: AVPixelFormat = AVPixelFormat::AV_PIX_FMT_NONE;
+
+/// Whether the hardware decoder gives its pictures in ordinary memory rather than as graphics surfaces. Android's
+/// MediaCodec does, as FFmpeg runs it with no surface to draw on ("buffer" output, NV12 or the like), so its
+/// pictures are never `hw_frames_ctx` frames and need no download; the others hand over surfaces.
+pub const HW_FRAMES_IN_MEMORY: bool = cfg!(target_os = "android");
+
+/// The decoder that decodes `id` on the hardware, where that is a decoder of its own rather than a hardware
+/// configuration of FFmpeg's decoder for the codec: Android's MediaCodec wrappers (`h264_mediacodec`, ...).
+/// None elsewhere, and for codecs MediaCodec has no wrapper for.
+pub fn hw_decoder_name(id: codec::Id) -> Option<&'static str> {
+    use codec::Id::*;
+    if !cfg!(target_os = "android") {
+        return Option::None;
+    }
+    Some(match id {
+        H264 => "h264_mediacodec",
+        HEVC => "hevc_mediacodec",
+        VP8 => "vp8_mediacodec",
+        VP9 => "vp9_mediacodec",
+        AV1 => "av1_mediacodec",
+        MPEG2VIDEO => "mpeg2_mediacodec",
+        MPEG4 => "mpeg4_mediacodec",
+        _ => return Option::None,
+    })
+}
+
+/// The hardware decoder [`hw_decoder_name`] names, when this FFmpeg has it.
+pub fn hw_decoder(id: codec::Id) -> Option<ffmpeg_next::Codec> {
+    hw_decoder_name(id).and_then(ffmpeg_next::decoder::find_by_name)
+}
+
+impl HwDevice {
+    /// The platform's decoder (VideoToolbox, D3D11VA, VA-API). None when there isn't one, or it won't start.
+    /// `wrong_device` (tests) asks for another platform's type instead, which FFmpeg can't create here, to reach the
+    /// way back to software; `every_codec` (tests) offers the device to codecs `hw_worth_it` leaves to software.
+    pub fn create(wrong_device: bool, every_codec: bool) -> Option<HwDevice> {
+        let ty = if wrong_device {
+            Some(foreign_type())
+        } else {
+            HW_TYPE
+        }?;
+        let mut dev: *mut AVBufferRef = ptr::null_mut();
+        // SAFETY: the out pointer is valid; null device name/options mean "the default device".
+        let rc = unsafe { av_hwdevice_ctx_create(&mut dev, ty, ptr::null(), ptr::null_mut(), 0) };
+        (rc >= 0 && !dev.is_null()).then_some(HwDevice(dev, every_codec))
+    }
+
+    /// Whether this device is offered to a decoder for this (not yet opened) context: the picture is one the
+    /// platform's chip is worth using for ([`worth_it`]), this FFmpeg has a hardware decoder for the codec on this
+    /// device type (`avcodec_get_hw_config`), and the device can make surfaces of the picture's depth and size
+    /// (`av_hwdevice_get_hwframe_constraints`). Anything else goes straight to software instead of failing later.
+    pub fn offered_for(&self, ctx: &codec::Context) -> bool {
+        if self.1 {
+            return true;
+        }
+        let t = traits_of(ctx);
+        worth_it(&t) && codec_has_hw_config(ctx, HW_TYPE) && self.accepts(&t)
+    }
+
+    /// Whether the device's frame constraints take a picture like `t`: its 8-bit (NV12) or 10-bit (P010) surface
+    /// format, and its size.
+    fn accepts(&self, t: &VideoTraits) -> bool {
+        // SAFETY: the device reference is live; a null config asks for the device-wide constraints. The result (or
+        // null) is freed with av_hwframe_constraints_free, and its format list is NONE-terminated when present.
+        unsafe {
+            let mut c = av_hwdevice_get_hwframe_constraints(self.0, ptr::null());
+            if c.is_null() {
+                // The device doesn't say: let the decoder try, and the first frame tell.
+                return true;
+            }
+            let (w, h) = (t.width as c_int, t.height as c_int);
+            let mut ok = (w == 0
+                || (w >= (*c).min_width && ((*c).max_width <= 0 || w <= (*c).max_width)))
+                && (h == 0
+                    || (h >= (*c).min_height && ((*c).max_height <= 0 || h <= (*c).max_height)));
+            let list = (*c).valid_sw_formats;
+            if ok && !list.is_null() {
+                let want = if t.depth > 8 {
+                    AVPixelFormat::AV_PIX_FMT_P010LE
+                } else {
+                    AVPixelFormat::AV_PIX_FMT_NV12
+                };
+                let mut p = list;
+                ok = false;
+                while *p != AVPixelFormat::AV_PIX_FMT_NONE {
+                    ok |= *p == want;
+                    p = p.add(1);
+                }
+            }
+            av_hwframe_constraints_free(&mut c);
+            ok
+        }
+    }
+}
+
+/// What a decoder context is about to decode, as far as the hardware choice cares.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct VideoTraits {
+    pub id: codec::Id,
+    /// Bits per component (0 when the picture format isn't known yet).
+    pub depth: u32,
+    /// Planar 4:2:0 YUV without alpha: the only layout the graphics chips decode.
+    pub yuv420: bool,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The traits of a decoder context made from a stream's parameters.
+pub fn traits_of(ctx: &codec::Context) -> VideoTraits {
+    // SAFETY: reads fields of a live context; the pixel format descriptor is static (or null for none).
+    unsafe {
+        let c = ctx.as_ptr();
+        let d = av_pix_fmt_desc_get((*c).pix_fmt);
+        let (depth, yuv420) = if d.is_null() {
+            (0, false)
+        } else {
+            (
+                (*d).comp[0].depth as u32,
+                (*d).log2_chroma_w == 1
+                    && (*d).log2_chroma_h == 1
+                    && (*d).nb_components == 3
+                    && (*d).flags & AV_PIX_FMT_FLAG_RGB as u64 == 0,
+            )
+        };
+        VideoTraits {
+            id: ctx.id(),
+            depth,
+            yuv420,
+            width: (*c).width.max(0) as u32,
+            height: (*c).height.max(0) as u32,
+        }
+    }
+}
+
+/// Whether FFmpeg knows a hardware decoder for this context's codec on device type `ty`, with the device-context
+/// method and the surface format [`pick_hw`] asks for.
+fn codec_has_hw_config(ctx: &codec::Context, ty: Option<AVHWDeviceType>) -> bool {
+    let Some(ty) = ty else { return false };
+    // SAFETY: avcodec_find_decoder returns a static codec (or null); avcodec_get_hw_config walks its static
+    // configuration list and returns null past the end.
+    unsafe {
+        let codec = match hw_decoder(ctx.id()) {
+            Some(c) => c.as_ptr(),
+            None if HW_FRAMES_IN_MEMORY => return false,
+            None => avcodec_find_decoder((*ctx.as_ptr()).codec_id),
+        };
+        if codec.is_null() {
+            return false;
+        }
+        let mut i = 0;
+        loop {
+            let cfg = avcodec_get_hw_config(codec, i);
+            if cfg.is_null() {
+                return false;
+            }
+            if (*cfg).methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
+                && (*cfg).device_type == ty
+                && (*cfg).pix_fmt == HW_PIX
+            {
+                return true;
+            }
+            i += 1;
+        }
+    }
+}
+
+/// Which pictures are worth a hardware decoder, whatever the device can do. 4:2:0 only (the chips take no more).
+/// H.264 in 8 bits; HEVC, VP9 (profiles 0 and 2) and AV1 in 8 and 10 bits. MPEG-2 and VC-1 (WMV3) only above
+/// standard definition: they are cheap in software on anything at DVD size, where a graphics-memory round trip per
+/// frame costs as much as it saves, and the weak computers that need help are the ones playing them in HD.
+pub fn worth_it(t: &VideoTraits) -> bool {
+    use codec::Id::*;
+    if !t.yuv420 {
+        return false;
+    }
+    let hd = t.width > 720 || t.height > 576;
+    match t.id {
+        H264 => t.depth == 8,
+        HEVC | VP9 | AV1 => matches!(t.depth, 8 | 10),
+        MPEG2VIDEO | VC1 | WMV3 => t.depth == 8 && hd,
+        _ => false,
+    }
+}
+
+/// A device type no platform we run on has under the type it is built for: VideoToolbox is Apple's, D3D11VA is
+/// Windows', VA-API is for the rest.
+fn foreign_type() -> AVHWDeviceType {
+    if cfg!(windows) {
+        AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX
+    } else {
+        AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA
+    }
+}
+
+/// The names of the decoders this FFmpeg can run on the platform's hardware (VA-API on Linux, VideoToolbox,
+/// D3D11VA): the ones with a hardware configuration for the platform's device type. Empty where FFmpeg was built
+/// without it. What the computer's own chip takes on top of that is decided at run time.
+pub fn hardware_decoders() -> Vec<String> {
+    let Some(ty) = HW_TYPE else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    let mut opaque: *mut c_void = ptr::null_mut();
+    loop {
+        // SAFETY: av_codec_iterate walks FFmpeg's static codec table; the codecs it returns are static.
+        let codec = unsafe { av_codec_iterate(&mut opaque) };
+        if codec.is_null() {
+            break;
+        }
+        // SAFETY: a non-null codec is static; avcodec_get_hw_config walks its static configuration list and
+        // returns null past the end; the name is a static NUL-terminated string.
+        unsafe {
+            if av_codec_is_decoder(codec) == 0 {
+                continue;
+            }
+            let mut i = 0;
+            loop {
+                let cfg = avcodec_get_hw_config(codec, i);
+                if cfg.is_null() {
+                    break;
+                }
+                if (*cfg).methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
+                    && (*cfg).device_type == ty
+                {
+                    names.push(CStr::from_ptr((*codec).name).to_string_lossy().into_owned());
+                    break;
+                }
+                i += 1;
+            }
+        }
+    }
+    names
+}
+
+/// Whether this computer has a hardware decoding device that starts at all.
+pub fn hw_available() -> bool {
+    HwDevice::create(false, false).is_some()
+}
+
+extern "C" fn pick_hw(_ctx: *mut AVCodecContext, fmts: *const AVPixelFormat) -> AVPixelFormat {
+    // SAFETY: `fmts` is a list ended by AV_PIX_FMT_NONE, as the get_format contract says.
+    unsafe {
+        let first = fmts;
+        let mut p = fmts;
+        while *p != AVPixelFormat::AV_PIX_FMT_NONE {
+            if *p == HW_PIX {
+                return *p;
+            }
+            p = p.add(1);
+        }
+        // This picture isn't one the graphics hardware takes: the software path.
+        p = first;
+        while *p != AVPixelFormat::AV_PIX_FMT_NONE {
+            let d = av_pix_fmt_desc_get(*p);
+            if !d.is_null() && (*d).flags & AV_PIX_FMT_FLAG_HWACCEL as u64 == 0 {
+                return *p;
+            }
+            p = p.add(1);
+        }
+        *first
+    }
+}
+
+/// Points a not yet opened decoder at the hardware device.
+/// (MediaCodec's decoders are given the device too: with no surface in it they decode to ordinary memory.)
+pub fn use_hw(ctx: &mut codec::Context, dev: &Arc<HwDevice>) {
+    // SAFETY: the context is not open yet, so these fields may be set; av_buffer_ref adds a reference the codec
+    // context frees on its own.
+    unsafe {
+        let c = ctx.as_mut_ptr();
+        (*c).hw_device_ctx = av_buffer_ref(dev.0);
+        (*c).get_format = Some(pick_hw);
+    }
+}
+
+/// Whether a decoded frame lives in graphics memory.
+pub fn is_hw_frame(f: &frame::Video) -> bool {
+    // SAFETY: reads one field of a live frame.
+    unsafe { !(*f.as_ptr()).hw_frames_ctx.is_null() }
+}
+
+/// Copies a hardware frame to ordinary memory.
+pub fn hw_download(f: &frame::Video) -> Option<frame::Video> {
+    let mut sw = frame::Video::empty();
+    // SAFETY: both frames are live; the transfer allocates sw's buffers.
+    unsafe {
+        // 10-bit pictures come out as P010 (what the player draws) whenever the device can give that.
+        let mut fmts: *mut AVPixelFormat = ptr::null_mut();
+        if av_hwframe_transfer_get_formats(
+            (*f.as_ptr()).hw_frames_ctx,
+            AVHWFrameTransferDirection::AV_HWFRAME_TRANSFER_DIRECTION_FROM,
+            &mut fmts,
+            0,
+        ) >= 0
+            && !fmts.is_null()
+        {
+            let (mut p, mut deep, mut p010) = (fmts, false, false);
+            while *p != AVPixelFormat::AV_PIX_FMT_NONE {
+                let d = av_pix_fmt_desc_get(*p);
+                deep |= !d.is_null() && (*d).comp[0].depth > 8;
+                p010 |= *p == AVPixelFormat::AV_PIX_FMT_P010LE;
+                p = p.add(1);
+            }
+            if deep && p010 {
+                (*sw.as_mut_ptr()).format = AVPixelFormat::AV_PIX_FMT_P010LE as c_int;
+            }
+            av_free(fmts.cast());
+        }
+        if av_hwframe_transfer_data(sw.as_mut_ptr(), f.as_ptr(), 0) < 0 {
+            return None;
+        }
+        av_frame_copy_props(sw.as_mut_ptr(), f.as_ptr());
+        // The graphics card's surfaces can be taller than the picture.
+        (*sw.as_mut_ptr()).width = (*f.as_ptr()).width;
+        (*sw.as_mut_ptr()).height = (*f.as_ptr()).height;
+    }
+    Some(sw)
+}
+
+/// Tells a scaler the picture's colour space and range, so HD pictures aren't drawn with SD's colours.
+pub fn set_colorspace(sws: &mut ffmpeg_next::software::scaling::Context, f: &frame::Video) {
+    // SAFETY: the scaler and frame are live; sws_getCoefficients returns a static table.
+    unsafe {
+        let src = f.as_ptr();
+        let space = match (*src).colorspace {
+            AVColorSpace::AVCOL_SPC_BT709 => SWS_CS_ITU709,
+            AVColorSpace::AVCOL_SPC_BT2020_NCL | AVColorSpace::AVCOL_SPC_BT2020_CL => SWS_CS_BT2020,
+            AVColorSpace::AVCOL_SPC_SMPTE170M | AVColorSpace::AVCOL_SPC_BT470BG => SWS_CS_ITU601,
+            _ if (*src).height >= 720 => SWS_CS_ITU709,
+            _ => SWS_CS_ITU601,
+        };
+        let full = (*src).color_range == AVColorRange::AVCOL_RANGE_JPEG;
+        let coeffs = sws_getCoefficients(space as c_int);
+        let dst = sws_getCoefficients(SWS_CS_DEFAULT as c_int);
+        let (mut a, mut b, mut c, mut d, mut e, mut g): (
+            *mut c_int,
+            c_int,
+            *mut c_int,
+            c_int,
+            c_int,
+            c_int,
+        ) = (ptr::null_mut(), 0, ptr::null_mut(), 0, 0, 0);
+        // Keep the brightness, contrast and saturation the scaler already has.
+        sws_getColorspaceDetails(
+            sws.as_mut_ptr(),
+            &mut a,
+            &mut b,
+            &mut c,
+            &mut d,
+            &mut e,
+            &mut g,
+            &mut 0,
+        );
+        sws_setColorspaceDetails(
+            sws.as_mut_ptr(),
+            coeffs,
+            full as c_int,
+            dst,
+            1,
+            0,
+            1 << 16,
+            1 << 16,
+        );
+    }
+}
+
+/// Makes a YUV-to-YUV conversion change only the layout and bit depth: the matrix and the range stay as they were.
+pub fn keep_colours(sws: &mut ffmpeg_next::software::scaling::Context, full: bool) {
+    // SAFETY: the scaler is live; sws_getCoefficients returns a static table.
+    unsafe {
+        let table = sws_getCoefficients(SWS_CS_DEFAULT as c_int);
+        sws_setColorspaceDetails(
+            sws.as_mut_ptr(),
+            table,
+            full as c_int,
+            table,
+            full as c_int,
+            0,
+            1 << 16,
+            1 << 16,
+        );
+    }
+}
+
+/// The brightest the picture gets, in nits, from its side data: the content light level (MaxCLL), else the mastering
+/// display's maximum luminance. Read as plain bytes of `AVContentLightMetadata` (two `u32`) and
+/// `AVMasteringDisplayMetadata` (primaries and white point as 18 rationals, min and max luminance as rationals).
+pub fn peak_nits(f: &frame::Video) -> Option<f32> {
+    use ffmpeg_next::frame::side_data::Type;
+    let int = |b: &[u8], at: usize| {
+        b.get(at..at + 4)
+            .map(|v| i32::from_le_bytes([v[0], v[1], v[2], v[3]]))
+    };
+    if let Some(sd) = f.side_data(Type::ContentLightLevel) {
+        if let Some(cll) = int(sd.data(), 0).filter(|v| *v > 0) {
+            return Some(cll as f32);
+        }
+    }
+    let sd = f.side_data(Type::MasteringDisplayMetadata)?;
+    let b = sd.data();
+    // max_luminance sits after 6 + 2 rationals (16 ints) and min_luminance: 16 * 4 + 8 = 72; has_luminance at 84.
+    if int(b, 84)? == 0 {
+        return None;
+    }
+    let (num, den) = (int(b, 72)?, int(b, 76)?);
+    (num > 0 && den > 0).then(|| num as f32 / den as f32)
+}
+
+/// The picture size a video stream says it has (0 by 0 when it doesn't say).
+pub fn stream_size(st: &format::stream::Stream<'_>) -> (u32, u32) {
+    // SAFETY: the parameters belong to the stream and are valid while it is borrowed; two integers are read.
+    unsafe {
+        let p = st.parameters().as_ptr();
+        ((*p).width.max(0) as u32, (*p).height.max(0) as u32)
+    }
+}
+
+/// One piece of a decoded subtitle.
+pub enum SubRect {
+    Text(String),
+    Ass(String),
+    Bitmap {
+        x: i32,
+        y: i32,
+        w: u32,
+        h: u32,
+        rgba: Vec<u8>,
+    },
+}
+
+/// What a decoded subtitle holds.
+pub fn subtitle_rects(sub: &codec::subtitle::Subtitle) -> Vec<(SubRect, bool)> {
+    let mut out = Vec::new();
+    // SAFETY: rects/num_rects describe an array of valid AVSubtitleRect pointers owned by the subtitle; bitmap data and
+    // palette pointers are checked and read within w*h and 256 colours.
+    unsafe {
+        let s = sub.as_ptr();
+        for i in 0..(*s).num_rects as usize {
+            let rc = *(*s).rects.add(i);
+            let forced = (*rc).flags & AV_SUBTITLE_FLAG_FORCED as c_int != 0;
+            match (*rc).type_ {
+                AVSubtitleType::SUBTITLE_ASS if !(*rc).ass.is_null() => {
+                    out.push((
+                        SubRect::Ass(CStr::from_ptr((*rc).ass).to_string_lossy().into_owned()),
+                        forced,
+                    ));
+                }
+                AVSubtitleType::SUBTITLE_TEXT if !(*rc).text.is_null() => {
+                    out.push((
+                        SubRect::Text(CStr::from_ptr((*rc).text).to_string_lossy().into_owned()),
+                        forced,
+                    ));
+                }
+                AVSubtitleType::SUBTITLE_BITMAP
+                    if (*rc).w > 0
+                        && (*rc).h > 0
+                        && !(*rc).data[0].is_null()
+                        && !(*rc).data[1].is_null() =>
+                {
+                    let (w, h) = ((*rc).w as usize, (*rc).h as usize);
+                    let pal = (*rc).data[1] as *const u32;
+                    let mut rgba = Vec::with_capacity(w * h * 4);
+                    for y in 0..h {
+                        let row = (*rc).data[0].add(y * (*rc).linesize[0] as usize);
+                        for x in 0..w {
+                            // Palette entries are BGRA in a native u32.
+                            let c = *pal.add(*row.add(x) as usize);
+                            let [b, g, r, a] = c.to_le_bytes();
+                            rgba.extend_from_slice(&[r, g, b, a]);
+                        }
+                    }
+                    out.push((
+                        SubRect::Bitmap {
+                            x: (*rc).x,
+                            y: (*rc).y,
+                            w: w as u32,
+                            h: h as u32,
+                            rgba,
+                        },
+                        forced,
+                    ));
+                }
+                _ => {}
+            }
+        }
+    }
+    out
+}
+
+/// Seconds of a timestamp in a time base.
+pub fn seconds(ts: i64, tb: Rational) -> f64 {
+    ts as f64 * f64::from(tb.numerator()) / f64::from(tb.denominator().max(1))
+}
+
+/// Gives a not yet opened subtitle decoder the DVD colour table (16 colours as 0xRRGGBB), which the stream itself
+/// doesn't carry, in the text form the decoder reads from its extra data.
+pub fn set_dvd_palette(ctx: &mut codec::Context, palette: &[u32]) {
+    if ctx.id() != codec::Id::DVD_SUBTITLE || palette.is_empty() {
+        return;
+    }
+    let colours: Vec<String> = palette
+        .iter()
+        .take(16)
+        .map(|c| format!("{:06x}", c & 0x00ff_ffff))
+        .collect();
+    let text = format!("palette: {}\n", colours.join(", "));
+    let bytes = text.as_bytes();
+    // SAFETY: the context is not open yet. The extra data is allocated by FFmpeg's allocator with the padding it
+    // asks for, zeroed, so the codec context owns and frees it.
+    unsafe {
+        let c = ctx.as_mut_ptr();
+        let pad = ffmpeg_next::ffi::AV_INPUT_BUFFER_PADDING_SIZE as usize;
+        let mem = ffmpeg_next::ffi::av_mallocz(bytes.len() + pad).cast::<u8>();
+        if mem.is_null() {
+            return;
+        }
+        std::ptr::copy_nonoverlapping(bytes.as_ptr(), mem, bytes.len());
+        if !(*c).extradata.is_null() {
+            ffmpeg_next::ffi::av_free((*c).extradata.cast());
+        }
+        (*c).extradata = mem;
+        (*c).extradata_size = bytes.len() as i32;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    // Was: nothing before: a DVD's picture subtitles get their colours from the session's table.
+    #[test]
+    fn dvd_palette_reaches_the_decoder() {
+        crate::init();
+        let codec =
+            ffmpeg_next::decoder::find(codec::Id::DVD_SUBTITLE).expect("dvd subtitle decoder");
+        let mut ctx = codec::Context::new_with_codec(codec);
+        let table: Vec<u32> = (0..16).map(|i| i * 0x0f0f0f).collect();
+        set_dvd_palette(&mut ctx, &table);
+        // SAFETY: reads the extra data just set, within its size.
+        let text = unsafe {
+            let c = ctx.as_ptr();
+            String::from_utf8_lossy(std::slice::from_raw_parts(
+                (*c).extradata,
+                (*c).extradata_size as usize,
+            ))
+            .into_owned()
+        };
+        assert!(
+            text.starts_with("palette: 000000, 0f0f0f, 1e1e1e,"),
+            "{text}"
+        );
+        assert_eq!(text.matches(',').count(), 15);
+        // The decoder takes it (it reads the table when it opens).
+        assert!(
+            ctx.decoder().subtitle().is_ok(),
+            "the decoder opens with the table"
+        );
+    }
+
+    use codec::Id;
+
+    fn t(id: Id, depth: u32, width: u32, height: u32) -> VideoTraits {
+        VideoTraits {
+            id,
+            depth,
+            yuv420: true,
+            width,
+            height,
+        }
+    }
+
+    #[test]
+    fn the_graphics_chip_is_for_what_it_really_decodes() {
+        assert!(worth_it(&t(Id::H264, 8, 1920, 1080)));
+        assert!(
+            !worth_it(&t(Id::H264, 10, 1920, 1080)),
+            "High 10 is software"
+        );
+        assert!(worth_it(&t(Id::HEVC, 10, 3840, 2160)), "Main10");
+        assert!(worth_it(&t(Id::VP9, 10, 3840, 2160)), "profile 2");
+        assert!(worth_it(&t(Id::VP9, 8, 1280, 720)));
+        assert!(worth_it(&t(Id::AV1, 10, 1920, 1080)));
+        assert!(!worth_it(&t(Id::HEVC, 12, 1920, 1080)));
+        assert!(worth_it(&t(Id::MPEG2VIDEO, 8, 1920, 1080)));
+        assert!(
+            !worth_it(&t(Id::MPEG2VIDEO, 8, 720, 576)),
+            "DVD size is cheap"
+        );
+        assert!(worth_it(&t(Id::VC1, 8, 1920, 1080)));
+        assert!(worth_it(&t(Id::WMV3, 8, 1280, 720)));
+        assert!(!worth_it(&t(Id::FFV1, 8, 1920, 1080)));
+        assert!(!worth_it(&t(Id::MPEG4, 8, 1920, 1080)));
+        let mut not420 = t(Id::H264, 8, 1920, 1080);
+        not420.yuv420 = false;
+        assert!(!worth_it(&not420), "4:2:2 and 4:4:4 are software");
+    }
+
+    // Was: nothing before: iPhone, iPad and Apple TV fell into the VA-API arm, and Android had no hardware decoder.
+    #[test]
+    fn each_system_asks_for_its_own_hardware_decoder() {
+        let want = if cfg!(target_vendor = "apple") {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VIDEOTOOLBOX)
+        } else if cfg!(target_os = "android") {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_MEDIACODEC)
+        } else if cfg!(windows) {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_D3D11VA)
+        } else {
+            Some(AVHWDeviceType::AV_HWDEVICE_TYPE_VAAPI)
+        };
+        assert_eq!(HW_TYPE, want);
+        assert_eq!(HW_FRAMES_IN_MEMORY, cfg!(target_os = "android"));
+        // MediaCodec's own decoders cover what worth_it sends to the hardware, where Android has a wrapper for it.
+        for id in [Id::H264, Id::HEVC, Id::VP9, Id::AV1, Id::MPEG2VIDEO] {
+            assert!(worth_it(&t(id, 8, 1920, 1080)), "{id:?}");
+            let name = hw_decoder_name(id);
+            if cfg!(target_os = "android") {
+                let name = name.expect("a MediaCodec decoder");
+                assert!(name.ends_with("_mediacodec"), "{name}");
+            } else {
+                assert_eq!(
+                    name, None,
+                    "only Android's hardware decoders are decoders of their own"
+                );
+            }
+        }
+        assert_eq!(hw_decoder_name(Id::FFV1), None);
+    }
+}
