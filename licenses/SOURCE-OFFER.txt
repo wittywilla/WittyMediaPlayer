@@ -1,0 +1,21 @@
+THE SOURCE CODE
+
+WittyMediaPlayer is free software under the GNU General Public License version 3 or later, and
+some of what ships with it is under the GPL, the LGPL or the AGPL (see THIRD-PARTY.txt). You can
+have the complete source that belongs to this copy, at no charge, from where the program itself
+is offered:
+
+  https://github.com/wittywilla/WittyMediaPlayer/releases
+
+On the release of your version:
+  - WittyMediaPlayer's own source is the release's source archive (the tag v<version>);
+  - the file whose name ends in third-party-source, for your system, holds the source of FFmpeg,
+    the libraries built into it, the drive helper's libraries and the Java runtime, with the
+    scripts and settings they were built with;
+  - the drive helper itself (witty-cd-drive) is at https://github.com/wittywilla/WittyDisc, at the
+    commit THIRD-PARTY.tsv names.
+
+wittymediaplayer --version says which version you have.
+
+If someone gave you a copy without its source, ask them for it, or open an issue at
+https://github.com/wittywilla/WittyMediaPlayer/issues.

@@ -64,6 +64,8 @@ if command -v readelf >/dev/null; then
   readelf -d "$APP/usr/bin/wittymediaplayer" | grep -E "RUNPATH|RPATH" | grep -q '\$ORIGIN' \
     || say "the window has no \$ORIGIN run path, so it needs LD_LIBRARY_PATH to find FFmpeg"
 fi
+# Every library anything loads is in the package or on every system.
+bash "$(dirname "$0")/check-package-libs.sh" linux "$APP" || fail=1
 # No Qt, no Go: this is a Rust program.
 for f in "$APP"/usr/lib/libQt*; do [ ! -e "$f" ] || say "$(basename "$f") must not ship"; done
 
@@ -91,14 +93,15 @@ bash "$(dirname "$0")/check-java-runtime.sh" linux "$APP/usr/lib/wittymediaplaye
 # The menu entry, its icon and its description.
 APP_ID=com.wittywilla.WittyMediaPlayer
 for f in "$APP_ID.desktop" "$APP_ID.png" .DirIcon usr/share/applications/$APP_ID.desktop usr/share/metainfo/$APP_ID.metainfo.xml \
-  usr/share/icons/hicolor/256x256/apps/$APP_ID.png usr/share/icons/hicolor/scalable/apps/$APP_ID.svg; do
+  usr/share/icons/hicolor/scalable/apps/$APP_ID.svg usr/share/mime/packages/$APP_ID.xml \
+  usr/share/icons/hicolor/{16x16,22x22,24x24,32x32,48x48,64x64,128x128,256x256}/apps/$APP_ID.png; do
   [ -e "$APP/$f" ] || say "$f is missing"
 done
 if grep -q "@VERSION@" "$APP/usr/share/metainfo/$APP_ID.metainfo.xml" 2>/dev/null; then say "the metainfo has no version"; fi
 
 # The licences have to go with it.
 D="$APP/usr/share/doc/wittymediaplayer"
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/GPL-2.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/SOURCE-OFFER.txt licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/GPL-2.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$D/$f" ] || say "$f is missing"
 done
 
