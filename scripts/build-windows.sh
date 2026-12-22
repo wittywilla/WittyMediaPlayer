@@ -43,6 +43,8 @@ mkdir -p "$PKG/licenses" "$PKG/bin"
 cp "$REL/wittymediaplayer.exe" "$PKG/wittymediaplayer.exe"
 cp "$REL/wittymediaplayer-uninstall.exe" "$PKG/Uninstall WittyMediaPlayer.exe"
 cp "$REL/wittymediaplayer-updater.exe" "$PKG/bin/"
+# The drive helper goes beside the player, which looks for it nowhere else.
+bash "$HERE/scripts/build-cd-drive.sh" "$PKG" "$TARGET"
 strip --strip-unneeded "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG/bin/wittymediaplayer-updater.exe" 2>/dev/null || true
 for lib in avcodec-62 avformat-62 avutil-60 swresample-6 swscale-9 avfilter-11; do cp "$FF/bin/$lib.dll" "$PKG/"; done
 

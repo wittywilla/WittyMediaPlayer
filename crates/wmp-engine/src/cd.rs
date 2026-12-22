@@ -2,11 +2,9 @@
 //! means and nothing more: a disc that won't read normally gets a clear message, and nothing here works around copy
 //! protection.
 //!
-//! The disc itself comes in through [`CdSource`]: a table of contents plus audio by sector. A drive is read by
-//! `cd/windows.rs` (raw reads, Windows only for now); an image by the small cue/bin reader in `cd/image.rs`, which
-//! the `witty-disc-image` crate (audio feature) replaces: an adapter over `witty_disc_image::Disc` only has to implement
-//! [`CdSource`] and be returned from [`open`]. Encoding ripped tracks (FLAC, MP3, ...) is not here: the secure
-//! reader hands raw PCM to its caller, as the old helper handed it to the window.
+//! The disc itself comes in through [`CdSource`]: a table of contents plus audio by sector. A drive is read through
+//! the drive helper (`cd/drive.rs`), an image by `witty-disc-image` (`cd/image.rs`). Encoding ripped tracks (FLAC,
+//! MP3, ...) is not here: the secure reader hands raw PCM to its caller.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -16,14 +14,16 @@ use std::time::Instant;
 use serde::{Deserialize, Serialize};
 
 mod discid;
+mod drive;
 mod image;
 mod run;
 mod toc;
-#[cfg(windows)]
-mod windows;
 
+pub use drive::open_drive;
+#[cfg(feature = "testing")]
+#[doc(hidden)]
+pub use drive::open_drive_silently_failing;
 pub use run::{run_cd_image_with, run_cd_rip_with};
-pub use toc::{SESSION_GAP, parse_toc};
 pub use witty_disc_image::Toc;
 
 use discid::Crc32;
@@ -108,6 +108,9 @@ pub enum CdError {
     /// A drive whose disc has been taken out.
     #[error("the disc was taken out of the drive")]
     DiscGone,
+    /// The drive helper died or hung.
+    #[error("the drive stopped answering")]
+    NoAnswer,
     #[error("the copy was stopped")]
     Cancelled,
     #[error("{0}")]
@@ -224,25 +227,12 @@ pub trait CdSource: Send {
     fn exact(&self) -> bool;
 }
 
-/// Opens a drive (`D:`) or an image.
+/// Opens a drive (`D:`, `/dev/sr0`) or an image.
 pub fn open(path: &str) -> Result<Box<dyn CdSource>, CdError> {
-    if crate::drives::is_drive_root(path) {
-        return open_drive(path);
+    if crate::drives::is_drive_path(path) {
+        return open_drive(crate::drives::system(), path);
     }
     image::open_image(Path::new(path))
-}
-
-#[cfg(windows)]
-fn open_drive(root: &str) -> Result<Box<dyn CdSource>, CdError> {
-    windows::open_drive(root)
-}
-
-/// Reading a physical audio CD comes with these systems' releases. Images work anywhere.
-#[cfg(not(windows))]
-fn open_drive(_root: &str) -> Result<Box<dyn CdSource>, CdError> {
-    Err(CdError::Other(
-        "reading audio CDs from a drive isn't supported on this system yet".into(),
-    ))
 }
 
 /// Says whether a path looks like a CD image by its name alone.
@@ -311,6 +301,11 @@ fn stopped(cancel: &AtomicBool) -> bool {
     cancel.load(Ordering::Relaxed)
 }
 
+/// Nothing more will come from this source: reading again is no use.
+fn over(e: &CdError) -> bool {
+    matches!(e, CdError::DiscGone | CdError::NoAnswer)
+}
+
 /// Reads with retries, and with the drive's offset applied.
 struct Reader<'a> {
     src: &'a mut dyn CdSource,
@@ -367,8 +362,10 @@ impl Reader<'_> {
             lo
         };
         let mut sector = [0u8; SECTOR_BYTES];
-        if self.src.read_sectors(far, &mut sector).error == Some(CdError::DiscGone) {
-            return Err(CdError::DiscGone);
+        if let Some(e) = self.src.read_sectors(far, &mut sector).error
+            && over(&e)
+        {
+            return Err(e);
         }
         Ok(())
     }
@@ -387,7 +384,7 @@ impl Reader<'_> {
                 return Ok(0);
             }
             match r.error {
-                Some(CdError::DiscGone) => return Err(CdError::DiscGone),
+                Some(e) if over(&e) => return Err(e),
                 None => break,
                 Some(_) => {}
             }
@@ -405,8 +402,8 @@ impl Reader<'_> {
                 }
                 self.report.retries += 1;
                 let r = self.src.read_sectors(first + i as i64, s);
-                if r.error == Some(CdError::DiscGone) {
-                    return Err(CdError::DiscGone);
+                if let Some(e) = r.error.filter(over) {
+                    return Err(e);
                 }
                 ok = r.bytes == s.len();
             }
@@ -746,7 +743,7 @@ pub fn read_stream(
     let r = src.read_sectors(sector, &mut buf);
     if r.bytes < buf.len() {
         match r.error {
-            Some(CdError::DiscGone) if r.bytes == 0 => return Err(CdError::DiscGone),
+            Some(e) if r.bytes == 0 && over(&e) => return Err(e),
             Some(_) if r.bytes == 0 => buf.fill(0),
             _ => buf[r.bytes..].fill(0),
         }

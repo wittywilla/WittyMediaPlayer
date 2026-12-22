@@ -176,3 +176,17 @@ downloads only its package and runs `scripts/test/smoke-package.sh`: where the p
 linked, no disc-decryption file or configure flag, Windows imports against an allowlist, then `wittymediaplayer --self-test tests/fixtures/smoke.mkv`
 (headless, null sink, no sound). `publish` needs all three. FFmpeg has a licence profile (`WMP_FFMPEG_PROFILE=desktop|store`, `docs/LICENSES.md`).
 It runs on a tag or by hand, not in `ci.yml`: it needs three full FFmpeg builds.
+
+## Optical drives: the helper `witty-cd-drive`
+
+The drives are read by WittyDisc's helper program, not by the player: `wmp_engine::drives::Helper` starts
+`witty-cd-drive` from the player's own folder (never from `PATH` or a system folder) when a drive is first needed and
+speaks `witty-disc-drive`'s messages to it on its stdin and stdout. It stays while a disc is in use, is ended after 20
+seconds with nothing to do and when the player closes, and after it dies or hangs the next request starts another.
+Drive lists, an audio CD's contents and sectors, a data disc's sectors (Windows imaging), the protection a drive
+reports and the tray all go through it; only mount points and drive letter types are asked of the system.
+
+On Linux and macOS it holds libcdio and libcdio-paranoia (GPL-3.0-or-later), linked statically, so nothing is
+installed. `scripts/build-cd-drive.sh` builds it from the pinned WittyDisc commit; desktop packages carry it and store
+packages do not. The helper sends no word when a disc goes in or out, so the list is read when it is shown, and a
+disc taken out while in use is found by the next read.

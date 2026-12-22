@@ -34,9 +34,12 @@ fn main() {
     }
     let path = args.into_iter().next();
     let options = app::window_options(&wmp_core::settings::Settings::load_default());
-    if let Err(why) = witty_shell::run("WittyMediaPlayer", options, move |waker| {
+    let ran = witty_shell::run("WittyMediaPlayer", options, move |waker| {
         Box::new(app::Player::new(waker, path))
-    }) {
+    });
+    // The drive helper goes with the player.
+    wmp_engine::drives::shutdown();
+    if let Err(why) = ran {
         eprintln!("WittyMediaPlayer couldn't open its window: {why}");
         std::process::exit(1);
     }

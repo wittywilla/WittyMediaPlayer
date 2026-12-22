@@ -55,6 +55,17 @@ done
 got_bin="$(cd "$APP/usr/bin/bin" && ls -1 | LC_ALL=C sort)"
 [ "$got_bin" = "wittymediaplayer-updater" ] || say "usr/bin/bin has these: $got_bin"
 
+# The drive helper: beside the player in a desktop build, holding libcdio itself; not in a store build.
+H="$APP/usr/bin/witty-cd-drive"
+if [ "${WMP_FFMPEG_PROFILE:-desktop}" = store ]; then
+  [ ! -e "$H" ] || say "the store profile must not ship witty-cd-drive"
+else
+  [ -x "$H" ] || say "usr/bin/witty-cd-drive is missing or can't run"
+  if command -v readelf >/dev/null && [ -e "$H" ] && readelf -d "$H" | grep -q "libcdio"; then
+    say "witty-cd-drive needs a libcdio from the computer"
+  fi
+fi
+
 # The menu entry, its icon and its description.
 APP_ID=com.wittywilla.WittyMediaPlayer
 for f in "$APP_ID.desktop" "$APP_ID.png" .DirIcon usr/share/applications/$APP_ID.desktop usr/share/metainfo/$APP_ID.metainfo.xml \

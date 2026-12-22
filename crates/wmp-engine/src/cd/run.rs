@@ -24,6 +24,7 @@ fn code_of(e: &CdError) -> &'static str {
     match e {
         CdError::NoRead => "unreadable",
         CdError::DiscGone => "gone",
+        CdError::NoAnswer => "failed",
         CdError::Cancelled => "cancelled",
         CdError::Other(_) => "failed",
     }

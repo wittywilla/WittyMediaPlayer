@@ -43,6 +43,9 @@ impl DriveProbe for NoDrives {
     fn is_audio_cd(&self, _: &str) -> bool {
         false
     }
+    fn eject(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// A window with no sound, no drives and no window, keeping its settings in a folder of its own.

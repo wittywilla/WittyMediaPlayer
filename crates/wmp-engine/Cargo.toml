@@ -25,18 +25,33 @@ witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "a0afa8f" }
 witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
 witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
 
+# drives, cd: the messages of the drive helper, witty-cd-drive
+witty-disc-drive = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+
 # drives, imaging, cd
 witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c", features = ["audio"] }
 
 # drives, imaging, cd: Windows
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
 
 # disc, pages, helper: the scripted disc engine for other crates' tests
 [features]
 testing = []
 
+# The drive helper the tests talk to: built by cargo test, never shipped.
+[[example]]
+name = "fake-cd-drive"
+path = "examples/fake-cd-drive.rs"
+
+[[test]]
+name = "drive_helper"
+required-features = ["testing"]
+
 [dev-dependencies]
+# the tests of this crate use its own testing features
+wmp-engine = { path = ".", features = ["testing"] }
 witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "a0afa8f", features = ["testkit"] }
 tempfile.workspace = true
 

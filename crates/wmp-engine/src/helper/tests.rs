@@ -53,6 +53,9 @@ impl DriveProbe for FakeDrives {
             PROTECTION_NONE
         }
     }
+    fn eject(&self, _p: &str) -> Result<(), String> {
+        Ok(())
+    }
     fn is_audio_cd(&self, _p: &str) -> bool {
         self.audio
     }

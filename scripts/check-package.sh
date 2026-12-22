@@ -45,8 +45,14 @@ bash "$(dirname "$0")/check-third-party.sh" "$PKG/licenses/THIRD-PARTY.tsv" "$PK
 bash "$(dirname "$0")/check-pe-imports.sh" "$PKG" || fail=1
 
 # Only what a person opens goes at the top. Every other program does one job, and is named for it.
+# The drive helper sits beside the player, which looks for it nowhere else; a store build has none.
 want_exes="Uninstall WittyMediaPlayer.exe
+witty-cd-drive.exe
 wittymediaplayer.exe"
+if [ "${WMP_FFMPEG_PROFILE:-desktop}" = store ]; then
+  want_exes="Uninstall WittyMediaPlayer.exe
+wittymediaplayer.exe"
+fi
 got_exes="$(cd "$PKG" && ls -1 *.exe | LC_ALL=C sort)"
 [ "$got_exes" = "$want_exes" ] || say "the package's top folder has these programs: $got_exes"
 got_bin="$(cd "$PKG/bin" && ls -1 | LC_ALL=C sort)"

@@ -31,6 +31,8 @@ if ($numeric -notmatch '^\d+\.\d+\.\d+$') { throw "$Version doesn't start with t
 foreach ($need in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "avcodec-62.dll") {
   if (-not (Test-Path -LiteralPath (Join-Path $PackageDir $need))) { throw "$need isn't in $PackageDir" }
 }
+# The drive helper, beside the player (a store build has none).
+if ($env:WMP_FFMPEG_PROFILE -ne "store" -and -not (Test-Path -LiteralPath (Join-Path $PackageDir "witty-cd-drive.exe"))) { throw "witty-cd-drive.exe isn't in $PackageDir" }
 
 $work = Join-Path $OutDir (".msi-work-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Force $work | Out-Null
