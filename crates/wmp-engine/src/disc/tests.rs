@@ -619,11 +619,19 @@ fn built_in_dvd_menu_has_buttons_with_pictures() {
     let overlay = s
         .art(m.art, "overlay", 0, 0, None)
         .expect("an overlay picture");
-    assert_eq!(size(&overlay), (m.width, m.height), "as big as the menu");
+    assert_eq!(
+        size(&overlay),
+        (640, 480),
+        "the menu as a 4:3 screen shows it"
+    );
     let lit = s
         .art(m.art, "highlight", 1, 0, None)
         .expect("button 1's highlight picture");
-    assert_eq!(size(&lit), (m.width, m.height));
+    assert_eq!(size(&lit), (640, 480));
+    let sharp = s
+        .art(m.art, "overlay", 0, 0, Some((1440, 1080)))
+        .expect("a large overlay");
+    assert_eq!(size(&sharp), (1440, 1080));
     assert!(
         s.art(m.art, "highlight", 9, 0, None).is_none(),
         "no such button"

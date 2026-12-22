@@ -915,7 +915,7 @@ impl Player {
         {
             return;
         }
-        let params = json!({ "art": art, "kind": kind, "n": n, "frame": frame });
+        let params = json!({ "art": art, "kind": kind, "n": n, "frame": frame, "tall": self.lines() });
         let got = self
             .engine
             .call("art", &params)

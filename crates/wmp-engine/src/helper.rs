@@ -655,6 +655,17 @@ fn classify(path: &str) -> Result<Kind, CallError> {
     })
 }
 
+/// The size a PNG has to be drawn at to be `tall` lines high in its own shape; `None` when it is that high already.
+fn taller(png: &[u8], tall: u32) -> Option<(u32, u32)> {
+    let at = |i: usize| Some(u32::from_be_bytes(png.get(i..i + 4)?.try_into().ok()?));
+    let (w, h) = (at(16)?, at(20)?);
+    let tall = tall.min(2160);
+    (h > 0 && tall > h).then(|| {
+        let wide = (u64::from(w) * u64::from(tall)).div_ceil(u64::from(h));
+        (u32::try_from(wide).unwrap_or(u32::MAX).min(8192), tall)
+    })
+}
+
 fn missing(what: &str) -> CallError {
     CallError::coded(session::CODE_MISSING, format!("no such {what}"))
 }
@@ -678,6 +689,7 @@ enum Op {
         kind: String,
         n: i64,
         frame: i64,
+        tall: u32,
     },
     Sound(i64),
     Subs {
@@ -717,6 +729,7 @@ impl Op {
             from: f64,
             to: f64,
             key: String,
+            tall: u32,
         }
         #[derive(Deserialize, Default)]
         #[serde(default)]
@@ -740,6 +753,7 @@ impl Op {
                     kind: i.kind,
                     n: i.n,
                     frame: i.frame,
+                    tall: i.tall,
                 }
             }
             "sound" => Op::Sound(arg::<In>(p)?.id),
@@ -771,11 +785,20 @@ impl Op {
                 kind,
                 n,
                 frame,
+                tall,
             } => {
-                let b = s
+                let own = s
                     .contract()
                     .art(art, &kind, n, frame, None)
                     .ok_or_else(|| missing("picture"))?;
+                // A DVD's menu is 480 or 576 lines: drawn again at the window's height it isn't blurred.
+                let b = match taller(&own, tall) {
+                    Some(size) => s
+                        .contract()
+                        .art(art, &kind, n, frame, Some(size))
+                        .unwrap_or(own),
+                    None => own,
+                };
                 Ok(Reply {
                     json: json!({}),
                     blob: Some(b),
