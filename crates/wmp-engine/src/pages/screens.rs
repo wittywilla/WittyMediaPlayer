@@ -113,7 +113,6 @@ impl Builder {
     /// The page with nothing open: open something, drives, recent items.
     pub(super) fn start(&mut self) {
         self.page("WittyMediaPlayer", "play");
-        self.add(text("brand", "WittyMediaPlayer", "display"));
         self.add(caption(
             "tagline",
             "Video, audio, DVDs and Blu-rays, on this computer.",
@@ -173,10 +172,10 @@ impl Builder {
                     "a11y",
                     json!(format!("{verb} the disc in {}", d.name)),
                 );
-                if !d.media {
-                    play.action = None; // nothing to open: a button with no action is drawn disabled
+                let mut kids = vec![item(&id, &d.name, &drive_what(d), "", "disc", None)];
+                if d.media {
+                    kids.push(play);
                 }
-                let mut kids = vec![item(&id, &d.name, &drive_what(d), "", "disc", None), play];
                 if d.media && !d.audio {
                     let mut img = button(
                         &format!("{id}-image"),
