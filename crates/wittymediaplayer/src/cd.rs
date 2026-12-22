@@ -513,10 +513,14 @@ impl Player {
             return true;
         }
         self.go_home();
-        if let Err(why) = self.engine.handle("eject", &json!({ "path": path })) {
-            self.status(&why.message);
+        // The tray can take seconds to open.
+        let probe = self.engine.drive_probe();
+        if !self
+            .work
+            .spawn("drive-eject", move || Done::Ejected(probe.eject(&path)))
+        {
+            self.status("The drive couldn't be opened.");
         }
-        self.refresh_drives();
         true
     }
 

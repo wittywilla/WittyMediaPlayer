@@ -109,13 +109,14 @@ impl Player {
             settings,
             look,
             remote,
+            drives,
             ..
         } = self;
         let Some(remote) = remote else { return };
         remote.pages.remote = state;
         let inner = remote
             .pages
-            .scene(engine, settings, look, &space, None, text);
+            .scene(engine, settings, look, drives, &space, None, text);
         merge(scene, inner, panel.x, panel.y);
     }
 

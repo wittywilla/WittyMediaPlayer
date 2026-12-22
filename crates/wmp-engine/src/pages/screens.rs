@@ -153,6 +153,7 @@ impl Builder {
                 )],
             ));
         } else {
+            // Not a List: its rows are drawn from their own words, so a drive with its buttons would be blank.
             let mut rows = Vec::new();
             for (i, d) in self.req.drives.iter().enumerate() {
                 let id = format!("drive-{i}");
@@ -196,7 +197,10 @@ impl Builder {
                 }
                 rows.push(row(&format!("{id}-row"), kids));
             }
-            self.add(list("drives", "Disc drives", rows));
+            self.add(text("drives", "Disc drives", "heading"));
+            for drive in rows {
+                self.add(drive);
+            }
         }
 
         if self.st().recent.is_empty() {
