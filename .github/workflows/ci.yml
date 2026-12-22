@@ -113,7 +113,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - name: Rust, the version rust-toolchain.toml names
         run: rustup toolchain install
       # FFmpeg: the player's own minimal build (scripts/setup-toolchain-unix.sh), the one a release
@@ -173,7 +173,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - name: Rust, the version rust-toolchain.toml names
         run: rustup toolchain install
       - name: Build tools
@@ -238,7 +238,7 @@ jobs:
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
       - name: Rust, the version rust-toolchain.toml names
         run: |
           rustup toolchain install
