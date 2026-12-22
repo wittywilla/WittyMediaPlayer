@@ -101,6 +101,8 @@ impl Player {
                 theme: &theme,
                 finish: &finish,
                 text: &mut *text,
+                rtl: self.rtl,
+                zoom: 1.0,
             };
             chrome::panel(&ui, scene, panel, "WittyRemote");
         }

@@ -930,13 +930,12 @@ impl Player {
 
     /// How much of the window's foot the CD screen keeps under its page: the bar, the strip, and its visuals.
     pub(crate) fn cd_foot(&self) -> f32 {
-        chrome::CONTROLS_H
-            + chrome::NOW_H
-            + if self.cd_visuals_on() {
-                chrome::VISUALS_H
-            } else {
-                0.0
-            }
+        let visuals = if self.cd_visuals_on() {
+            chrome::VISUALS_H
+        } else {
+            0.0
+        };
+        (chrome::CONTROLS_H + chrome::NOW_H + visuals) * self.bar_zoom()
     }
 
     /// The strip and the control bar under the CD's page.
@@ -948,7 +947,10 @@ impl Player {
             theme: &theme,
             finish: &finish,
             text,
+            rtl: self.rtl,
+            zoom: self.bar_zoom(),
         };
+        let around = chrome::Zoom::begin(scene, ui.zoom);
         if self.cd_visuals_on() {
             let style = self
                 .viz
@@ -970,6 +972,7 @@ impl Player {
         chrome::control_bar(&mut ui, scene, &view, &mut |icon, colour| {
             iconpic::ensure(pictures, icon, 48, colour)
         });
+        around.end(scene);
     }
 
     /// A press on the bar under the CD's page.
