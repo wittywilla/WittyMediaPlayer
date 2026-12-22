@@ -10,11 +10,14 @@ use std::path::Path;
 use serde_json::Value;
 use witty_page::{Page, Space};
 use witty_scene::{Scene, TextMeasure};
+use wmp_core::options;
 use wmp_core::settings::Settings;
+use wmp_core::video::format_time;
 use wmp_engine::drives::Drive;
 use wmp_engine::helper::Engine;
 use wmp_engine::pages::{self, PAGE_START};
 
+use crate::choices;
 use crate::look::Look;
 
 /// What a press on a page asks the window to do. Parameters a page carries are in the variant.
@@ -29,7 +32,28 @@ pub enum Command {
     Forget,
     JavaFolder,
     ModulesCheck,
-    ModulesAtStart(bool),
+    /// The page of a newer player, in the browser.
+    UpdateOpen,
+    /// One of the settings pages' choices.
+    Set {
+        key: String,
+        value: Value,
+    },
+    /// A settings page is set back, or `all` of them.
+    Reset(String),
+    Export,
+    Import,
+    PicturesFolder,
+    KeyChange(String),
+    /// The system's own page of programs for files.
+    FilesSystem,
+    JavaOwn,
+    RecentRemove(String),
+    /// What the Queue page asks for, and of which one.
+    Queue {
+        what: String,
+        item: String,
+    },
     ThemeSet(String),
     ThemeImport,
     ThemeRemove(String),
@@ -80,7 +104,19 @@ impl Command {
             "app.forget" => Command::Forget,
             "app.java.folder" => Command::JavaFolder,
             "app.modules.check" => Command::ModulesCheck,
-            "app.modules.atStart" => Command::ModulesAtStart(on()),
+            "app.update.open" => Command::UpdateOpen,
+            "app.set" => Command::Set {
+                key: item_s,
+                value: params.get("value").cloned().unwrap_or(Value::Null),
+            },
+            "app.settings.reset" => Command::Reset(item_s),
+            "app.settings.export" => Command::Export,
+            "app.settings.import" => Command::Import,
+            "app.pictures.folder" => Command::PicturesFolder,
+            "app.key.change" => Command::KeyChange(item_s),
+            "app.files.system" => Command::FilesSystem,
+            "app.java.own" => Command::JavaOwn,
+            "app.recent.remove" => Command::RecentRemove(item_s),
             "app.theme.set" => Command::ThemeSet(item_s),
             "app.theme.import" => Command::ThemeImport,
             "app.theme.remove" => Command::ThemeRemove(item_s),
@@ -90,8 +126,7 @@ impl Command {
             "app.firstRun.done" => Command::FirstRunDone,
             "app.credits" => Command::Credits,
             "app.visuals.calm" => Command::Calm(on()),
-            "app.disc.locks" | "app.disc.forced" | "app.disc.choose" | "app.disc.makeMain"
-            | "app.disc.forget" => Command::Disc {
+            "app.disc.choose" | "app.disc.makeMain" | "app.disc.forget" => Command::Disc {
                 op: op.into(),
                 item: item_s,
                 params,
@@ -106,7 +141,13 @@ impl Command {
                 item: item_s,
                 params,
             },
-            _ => return None,
+            o => Command::Queue {
+                what: o
+                    .strip_prefix("app.queue.")
+                    .filter(|_| pages::ACTIONS.contains(&o))?
+                    .into(),
+                item: item_s,
+            },
         })
     }
 }
@@ -133,6 +174,8 @@ pub struct Pages {
     pub visualizer: bool,
     /// The open disc, for the disc pages.
     pub disc: Option<pages::Disc>,
+    /// What plays, for the Details page.
+    pub details: Vec<pages::Details>,
     /// What the Settings page says of Java.
     pub java_status: String,
     /// The visualizer's calm mode is on.
@@ -155,6 +198,7 @@ impl Default for Pages {
             first_run: false,
             visualizer: false,
             disc: None,
+            details: Vec::new(),
             java_status: String::new(),
             calm: false,
         }
@@ -191,6 +235,7 @@ impl Pages {
             }
             self.current = id.to_string();
             self.page = None;
+            self.notice.clear();
         }
         self.dirty = true;
     }
@@ -202,6 +247,7 @@ impl Pages {
         }
         self.current = self.trail.pop().unwrap_or_else(|| PAGE_START.into());
         self.page = None;
+        self.notice.clear();
         self.dirty = true;
         true
     }
@@ -228,6 +274,7 @@ impl Pages {
     /// What the window keeps, as the pages ask for it.
     pub fn state(&self, settings: &Settings, look: &Look, drives: &[Drive]) -> pages::State {
         let flat = look.flat;
+        let on = |page: &str| self.current == page;
         let themes = look
             .themes()
             .all_ids()
@@ -269,9 +316,44 @@ impl Pages {
                 .map(|path| pages::Recent {
                     path: path.clone(),
                     gone: gone(path, drives),
+                    left: settings
+                        .place(path)
+                        .filter(|_| settings.choices.resume)
+                        .map_or_else(String::new, |p| {
+                            format!("{} of {}", format_time(p.at), format_time(p.length))
+                        }),
                 })
                 .collect(),
-            check_modules: settings.check_modules,
+            options: options::rows(settings, &self.current),
+            keys: if on(pages::PAGE_KEYS) {
+                choices::key_rows(&settings.choices.keys)
+            } else {
+                Vec::new()
+            },
+            file_kinds: if on(pages::PAGE_FILES) {
+                choices::file_kinds()
+            } else {
+                Vec::new()
+            },
+            default_apps: crate::desktop::default_apps(),
+            pictures_folder: if settings.choices.pictures.is_empty() {
+                wmp_core::settings::pictures_folder().display().to_string()
+            } else {
+                settings.choices.pictures.clone()
+            },
+            queue: if on(pages::PAGE_QUEUE) {
+                let queue = &settings.queue;
+                let of = |(i, path): (usize, &String)| pages::Queued {
+                    path: path.clone(),
+                    here: queue.at == Some(i),
+                    // Looking at each takes a moment, which a long queue would make a wait.
+                    gone: queue.items.len() <= 100 && gone(path, drives),
+                };
+                queue.items.iter().enumerate().map(of).collect()
+            } else {
+                Vec::new()
+            },
+            details: self.details.clone(),
             player_update: self.player_update.clone(),
             cd: self.cd.clone(),
             remote: self.remote.clone(),
@@ -283,8 +365,6 @@ impl Pages {
             first_run: self.first_run,
             theme_note: self.theme_note.clone(),
             notice: self.notice.clone(),
-            obey_locks: settings.obey_locks,
-            forced_subs: settings.forced_subs,
             visualizer: self.visualizer,
             disc: self.disc.clone(),
             java: Some(pages::Java {
@@ -427,13 +507,22 @@ mod tests {
     fn parameters_come_with_the_item() {
         let on = json!({"on": true}).to_string();
         assert_eq!(
-            Command::parse("app.modules.atStart", "", &on),
-            Some(Command::ModulesAtStart(true))
+            Command::parse("app.visuals.calm", "", &on),
+            Some(Command::Calm(true))
         );
         assert_eq!(
-            Command::parse("app.modules.atStart", "", ""),
-            Some(Command::ModulesAtStart(false))
+            Command::parse("app.visuals.calm", "", ""),
+            Some(Command::Calm(false))
         );
+        let step = json!({"value": "30"}).to_string();
+        assert_eq!(
+            Command::parse("app.set", "playback.step", &step),
+            Some(Command::Set {
+                key: "playback.step".into(),
+                value: json!("30")
+            })
+        );
+        assert_eq!(Command::parse("app.queue.nothing", "", ""), None);
         assert_eq!(
             Command::parse("app.finish.set", "flat", ""),
             Some(Command::FinishSet { flat: true })

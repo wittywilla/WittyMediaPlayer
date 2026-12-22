@@ -60,7 +60,16 @@ pub struct Playback {
     pub has_media: bool,
     /// The shape a disc says its picture has (4:3 or 16:9), which wins over the decoded picture's own size.
     pub display_aspect: Option<f64>,
+    /// Decode with the graphics hardware where there is some.
+    pub hardware: bool,
+    /// Where a file's chapters start, and their titles.
+    pub chapters: Vec<(f64, String)>,
+    /// What is on the screen of the picture, in parts of it: x, y, width and height.
+    pub crop: [f32; 4],
 }
+
+/// The whole picture.
+pub const WHOLE: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 fn convert(t: &TrackInfo) -> Track {
     Track {
@@ -103,6 +112,9 @@ impl Playback {
             ended: false,
             has_media: false,
             display_aspect: None,
+            hardware: true,
+            chapters: Vec::new(),
+            crop: WHOLE,
         };
         playback.apply_volume();
         playback.bar.set_volume(volume, muted);
@@ -113,8 +125,18 @@ impl Playback {
         &self.audio
     }
 
-    /// Plays a file. Problems arrive as events, in the player's own words.
-    pub fn open_file(&mut self, path: &str) -> Result<(), String> {
+    /// How things are opened, from here on.
+    fn options(&self, start_sec: f64) -> OpenOptions {
+        let usual = OpenOptions::default();
+        OpenOptions {
+            hardware: usual.hardware && self.hardware,
+            start_sec,
+            ..usual
+        }
+    }
+
+    /// Plays a file, starting `start_sec` in. Problems arrive as events, in the player's own words.
+    pub fn open_file(&mut self, path: &str, start_sec: f64) {
         self.stop();
         self.ended = false;
         self.paused = false;
@@ -123,12 +145,12 @@ impl Playback {
         self.name = Path::new(path)
             .file_name()
             .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
-        self.ff.open(wmp_media::MediaSource::File(path.into()));
+        self.ff
+            .open_with(MediaSource::File(path.into()), self.options(start_sec));
         self.apply_volume();
         self.bar.set_has_media(true);
         self.bar.set_disc_mode(false);
         self.bar.set_playing(true);
-        Ok(())
     }
 
     /// Plays an audio CD's stream, starting `start_sec` in. The built-in player plays it.
@@ -139,13 +161,9 @@ impl Playback {
         self.has_media = true;
         self.path = None;
         self.name = name.to_string();
-        self.ff.open_with(
-            MediaSource::Cd(opener),
-            OpenOptions {
-                start_sec,
-                ..OpenOptions::default()
-            },
-        );
+        self.ff.set_speed(1.0);
+        self.ff
+            .open_with(MediaSource::Cd(opener), self.options(start_sec));
         self.apply_volume();
         self.bar.set_has_media(true);
         self.bar.set_disc_mode(false);
@@ -170,11 +188,12 @@ impl Playback {
         self.path = None;
         self.name = label.to_string();
         let opts = OpenOptions {
-            start_sec,
             timeline: Timeline::new(disc.segments),
             sub_palette: disc.palette,
-            ..OpenOptions::default()
+            ..self.options(start_sec)
         };
+        // A disc has its own time.
+        self.ff.set_speed(1.0);
         self.ff.open_with(
             MediaSource::Stream {
                 io,
@@ -245,6 +264,8 @@ impl Playback {
     pub fn stop(&mut self) {
         self.stop_music();
         self.display_aspect = None;
+        self.chapters.clear();
+        self.crop = WHOLE;
         self.ff.stop();
         self.frame = None;
         self.inbox.frame.store(false, Ordering::Release);
@@ -305,6 +326,31 @@ impl Playback {
 
     pub fn duration(&self) -> f64 {
         self.ff.duration()
+    }
+
+    /// Times the usual speed. The sound keeps its pitch.
+    pub fn set_speed(&self, speed: f64) {
+        self.ff.set_speed(speed);
+    }
+
+    pub fn speed(&self) -> f64 {
+        self.ff.speed()
+    }
+
+    /// Milliseconds the sound and the subtitles come later than the file says.
+    pub fn set_delays(&self, sound: i64, subtitles: i64) {
+        self.ff.set_sound_delay(sound as f64 / 1000.0);
+        self.ff.set_subtitle_delay(subtitles as f64 / 1000.0);
+    }
+
+    /// The numbers behind the picture and the sound.
+    pub fn stats(&self) -> wmp_media::PlayerStats {
+        self.ff.stats()
+    }
+
+    /// The picture on the screen, to keep.
+    pub fn picture(&self) -> Option<Arc<VideoFrame>> {
+        self.frame.clone()
     }
 
     pub fn is_audio_only(&self) -> bool {
@@ -410,6 +456,12 @@ impl Playback {
             self.frame = self.ff.latest_frame();
         }
         for event in &events {
+            if *event == Event::Opened && self.path.is_some() {
+                let chapters = self.ff.state().chapters;
+                self.chapters = chapters.into_iter().map(|c| (c.start, c.title)).collect();
+                self.bar
+                    .set_chapters(self.chapters.iter().map(|c| c.0).collect());
+            }
             if *event == Event::Ended {
                 self.ended = true;
                 self.bar.set_playing(false);
@@ -430,7 +482,11 @@ impl Playback {
 
     /// The film's newest picture, for the scene.
     pub fn video(&self) -> Option<Video<'_>> {
-        self.frame.as_deref().map(as_video)
+        self.frame.as_deref().map(|f| {
+            let mut video = as_video(f);
+            video.placement.source = self.crop;
+            video
+        })
     }
 
     /// The picture's shape, width over height, as it is shown: with the samples' own shape for anamorphic video.

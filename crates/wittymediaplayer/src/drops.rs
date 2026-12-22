@@ -3,7 +3,7 @@
 
 use std::path::{Path, PathBuf};
 
-use wmp_core::subtitles;
+use wmp_core::{kinds, subtitles};
 
 use crate::app::Player;
 use crate::sheets::Dialog;
@@ -21,7 +21,7 @@ impl Player {
     pub(crate) fn drop_words(&self) -> Option<&'static str> {
         Some(match self.dragged? {
             0 | 1 => "Drop it here to play it",
-            _ => "Drop them here to play the first",
+            _ => "Drop them here to play them one after another",
         })
     }
 
@@ -34,6 +34,14 @@ impl Player {
             }
             return;
         };
+        let media: Vec<PathBuf> = paths
+            .iter()
+            .filter(|p| kinds::is_media(p))
+            .cloned()
+            .collect();
+        if media.len() > 1 {
+            return self.play_these(&media);
+        }
         self.open_path(&path.to_string_lossy());
         // Subtitles beside the video are found by their names.
         if paths.iter().filter(|p| !subtitle(p)).count() > 1 && self.shown_message().is_none() {
@@ -59,19 +67,22 @@ impl Player {
 
     /// The command line named something that isn't there.
     pub fn not_there(&mut self, name: &str) {
+        if self.refuse_address(name) {
+            return;
+        }
         self.show_message(
             "",
             &format!("{name} can't be found. It may have been moved, or the disc taken out."),
         );
     }
 
-    fn drop_subtitles(&mut self, path: &Path) {
+    pub(crate) fn drop_subtitles(&mut self, path: &Path) {
         let film = self.pb.has_media && self.disc.is_none() && self.cd.is_none();
         if !film || self.pb.is_audio_only() {
             let why = if self.disc.is_some() {
                 "A disc has its own subtitles. Subtitle files go with a video file."
             } else {
-                "Open the video first, then drop its subtitles on it."
+                "Open the video first, then add its subtitles or drop them on it."
             };
             return self.show_message("", why);
         }

@@ -1018,7 +1018,8 @@ impl Player {
 
     /// The CD screen's colours: its classic look's, or the app theme's.
     pub(crate) fn cd_theme(&mut self) -> witty_scene::Theme {
-        self.cd_look().scene.clone()
+        let theme = self.cd_look().scene.clone();
+        self.contrasted(theme)
     }
 
     /// The look the CD screen wears. The classic one is made once and kept while the theme's finish stays.
