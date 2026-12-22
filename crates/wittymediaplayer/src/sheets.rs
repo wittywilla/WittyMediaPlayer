@@ -156,6 +156,15 @@ pub(crate) fn size_text(bytes: f64) -> String {
     }
 }
 
+/// Says that the thread of a disc copy is over when it goes, also when it broke off.
+struct Ending(crate::work::Work);
+
+impl Drop for Ending {
+    fn drop(&mut self) {
+        self.0.post(Done::Image(json!({ "event": "end" })));
+    }
+}
+
 impl Player {
     /// A line of text to change.
     pub(crate) fn ask_text(&mut self, title: String, label: String, value: String, then: TextFor) {
@@ -688,9 +697,9 @@ impl Player {
         let (work, checks, out) = (self.work.clone(), self.engine.checks(), out.to_string());
         std::thread::spawn(move || {
             let post = work.clone();
+            let _end = Ending(work); // told however the copy ends
             let mut lines = Lines::new(move |line| post.post(Done::Image(line)));
             imaging::run_image_with(&source.path, &out, &cancel, checks.as_ref(), &mut lines);
-            work.post(Done::Image(json!({ "event": "end" })));
         });
     }
 
@@ -749,7 +758,16 @@ impl Player {
                     .map_or_else(|| tr("The image couldn't be made.").to_string(), tr_any)
                     .to_string();
             }
-            "end" => d.running = None,
+            "end" => {
+                d.running = None;
+                if d.progress.is_some_and(|p| p < 1.0) {
+                    d.progress = None;
+                    d.status = tr("The copy stopped unexpectedly.").into();
+                    let words = d.status.clone();
+                    self.say_aloud(&words);
+                    return;
+                }
+            }
             _ => {}
         }
         let words = d.status.clone();

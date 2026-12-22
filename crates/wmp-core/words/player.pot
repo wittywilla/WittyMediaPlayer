@@ -1958,6 +1958,9 @@ msgstr ""
 msgid "The colours, the size of the text and the language."
 msgstr ""
 
+msgid "The copy stopped unexpectedly."
+msgstr ""
+
 msgid "The copy was stopped, and the partial file removed."
 msgstr ""
 
