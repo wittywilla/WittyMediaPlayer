@@ -143,6 +143,8 @@ pub trait DriveProbe: Send {
     fn protection(&self, root: &str) -> i32;
     /// It holds an audio CD.
     fn is_audio_cd(&self, p: &str) -> bool;
+    /// Opens the drive's tray.
+    fn eject(&self, p: &str) -> Result<(), String>;
 }
 
 /// The computer's own drives.
@@ -176,6 +178,10 @@ impl DriveProbe for SystemDrives {
     fn is_audio_cd(&self, p: &str) -> bool {
         crate::drives::is_audio_cd(p)
     }
+
+    fn eject(&self, p: &str) -> Result<(), String> {
+        crate::drives::eject_with(crate::drives::system(), p).map_err(|e| e.to_string())
+    }
 }
 
 /// What `open` asks the CD code first: whether a path is an audio CD (a drive's or an image), and what it holds.
@@ -191,7 +197,7 @@ pub struct SystemAudioCd;
 
 impl AudioCd for SystemAudioCd {
     fn probe(&self, path: &str) -> Result<Option<Value>, CallError> {
-        let drive = crate::drives::is_drive_root(path) && crate::drives::is_audio_cd(path);
+        let drive = crate::drives::is_drive_path(path) && crate::drives::is_audio_cd(path);
         let image = crate::cd::is_image(path);
         if !(drive || image || crate::cd::may_be_image(path)) {
             return Ok(None);
@@ -360,6 +366,16 @@ impl Engine {
                 self.open(path, &prefs)
             }
             "drives" => self.drives().map(Reply::json),
+            "eject" => {
+                let path = params
+                    .get("path")
+                    .and_then(Value::as_str)
+                    .ok_or_else(|| CallError::plain("eject needs a path"))?;
+                // Nothing of the disc stays open while the tray moves.
+                self.close();
+                self.cfg.drives.eject(path).map_err(CallError::plain)?;
+                Ok(Reply::empty())
+            }
             "pages" => self.pages(params).map(Reply::json),
             "modules" => Ok(Reply::json(self.modules())),
             "close" => {

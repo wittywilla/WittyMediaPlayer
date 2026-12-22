@@ -5293,6 +5293,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "witty-disc-drive"
+version = "0.5.0"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
+dependencies = [
+ "serde",
+ "serde_json",
+ "witty-disc-wire",
+]
+
+[[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
 source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
@@ -5514,12 +5524,14 @@ dependencies = [
  "thiserror 2.0.21",
  "windows-sys 0.61.2",
  "witty-bluray",
+ "witty-disc-drive",
  "witty-disc-fs",
  "witty-disc-image",
  "witty-disc-session",
  "witty-disc-wire",
  "witty-dvd",
  "witty-screens",
+ "wmp-engine",
  "wmp-sandbox",
 ]
 

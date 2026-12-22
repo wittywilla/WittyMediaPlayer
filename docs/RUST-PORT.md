@@ -191,3 +191,33 @@ downloads only its package and runs `scripts/test/smoke-package.sh`: where the p
 linked, no disc-decryption file or configure flag, Windows imports against an allowlist, then `wittymediaplayer --self-test tests/fixtures/smoke.mkv`
 (headless, null sink, no sound). `publish` needs all three. FFmpeg has a licence profile (`WMP_FFMPEG_PROFILE=desktop|store`, `docs/LICENSES.md`).
 It runs on a tag or by hand, not in `ci.yml`: it needs three full FFmpeg builds.
+
+## Optical drives: the helper `witty-cd-drive`
+
+The drives are read by WittyDisc's helper program, not by the player: `wmp_engine::drives::Helper` starts
+`witty-cd-drive` from the player's own folder (never from `PATH` or a system folder) when a drive is first needed and
+speaks `witty-disc-drive`'s messages to it on its stdin and stdout. It stays while a disc is in use, is ended after 20
+seconds with nothing to do and when the player closes, and after it dies or hangs the next request starts another.
+Drive lists, an audio CD's contents and sectors, a data disc's sectors (Windows imaging), the protection a drive
+reports and the tray all go through it; only mount points and drive letter types are asked of the system.
+
+On Linux and macOS it holds libcdio and libcdio-paranoia (GPL-3.0-or-later), linked statically, so nothing is
+installed. `scripts/build-cd-drive.sh` builds it from the pinned WittyDisc commit; every package carries it but
+the Linux and macOS store ones (libcdio is GPL; on Windows the helper uses only the system's calls). The helper sends no word when a disc goes in or out, so the list is read when it is shown, and a
+disc taken out while in use is found by the next read.
+
+## Discs: the helper `wmp-disc-helper`
+
+The DVD and Blu-ray engines never run in the window. `wmp_engine::remote` starts `wmp-disc-helper` from the player's
+own folder for each folder, image or drive that may hold a disc, and asks it in `witty-disc-wire` frames on its stdin
+and stdout; a chapter's picture gets a helper of its own. A plain file starts none. An abort, a stack overflow, too much
+memory or no answer ends the helper: the viewer is told that the disc may be damaged, and the next disc has a new one.
+
+`wmp-sandbox` holds it down. Memory: 1 GB (2 GB where Java may run for a Blu-ray's menus; on Linux the limits are on
+address space, so 4 and 16 GB). Linux and macOS: no network, enforced by the system. Windows: low integrity, so it reads
+the viewer's files and writes none but Java's folder, and may start no program unless Java may run (then four processes
+in all). Windows can only take the network from a program by taking the viewer's files too (an AppContainer), so there
+"no network" rests on the helper having no network code, which a test checks. Elsewhere it can still write as the viewer.
+
+`crates/wmp-disc-helper/tests/helper.rs` runs it with engines that crash on purpose (`--features test-engines`), and the
+packaged program's `--self-test` starts the packaged one.

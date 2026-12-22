@@ -50,7 +50,7 @@ wittymediaplayer.exe"
 got_exes="$(cd "$PKG" && ls -1 *.exe | LC_ALL=C sort)"
 [ "$got_exes" = "$want_exes" ] || say "the package's top folder has these programs: $got_exes"
 got_bin="$(cd "$PKG/bin" && ls -1 | LC_ALL=C sort)"
-[ "$got_bin" = "$(printf 'wittymediaplayer-updater.exe\nwmp-disc-helper.exe')" ] || say "bin has these: $got_bin"
+[ "$got_bin" = "$(printf 'witty-cd-drive.exe\nwittymediaplayer-updater.exe\nwmp-disc-helper.exe')" ] || say "bin has these: $got_bin"
 # No Qt, and no Go: this is a Rust program.
 for f in "$PKG"/Qt6*.dll; do [ ! -e "$f" ] || say "$(basename "$f") must not ship"; done
 

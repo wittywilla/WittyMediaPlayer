@@ -332,6 +332,14 @@ impl Player {
         self.menu_open = None;
     }
 
+    /// The window's size in pixels; nothing before it is first drawn.
+    pub(crate) fn viewport_pixels(&self) -> (u32, u32) {
+        self.viewport.map_or((0, 0), |v| {
+            let px = |n: f32| (n * v.scale).round() as u32;
+            (px(v.size.0), px(v.size.1))
+        })
+    }
+
     /// The room a panel of this size lays a page out in, with the viewer's comfort settings.
     pub(crate) fn space_of(&self, size: (f32, f32)) -> Space {
         let c = self

@@ -407,22 +407,6 @@ fn a_disc_waits_to_be_asked_and_plays_through_the_built_in_decoder() {
     );
 }
 
-// C4: reading a drive is only on Windows here; anywhere else the same plain words, and no panic.
-#[cfg(not(windows))]
-#[test]
-fn a_drive_cant_be_read_on_this_system_yet() {
-    for root in ["D:", "d:\\", "E:/"] {
-        let why = disc_cd::open(root)
-            .err()
-            .expect("a drive can't be opened here");
-        assert_eq!(
-            why.to_string(),
-            "reading audio CDs from a drive isn't supported on this system yet",
-            "{root}"
-        );
-    }
-}
-
 // C13: an image with no music on it is refused in words.
 #[test]
 fn an_image_with_no_audio_tracks_is_refused() {

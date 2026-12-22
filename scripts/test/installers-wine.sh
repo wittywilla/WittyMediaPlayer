@@ -120,7 +120,7 @@ dir=$(find "$C" -type f -name wittymediaplayer.exe | head -1)
 [ -n "$dir" ] || fail "the app wasn't installed"
 root=$(dirname "$dir")
 echo "installed to: $root"
-for f in "$UN" package-files.txt bin/wittymediaplayer-updater.exe avcodec-62.dll avformat-62.dll licenses/THIRD-PARTY.txt; do
+for f in "$UN" bin/witty-cd-drive.exe package-files.txt bin/wittymediaplayer-updater.exe avcodec-62.dll avformat-62.dll licenses/THIRD-PARTY.txt; do
   [ -f "$root/$f" ] || fail "$f is missing"
 done
 [ ! -e "$root/wittymediaplayer-updater.exe" ] || fail "the updater is at the top"

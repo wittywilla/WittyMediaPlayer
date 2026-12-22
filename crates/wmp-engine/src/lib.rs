@@ -12,3 +12,21 @@ pub mod imaging;
 pub mod modupdate;
 pub mod pages;
 pub mod remote;
+
+use std::path::{Path, PathBuf};
+
+/// Where one of the player's other programs is: in a `bin` folder beside this one (Windows, and Linux's
+/// `usr/bin/bin`), in the app's `Helpers` folder (macOS), or beside this one (a build). Nowhere else is looked. When
+/// it is in none of them, where it should have been.
+pub fn program(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let dir = exe.parent().unwrap_or(Path::new("."));
+    [
+        dir.join("bin").join(name),
+        dir.join("../Helpers").join(name),
+        dir.join(name),
+    ]
+    .into_iter()
+    .find(|p| p.is_file())
+    .unwrap_or_else(|| dir.join(name))
+}

@@ -73,21 +73,7 @@ pub const UPDATER: &str = if cfg!(windows) {
     "wittymediaplayer-updater"
 };
 
-/// Where one of the player's other programs is: in a `bin` folder beside this one (Windows, and Linux's
-/// `usr/bin/bin`), in the app's `Helpers` folder (macOS), or beside this one (a build). Nowhere else is looked. When
-/// it is in none of them, where it should have been.
-pub fn program(name: &str) -> PathBuf {
-    let exe = std::env::current_exe().unwrap_or_default();
-    let dir = exe.parent().unwrap_or(Path::new("."));
-    [
-        dir.join("bin").join(name),
-        dir.join("../Helpers").join(name),
-        dir.join(name),
-    ]
-    .into_iter()
-    .find(|p| p.is_file())
-    .unwrap_or_else(|| dir.join(name))
-}
+pub use wmp_engine::program;
 
 /// Where the updater is; `None` when it isn't there.
 pub fn find_updater() -> Option<PathBuf> {

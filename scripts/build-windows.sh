@@ -39,10 +39,11 @@ REL="$CARGO_TARGET_DIR/$TARGET/release"
 rm -rf "$PKG"
 mkdir -p "$PKG/licenses" "$PKG/bin"
 # What a person opens stays at the top. In bin: the updater, which is the only program with network code,
-# and the disc reader.
+# the disc reader and the drive reader.
 cp "$REL/wittymediaplayer.exe" "$PKG/wittymediaplayer.exe"
 cp "$REL/wittymediaplayer-uninstall.exe" "$PKG/Uninstall WittyMediaPlayer.exe"
 cp "$REL/wittymediaplayer-updater.exe" "$REL/wmp-disc-helper.exe" "$PKG/bin/"
+bash "$HERE/scripts/build-cd-drive.sh" "$PKG/bin" "$TARGET"
 strip --strip-unneeded "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG"/bin/*.exe 2>/dev/null || true
 for lib in avcodec-62 avformat-62 avutil-60 swresample-6 swscale-9 avfilter-11; do cp "$FF/bin/$lib.dll" "$PKG/"; done
 

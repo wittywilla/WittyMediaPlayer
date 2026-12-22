@@ -39,6 +39,15 @@ for f in $(machos); do
   fi
 done
 
+# The drive helper: in a desktop build, holding libcdio itself; not in a store build.
+H="$APP/Contents/Helpers/witty-cd-drive"
+if [ "${WMP_FFMPEG_PROFILE:-desktop}" = store ]; then
+  [ ! -e "$H" ] || say "the store profile must not ship witty-cd-drive"
+else
+  [ -x "$H" ] || say "Contents/Helpers/witty-cd-drive is missing or can't run"
+  if [ -e "$H" ] && otool -L "$H" | grep -q "libcdio"; then say "witty-cd-drive needs a libcdio from the computer"; fi
+fi
+
 # The programs, the plist and the signature.
 for f in Contents/MacOS/wittymediaplayer Contents/Helpers/wittymediaplayer-updater Contents/Helpers/wmp-disc-helper; do [ -x "$APP/$f" ] || say "$f is missing or can't run"; done
 for f in Contents/Info.plist Contents/Resources/WittyMediaPlayer.icns; do [ -s "$APP/$f" ] || say "$f is missing"; done

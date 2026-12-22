@@ -142,6 +142,11 @@ impl Player {
             let words = keys::remote_unusable(key);
             return self.status(&words);
         };
+        // Eject opens the tray when what is open is in a drive; otherwise it stops.
+        if key == "eject" && self.eject_disc() {
+            self.pages.changed();
+            return;
+        }
         let on_cd = self.screen == Screen::Cd;
         match command {
             RemoteCommand::Key(k) => {

@@ -905,6 +905,11 @@ impl Player {
         }
     }
 
+    /// How many lines the window has, in pixels.
+    fn lines(&self) -> u32 {
+        self.viewport_pixels().1
+    }
+
     fn disc_fetch_art(&mut self, art: i64, kind: &str, n: i64, frame: i64) {
         let url = art_url(art, kind, n, frame);
         if self.pictures.contains(&url)
@@ -915,7 +920,8 @@ impl Player {
         {
             return;
         }
-        let params = json!({ "art": art, "kind": kind, "n": n, "frame": frame, "tall": self.lines() });
+        let params =
+            json!({ "art": art, "kind": kind, "n": n, "frame": frame, "tall": self.lines() });
         let got = self
             .engine
             .call("art", &params)

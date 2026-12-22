@@ -38,6 +38,7 @@ rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Frameworks" "$APP/Contents/Resources/licenses" "$APP/Contents/Helpers"
 install -m 0755 "$REL/wittymediaplayer" "$APP/Contents/MacOS/wittymediaplayer"
 install -m 0755 "$REL/wittymediaplayer-updater" "$REL/wmp-disc-helper" "$APP/Contents/Helpers/"
+bash "$HERE/scripts/build-cd-drive.sh" "$APP/Contents/Helpers"
 strip -x "$APP/Contents/MacOS/wittymediaplayer" "$APP"/Contents/Helpers/*
 sed "s/@VERSION@/${VERSION%%-*}/; s/@BUILD@/$VERSION/" "$HERE/packaging/macos/Info.plist.in" > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
@@ -80,6 +81,10 @@ cp "$HERE/licenses/"* "$APP/Contents/Resources/licenses/"
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
 cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
+# GPL: what the drive helper holds travels beside it too (scripts/build-cd-drive.sh says how it is built).
+if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
+  cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"
+fi
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 # Ad-hoc signed, libraries first. (Apple Silicon refuses to run an unsigned program at all.)

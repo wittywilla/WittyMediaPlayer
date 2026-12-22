@@ -23,6 +23,25 @@ You may replace these libraries (DLLs, .so or .dylib files) with your own builds
 modified ones, and the player will use them.
 
 
+THE DRIVE HELPER: witty-cd-drive (desktop builds)
+A program of its own, beside the player, which reads optical drives. It is part of WittyDisc,
+Copyright (C) WittyWilla and contributors, under the GNU Affero General Public License version 3
+or later (AGPL-3.0.txt). Source: https://github.com/wittywilla/WittyDisc at the commit named in
+THIRD-PARTY.tsv. Store builds do not carry it.
+
+
+LIBCDIO 2.4.0 and LIBCDIO-PARANOIA 10.2+2.0.2
+Built into witty-cd-drive on Linux and macOS (not on Windows, where the helper uses the system's
+own calls).
+Copyright (C) the libcdio developers, Rocky Bernstein and others; paranoia Copyright (C) Monty
+(xiph.org) and others.
+Licensed under the GNU General Public License version 3 or later (GPL-3.0.txt).
+Source: https://github.com/libcdio/libcdio and https://github.com/libcdio/libcdio-paranoia (a copy
+of each release goes with the Linux and macOS packages, in source/, with
+scripts/build-cd-drive.sh, which shows how it is built; scripts/setup-toolchain-unix.sh has the
+configure lines).
+
+
 ZLIB 1.3.1
 Built into avcodec and avformat above.
 Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
