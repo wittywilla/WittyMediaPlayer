@@ -1,8 +1,10 @@
 //! Asks MusicBrainz and the Cover Art Archive what a CD is. Only the disc's table of contents is sent: no
-//! audio, no names and no file paths. It runs only when the viewer asks. The parsing and checking here is
+//! audio, no names and no file paths. The same goes for the databases of other people's copies, which are asked when the
+//! viewer has turned comparing copies on. It runs only when the viewer asks. The parsing and checking here is
 //! pure; the HTTP behind [`Http`] is in `main.rs`.
 
 use serde::{Deserialize, Serialize};
+use wmp_engine::cd::ripsum::{ACCURATE_RIP_HOST, CTDB_HOST, MAX_ANSWER};
 
 pub const USER_AGENT: &str =
     "WittyMediaPlayer/0.1 ( https://github.com/wittywilla/WittyMediaPlayer )";
@@ -245,6 +247,54 @@ pub fn lookup(
     parse_lookup(status, &body, disc_id, tracks)
 }
 
+/// The addresses the two databases of other people's copies answer for a disc at, after the paths are checked: only a
+/// disc's numbers can go out.
+pub fn copies_urls(accurate_rip: &str, ctdb: &str) -> Result<[String; 2], Error> {
+    let bad = Error::Invalid("that isn't a disc's table of contents");
+    let file = accurate_rip
+        .strip_prefix("/accuraterip/")
+        .and_then(|p| p.strip_suffix(".bin"))
+        .and_then(|p| p.split_once("/dBAR-"));
+    let hex = |s: &str| s.bytes().all(|c| c.is_ascii_hexdigit());
+    let shaped = file.is_some_and(|(folders, name)| {
+        let lens = |s: &str, by: char| s.split(by).map(str::len).collect::<Vec<_>>();
+        lens(folders, '/') == [1, 1, 1]
+            && lens(name, '-') == [3, 8, 8, 8]
+            && folders.split('/').chain(name.split('-')).all(hex)
+    });
+    let toc = ctdb.strip_prefix("/lookup2.php?version=3&ctdb=1&fuzzy=0&metadata=none&toc=");
+    let numbers = toc.is_some_and(|t| {
+        !t.is_empty()
+            && t.len() <= 1024
+            && t.bytes()
+                .all(|c| c.is_ascii_digit() || matches!(c, b':' | b'-'))
+    });
+    if !shaped || !numbers {
+        return Err(bad);
+    }
+    Ok([
+        format!("https://{ACCURATE_RIP_HOST}{accurate_rip}"),
+        format!("https://{CTDB_HOST}{ctdb}"),
+    ])
+}
+
+/// What both databases answer about a disc, in the order of [`copies_urls`]: the body, `None` when they don't know it, or why
+/// there is no answer. The window compares the checksums: none are sent.
+pub fn copies(
+    http: &dyn Http,
+    accurate_rip: &str,
+    ctdb: &str,
+) -> Result<[Result<Option<Vec<u8>>, String>; 2], Error> {
+    let urls = copies_urls(accurate_rip, ctdb)?;
+    Ok(urls.map(
+        |url| match http.get(&url, "*/*", USER_AGENT, MAX_ANSWER as u64)? {
+            (200, body) => Ok(Some(body)),
+            (404, _) => Ok(None),
+            (s, _) => Err(format!("it answered {s}")),
+        },
+    ))
+}
+
 /// Fetches a release's front cover, or says there is none.
 pub fn cover(http: &dyn Http, base: &str, release_id: &str) -> Result<Vec<u8>, Error> {
     if !is_release_id(release_id) {
@@ -407,5 +457,52 @@ mod tests {
             cover(&One, "", "22222222-2222-2222-2222-222222222222").is_err(),
             "no cover there"
         );
+    }
+
+    const DISC: &str = "/accuraterip/1/2/3/dBAR-002-00000321-00000fff-1000a002.bin";
+    const TOC: &str = "/lookup2.php?version=3&ctdb=1&fuzzy=0&metadata=none&toc=0:7500:-30000:45000";
+
+    #[test]
+    fn only_a_discs_numbers_go_to_the_databases_of_copies() {
+        let http = Fake::new(200, b"sums");
+        let got = copies(&http, DISC, TOC).unwrap();
+        assert!(
+            got.iter()
+                .all(|a| a.as_ref().unwrap().as_deref() == Some(b"sums"))
+        );
+        assert_eq!(
+            *http.asked.borrow(),
+            [
+                format!("https://www.accuraterip.com{DISC}"),
+                format!("https://db.cue.tools{TOC}")
+            ]
+        );
+        for (a, b) in [
+            ("/etc/passwd", TOC),
+            (
+                "/accuraterip/1/2/3/dBAR-002-00000321-00000fff-My name0.bin",
+                TOC,
+            ),
+            (
+                "/accuraterip/../2/3/dBAR-002-00000321-00000fff-1000a002.bin",
+                TOC,
+            ),
+            (DISC, "/lookup2.php?toc=0:1"),
+            (DISC, &format!("{TOC}&name=x")),
+        ] {
+            assert!(
+                matches!(copies(&http, a, b), Err(Error::Invalid(_))),
+                "{a} {b}"
+            );
+        }
+        assert_eq!(http.asked.borrow().len(), 2, "nothing else was asked");
+    }
+
+    #[test]
+    fn an_unknown_disc_and_a_database_that_is_down_are_told_apart() {
+        let none = copies(&Fake::new(404, b""), DISC, TOC).unwrap();
+        assert!(none.iter().all(|a| *a == Ok(None)));
+        let down = copies(&Fake::new(503, b""), DISC, TOC).unwrap();
+        assert!(down.iter().all(Result::is_err));
     }
 }
