@@ -797,7 +797,12 @@ fn pipeline(
 /// A graphics device for tests and for windows that have not made one: the first adapter, no
 /// window. `None` when there is no graphics API here.
 pub fn headless_device() -> Option<(wgpu::Device, wgpu::Queue, String)> {
-    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
+    // One for the whole program, never closed: closing one unloads the graphics driver, and a driver whose threads
+    // still draw for another device goes down with it (Mesa's software Vulkan does).
+    static INSTANCE: std::sync::OnceLock<wgpu::Instance> = std::sync::OnceLock::new();
+    let instance = INSTANCE.get_or_init(|| {
+        wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle())
+    });
     let adapter =
         pollster_block(instance.request_adapter(&wgpu::RequestAdapterOptions::default())).ok()?;
     let name = adapter.get_info().name;
