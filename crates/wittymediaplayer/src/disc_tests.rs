@@ -302,10 +302,9 @@ fn a_java_menu_disc_without_java_says_so_and_plays_a_title() {
     };
     let disc_dir = simple_disc(&objs, &pls, &[java]);
 
-    // A Java folder that isn't there: no Java is found, whatever this computer has installed.
-    let nowhere = tempfile::tempdir().unwrap();
+    // Turned on, in a copy that has no Java: none is looked for elsewhere on this computer.
     let settings = Settings {
-        java_folder: nowhere.path().join("no-java-here").display().to_string(),
+        java_menus: "on".into(),
         ..Settings::default()
     };
     let mut w = rig_engines(settings, Engines::builtin());

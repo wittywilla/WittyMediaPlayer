@@ -94,15 +94,6 @@ pub fn settings_file(dir: &str) -> Option<PathBuf> {
     .pick_file()
 }
 
-/// Where Java is installed.
-pub fn java_folder(current: &str) -> Option<PathBuf> {
-    start(
-        FileDialog::new().set_title(tr("Choose Java's folder")),
-        current,
-    )
-    .pick_folder()
-}
-
 /// Where a CD's copies go.
 pub fn rip_folder(current: &str) -> Option<PathBuf> {
     start(

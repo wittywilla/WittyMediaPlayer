@@ -23,6 +23,11 @@ witty-screens = { workspace = true, features = ["scene"] }
 rfd = "0.18.0"
 wmp-visual.workspace = true
 png = "0.18"
+# `--check-start` draws the start page on the graphics card with no window, and asks FFmpeg for its filters. The same
+# wgpu as WittyMediaClient's, the same FFmpeg as wmp-media's.
+wgpu = { version = "29", default-features = false, features = ["std", "wgsl", "metal", "vulkan", "gles", "dx12"] }
+pollster = "1"
+ffmpeg-next = { version = "9.1", default-features = false, features = ["filter"] }
 # The media keys and the card that says what plays.
 souvlaki = { version = "0.9", default-features = false, features = ["use_zbus"] }
 

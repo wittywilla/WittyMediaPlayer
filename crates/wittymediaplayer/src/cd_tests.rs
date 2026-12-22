@@ -1623,9 +1623,11 @@ fn typed_names_and_offsets_are_checked() {
     }
     // Every accepted text was saved with the other options.
     assert_eq!(w.player.settings.cd.template.as_deref(), Some("{title}"));
-    // With no disc open there is nothing to change.
+    // With no disc open they are the settings page's, and are checked the same.
     w.player.cd_close();
-    assert_eq!(w.player.cd_text(TextFor::Offset, "abc"), Ok(()));
+    assert!(w.player.cd_text(TextFor::Offset, "abc").is_err());
+    assert_eq!(w.player.cd_text(TextFor::Offset, "30"), Ok(()));
+    assert_eq!(w.player.settings.cd.offset, 30);
 }
 
 // C92, C93, C94: the folder, the file naming, the careful read and the drive offset are chosen on the page, kept in the

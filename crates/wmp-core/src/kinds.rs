@@ -10,7 +10,8 @@ pub const VIDEO: &[&str] = &[
     "flv", "ogv", "3gp",
 ];
 pub const AUDIO: &[&str] = &[
-    "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "ape", "wv", "ac3", "dts",
+    "mp3", "flac", "wav", "m4a", "aac", "ogg", "oga", "opus", "wma", "aiff", "ape", "wv", "ac3",
+    "dts",
 ];
 pub const DISC_IMAGES: &[&str] = &[
     "iso", "img", "udf", "bin", "cue", "toc", "ccd", "mds", "nrg", "chd",

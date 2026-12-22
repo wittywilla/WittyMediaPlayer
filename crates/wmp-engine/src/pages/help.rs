@@ -4,6 +4,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use wmp_core::keys::FIXED;
+use wmp_core::options::{KEYS, LOOK};
 use wmp_core::say;
 use wmp_core::trouble;
 use wmp_core::words::tr;
@@ -33,6 +34,11 @@ fn with_icon(mut n: Node, icon: &str) -> Node {
 
 fn to_page(id: &str) -> Option<Action> {
     Some(navigate(&format!("/page/{id}")))
+}
+
+/// To one section of the settings.
+fn to_section(id: &str) -> Option<Action> {
+    Some(command("app.settings.section", id, None))
 }
 
 impl Builder {
@@ -127,7 +133,7 @@ impl Builder {
                 tr("The colours, the size of the text and the language."),
                 "",
                 "palette",
-                to_page(PAGE_LOOK),
+                to_section(LOOK),
             ),
             item(
                 "begin-help",
@@ -173,7 +179,7 @@ impl Builder {
             "keys-change",
             tr("Change the letters"),
             "ghost",
-            to_page(PAGE_KEYS),
+            to_section(KEYS),
         );
         self.add(row("keys-row", vec![change]));
         self.fixed_keys();

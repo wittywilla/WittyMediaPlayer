@@ -3,6 +3,7 @@
 //!
 //! ```text
 //! wittymediaplayer --self-test <clip> [--frames N] [--timeout SECONDS]   plays a clip headless, muted
+//! wittymediaplayer --check-start                                       starts and closes once, no window, no sound
 //! wittymediaplayer --version
 //! ```
 
@@ -23,6 +24,7 @@ pub fn run(args: &[String]) -> Option<i32> {
             );
             0
         }
+        ("--check-start", 1) => crate::startcheck::run(),
         ("--self-test", 2..) => crate::selftest::run(&args[1..]),
         _ => {
             eprintln!("{}", USAGE);
@@ -35,6 +37,7 @@ pub fn run(args: &[String]) -> Option<i32> {
 pub const USAGE: &str = "wittymediaplayer [file, folder or disc image]
   --self-test <clip> [--frames N] [--timeout SECONDS]
                                                  play a clip with no window or sound, for the release's package check
+  --check-start                                  start and close once with no window or sound, and say what was found
   --version";
 
 #[cfg(test)]

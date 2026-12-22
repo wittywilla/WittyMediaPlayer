@@ -242,11 +242,9 @@ impl Env {
             return;
         }
         let own = self.vars.clone();
-        self.vars = Rc::new(move |name| {
-            match given.iter().find(|(n, _)| *n == name) {
-                Some((_, folder)) => folder.clone(),
-                None => own(name),
-            }
+        self.vars = Rc::new(move |name| match given.iter().find(|(n, _)| *n == name) {
+            Some((_, folder)) => folder.clone(),
+            None => own(name),
         });
     }
 }

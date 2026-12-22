@@ -92,6 +92,41 @@ pub(super) fn choose_java(folder: &str, bundled: Option<PathBuf>) -> Result<Path
     }
 }
 
+/// Whether a disc's programs should run on this computer unless the viewer says otherwise, and why. The names and the
+/// shape are WittyBluray's own `bdj::here()`, which takes this one's place with the next pin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Here {
+    pub on: bool,
+    pub why: Why,
+}
+
+/// Why [`java_here`] says so.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Why {
+    /// The sandbox round them has been tested to hold on this kind of system.
+    Proven,
+    /// Nobody has tested it on this kind of system yet.
+    NotProvenHere,
+    /// This system refuses the second wall, the one outside Java.
+    NoSecondWall,
+}
+
+/// What is recommended for this computer. It answers before any Java starts.
+pub fn java_here() -> Here {
+    if cfg!(target_os = "linux") {
+        Here {
+            on: true,
+            why: Why::Proven,
+        }
+    } else {
+        Here {
+            on: false,
+            why: Why::NotProvenHere,
+        }
+    }
+}
+
 /// Which Java would run (its program), or why none can. `folder` is the viewer's own; empty is the package's.
 pub fn find_java(folder: &str) -> Result<String, String> {
     choose_java(folder, bundled_java()).map(|j| j.display().to_string())

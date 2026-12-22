@@ -70,6 +70,12 @@ pub enum Command {
     ShowDetails,
     /// Times the usual speed.
     Speed(f64),
+    FrameBack,
+    FrameForward,
+    /// The part that is played over and over starts here, ends here, or is one no more.
+    RepeatFrom,
+    RepeatTo,
+    RepeatOff,
     /// The sound comes this many milliseconds later; `None` is as the file has it.
     SoundBy(Option<i64>),
     SubtitlesBy(Option<i64>),
@@ -552,6 +558,21 @@ pub struct FileState {
     /// Milliseconds.
     pub sound_delay: i64,
     pub subtitle_delay: i64,
+    /// Where the part that is repeated starts and ends.
+    pub part: Part,
+}
+
+/// A part of a file, in seconds, as far as it was chosen.
+pub type Part = (Option<f64>, Option<f64>);
+
+/// The part that is repeated, in words; `None` while it has no end.
+pub fn part_text(part: Part) -> Option<String> {
+    let (from, to) = (part.0?, part.1?);
+    Some(say!(
+        "Repeating {from} to {to}",
+        from = format_time(from),
+        to = format_time(to)
+    ))
 }
 
 /// The speeds the menu offers.
@@ -700,6 +721,19 @@ pub fn playback_menu(s: &MenuState) -> Menu {
         .flat_map(|f| f.chapters.iter().enumerate())
         .map(|(i, (at, title))| plain(&chapter_text(i, title, *at), Command::PlayChapter(i)))
         .collect();
+    let part = file.map_or((None, None), |f| f.part);
+    let mut repeat = vec![plain(tr("From here"), Command::RepeatFrom)];
+    if let Some(from) = part.0 {
+        let words = say!("From {from} to here", from = format_time(from));
+        repeat.push(plain(&words, Command::RepeatTo));
+        repeat.push(plain(tr("Stop repeating"), Command::RepeatOff));
+    }
+    let still = |label: &str, key: &str, c: Command| {
+        when(
+            s.picture && (file.is_some() || disc),
+            with_key(label, key, c),
+        )
+    };
     Menu {
         title: tr("&Playback").into(),
         enabled: true,
@@ -717,6 +751,14 @@ pub fn playback_menu(s: &MenuState) -> Menu {
             ),
             chapter(tr("Previous"), "P", Command::PreviousChapter),
             chapter(tr("Next"), "N", Command::NextChapter),
+            still(tr("One picture back"), ",", Command::FrameBack),
+            still(tr("One picture forward"), ".", Command::FrameForward),
+            Entry::Submenu(Submenu {
+                label: tr("Repeat a part (L)").into(),
+                enabled: file.is_some(),
+                visible: true,
+                entries: repeat,
+            }),
             Entry::Separator,
             with_key(tr("Volume up"), tr("Up"), Command::VolumeUp),
             with_key(tr("Volume down"), tr("Down"), Command::VolumeDown),
@@ -1140,6 +1182,7 @@ pub struct ControlBarModel {
     position: f64,
     duration: f64,
     chapters: Vec<f64>,
+    part: Part,
     /// Next and Previous have somewhere to go in the queue.
     queued: bool,
 }
@@ -1161,6 +1204,7 @@ impl Default for ControlBarModel {
             position: 0.0,
             duration: 0.0,
             chapters: Vec::new(),
+            part: (None, None),
             queued: false,
         };
         m.set_disc_mode(false);
@@ -1185,6 +1229,15 @@ impl ControlBarModel {
 
     pub fn set_chapters(&mut self, chapters: Vec<f64>) {
         self.chapters = chapters;
+    }
+
+    /// The part that is repeated, for its marks on the time line.
+    pub fn set_part(&mut self, part: Part) {
+        self.part = part;
+    }
+
+    pub fn part(&self) -> Part {
+        self.part
     }
 
     pub fn set_queued(&mut self, queued: bool) {
@@ -1220,6 +1273,7 @@ impl ControlBarModel {
             self.duration = 0.0;
             self.position = 0.0;
             self.chapters.clear();
+            self.part = (None, None);
             self.queued = false;
         }
     }
@@ -2203,6 +2257,7 @@ mod tests {
                 chapters: vec![(0.0, "Start".into()), (90.0, String::new())],
                 sound_delay: -100,
                 subtitle_delay: 0,
+                part: (Some(62.0), None),
             }),
             picture: true,
             steps: true,
@@ -2214,6 +2269,15 @@ mod tests {
         let p = playback_menu(&s);
         assert!(p.items().iter().all(|i| i.enabled));
         assert!(labels(&p).contains(&"Forward 30 seconds".to_string()));
+        assert_eq!(
+            labels_of(&p.submenu("Repeat a part (L)").unwrap().entries),
+            ["From here", "From 1:02 to here", "Stop repeating"]
+        );
+        assert_eq!(part_text((Some(62.0), None)), None);
+        assert_eq!(
+            part_text((Some(62.0), Some(70.0))).as_deref(),
+            Some("Repeating 1:02 to 1:10")
+        );
         assert_eq!(
             labels_of(&p.submenu("Chapters").unwrap().entries),
             ["1. Start, 0:00", "Chapter 2, 1:30"]

@@ -21,12 +21,12 @@
 use std::process::exit;
 
 use wmp_uninstall::dialog::{attach_console, confirm, show};
+use wmp_uninstall::texts::{self, TITLE};
+use wmp_uninstall::words::tr;
 use wmp_uninstall::{
     Args, Group, USAGE, current_user_sid, dry_run, execute, here, make_plan, parse_args,
     remove_self_later, report_path, shorten, size, start_worker, wait_for_process, write_report,
 };
-
-const TITLE: &str = "Uninstall WittyMediaPlayer";
 
 fn main() {
     attach_console();
@@ -42,7 +42,7 @@ fn main() {
                     "s" | "yes"
                 )
             }) {
-                show(TITLE, &format!("{err}\n\n{USAGE}"));
+                show(tr(TITLE), &format!("{err}\n\n{USAGE}"));
             }
             exit(2);
         }
@@ -85,32 +85,18 @@ fn ask(e: &wmp_uninstall::Env, mut a: Args) -> i32 {
     let pl = make_plan(e);
     if pl.items.is_empty() {
         if !a.yes {
-            show(
-                TITLE,
-                "Nothing of WittyMediaPlayer was found on this computer.",
-            );
+            show(tr(TITLE), tr(texts::NOTHING));
         }
         return 0;
     }
     if !a.yes {
-        if !confirm(
-            TITLE,
-            "Remove WittyMediaPlayer from this computer?\n\n\
-             This closes it if it's open, and removes the program, its shortcuts and the file types it was set to open.\n\n\
-             Your movies, music and discs, and the CDs and disc images you copied, are never touched.",
-        ) {
+        if !confirm(tr(TITLE), tr(texts::REMOVE)) {
             return 1;
         }
         if !a.keep_data && !a.options.remove_data && pl.has(Group::Data) {
             a.options.remove_data = confirm(
-                TITLE,
-                &format!(
-                    "Also delete your settings, and the disc modules it downloaded?\n\n\
-                     That's your volume, theme and window size, the themes you imported, and any newer WittyDVD or WittyBluray ({}). \
-                     The player keeps no logs and no caches of its own.\n\n\
-                     Choose Yes for a full clean-up. Choose No to keep them, so they're still there if you install it again.",
-                    size(pl.bytes(Group::Data))
-                ),
+                tr(TITLE),
+                &tr(texts::DATA).replace("{size}", &size(pl.bytes(Group::Data))),
             );
         }
     }
@@ -130,12 +116,9 @@ fn ask(e: &wmp_uninstall::Env, mut a: Args) -> i32 {
     if let Err(err) = start_worker(&a.flags(), elevate) {
         if !a.yes {
             if elevate {
-                show(
-                    TITLE,
-                    "WittyMediaPlayer wasn't removed. It needs an administrator's permission, and that wasn't given.",
-                );
+                show(tr(TITLE), tr(texts::NO_PERMISSION));
             } else {
-                show(TITLE, &format!("WittyMediaPlayer wasn't removed.\n\n{err}"));
+                show(tr(TITLE), &format!("{}\n\n{err}", tr(texts::NOT_REMOVED)));
             }
         } else {
             eprintln!("{err}");
@@ -155,15 +138,15 @@ fn work(e: &wmp_uninstall::Env, a: &Args) -> i32 {
         return code;
     }
     let mut text = if res.ok() {
-        "WittyMediaPlayer was removed.".to_string()
+        tr(texts::REMOVED).to_string()
     } else {
-        "Most of WittyMediaPlayer was removed, but some of it couldn't be.".to_string()
+        tr(texts::MOSTLY).to_string()
     };
     text.push_str("\n\n");
     text.push_str(&shorten(&res.summary(), 24));
     if !a.report.is_empty() && report_err.is_ok() {
-        text.push_str(&format!("\n\nThe full list is in this file:\n{}", a.report));
+        text.push_str(&format!("\n\n{}\n{}", tr(texts::LIST), a.report));
     }
-    show(TITLE, &text);
+    show(tr(TITLE), &text);
     code
 }

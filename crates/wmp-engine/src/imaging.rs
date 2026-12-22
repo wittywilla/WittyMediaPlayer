@@ -15,6 +15,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use wmp_core::later;
 use wmp_core::say;
+use wmp_core::trouble::said;
 use wmp_core::words::tr;
 
 use serde::{Deserialize, Serialize};
@@ -165,21 +166,19 @@ pub enum ImagingError {
     Exists,
     #[error("the image's name has to end in .iso or .img")]
     Format,
-    #[error("the folder {0} doesn't exist")]
+    #[error("{}", say!("the folder {folder} doesn't exist", folder = _0))]
     NoFolder(String),
-    #[error(
-        "there isn't enough room: the disc needs {need} and the folder's drive has {free} free"
-    )]
+    #[error("{}", say!("there isn't enough room: the disc needs {need} and the folder's drive has {free} free", need, free))]
     NoRoom { need: String, free: String },
-    #[error("the disc reports an unusable size ({0} bytes)")]
+    #[error("{}", say!("the disc reports an unusable size ({bytes} bytes)", bytes = _0))]
     BadSize(u64),
-    #[error("too much of this disc can't be read (over {0} sectors), so the copy has stopped")]
+    #[error("{}", say!("too much of this disc can't be read (over {sectors} sectors), so the copy has stopped", sectors = _0))]
     TooMuchBad(i64),
-    #[error("{}", .0.message)]
+    #[error("{}", said(&.0.code, &.0.message))]
     Refused(Refusal),
     #[error("the copy was stopped")]
     Cancelled,
-    #[error("the image couldn't be written: {0}")]
+    #[error("{}", say!("the image couldn't be written: {why}", why = _0))]
     Write(io::Error),
     #[error("{0}")]
     Io(#[from] io::Error),
