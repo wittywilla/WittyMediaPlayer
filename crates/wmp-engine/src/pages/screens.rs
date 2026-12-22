@@ -481,7 +481,7 @@ impl Builder {
             if t.id == in_use {
                 set(&mut c, "badges", json!(["In use"]));
             }
-            c.action = Some(command("app.theme.set", &t.id, None));
+            c.action = Some(Box::new(command("app.theme.set", &t.id, None)));
             // The card wears the theme it offers: its colours are the page's tokens for it.
             c.tokens = t.tokens.clone();
             cards.push(c);
