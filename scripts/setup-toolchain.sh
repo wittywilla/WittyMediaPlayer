@@ -139,6 +139,9 @@ chmod +x "$T/pkgconfig-shim/pkg-config"
 # LGPL in the store profile, and never non-free in any (WMP_FFMPEG_PROFILE, ffmpeg-components.sh).
 # No GPL part is switched on yet. Shared libraries, so anyone can replace them.
 . "$(dirname "${BASH_SOURCE[0]}")/ffmpeg-components.sh"
+# Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring MinGW's C++ and
+# thread DLLs.
+BUILT_WITH="$BUILT_WITH|no-gfxcapture"
 if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
@@ -149,7 +152,7 @@ if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" !
     ./configure --prefix="$P" --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --x86asmexe=nasm \
       --enable-shared --disable-static --enable-version3 --enable-w32threads --disable-pthreads \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
-      --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels --enable-zlib --enable-d3d11va --enable-dxva2 \
+      --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels --enable-zlib --enable-d3d11va --enable-dxva2 --disable-filter=gfxcapture \
       --pkg-config="$T/pkgconfig-shim/pkg-config" --enable-libmp3lame --enable-libopus --enable-libvorbis $EXTRA_CONFIGURE \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
       --enable-protocol="$PROTOCOLS" \
