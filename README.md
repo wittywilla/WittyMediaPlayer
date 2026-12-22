@@ -46,8 +46,8 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
 It doesn't do these yet:
 
 - Sound is stereo with the built-in playback. Surround tracks are mixed down.
-- Packages are for Windows, and an AppImage for Linux that hasn't been tried on Linux yet. None for macOS. Nothing in
-  the design stops other systems: see [DESIGN.md](DESIGN.md).
+- Packages are for Windows, Linux (an AppImage) and macOS (an app in a `.dmg`), all built by the release workflow. The
+  macOS one is signed ad hoc and not notarised, so macOS warns about it. See [DESIGN.md](DESIGN.md).
 
 ## How it looks
 
@@ -60,7 +60,7 @@ glass, and the Satellite theme's bevel, are drawn too; **Flat** turns them off. 
 
 ## What it needs, and where it runs
 
-- Windows 10 version 1809 or newer, 64-bit, or 64-bit Linux for the AppImage (not tried yet: see the table).
+- Windows 10 version 1809 or newer, 64-bit; 64-bit Linux for the AppImage; or macOS 12 or newer (see the table).
 - A disc drive, only to play or copy from one.
 
 It's written in Rust, on FFmpeg (which comes with it), WittyMediaClient's drawing crates, and WittyDVD, WittyBluray,
@@ -70,7 +70,8 @@ WittyCD, WittyDisc and WittyModule, built in. WittyVisualizer's effects are buil
 |---|---|
 | Windows 10 and later, 64-bit | Built and run from a real Windows machine, with no disc drive attached. The installer has been checked under Wine in a throwaway container and has not been run on real Windows. No real disc has been played from a drive |
 | Linux, 64-bit (x86_64, aarch64) | An AppImage, from `scripts/build-linux.sh`. Written and checked on a Mac only: the helpers build for Linux and the package check runs against a stand-in, but the AppImage itself has never been built or run. Plays files, images and folders; audio CDs from a drive are written for Windows only. Decoding is in software (no VA-API yet) |
-| macOS, FreeBSD | No package. The window and its tests build and run on a Mac for development. [DESIGN.md](DESIGN.md) lists what a port needs |
+| macOS 12 and later | An app in a `.dmg`, from `scripts/build-macos.sh`, for the kind of Mac it is built on: the release workflow's are Apple silicon. Signed ad hoc and not notarised |
+| FreeBSD | No package |
 
 ## How to get it
 

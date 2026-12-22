@@ -16,7 +16,8 @@ exe=java; [ "$OS" != windows ] || exe=java.exe
 for f in runtime.txt release lib/modules legal/java.base/LICENSE legal/java.desktop/LICENSE; do
   [ -s "$JAVA/$f" ] || say "$f is missing"
 done
-want="$(awk -F'\t' '$5 == "java-runtime" && $1 == "OpenJDK" { print $2 }' "$TSV")"
+name=OpenJDK; [ "$(cut -d' ' -f1 "$JAVA/runtime.txt")" != windows-arm64 ] || name="OpenJDK (Eclipse Temurin), Windows on Arm"
+want="$(awk -F'\t' -v n="$name" '$5 == "java-runtime" && $1 == n { print $2 }' "$TSV")"
 got="$(cut -d' ' -f2 "$JAVA/runtime.txt")"
 [ -n "$want" ] && [ "$want" = "$got" ] || say "the runtime is $got and the third-party list says ${want:-nothing}"
 for m in java.base java.desktop java.rmi java.xml; do

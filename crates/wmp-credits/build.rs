@@ -368,6 +368,12 @@ impl Made {
             "cross-static" => token.split_whitespace().any(|t| self.target.starts_with(t)),
             "cd-helper" => desktop && !self.store && !(windows && name.starts_with("libcdio")),
             // The Java runtime, for Blu-rays' menus; its fonts are for Linux, where there may be none.
+            // Windows on Arm has a build of its own.
+            "java-runtime" if name.starts_with("OpenJDK") => {
+                packaged
+                    && name.ends_with("Windows on Arm")
+                        == self.target.starts_with("aarch64-pc-windows")
+            }
             "java-runtime" => packaged && (linux || !token.contains(".ttf")),
             // What these cross systems have of their own is another row, or the system's.
             "ffmpeg-static" if name == "zlib" => !self.target.starts_with("aarch64-pc-windows"),

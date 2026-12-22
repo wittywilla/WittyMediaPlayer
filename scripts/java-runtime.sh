@@ -6,7 +6,8 @@
 # scripts/java-runtime.lock names. WittyBluray and WittyMediaPlayer keep the same copy of both files.
 #
 #   sh scripts/java-runtime.sh <linux|macos|windows> <x64|arm64> <folder>
-#   sh scripts/java-runtime.sh sources <folder>        the JDK's source archive, to go beside a release
+#   sh scripts/java-runtime.sh sources <linux|macos|windows> <x64|arm64> <folder>
+#                                      the source archive of that system's JDK, to go beside a release
 #
 # The folder then holds bin/java, lib/, conf/ and legal/ (the licences). One that is up to date is left alone.
 # Any system's runtime can be made on any system: jlink takes the modules of the one asked for.
@@ -73,10 +74,14 @@ jdk() { # <system>
   JDK="$(dirname "$(dirname "$found")")"
 }
 
-if [ "${1:-}" = sources ] && [ $# = 2 ]; then
-  fetch sources
-  mkdir -p "$2"
-  cp "$FILE" "$2/"
+if [ "${1:-}" = sources ] && [ $# = 4 ]; then
+  locked "$2-$3"; BUILT="$VERSION"
+  if grep -q "^sources-$2-$3 " "$LOCK"; then NAME="sources-$2-$3"; else NAME=sources; fi
+  locked "$NAME"
+  [ "$VERSION" = "$BUILT" ] || die "the source in $LOCK is $VERSION, and the Java for $2 $3 is $BUILT"
+  fetch "$NAME"
+  mkdir -p "$4"
+  cp "$FILE" "$4/"
   exit 0
 fi
 [ $# = 3 ] || die "say which: <linux|macos|windows> <x64|arm64> <folder>"
