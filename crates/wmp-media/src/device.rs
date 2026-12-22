@@ -201,7 +201,6 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
                 }
             };
             let _ = started_tx.send(Ok(()));
-            drop(device);
             loop {
                 // Asleep while there is a stream; without one, a look every so often.
                 let word = if stream.is_some() {

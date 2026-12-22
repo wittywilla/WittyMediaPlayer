@@ -411,18 +411,15 @@ impl Player {
             })
             .collect();
         let mut picked = 0;
-        // What is open: a disc folder, or a drive. A disc that is already an image file needs no copying.
+        // What is open, when it is in a drive. A disc that is already an image file needs no copying.
         if let Some(path) = open {
-            let image = Path::new(path)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("iso") || e.eq_ignore_ascii_case("img"));
             match sources
                 .iter()
                 .position(|s| path.to_lowercase().starts_with(&s.path.to_lowercase()))
             {
                 Some(i) => picked = i,
-                // A drive's own path isn't looked at: that would wait on the drive.
-                None if !image && (drives::is_drive_path(path) || Path::new(path).exists()) => {
+                // A drive that isn't listed yet. A folder on a disk has no sectors to copy.
+                None if drives::is_drive_path(path) => {
                     let name = Path::new(path)
                         .file_name()
                         .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());

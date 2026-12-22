@@ -1384,11 +1384,14 @@ fn cd_lookup_without_an_updater_says_so() {
 // Was: imagedialog.cpp, the Make disc image dialog
 #[test]
 fn the_image_dialog_copies_a_disc_and_says_how_it_went() {
-    let mut w = rig();
     let (_d, path) = fake_dvd(&[]);
+    let mut g = Gated::new(None);
+    g.list(vec![drive("/made/up"), drive(&path)]);
+    let mut w = g.w;
     w.player.open_image_dialog(Some(&path));
     let dialog = w.player.image_dialog().expect("the dialog opens");
-    assert_eq!(dialog.sources.len(), 1, "what was open is the one to copy");
+    assert_eq!(dialog.sources.len(), 2);
+    assert_eq!(dialog.picked, 1, "what was open is the one to copy");
     let scene = w.scene();
     assert!(
         find(&scene, "Choose where to save…").is_some_and(|n| n.action.is_some()),
@@ -1421,10 +1424,20 @@ fn the_image_dialog_copies_a_disc_and_says_how_it_went() {
     assert!(!w.player.image_dialog().unwrap().status.is_empty());
     assert!(w.key(Key::Escape));
     assert!(w.player.image_dialog().is_none());
-    // With no disc anywhere, it says so.
-    w.player.open_image_dialog(None);
-    assert!(w.settle(10000, |p| !p.listing), "the drives are listed");
-    assert!(w.player.image_dialog().unwrap().status.contains("no disc"));
+}
+
+#[test]
+fn the_image_dialog_says_when_there_is_no_disc_to_copy() {
+    let mut w = rig();
+    // A disc folder on a disk is no disc: it has no sectors to copy.
+    let (_d, path) = fake_dvd(&[]);
+    for open in [None, Some(path.as_str())] {
+        w.player.open_image_dialog(open);
+        assert!(w.settle(10000, |p| !p.listing), "the drives are listed");
+        let dialog = w.player.image_dialog().unwrap();
+        assert!(dialog.sources.is_empty());
+        assert!(dialog.status.contains("no disc"));
+    }
 }
 
 /// Drives that answer only when a test says what they found.
