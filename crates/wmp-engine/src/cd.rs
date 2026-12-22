@@ -114,6 +114,9 @@ pub enum CdError {
     NoAnswer,
     #[error("the copy was stopped")]
     Cancelled,
+    /// An image that holds no music. It may hold a film.
+    #[error("this image has no audio tracks")]
+    NoAudio,
     #[error("{0}")]
     Other(String),
 }
@@ -306,7 +309,10 @@ pub fn open(path: &str) -> Result<Box<dyn CdSource>, CdError> {
 
 /// Says whether a path looks like a CD image by its name alone.
 pub fn is_image(path: &str) -> bool {
-    matches!(ext(path).as_str(), "cue" | "toc" | "ccd" | "nrg" | "chd")
+    matches!(
+        ext(path).as_str(),
+        "cue" | "toc" | "ccd" | "mds" | "nrg" | "chd"
+    )
 }
 
 /// Says a path might be bare CD audio, which only opening it tells.

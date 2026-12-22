@@ -191,7 +191,7 @@ pub trait AudioCd: Send + Sync {
     fn probe(&self, path: &str) -> Result<Option<Value>, CallError>;
 }
 
-/// The computer's own audio CDs: a drive holding one, or an image of one (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, and
+/// The computer's own audio CDs: a drive holding one, or an image of one (`.cue`, `.toc`, `.ccd`, `.mds`, `.nrg`, `.chd`, and
 /// a `.iso`, `.img` or `.bin` that turns out to be CD audio).
 pub struct SystemAudioCd;
 
@@ -208,6 +208,8 @@ impl AudioCd for SystemAudioCd {
                 .map_err(|e| CallError::plain(e.to_string())),
             // A name that only might be a CD isn't one when it won't open as one; the rest of `open` looks at it.
             Err(_) if !drive && !image => Ok(None),
+            // It may be a DVD's or a Blu-ray's image.
+            Err(crate::cd::CdError::NoAudio) => Ok(None),
             Err(e) => Err(CallError::plain(format!(
                 "{}.",
                 crate::imaging::capitalize(&e.to_string())

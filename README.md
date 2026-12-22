@@ -24,13 +24,13 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
 - **Plays ordinary files:** MKV, MP4, AVI, MPEG, TS, WebM, WMV, MP3, AAC, FLAC, Ogg, WAV and more, with audio and
   subtitle track choice. Subtitle files beside a video (`Movie.srt`, `Movie.en.srt`) are found by themselves, and
   others can be dropped on the video.
-- **Plays DVDs and Blu-rays with their real menus,** from a drive, `.iso` and `.img` images, or `VIDEO_TS` and `BDMV`
-  folders: arrows, Enter and the mouse work the disc's own buttons, with title, chapter and angle controls, using the
+- **Plays DVDs and Blu-rays with their real menus,** from a drive, a disc image (`.iso`, `.img`, `.bin`, `.nrg`, `.chd`
+  and the sheets that go with them), or `VIDEO_TS` and `BDMV` folders: arrows, Enter and the mouse work the disc's own buttons, with title, chapter and angle controls, using the
   same engines as WittyMediaServer. Blu-ray menus that are Java programs run too: the Java for them comes with the player.
 - **Finds the film on a disc that hides it** among decoy titles, or cut into pieces, from the disc's index alone.
   **Disc, Why this title** says how sure it is and why; a film's other cuts and a TV disc's episodes are in the **Disc** menu.
 - **Makes disc images:** copies a disc to one `.iso` or `.img` file to keep, play later, or add to a WittyMediaServer library.
-- **Plays and copies audio CDs,** from a drive or an image (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, `.bin`): tick the
+- **Plays and copies audio CDs,** from a drive or an image (`.cue`, `.toc`, `.ccd`, `.mds`, `.nrg`, `.chd`, `.bin`): tick the
   tracks and copy them to FLAC, ALAC, WAV, MP3, AAC, Opus or Ogg Vorbis, with careful reading, tags and cover art, or
   make a `.cue` and `.bin` image of the disc.
 - **Shows music as light:** [WittyVisualizer](https://github.com/wittywilla/WittyVisualizer) brings eighteen effects

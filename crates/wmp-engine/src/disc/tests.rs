@@ -166,6 +166,48 @@ fn classify_reads_an_image_by_its_file_structure() {
     );
 }
 
+/// The same image as raw 2352-byte Mode 1 sectors, as a `.bin` keeps it.
+fn raw_sectors(iso: &[u8]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for sector in iso.chunks(2048) {
+        out.push(0);
+        out.extend([0xff; 10]);
+        out.extend([0, 0, 0, 0, 1]);
+        out.extend(sector);
+        out.resize(out.len().next_multiple_of(2352), 0);
+    }
+    out
+}
+
+#[test]
+fn a_film_is_found_inside_an_image_of_raw_sectors() {
+    let dir = tempfile::tempdir().unwrap();
+    let raw = raw_sectors(&iso_with("VIDEO_TS", "VIDEO_TS.IFO"));
+    fs::write(dir.path().join("film.bin"), &raw).unwrap();
+    let cue = dir.path().join("film.cue");
+    fs::write(
+        &cue,
+        "FILE \"film.bin\" BINARY\n  TRACK 01 MODE1/2352\n    INDEX 01 00:00:00\n",
+    )
+    .unwrap();
+    for path in [&cue, &dir.path().join("film.bin")] {
+        assert!(may_be_disc(path), "{path:?}");
+        assert_eq!(classify(path).unwrap(), Kind::Dvd, "{path:?}");
+        let disc = open_fs(path).unwrap_or_else(|e| panic!("{path:?}: {e}"));
+        assert!(disc.find("VIDEO_TS/VIDEO_TS.IFO").is_some(), "{path:?}");
+    }
+    assert!(
+        matches!(
+            crate::cd::open(&cue.to_string_lossy()),
+            Err(crate::cd::CdError::NoAudio)
+        ),
+        "it holds no music"
+    );
+    let other = dir.path().join("firmware.bin");
+    fs::write(&other, [7u8; 5000]).unwrap();
+    assert_eq!(classify(&other).unwrap(), Kind::File, "not a disc at all");
+}
+
 // Was: engine/internal/disc/disc_test.go:TestRealDVD
 #[test]
 #[ignore = "needs a real disc named by WITTY_TEST_DVD and the WittyDVD engine, which is plugged in by the player"]

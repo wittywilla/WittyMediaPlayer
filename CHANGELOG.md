@@ -14,6 +14,7 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 - **Open-source credits**, from About: every crate and library in the player with its licence's whole text, and a search. It is made from what the build really used.
 - WittyVisualizer's effects are drawn by the graphics card, with the simple styles where there is none. The effect, favourites, strength and calm mode are kept, and calm mode is in Settings.
 - The arrow keys stay with the picture and a disc's menu, also on Blu-rays whose menus are Java programs. The seek bar and the volume have the arrow keys, Home and End, and a screen reader can set them.
+- DVDs and Blu-rays play from more kinds of image: `.bin` with its `.cue`, `.ccd`, `.toc` or `.mds`, `.nrg` and `.chd`.
 - Media keys work on the CD screen.
 - Subtitle files can be dropped on the video that plays. Files and disc folders dropped on the window open, as before.
 - A window that is fully covered draws nothing, and the sound goes on.
