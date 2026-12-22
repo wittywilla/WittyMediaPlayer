@@ -3,7 +3,7 @@
 //! Everything the window does with the keyboard goes through [`wmp_core::keys::action_for`], which takes a
 //! [`Key`] and [`Mods`]. This is the one place shell events become them.
 //!
-use witty_shell::{Event, Key as Pressed, NamedKey};
+use witty_shell::{Button, Event, Key as Pressed, NamedKey};
 use wmp_core::keys::{Key, Mods};
 
 /// A shell event as a key, when it is one.
@@ -21,6 +21,10 @@ pub fn from_event(event: &Event) -> Option<(Key, Mods)> {
             shift,
             alt,
         } => return from_key_event(*key, *ctrl, *shift, *alt),
+        // A game controller's directions, choose and back are keys already. The rest of its buttons stay the shell's.
+        Event::Button(Button::LeftBumper) => Key::MediaPrevious,
+        Event::Button(Button::RightBumper) => Key::MediaNext,
+        Event::Button(Button::Menu) => Key::MediaPlayPause,
         _ => return None,
     };
     Some((key, Mods::NONE))
@@ -49,6 +53,8 @@ pub fn from_key_event(pressed: Pressed, ctrl: bool, shift: bool, alt: bool) -> O
             NamedKey::MediaStop => Key::MediaStop,
             NamedKey::MediaNextTrack => Key::MediaNext,
             NamedKey::MediaPreviousTrack => Key::MediaPrevious,
+            NamedKey::MediaRewind => Key::Left,
+            NamedKey::MediaFastForward => Key::Right,
             _ => Key::Other,
         },
     };
@@ -124,5 +130,22 @@ mod tests {
             media(NamedKey::MediaPreviousTrack),
             Some(Key::MediaPrevious)
         );
+    }
+
+    #[test]
+    fn a_controllers_buttons_change_chapter_and_pause() {
+        let button = |b| from_event(&Event::Button(b)).map(|k| k.0);
+        assert_eq!(button(Button::LeftBumper), Some(Key::MediaPrevious));
+        assert_eq!(button(Button::RightBumper), Some(Key::MediaNext));
+        assert_eq!(button(Button::Menu), Some(Key::MediaPlayPause));
+        // The triggers page the screen, which the shell does when nobody takes them.
+        assert_eq!(button(Button::RightTrigger), None);
+    }
+
+    #[test]
+    fn a_remotes_rewind_and_fast_forward_seek() {
+        let named = |named| key(Pressed::Named(named), false, false).map(|k| k.0);
+        assert_eq!(named(NamedKey::MediaRewind), Some(Key::Left));
+        assert_eq!(named(NamedKey::MediaFastForward), Some(Key::Right));
     }
 }

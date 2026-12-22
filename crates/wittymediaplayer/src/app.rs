@@ -356,6 +356,7 @@ impl Player {
         Space {
             size,
             insets: witty_scene::Insets::default(),
+            letters: 0,
             text_scale: c.text_scale,
             right_to_left: false,
             reduce_motion: c.reduce_motion,
@@ -1174,6 +1175,7 @@ impl Player {
         Space {
             size: viewport.size,
             insets,
+            letters: 0,
             text_scale: viewport.comfort.text_scale,
             right_to_left: false,
             reduce_motion: viewport.comfort.reduce_motion,

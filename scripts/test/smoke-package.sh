@@ -58,8 +58,10 @@ case "$OS" in
   linux)
     # The system's own base: the C library and loader, the compiler runtime, and the sound system the
     # desktop provides (an AppImage never carries libasound: it has to match the computer's sound
-    # server). Everything else must be inside the package.
-    allowed='^(ld-linux[^/]*|libc|libm|libdl|libpthread|librt|libgcc_s|libasound)\.so'
+    # server), and libudev with the libcap it needs, which game controllers are found with: it reads the
+    # running system's own device list, and every desktop's input already depends on it. Everything else
+    # must be inside the package.
+    allowed='^(ld-linux[^/]*|libc|libm|libdl|libpthread|librt|libgcc_s|libasound|libudev|libcap)\.so'
     elfs=("$PROG" "$ROOT"/usr/bin/bin/*)
     for f in "${elfs[@]}"; do
       name="${f#$ROOT/}"

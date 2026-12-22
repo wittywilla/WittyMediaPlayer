@@ -20,17 +20,17 @@ sha2 = "0.10"
 base64 = "0.22"
 
 # disc, pages, helper
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "93f0a65" }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "35bb909" }
-witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
-witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "0cefb47445e72b87916d45a8486df6fc5dd502b4" }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "ef2c4dee9d0e1c6ece9e8445340cc037e1c9ca25" }
+witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
+witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
 # remote, drives: the disc and drive helpers, and what they are asked in
-witty-disc-drive = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
-witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-disc-drive = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
+witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958" }
 wmp-sandbox = { path = "../wmp-sandbox" }
 
 # drives, imaging, cd
-witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c", features = ["audio"] }
+witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "08e94274ed68dde5bb89d60a630dfd6f28163958", features = ["audio"] }
 
 # imaging: the room on a disk
 [target.'cfg(unix)'.dependencies]
@@ -56,7 +56,7 @@ required-features = ["testing"]
 [dev-dependencies]
 # the tests of this crate use its own testing features
 wmp-engine = { path = ".", features = ["testing"] }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "35bb909", features = ["testkit"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "ef2c4dee9d0e1c6ece9e8445340cc037e1c9ca25", features = ["testkit"] }
 tempfile.workspace = true
 
 [lints]
