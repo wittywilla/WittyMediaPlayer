@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use witty_paint::Pictures;
-use witty_scene::{Access, Action as SceneAction, Fill, NodeId, Paint, Rect, Rgba, Role, Scene};
+use witty_scene::{Access, Fill, NodeId, Paint, Rect, Rgba, Role, Scene};
 use wmp_core::disc_guide::DiscGuide;
 use wmp_core::disc_memory::{self, DiscPick};
 use wmp_core::extent_reader::StopHandle;

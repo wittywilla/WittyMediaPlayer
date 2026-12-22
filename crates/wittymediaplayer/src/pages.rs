@@ -9,7 +9,7 @@ use std::path::Path;
 
 use serde_json::Value;
 use witty_page::{Page, Space};
-use witty_scene::{Action, Scene, TextMeasure};
+use witty_scene::{Scene, TextMeasure};
 use wmp_core::settings::Settings;
 use wmp_engine::helper::Engine;
 use wmp_engine::pages::{self, PAGE_START};

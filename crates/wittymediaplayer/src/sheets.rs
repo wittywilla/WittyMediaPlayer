@@ -472,15 +472,11 @@ impl Player {
             self.settings.image_dir = dir.display().to_string();
             self.save();
         }
-        let (work, engines, out) = (
-            self.work.clone(),
-            self.engine.engines().clone(),
-            out.to_string(),
-        );
+        let (work, checks, out) = (self.work.clone(), self.engine.checks(), out.to_string());
         std::thread::spawn(move || {
             let post = work.clone();
             let mut lines = Lines::new(move |line| post.post(Done::Image(line)));
-            imaging::run_image_with(&source.path, &out, &cancel, &engines, &mut lines);
+            imaging::run_image_with(&source.path, &out, &cancel, checks.as_ref(), &mut lines);
             work.post(Done::Image(json!({ "event": "end" })));
         });
     }

@@ -399,6 +399,24 @@ impl Engine {
                 self.close();
                 self.open_disc(d.path.clone(), d.kind()?, d.drive, d.prefs)
             }
+            // The disc's own structure says it is protected, or this answers with nothing.
+            "unprotected" => {
+                let d: Disc = arg(p)?;
+                let (engines, kind) = (self.cfg.engines.clone(), d.kind()?);
+                guard::call(self.cfg.open_limit, move || {
+                    crate::imaging::DiscChecks::check_protected(
+                        &engines,
+                        std::path::Path::new(&d.path),
+                        kind.as_str(),
+                        d.drive,
+                    )
+                })?
+                .map_err(|r| CallError {
+                    code: r.code,
+                    message: r.message,
+                })?;
+                Ok(Reply::empty())
+            }
             "peek" => {
                 let (engines, at) = (self.cfg.engines.clone(), p.clone());
                 let media = guard::call(self.cfg.open_limit, move || peek(&engines, &at))??;
@@ -494,9 +512,15 @@ impl Engine {
         self.cfg.engines.set_java(place);
     }
 
-    /// The disc engines, for a copy, which asks one whether a disc is protected.
-    pub fn engines(&self) -> &Engines {
-        &self.cfg.engines
+    /// What a copy asks about the disc: its kind, and whether it is protected.
+    pub fn checks(&self) -> Box<dyn crate::imaging::DiscChecks + Send> {
+        match &self.cfg.helper {
+            Some(program) => Box::new(crate::remote::Checks {
+                program: program.clone(),
+                limit: self.cfg.open_limit,
+            }),
+            None => Box::new(self.cfg.engines.clone()),
+        }
     }
 
     /// What looks into the disc for a chapter's picture.

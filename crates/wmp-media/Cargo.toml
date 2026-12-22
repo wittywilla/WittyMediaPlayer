@@ -15,7 +15,6 @@ device = ["dep:cpal"]
 serde.workspace = true
 serde_json.workspace = true
 wmp-core.workspace = true
-thiserror.workspace = true
 log.workspace = true
 ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling", "filter"] }
 cpal = { version = "0.16", optional = true }

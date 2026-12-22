@@ -28,6 +28,7 @@ use crate::disc::session::{Bdj, BdjPoll, Media};
 use crate::disc::{JavaPlace, Kind, Prefs};
 use crate::guard::Guarded;
 use crate::helper::{CallError, Config, Engine, Reply};
+use crate::imaging::{DiscChecks, Refusal};
 
 /// The helper's file name, in the folder the player gives.
 pub const PROGRAM: &str = if cfg!(windows) {
@@ -165,6 +166,33 @@ fn read_body(mut b: Vec<u8>) -> Option<Reply> {
 }
 
 // ------------------------------------------------------------------ the window's side
+
+/// The questions a copy asks about a disc, each put to a helper of its own.
+pub struct Checks {
+    /// The helper.
+    pub program: std::path::PathBuf,
+    /// The longest one may take.
+    pub limit: Duration,
+}
+
+impl DiscChecks for Checks {
+    fn classify(&self, path: &Path) -> std::io::Result<String> {
+        // A missing disc has its own words; the system says so without reading it.
+        std::fs::metadata(path)?;
+        Helper::start(&self.program, None)
+            .and_then(|h| h.classify(&path.to_string_lossy(), self.limit))
+            .map(|k| k.as_str().to_string())
+            .map_err(|e| std::io::Error::other(e.to_string()))
+    }
+
+    fn check_protected(&self, path: &Path, kind: &str, drive: bool) -> Result<(), Refusal> {
+        let at = json!({ "path": path.to_string_lossy(), "kind": kind, "drive": drive });
+        Helper::start(&self.program, None)
+            .and_then(|h| h.ask("unprotected", &at, self.limit))
+            .map(|_| ())
+            .map_err(|e| Refusal::new(&e.code, &e.message))
+    }
+}
 
 /// Whether the helper at `program` starts, under its limits, and answers: what a package is tried with.
 pub fn check(program: &Path) -> Result<(), String> {

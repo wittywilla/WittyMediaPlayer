@@ -146,6 +146,21 @@ fn a_plain_file_and_a_folder_with_no_disc_are_told_apart() {
 }
 
 #[test]
+fn a_copy_asks_the_helper_about_the_disc() {
+    let discs = Discs::new();
+    let checks = window().checks();
+    let good = PathBuf::from(discs.dvd("good"));
+    assert_eq!(checks.classify(&good).unwrap(), "dvd");
+    assert!(checks.check_protected(&good, "dvd", false).is_ok());
+    let gone = checks.classify(&good.join("not-here")).unwrap_err();
+    assert_eq!(gone.kind(), std::io::ErrorKind::NotFound);
+    // One that breaks the helper is refused, and nothing is copied.
+    let bad = PathBuf::from(discs.dvd("abort-check"));
+    let why = checks.check_protected(&bad, "dvd", false).unwrap_err();
+    assert!(why.message.contains("may be damaged"), "{}", why.message);
+}
+
+#[test]
 fn a_missing_helper_says_to_install_again() {
     let discs = Discs::new();
     let mut cfg = Config::new("test", Engines::new());

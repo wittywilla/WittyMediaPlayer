@@ -75,6 +75,9 @@ impl DiscEngine for Hostile {
         self.0.open(fs, drive, prefs)
     }
     fn check_protected(&self, fs: Box<dyn DiscFs>, drive: bool) -> Result<(), DiscError> {
+        if fs.label() == "abort-check" {
+            std::process::abort();
+        }
         self.0.check_protected(fs, drive)
     }
 }
