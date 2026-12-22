@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 WittyWilla and contributors
-# Builds WittyMediaPlayer for macOS into an app bundle inside a .dmg, for this Mac's processor
-# (arm64 or x86_64). Runs on macOS with Rust and the Xcode command line tools.
+# Builds WittyMediaPlayer for macOS, from a clean checkout: an app bundle inside a .dmg, for this
+# Mac's processor (arm64 or x86_64; each has its own .dmg). Runs on macOS with Rust, the Xcode
+# command line tools and what scripts/setup-toolchain-unix.sh names (which this runs).
 #
-#   bash scripts/setup-toolchain-unix.sh    (once)
 #   bash scripts/build-macos.sh
 #
 # The result lands in .build/macos/ , which Git ignores:
 #   WittyMediaPlayer.app                              the bundle
 #   WittyMediaPlayer-<version>-macos-<arch>.dmg       the bundle in a disk image, to share
-#   source/                                           FFmpeg's, libcdio's and Java's source, to go beside it
+#   source/ and ...-third-party-source.tar.gz         FFmpeg's, libcdio's and Java's source, to go beside it
 #
-# The bundle is signed ad hoc (codesign -s -): it runs, and Gatekeeper asks once. Signing with a
-# Developer ID and notarising are a step for when there is a certificate: set CODESIGN_IDENTITY.
+# Without more said, the bundle is signed ad hoc (codesign -s -): it runs, and Gatekeeper warns.
+# Signing and notarising are the owner's steps, taken only when asked for in the environment:
+#   CODESIGN_IDENTITY  a "Developer ID Application: ..." identity of the keychain; signs everything
+#                      with the hardened runtime.
+#   NOTARY_PROFILE     the name of a keychain profile made with `xcrun notarytool store-credentials`;
+#                      sends the app and the .dmg to Apple and staples the answer. Needs the above.
+# No key or password is ever in this repository or in these variables.
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
@@ -26,11 +31,17 @@ VERSION="$(bash "$HERE/scripts/version.sh")"
 case "$(uname -m)" in x86_64) ARCH=x86_64 ;; arm64) ARCH=arm64 ;; *) echo "No macOS build for $(uname -m)." >&2; exit 1 ;; esac
 NAME="WittyMediaPlayer-$VERSION-macos-$ARCH"
 APP="$OUT/WittyMediaPlayer.app"
-[ -f "$FF/lib/libavcodec.dylib" ] || { echo "Run scripts/setup-toolchain-unix.sh first." >&2; exit 1; }
+IDENTITY="${CODESIGN_IDENTITY:--}"
+NOTARY="${NOTARY_PROFILE:-}"
+[ -z "$NOTARY" ] || [ "$IDENTITY" != - ] || { echo "NOTARY_PROFILE needs CODESIGN_IDENTITY: Apple notarises only Developer ID signatures." >&2; exit 1; }
+# The oldest macOS it runs on (packaging/macos/Info.plist.in says the same), for FFmpeg and the rest too.
+export MACOSX_DEPLOYMENT_TARGET=12.0
+# Quick when it is already made.
+bash "$HERE/scripts/setup-toolchain-unix.sh"
+[ -f "$FF/lib/libavcodec.dylib" ] || { echo "scripts/setup-toolchain-unix.sh made no FFmpeg in $FF." >&2; exit 1; }
 
 export FFMPEG_DIR="$FF"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
-export MACOSX_DEPLOYMENT_TARGET=12.0
 (cd "$HERE" && cargo build --release --locked -p wittymediaplayer -p wmp-updater -p wmp-disc-helper)
 REL="$CARGO_TARGET_DIR/release"
 
@@ -40,7 +51,7 @@ install -m 0755 "$REL/wittymediaplayer" "$APP/Contents/MacOS/wittymediaplayer"
 install -m 0755 "$REL/wittymediaplayer-updater" "$REL/wmp-disc-helper" "$APP/Contents/Helpers/"
 bash "$HERE/scripts/build-cd-drive.sh" "$APP/Contents/Helpers"
 strip -x "$APP/Contents/MacOS/wittymediaplayer" "$APP"/Contents/Helpers/*
-sed "s/@VERSION@/${VERSION%%-*}/; s/@BUILD@/$VERSION/" "$HERE/packaging/macos/Info.plist.in" > "$APP/Contents/Info.plist"
+sed "s/@VERSION@/${VERSION%%-*}/g" "$HERE/packaging/macos/Info.plist.in" > "$APP/Contents/Info.plist"
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # FFmpeg's libraries travel inside the bundle, found through @rpath.
@@ -61,16 +72,15 @@ fix_refs() { # <macho>
 for f in "$APP/Contents/MacOS/wittymediaplayer" "$APP"/Contents/Frameworks/*.dylib; do fix_refs "$f"; done
 install_name_tool -add_rpath "@executable_path/../Frameworks" "$APP/Contents/MacOS/wittymediaplayer"
 
-# The icon, from the one picture the project keeps.
+# The icon, every size drawn from the project's SVG.
 ICONSET="$OUT/WittyMediaPlayer.iconset"
-rm -rf "$ICONSET"; mkdir -p "$ICONSET"
-for s in 16 32 64 128 256; do sips -z $s $s "$HERE/resources/icon-256.png" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null; done
-cp "$ICONSET/icon_32x32.png" "$ICONSET/icon_16x16@2x.png"
-cp "$ICONSET/icon_64x64.png" "$ICONSET/icon_32x32@2x.png"
-cp "$ICONSET/icon_256x256.png" "$ICONSET/icon_128x128@2x.png"
-rm "$ICONSET/icon_64x64.png"
+rm -rf "${ICONSET:?}"; mkdir -p "$ICONSET"
+for s in 16 32 128 256 512; do
+  sips -s format png -z $s $s "$HERE/resources/icon.svg" --out "$ICONSET/icon_${s}x${s}.png" >/dev/null
+  sips -s format png -z $((s * 2)) $((s * 2)) "$HERE/resources/icon.svg" --out "$ICONSET/icon_${s}x${s}@2x.png" >/dev/null
+done
 iconutil -c icns "$ICONSET" -o "$APP/Contents/Resources/WittyMediaPlayer.icns"
-rm -rf "$ICONSET"
+rm -rf "${ICONSET:?}"
 
 # The Java that Blu-rays' Java menus run on (crates/wmp-engine/src/disc/bluray.rs looks for it here).
 case "$ARCH" in x86_64) JAVA_ARCH=x64 ;; *) JAVA_ARCH="$ARCH" ;; esac
@@ -94,26 +104,49 @@ sh "$HERE/scripts/java-runtime.sh" sources macos "$JAVA_ARCH" "$OUT/source"
 cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
-# Ad-hoc signed, libraries first. (Apple Silicon refuses to run an unsigned program at all.)
-IDENTITY="${CODESIGN_IDENTITY:--}"
-for f in "$APP"/Contents/Frameworks/*.dylib "$APP"/Contents/Helpers/*; do codesign --force --sign "$IDENTITY" "$f"; done
-# Java's programs and libraries too. (With the hardened runtime, java would also need the entitlements
-# com.apple.security.cs.allow-jit and allow-unsigned-executable-memory; these signatures don't turn it on.)
+# Signed from the inside out. (Apple Silicon refuses to run an unsigned program at all.) The hardened
+# runtime goes with a real identity only: ad-hoc signatures have no team, so under it the app couldn't
+# load its own libraries. Only Java's programs get entitlements (packaging/macos/java.entitlements).
+SIGN=(codesign --force --sign "$IDENTITY")
+[ "$IDENTITY" = - ] || SIGN+=(--options runtime --timestamp)
+for f in "$APP"/Contents/Frameworks/*.dylib "$APP"/Contents/Helpers/*; do "${SIGN[@]}" "$f"; done
 while IFS= read -r f; do
-  case "$(file -b "$f")" in *Mach-O*) codesign --force --sign "$IDENTITY" "$f" ;; esac
+  case "$(file -b "$f")" in
+    *Mach-O*executable*) "${SIGN[@]}" --entitlements "$HERE/packaging/macos/java.entitlements" "$f" ;;
+    *Mach-O*) "${SIGN[@]}" "$f" ;;
+  esac
 done < <(find "$APP/Contents/Resources/java" -type f \( -name '*.dylib' -o -perm -u+x \))
-codesign --force --sign "$IDENTITY" "$APP"
-codesign --verify --strict "$APP"
+"${SIGN[@]}" "$APP"
+codesign --verify --deep --strict "$APP"
 
 bash "$HERE/scripts/check-package-macos.sh" "$APP"
 
-# The disk image: the app and a link to Applications. -ov replaces an earlier image.
-STAGE="$OUT/dmg-stage"
-rm -rf "$STAGE"
+# Sends a file to Apple and waits for the answer. A refusal fails at the stapling after it.
+notarise() { xcrun notarytool submit "$1" --keychain-profile "$NOTARY" --wait; }
+if [ -n "$NOTARY" ]; then
+  ZIP="$OUT/$NAME-to-notarise.zip"
+  ditto -c -k --keepParent "$APP" "$ZIP"
+  notarise "$ZIP"
+  xcrun stapler staple "$APP"
+  rm -f "${ZIP:?}"
+fi
+
+# The disk image: a plain window with the app and a link to Applications. -ov replaces an earlier image.
+STAGE="${OUT:?}/dmg-stage"
+rm -rf "${STAGE:?}"
 mkdir -p "$STAGE"
 cp -R "$APP" "$STAGE/"
 ln -s /Applications "$STAGE/Applications"
+bash "$HERE/scripts/check-no-disc-decryption.sh" "$STAGE"
 hdiutil create -quiet -volname "WittyMediaPlayer $VERSION" -srcfolder "$STAGE" -ov -format UDZO "$OUT/$NAME.dmg"
-rm -rf "$STAGE"
+rm -rf "${STAGE:?}"
+if [ "$IDENTITY" != - ]; then codesign --force --sign "$IDENTITY" --timestamp "$OUT/$NAME.dmg"; fi
+if [ -n "$NOTARY" ]; then
+  notarise "$OUT/$NAME.dmg"
+  xcrun stapler staple "$OUT/$NAME.dmg"
+fi
+
+# The source that goes beside it.
+tar -C "$OUT" -czf "$OUT/$NAME-third-party-source.tar.gz" source
 du -sh "$APP" "$OUT/$NAME.dmg"
 echo "Built $OUT/$NAME.dmg"

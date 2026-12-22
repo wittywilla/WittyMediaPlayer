@@ -1,10 +1,12 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!-- SPDX-License-Identifier: GPL-3.0-or-later -->
 <!-- Copyright (C) 2026 WittyWilla and contributors -->
-<!-- scripts/build-macos.sh fills in @VERSION@ (the Cargo.toml version) and @BUILD@. -->
+<!-- scripts/build-macos.sh fills in @VERSION@ (the Cargo.toml version, without its pre-release part). -->
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+  <key>CFBundleInfoDictionaryVersion</key><string>6.0</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
   <key>CFBundleName</key><string>WittyMediaPlayer</string>
   <key>CFBundleDisplayName</key><string>WittyMediaPlayer</string>
   <key>CFBundleIdentifier</key><string>com.wittywilla.WittyMediaPlayer</string>
@@ -12,13 +14,21 @@
   <key>CFBundleIconFile</key><string>WittyMediaPlayer</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>@VERSION@</string>
-  <key>CFBundleVersion</key><string>@BUILD@</string>
+  <key>CFBundleVersion</key><string>@VERSION@</string>
   <key>LSMinimumSystemVersion</key><string>12.0</string>
   <key>LSApplicationCategoryType</key><string>public.app-category.video</string>
   <key>NSHighResolutionCapable</key><true/>
   <key>NSSupportsAutomaticGraphicsSwitching</key><true/>
   <key>NSHumanReadableCopyright</key><string>Copyright WittyWilla and contributors</string>
-  <key>NSRemovableVolumesUsageDescription</key><string>WittyMediaPlayer reads the disc you ask it to play or copy.</string>
+
+  <!-- What macOS says when it asks the viewer to let the player into a place. -->
+  <key>NSRemovableVolumesUsageDescription</key><string>WittyMediaPlayer reads the disc or drive you ask it to play or copy.</string>
+  <key>NSNetworkVolumesUsageDescription</key><string>WittyMediaPlayer reads the files you open from a network volume.</string>
+  <key>NSDesktopFolderUsageDescription</key><string>WittyMediaPlayer reads the files you open from your Desktop, with the files a disc image names beside it.</string>
+  <key>NSDocumentsFolderUsageDescription</key><string>WittyMediaPlayer reads the files you open from Documents, with the files a disc image names beside it.</string>
+  <key>NSDownloadsFolderUsageDescription</key><string>WittyMediaPlayer reads the files you open from Downloads, with the files a disc image names beside it.</string>
+
+  <!-- Always "Alternate": the player is offered under Open With and never takes a type over. -->
   <key>CFBundleDocumentTypes</key>
   <array>
     <dict>
@@ -29,10 +39,18 @@
       <array>
         <string>public.movie</string>
         <string>public.mpeg-4</string>
+        <string>com.apple.m4v-video</string>
+        <string>com.apple.quicktime-movie</string>
         <string>public.avi</string>
+        <string>public.mpeg</string>
         <string>public.mpeg-2-transport-stream</string>
+        <string>public.avchd-mpeg-2-transport-stream</string>
         <string>org.matroska.mkv</string>
         <string>org.webmproject.webm</string>
+        <string>org.videolan.vob</string>
+        <string>com.microsoft.windows-media-wmv</string>
+        <string>com.adobe.flash.video</string>
+        <string>org.xiph.ogg-video</string>
       </array>
     </dict>
     <dict>
@@ -43,10 +61,16 @@
       <array>
         <string>public.audio</string>
         <string>public.mp3</string>
-        <string>public.mpeg-4-audio</string>
+        <string>com.apple.m4a-audio</string>
+        <string>public.aac-audio</string>
         <string>org.xiph.flac</string>
         <string>com.microsoft.waveform-audio</string>
         <string>public.aiff-audio</string>
+        <string>org.xiph.ogg-audio</string>
+        <string>org.xiph.opus</string>
+        <string>com.microsoft.windows-media-wma</string>
+        <string>org.videolan.ape</string>
+        <string>org.videolan.wv</string>
       </array>
     </dict>
     <dict>
@@ -56,8 +80,23 @@
       <key>LSItemContentTypes</key>
       <array>
         <string>public.iso-image</string>
-        <string>public.disk-image</string>
-        <string>public.cue-sheet</string>
+        <string>com.nero.nrg-image</string>
+        <string>com.wittywilla.cue-sheet</string>
+        <string>com.wittywilla.cdrdao-toc</string>
+        <string>com.wittywilla.clonecd-image</string>
+        <string>com.wittywilla.mds-image</string>
+        <string>com.wittywilla.chd-image</string>
+        <string>com.wittywilla.udf-image</string>
+      </array>
+    </dict>
+    <dict>
+      <key>CFBundleTypeName</key><string>Raw disc image</string>
+      <key>CFBundleTypeRole</key><string>Viewer</string>
+      <key>LSHandlerRank</key><string>Alternate</string>
+      <key>CFBundleTypeExtensions</key>
+      <array>
+        <string>img</string>
+        <string>bin</string>
       </array>
     </dict>
     <dict>
@@ -68,6 +107,176 @@
       <array>
         <string>public.folder</string>
       </array>
+    </dict>
+  </array>
+
+  <!-- Kinds macOS may not know: ours to fall back on, and the system's or their maker's own wins. -->
+  <key>UTImportedTypeDeclarations</key>
+  <array>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.matroska.mkv</string>
+      <key>UTTypeDescription</key><string>Matroska video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>mkv</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.webmproject.webm</string>
+      <key>UTTypeDescription</key><string>WebM video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>webm</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.videolan.vob</string>
+      <key>UTTypeDescription</key><string>DVD video object</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>vob</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.adobe.flash.video</string>
+      <key>UTTypeDescription</key><string>Flash video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>flv</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.xiph.ogg-video</string>
+      <key>UTTypeDescription</key><string>Ogg video</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.movie</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>ogv</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.xiph.ogg-audio</string>
+      <key>UTTypeDescription</key><string>Ogg audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>ogg</string><string>oga</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.xiph.opus</string>
+      <key>UTTypeDescription</key><string>Opus audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>opus</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.videolan.ape</string>
+      <key>UTTypeDescription</key><string>Monkey's Audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>ape</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>org.videolan.wv</string>
+      <key>UTTypeDescription</key><string>WavPack audio</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.audio</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>wv</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.wittywilla.cue-sheet</string>
+      <key>UTTypeDescription</key><string>Cue sheet</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>cue</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.wittywilla.cdrdao-toc</string>
+      <key>UTTypeDescription</key><string>CD table of contents</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>toc</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.wittywilla.clonecd-image</string>
+      <key>UTTypeDescription</key><string>CloneCD image</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>ccd</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.wittywilla.mds-image</string>
+      <key>UTTypeDescription</key><string>MDS disc image</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>mds</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.wittywilla.chd-image</string>
+      <key>UTTypeDescription</key><string>CHD disc image</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>chd</string></array>
+      </dict>
+    </dict>
+    <dict>
+      <key>UTTypeIdentifier</key><string>com.wittywilla.udf-image</string>
+      <key>UTTypeDescription</key><string>UDF disc image</string>
+      <key>UTTypeConformsTo</key>
+      <array><string>public.data</string></array>
+      <key>UTTypeTagSpecification</key>
+      <dict>
+        <key>public.filename-extension</key>
+        <array><string>udf</string></array>
+      </dict>
     </dict>
   </array>
 </dict>
