@@ -27,15 +27,14 @@ fn limits() -> Limits {
 impl Fake {
     fn new(limits: Limits) -> Fake {
         let dir = tempfile::tempdir().unwrap();
+        // Above the test program, wherever cargo puts that: `target/<profile>/examples`.
+        let name = format!("fake-cd-drive{}", std::env::consts::EXE_SUFFIX);
         let built = std::env::current_exe()
             .unwrap()
-            .parent()
-            .unwrap()
-            .parent()
-            .unwrap()
-            .join("examples")
-            .join(format!("fake-cd-drive{}", std::env::consts::EXE_SUFFIX));
-        assert!(built.is_file(), "cargo test builds {}", built.display());
+            .ancestors()
+            .map(|d| d.join("examples").join(&name))
+            .find(|p| p.is_file())
+            .expect("cargo test builds the fake-cd-drive example");
         let program = dir.path().join(PROGRAM);
         #[cfg(unix)]
         std::os::unix::fs::symlink(&built, &program).unwrap();

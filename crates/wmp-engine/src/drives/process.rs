@@ -456,7 +456,8 @@ impl Helper {
         length: u32,
     ) -> Result<Vec<u8>, DriveError> {
         let mut session = lock(&self.0.session);
-        if session.id != helper || session.client.is_none() {
+        // One that has ended since, noticed or not, takes the copy with it.
+        if session.id != helper || session.client.is_none() || !self.running() {
             return Err(DriveError::Stopped);
         }
         self.ask_on(&mut session, self.0.limits.answer, |c, open| {
