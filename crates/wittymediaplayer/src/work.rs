@@ -14,9 +14,18 @@ use wmp_core::words::tr;
 
 use serde_json::Value;
 use witty_shell::Waker;
+use wmp_engine::disc::Engines;
 use wmp_engine::drives::Drive;
-use wmp_engine::helper::{CallError, Engine, Reply};
+use wmp_engine::helper::{CallError, Config, Engine, Reply};
 use wmp_media::RipNotice;
+
+/// The engine as the program uses it: the real drives, and discs read in a program of their own, never here (see
+/// `wmp_engine::remote`).
+pub fn engine() -> Engine {
+    let mut config = Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin());
+    config.helper = Some(program(wmp_engine::remote::PROGRAM));
+    Engine::new(config)
+}
 
 /// What a job has to say.
 #[derive(Debug)]

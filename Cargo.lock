@@ -6147,17 +6147,20 @@ dependencies = [
 name = "wittymediaplayer"
 version = "0.10.0-alpha"
 dependencies = [
+ "ffmpeg-next",
  "keepawake",
  "log",
  "objc2 0.6.5",
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "png",
+ "pollster 1.0.3",
  "rfd",
  "serde",
  "serde_json",
  "souvlaki",
  "tempfile",
+ "wgpu",
  "windows-sys 0.101.0",
  "witty-bluray",
  "witty-dvd",
