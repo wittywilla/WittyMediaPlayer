@@ -36,10 +36,6 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
   to audio files, full screen, with a flash limiter and a calm mode. It's off until you turn it on (V).
 - **Says no plainly:** a copy-protected disc gets a clear message. Nothing here unlocks copy protection.
 - **Runs well on small machines:** the picture is drawn by the graphics card, and hardware decoding is used where the card has it.
-- **Can use the VLC libraries:** if you have [VLC](https://www.videolan.org/vlc/) installed, **File, Settings** can play
-  through its libraries instead of the built-in FFmpeg, for formats the built-in choice can't play, and for surround
-  sound. VLC and its libraries (libVLC) are made by VideoLAN and the VLC contributors. They aren't included here and
-  aren't needed.
 - **Updates its disc modules one at a time:** WittyDVD and WittyBluray can each take a newer signed version without a new
   player, from **File, Settings**. A version that keeps failing is taken back out by itself, and the built-in copy always works.
 - **Keeps to itself:** no telemetry, and nothing leaves your computer unless you press a button that says so. **Look for
@@ -66,7 +62,6 @@ glass, and the Satellite theme's bevel, are drawn too; **Flat** turns them off. 
 ## What it needs, and where it runs
 
 - Windows 10 version 1809 or newer, 64-bit, or 64-bit Linux for the AppImage (not tried yet: see the table).
-- VLC, only if you choose to play through its libraries.
 - A disc drive, only to play or copy from one.
 
 It's written in Rust, on FFmpeg (which comes with it), WittyMediaClient's drawing crates, and WittyDVD, WittyBluray,
@@ -344,11 +339,6 @@ host, own or check them. No media comes with it, encrypted discs are refused, no
 and you're responsible for having the rights to what you open or rip. CD names and covers it looks
 up when you ask come from third-party services on the web, and aren't created by, associated with,
 endorsed by or checked by the WittyMediaServer project, its contributors or affiliates.
-
-The optional playback libraries it can use, [VLC and libVLC](https://www.videolan.org/vlc/libvlc.html),
-are by VideoLAN and the VLC contributors, under the LGPL 2.1 or later. WittyMediaPlayer loads them
-from your own VLC when you choose them in Settings, and doesn't ship them. It isn't part of VLC or
-made by VideoLAN. Thank you to them for making these libraries.
 
 Any third-party names here only describe what it works with, and belong to their owners. It's
 provided “as is”, with no warranty; see [LICENSE](LICENSE). Local law applies to how you use it.

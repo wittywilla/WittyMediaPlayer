@@ -90,8 +90,6 @@ pub struct Settings {
     pub forced_subs: bool,
     /// The first-run look has been chosen.
     pub look_chosen: bool,
-    pub use_vlc: bool,
-    pub vlc_folder: String,
     /// Where Java is, for a Blu-ray's menus that are Java programs (BD-J). Empty looks for it.
     pub java_folder: String,
     /// Look for disc module updates at start (default off: then the player never touches the network).
@@ -119,8 +117,6 @@ impl Default for Settings {
             obey_locks: true,
             forced_subs: true,
             look_chosen: false,
-            use_vlc: false,
-            vlc_folder: String::new(),
             java_folder: String::new(),
             check_modules: false,
             recent: Vec::new(),
@@ -155,7 +151,6 @@ impl Settings {
         };
         s.volume = s.volume.clamp(0, 100);
         s.recent.truncate(MAX_RECENT);
-        s.theme = crate::theme::migrate(&s.theme);
         s
     }
 
@@ -225,12 +220,7 @@ mod tests {
     fn defaults_are_the_players() {
         let s = Settings::default();
         assert!(
-            s.obey_locks
-                && s.forced_subs
-                && !s.look_chosen
-                && !s.check_modules
-                && !s.use_vlc
-                && !s.flat_look
+            s.obey_locks && s.forced_subs && !s.look_chosen && !s.check_modules && !s.flat_look
         );
         assert_eq!((s.volume, s.theme.as_str()), (100, "default"));
         assert!(s.cd.secure && s.cd.classic);
@@ -271,9 +261,12 @@ mod tests {
         let path = dir.path().join(FILE_NAME);
         std::fs::write(&path, "{not json").unwrap();
         assert_eq!(Settings::load(&path), Settings::default());
-        std::fs::write(&path, r#"{"theme":"dark-blue","volume":-4,"recent":["1","2","3","4","5","6","7","8","9","10"]}"#).unwrap();
+        std::fs::write(
+            &path,
+            r#"{"volume":-4,"recent":["1","2","3","4","5","6","7","8","9","10"]}"#,
+        )
+        .unwrap();
         let s = Settings::load(&path);
-        assert_eq!(s.theme, "midnight");
         assert_eq!(s.volume, 0);
         assert_eq!(s.recent.len(), MAX_RECENT);
         assert!(s.obey_locks); // a missing key is its default

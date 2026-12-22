@@ -1103,8 +1103,8 @@ fn link_to_libraries(statik: bool, target_os: &str) {
 }
 
 /// WITTY PATCH (see PATCH.md): a static FFmpeg from FFMPEG_DIR also needs what its libraries were built against
-/// (zlib, the encoders' libraries, the system's frameworks). FFmpeg writes those into its own pkg-config files as
-/// `Libs.private`; they are read from there rather than asking pkg-config, which a cross build may not have.
+/// (zlib, the encoders' libraries, the system's frameworks). FFmpeg writes those into its own pkg-config files, as
+/// `Libs.private` or in `Libs`; they are read from there rather than asking pkg-config, which a cross build may not have.
 fn link_private_libraries(ffmpeg_dir: &Path) {
     let mut seen = HashSet::new();
     for lib in LIBRARIES {
@@ -1113,17 +1113,18 @@ fn link_private_libraries(ffmpeg_dir: &Path) {
             continue;
         };
         println!("cargo:rerun-if-changed={}", pc.display());
-        let Some(line) = text.lines().find_map(|l| l.strip_prefix("Libs.private:")) else {
-            continue;
-        };
-        let mut words = line.split_whitespace();
+        // A build with shared libraries lists them as `Libs.private`; a static-only one (iPhone, Apple TV) in `Libs`.
+        let mut words = text
+            .lines()
+            .filter_map(|l| l.strip_prefix("Libs.private:").or_else(|| l.strip_prefix("Libs:")))
+            .flat_map(str::split_whitespace);
         while let Some(w) = words.next() {
             let link = if let Some(name) = w.strip_prefix("-l") {
                 if LIBRARIES.iter().any(|l| l.name == name) {
                     continue;
                 }
                 format!("cargo:rustc-link-lib={name}")
-            } else if let Some(dir) = w.strip_prefix("-L") {
+            } else if let Some(dir) = w.strip_prefix("-L").filter(|dir| !dir.contains('$')) {
                 format!("cargo:rustc-link-search=native={dir}")
             } else if w == "-framework" {
                 let Some(name) = words.next() else { break };

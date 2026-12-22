@@ -58,20 +58,6 @@ pub fn is_builtin(id: &str) -> bool {
     BUILTIN_IDS.contains(&id)
 }
 
-/// The theme an id from an earlier version of the player is now: the closest of the fifteen.
-/// Any other id is returned as it is.
-pub fn migrate(id: &str) -> String {
-    match id {
-        "dark" => "default",
-        "dark-blue" => "midnight",
-        "dark-teal" | "dark-green" => "evergreen",
-        "dark-gold" | "dark-orange" | "dark-red" => "cinema",
-        "dark-pink" | "dark-purple" => "default",
-        other => other,
-    }
-    .to_string()
-}
-
 /// How much of a finish a theme has.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Amount {
@@ -720,10 +706,10 @@ impl Themes {
         v
     }
 
-    /// A theme by id: an old id moves to the closest of the fifteen, and an imported one that has gone
-    /// is the house look.
+    /// A theme by id: an id that is not a built-in theme or an imported one (one that has gone, say) is the
+    /// house look.
     pub fn load(&self, requested: &str) -> Theme {
-        let id = migrate(requested);
+        let id = requested.to_string();
         if let Some(text) = builtin_json(&id) {
             let o: Value = serde_json::from_str(text).unwrap_or(Value::Null);
             return Theme::from_json(&id, &o, false);

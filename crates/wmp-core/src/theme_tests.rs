@@ -344,27 +344,14 @@ fn theme_import_edges() {
     assert_eq!(themes.load("../x").id, "default");
 }
 
-// Was: tests/tst_core.cpp:oldThemesMoveToTheClosest
-// The player's ten earlier themes became the server's fifteen: nobody is left without one.
+// New: no old theme ids are kept; an id that is not a theme is the house look.
 #[test]
-fn old_themes_move_to_the_closest() {
-    for old in [
-        "dark",
-        "dark-blue",
-        "dark-teal",
-        "dark-green",
-        "dark-gold",
-        "dark-orange",
-        "dark-red",
-        "dark-pink",
-        "dark-purple",
-    ] {
-        assert!(Themes::ids().contains(&migrate(old).as_str()), "{old}");
-    }
-    assert_eq!(migrate("oled"), "oled");
-    assert_eq!(migrate("dark-blue"), "midnight");
+fn an_unknown_theme_id_is_the_house_look() {
     let (_d, themes) = store();
-    assert_eq!(themes.load("dark-gold").id, "cinema");
+    for id in ["dark-blue", "dark-gold", "no-such-theme", ""] {
+        assert_eq!(themes.load(id).id, "default", "{id}");
+    }
+    assert_eq!(themes.load("oled").id, "oled");
 }
 
 // Was: tests/tst_core.cpp:iconsShowWhenDisabled

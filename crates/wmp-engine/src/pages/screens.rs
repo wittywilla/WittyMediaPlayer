@@ -5,9 +5,6 @@ use serde_json::json;
 use super::sdui::Node;
 use super::*;
 
-/// The credit the VLC option carries wherever the libraries are named.
-pub const VLC_CREDIT: &str = "VLC and libVLC are made by VideoLAN and the VLC contributors (videolan.org), and are free software under the LGPL 2.1 or later. Thank you to them. WittyMediaPlayer isn't part of VLC or made by VideoLAN.";
-
 /// What a path is called, as the last part of it, with either kind of slash.
 pub(super) fn base_name(p: &str) -> String {
     let q = p.replace('\\', "/");
@@ -238,14 +235,6 @@ impl Builder {
             ));
             self.add(list("recent", "Recent", rows));
         }
-        if self.st().use_vlc {
-            self.add(notice(
-                "vlc-credit",
-                "info",
-                "Playing through VLC's libraries",
-                VLC_CREDIT,
-            ));
-        }
         let d = dock(
             "dock",
             &["select", "back", "options"],
@@ -267,57 +256,11 @@ impl Builder {
         self.add(d);
     }
 
-    /// File, Settings: what plays the media.
+    /// File, Settings: the disc options, Java and the module updates.
     pub(super) fn settings(&mut self) {
         self.page("Settings", "settings");
         self.nav(PAGE_SETTINGS);
         self.page_notice();
-        let use_vlc = self.st().use_vlc;
-        self.add(list(
-            "engine",
-            "What plays your media",
-            vec![
-                item(
-                    "engine-builtin",
-                    "Built in (FFmpeg, built for this player)",
-                    "The lightest choice, and the one tested most. Subtitles and menus are at their best here.",
-                    sel_mark(!use_vlc),
-                    "play",
-                    Some(command("app.vlc.set", "", Some(props(json!({ "on": false }))))),
-                ),
-                item(
-                    "engine-vlc",
-                    "VLC libraries, from a VLC on this computer",
-                    "Useful for a format the built-in choice can't play, and it plays surround sound. Disc menus still come from WittyDVD and WittyBluray, and copy-protected discs are still refused: VLC's own disc modules aren't used.",
-                    sel_mark(use_vlc),
-                    "play",
-                    Some(command("app.vlc.set", "", Some(props(json!({ "on": true }))))),
-                ),
-            ],
-        ));
-        if use_vlc {
-            let mut folder = self.st().vlc_folder.clone();
-            if folder.is_empty() {
-                folder = "Not chosen: look for VLC on this computer".into();
-            }
-            self.add(list(
-                "vlc",
-                "VLC",
-                vec![item(
-                    "vlc-folder",
-                    "VLC's folder",
-                    &folder,
-                    "Choose…",
-                    "folder",
-                    Some(command("app.vlc.folder", "", None)),
-                )],
-            ));
-            if !self.st().vlc_status.is_empty() {
-                let n = notice("vlc-status", "info", "", &self.st().vlc_status.clone());
-                self.add(n);
-            }
-        }
-        self.add(caption("vlc-credit", VLC_CREDIT));
         let (locks, forced) = (self.st().obey_locks, self.st().forced_subs);
         self.add(list(
             "disc-options",
@@ -569,7 +512,6 @@ impl Builder {
         ));
         self.add(para("about-what", "A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."));
         self.add(para("about-built", "Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."));
-        self.add(para("about-vlc", VLC_CREDIT));
         self.add(para("about-cd", "If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer."));
         self.add(caption("about-licence", "GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."));
         self.add(dock("dock", &["select", "back"], vec![]));

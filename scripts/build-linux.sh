@@ -59,6 +59,11 @@ install -m 0755 "$HERE/packaging/linux/AppRun" "$APP/AppRun"
 for lib in libavcodec.so.62 libavformat.so.62 libavutil.so.60 libswresample.so.6 libswscale.so.9 libavfilter.so.11; do
   cp -L "$FF/lib/$lib" "$APP/usr/lib/"
 done
+# VA-API (hardware decoding): libva and libva-drm, built by the toolchain script (MIT), never the computer's.
+# The VA drivers stay the system's own, found in its standard folders (or LIBVA_DRIVERS_PATH), like the GPU drivers.
+for lib in libva.so.2 libva-drm.so.2; do
+  cp -L "$FF/lib/$lib" "$APP/usr/lib/"
+done
 if [ -d "$HERE/resources/themes" ]; then
   mkdir -p "$APP/usr/share/wittymediaplayer"
   cp -R "$HERE/resources/themes" "$HERE/resources/tokens.json" "$APP/usr/share/wittymediaplayer/"
@@ -77,7 +82,7 @@ cp "$HERE/licenses/"* "$APP/usr/share/doc/wittymediaplayer/licenses/"
 
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
-cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
+cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$T/downloads"/libva-*.tar.bz2 "$T/downloads"/libdrm-*.tar.xz "$OUT/source/"
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 bash "$HERE/scripts/check-package-linux.sh" "$APP"
@@ -89,7 +94,7 @@ fetch_locked() { # <out> <name>
   [ -n "${want:-}" ] && [ -n "${url:-}" ] || { echo "$LOCK names no file for $name" >&2; return 1; }
   if [ -s "$out" ]; then got=$(sha256sum "$out" | cut -d' ' -f1); fi
   [ "$got" = "$want" ] && return 0
-  curl -fsSL --retry 3 -o "$out.part" "$url" || { rm -f "$out.part"; echo "download failed: $url" >&2; return 1; }
+  curl -fsSL --retry 5 --retry-all-errors -o "$out.part" "$url" || { rm -f "$out.part"; echo "download failed: $url" >&2; return 1; }
   got=$(sha256sum "$out.part" | cut -d' ' -f1)
   [ "$got" = "$want" ] || { rm -f "$out.part"; echo "$url does not match $LOCK" >&2; return 1; }
   mv "$out.part" "$out"

@@ -599,15 +599,6 @@ fn diagnosis_counts_what_was_mended_and_lost() {
     );
 }
 
-// Was: engine/internal/pages/pages_test.go:TestSettingsCreditsVLCWhereItIsChosen
-#[test]
-fn settings_credits_vlc_where_it_is_chosen() {
-    assert!(
-        texts_of(&decode(PAGE_SETTINGS)).contains("VideoLAN"),
-        "the VLC credit must be on the page that chooses it"
-    );
-}
-
 // Was: engine/internal/pages/pages_test.go:TestAGuideIsCutAndCleaned
 #[test]
 fn a_guide_is_cut_and_cleaned() {

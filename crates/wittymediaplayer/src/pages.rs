@@ -27,8 +27,6 @@ pub enum Command {
     ClearRecent,
     /// A disc's remembered main feature is forgotten (the page's own button).
     Forget,
-    VlcSet(bool),
-    VlcFolder,
     JavaFolder,
     ModulesCheck,
     ModulesAtStart(bool),
@@ -85,8 +83,6 @@ impl Command {
             "app.makeImage" => Command::MakeImage(path()),
             "app.clearRecent" => Command::ClearRecent,
             "app.forget" => Command::Forget,
-            "app.vlc.set" => Command::VlcSet(on()),
-            "app.vlc.folder" => Command::VlcFolder,
             "app.java.folder" => Command::JavaFolder,
             "app.modules.check" => Command::ModulesCheck,
             "app.modules.atStart" => Command::ModulesAtStart(on()),
@@ -130,7 +126,6 @@ pub struct Pages {
     /// The parameters the document's actions carry, by the node they belong to.
     params: BTreeMap<u64, (String, String, Value)>,
     pub notice: String,
-    pub vlc_status: String,
     pub theme_note: String,
     pub module_note: String,
     /// A newer player a look for updates found.
@@ -156,7 +151,6 @@ impl Default for Pages {
             dirty: true,
             params: BTreeMap::new(),
             notice: String::new(),
-            vlc_status: String::new(),
             theme_note: String::new(),
             module_note: String::new(),
             player_update: None,
@@ -262,13 +256,6 @@ impl Pages {
                 }
             })
             .collect();
-        let mut vlc_folder = settings.vlc_folder.clone();
-        if vlc_folder.is_empty()
-            && settings.use_vlc
-            && let Some(found) = wmp_media::vlc::detect_folder()
-        {
-            vlc_folder = found.display().to_string();
-        }
         pages::State {
             version: env!("CARGO_PKG_VERSION").into(),
             recent: settings
@@ -279,9 +266,6 @@ impl Pages {
                     gone: !Path::new(path).exists(),
                 })
                 .collect(),
-            use_vlc: settings.use_vlc,
-            vlc_folder,
-            vlc_status: self.vlc_status.clone(),
             check_modules: settings.check_modules,
             player_update: self.player_update.clone(),
             cd: self.cd.clone(),
@@ -468,12 +452,12 @@ mod tests {
     fn parameters_come_with_the_item() {
         let item = format!("{PARAMS}{}", json!({"on": true}));
         assert_eq!(
-            Command::parse("app.vlc.set", &item),
-            Some(Command::VlcSet(true))
+            Command::parse("app.modules.atStart", &item),
+            Some(Command::ModulesAtStart(true))
         );
         assert_eq!(
-            Command::parse("app.vlc.set", ""),
-            Some(Command::VlcSet(false))
+            Command::parse("app.modules.atStart", ""),
+            Some(Command::ModulesAtStart(false))
         );
         assert_eq!(
             Command::parse("app.finish.set", "flat"),

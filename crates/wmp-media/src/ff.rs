@@ -309,6 +309,46 @@ fn foreign_type() -> AVHWDeviceType {
     }
 }
 
+/// The names of the decoders this FFmpeg can run on the platform's hardware (VA-API on Linux, VideoToolbox,
+/// D3D11VA): the ones with a hardware configuration for the platform's device type. Empty where FFmpeg was built
+/// without it. What the computer's own chip takes on top of that is decided at run time.
+pub fn hardware_decoders() -> Vec<String> {
+    let Some(ty) = HW_TYPE else {
+        return Vec::new();
+    };
+    let mut names = Vec::new();
+    let mut opaque: *mut c_void = ptr::null_mut();
+    loop {
+        // SAFETY: av_codec_iterate walks FFmpeg's static codec table; the codecs it returns are static.
+        let codec = unsafe { av_codec_iterate(&mut opaque) };
+        if codec.is_null() {
+            break;
+        }
+        // SAFETY: a non-null codec is static; avcodec_get_hw_config walks its static configuration list and
+        // returns null past the end; the name is a static NUL-terminated string.
+        unsafe {
+            if av_codec_is_decoder(codec) == 0 {
+                continue;
+            }
+            let mut i = 0;
+            loop {
+                let cfg = avcodec_get_hw_config(codec, i);
+                if cfg.is_null() {
+                    break;
+                }
+                if (*cfg).methods & AV_CODEC_HW_CONFIG_METHOD_HW_DEVICE_CTX as c_int != 0
+                    && (*cfg).device_type == ty
+                {
+                    names.push(CStr::from_ptr((*codec).name).to_string_lossy().into_owned());
+                    break;
+                }
+                i += 1;
+            }
+        }
+    }
+    names
+}
+
 /// Whether this computer has a hardware decoding device that starts at all.
 pub fn hw_available() -> bool {
     HwDevice::create(false, false).is_some()
@@ -481,6 +521,15 @@ pub fn peak_nits(f: &frame::Video) -> Option<f32> {
     }
     let (num, den) = (int(b, 72)?, int(b, 76)?);
     (num > 0 && den > 0).then(|| num as f32 / den as f32)
+}
+
+/// The picture size a video stream says it has (0 by 0 when it doesn't say).
+pub fn stream_size(st: &format::stream::Stream<'_>) -> (u32, u32) {
+    // SAFETY: the parameters belong to the stream and are valid while it is borrowed; two integers are read.
+    unsafe {
+        let p = st.parameters().as_ptr();
+        ((*p).width.max(0) as u32, (*p).height.max(0) as u32)
+    }
 }
 
 /// One piece of a decoded subtitle.

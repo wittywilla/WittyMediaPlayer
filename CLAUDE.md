@@ -12,7 +12,7 @@ CMake or Go in it, and CI's "rust-only" job fails if one comes back. [DESIGN.md]
 ## Crates
 
 `wittymediaplayer` (window, command line), `wmp-core` (settings, themes, keys, menus, subtitles, shaders), `wmp-engine`
-(discs, imaging, CD, SDUI pages), `wmp-media` (FFmpeg, audio, libVLC, encoders), `wmp-visual` (visualizer),
+(discs, imaging, CD, SDUI pages), `wmp-media` (FFmpeg, audio, encoders), `wmp-visual` (visualizer),
 `wmp-updater` (the only crate with network code), `wmp-uninstall`.
 
 ## Build and test

@@ -1,4 +1,4 @@
-//! wmp-media: decoding and playback (FFmpeg), sound output, the optional libVLC backend and the CD rip encoders.
+//! wmp-media: decoding and playback (FFmpeg), sound output and the CD rip encoders.
 #![allow(
     clippy::type_complexity,
     clippy::needless_update,
@@ -15,13 +15,13 @@ pub mod cdstream;
 mod device;
 pub mod encoder;
 mod ff;
+mod layout;
 pub mod music;
 pub mod picture;
 pub mod player;
 pub mod ripper;
 pub mod subs;
 pub mod timeline;
-pub mod vlc;
 
 pub use audiooutput::{AudioOutput, NullSink, SampleTap};
 pub use cdstream::{CdPcmSource, CdStream, MemoryCd};
@@ -48,7 +48,7 @@ pub use timeline::{TimeSegment, Timeline};
 
 /// What the linked FFmpeg was configured with, and the protocols it has: for the no-network check.
 pub mod build_info {
-    pub use crate::ff::{configuration, knows_protocol, protocol_names};
+    pub use crate::ff::{configuration, hardware_decoders, knows_protocol, protocol_names};
 }
 
 use std::sync::Once;

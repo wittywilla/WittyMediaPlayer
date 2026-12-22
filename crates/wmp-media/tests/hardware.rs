@@ -395,3 +395,18 @@ fn a_hardware_h264_decoder_that_fails_midstream_hands_over_to_software() {
     }
     fails_midway_and_plays_on(path, dir, 30, "h264");
 }
+
+// New: the FFmpeg a Linux release is built with has the VA-API decoders for the codecs graphics chips take (the
+// toolchain links its own libva for it), whether or not this computer has a driver to run them.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn the_release_ffmpeg_has_the_vaapi_hardware_decoders() {
+    wmp_media::init();
+    let have = wmp_media::build_info::hardware_decoders();
+    for codec in ["h264", "hevc", "vp9", "av1", "mpeg2video", "vc1"] {
+        assert!(
+            have.iter().any(|n| n == codec),
+            "no VA-API decoder for {codec} in this FFmpeg; it has them for: {have:?}"
+        );
+    }
+}

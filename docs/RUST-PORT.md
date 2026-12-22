@@ -12,7 +12,7 @@ WittyMediaServer's `docs/plans/parity/discs-player.md` (rows MPL-001 to MPL-100)
 | `wittymediaplayer` | The window and the command line (`--version`, `--self-test`) | `src/ui`, `src/sdui`, `src/main.cpp`, `engine/main.go` (flags) |
 | `wmp-core` | What the window knows without drawing: settings, recent list, themes and import, keys, menus, control bar, remote, subtitles, disc memory and guide, extent reader, rip names, CD formats | `src/ui/theme.cpp`, `src/disc`, `src/media/extentreader.cpp`, parts of `src/ui` and `src/cd` |
 | `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying, downloaded module versions | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
-| `wmp-media` | Playback (FFmpeg, audio out, libVLC), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
+| `wmp-media` | Playback (FFmpeg, audio out), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
 | `wmp-visual` | The visualizer: WittyVisualizer v0.3.0's eighteen effects (the old README said seventeen), four processor-drawn styles, spectrum, flash limiter | `src/visual`, WittyVisualizer's player part |
 | `wmp-updater` | `wittymediaplayer-updater`: the only program with network code | `engine/cmd/wittymediaplayer-updater`, `engine/internal/cdlookup` |
 | `wmp-uninstall` | `wittymediaplayer-uninstall` | `engine/cmd/wittymediaplayer-uninstall`, `engine/internal/uninstall` |
@@ -68,12 +68,27 @@ Each was made without waiting, as the owner asks; each can change.
     hands them to `witty_paint::Video`, whose shader (`video.wgsl`) converts and tone-maps, with `Video::to_rgba` on
     the CPU only where there is no GPU. swscale only changes layout and depth (never to RGBA for these), frames
     already in NV12 or P010 are copied plain, and everything else (RGB, palettes, other chroma) still becomes RGBA.
-    VLC and the visualizer stay RGBA. *Why:* the RGBA conversion was the biggest per-frame CPU cost on weak PCs, and
+    The visualizer stays RGBA. *Why:* the RGBA conversion was the biggest per-frame CPU cost on weak PCs, and
     the tone map needs the HDR tags. *Checked:* the client's GPU path is verified on real hardware (Metal, NV12, P010
     and HDR, GPU equal to CPU), and the tests here make real 10-bit HDR10 and HLG streams (FFV1 in Matroska, BT.2020,
     PQ or HLG, mastering display and content light level) and check what our decoder reports. Not yet tried: an HDR
     stream from a real source decoded by our engine and watched on an HDR display; the test clips cover the metadata
     as far as it goes.
+
+12. **No VLC: the player plays everything through its own engine (`wmp-media`, FFmpeg, vendored and bundled).** The
+    optional libVLC backend (`wmp-media::vlc`, the "VLC libraries" setting and its folder, its credit lines, and the
+    `libloading` dependency that loaded it) is removed, with the tests that only covered it. *Why:* the owner's rule: "I
+    don't want to make users install VLC to use the software." No fallback, no setting, and no compatibility code
+    (0.10.0 reads no older settings: an unknown key is not modelled). A disc title plays as
+    `MediaSource::Stream` over its extents on the built-in engine, with its timeline for the title's time.
+
+13. **Sound goes out on as many speakers as the device has (2 to 8), and surround stays surround.** The output opens the
+    device's widest layout at its usual rate (`AudioOutput::channels`); a source with more than two channels is
+    resampled to that layout (5.1 and 7.1 keep their channels) and mixed down only when the device has fewer. Mono and
+    stereo sources play on the front pair and the other speakers stay silent: nothing is made up. *Why:* the owner's
+    full-parity rule, once VLC (which played surround) was removed. *Checked:* `tests/surround.rs` reads each channel
+    of a 6-channel test output while an in-process 5.1 clip plays (distinct tone per channel; a downmix to 2; a stereo
+    clip leaves the other four silent). Not yet tried: a real 5.1 or 7.1 device.
 
 - **One FFmpeg: 8.1.** The release scripts and CI build FFmpeg 8.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 8.1 with a plain message, rather than the code carrying version checks.
 
@@ -137,7 +152,7 @@ API: `spawn(exe, args, &Limits { memory_bytes, no_network, cpu_seconds }) -> Chi
 
 | | Windows | Linux | macOS |
 |---|---|---|---|
-| Memory cap | Job object: per-process and job-wide commit limit; allocation fails | `RLIMIT_AS`; allocation fails | **Watchdog** thread reads the child's footprint (`proc_pid_rusage`) every 50 ms and kills it over the cap; `RLIMIT_DATA` is also set but the kernel mostly ignores it. A burst that allocates and exits within 50 ms is not caught |
+| Memory cap | Job object: per-process and job-wide commit limit; allocation fails | `RLIMIT_AS`; allocation fails | The child's allocator (`CappedAlloc`) refuses what would pass the cap; allocation fails. A watchdog in the parent also reads the child's footprint (`proc_pid_rusage`) every 50 ms, for memory taken in other ways, and kills it over the cap |
 | Network | `no_network`: AppContainer with no capabilities (no `internetClient`), loopback included | `no_network`: seccomp filter denying `socket()` for every family and `io_uring_setup()` (`socketpair()` stays); needs `PR_SET_NO_NEW_PRIVS`, which is set | `no_network`: the child applies `(deny network*)` with `sandbox_init`; `spawn` fails unless the child confirms with a handshake line |
 | Files | AppContainer: no user files, no writes; read and execute on the executable only (granted by changing its ACL). Without `no_network`: restricted token (privileges removed) at low integrity, which cannot write user files but can read them | not restricted (`NO_NEW_PRIVS` only; no Landlock yet); no core files | not restricted; no core files |
 | One process | Job `ACTIVE_PROCESS` = 1 | not enforced (a child can fork) | not enforced |
@@ -194,3 +209,17 @@ fallback to software works as on the others. MediaCodec runs on the NDK's AMedia
 hookup is needed. FreeBSD decodes in software: VA-API there would need libva bundled, as the Linux package does, which the cross build doesn't
 yet. Sound: cpal from its main line (pinned by commit) for Core Audio on tvOS and OSS on FreeBSD, which its 0.18 release lacks.
 
+## VA-API hardware decoding in the Linux package
+
+The Linux FFmpeg is built with `--enable-vaapi` and the VA-API hwaccels (`VAAPI_HWACCELS` in `scripts/ffmpeg-components.sh`: H.263, H.264, HEVC, MPEG-2,
+MPEG-4, VC-1, VP8, VP9, WMV3, AV1, VVC). `scripts/setup-toolchain-unix.sh` builds libva 2.24.1 itself (pinned, checksummed, MIT; shared, no X11, GLX or
+Wayland backend) with libdrm 2.4.134 built static inside libva-drm (Meson 1.12.1 only builds it), so the AppImage carries `libva.so.2` and `libva-drm.so.2`
+in `usr/lib` and needs nothing from the computer but the kernel's DRM interface. The VA *drivers* (iHD, i965, radeonsi, nouveau) stay the system's, like
+the GPU drivers: libva's built-in driver path is `/usr/lib/<multiarch>/dri:/usr/lib64/dri:/usr/lib/dri`, and `LIBVA_DRIVERS_PATH` still overrides it.
+With no GPU or no driver `av_hwdevice_ctx_create` fails and `wmp-media` plays in software, with `hw_note` saying why.
+
+Checks: `check-package-linux.sh` (the `*_vaapi` hwaccels are in libavcodec; libva and libva-drm need only libc and each other and carry no build-folder run
+path), `smoke-package.sh` (both resolve inside the package, libva searches the three system driver folders, and `--self-test --hardware` plays the clip,
+in software with the reason on a GPU-less runner), and `the_release_ffmpeg_has_the_vaapi_hardware_decoders` in `wmp-media/tests/hardware.rs`.
+`wittymediaplayer --self-test <clip> --hardware` asks for the hardware (offered to every codec) and its line ends `decoding=hardware|software hw_note="…"`.
+The libva and libdrm source tarballs go in the third-party source archive; both are in `licenses/THIRD-PARTY.tsv` and `THIRD-PARTY.txt`.

@@ -29,7 +29,6 @@ use sdui::{
 pub use cd::{CD, CDTrack};
 pub use disc::{Choice, Disc, Guide, format_time};
 pub use remote::RemoteState;
-pub use screens::VLC_CREDIT;
 
 /// Page ids.
 pub const PAGE_START: &str = "start";
@@ -108,15 +107,6 @@ pub struct State {
     pub version: String,
     /// Opened lately.
     pub recent: Vec<Recent>,
-    /// Play through VLC's libraries.
-    #[serde(rename = "useVlc")]
-    pub use_vlc: bool,
-    /// VLC's folder.
-    #[serde(rename = "vlcFolder")]
-    pub vlc_folder: String,
-    /// A line about VLC.
-    #[serde(rename = "vlcStatus")]
-    pub vlc_status: String,
     /// Look for module updates when the player starts.
     #[serde(rename = "checkModules")]
     pub check_modules: bool,
@@ -294,8 +284,6 @@ pub const ACTIONS: &[&str] = &[
     "app.makeImage",
     "app.clearRecent",
     "app.forget",
-    "app.vlc.set",
-    "app.vlc.folder",
     "app.java.folder",
     "app.modules.check",
     "app.modules.atStart",

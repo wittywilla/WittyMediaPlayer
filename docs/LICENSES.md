@@ -39,7 +39,6 @@ release is public.
 - **FFmpeg** (today an LGPL build; see "FFmpeg's licence profiles" below), and the codecs inside it (LAME, Opus, Vorbis, Ogg), zlib, and the
   GCC and mingw-w64 runtimes: [`licenses/THIRD-PARTY.txt`](../licenses/THIRD-PARTY.txt) gives each one's licence and source,
   and `licenses/` carries the full GPL, LGPL and AGPL texts. A copy of FFmpeg's source goes with each release.
-- **VLC and libVLC** are never shipped; the player only loads them from the viewer's own installation (LGPL 2.1 or later).
 
 ## FFmpeg's licence profiles
 
@@ -84,7 +83,7 @@ The player links FFmpeg's libraries dynamically (`avcodec`, `avformat`, `avutil`
 files in the package), so anyone can replace them with their own build of the same FFmpeg version: that is what the LGPL asks for the program
 itself, and no object files of the player are needed. LAME (LGPL), Opus, Vorbis, Ogg and zlib are built *into* those FFmpeg libraries, so
 changing one means rebuilding `avcodec`. Each release therefore carries, beside the package, `WittyMediaPlayer-<version>-third-party-source.zip`
-(Windows) and `WittyMediaPlayer-<version>-<linux|macos>-third-party-source.tar.gz`: the source tarballs of FFmpeg, LAME, Opus, libvorbis and libogg,
+(Windows) and `WittyMediaPlayer-<version>-<linux|macos>-third-party-source.tar.gz`: the source tarballs of FFmpeg, LAME, Opus, libvorbis and libogg (Linux: also libva and libdrm),
 and `how-ffmpeg-was-configured.txt`, which is `scripts/ffmpeg-components.sh` and the exact `configure` line. With those, `scripts/setup-toolchain.sh`
 (or `-unix.sh`) rebuilds the same libraries. The libraries' source is public and unchanged apart from how the Windows build links them.
 

@@ -387,7 +387,7 @@ fn cd_rig_with_updater(sectors: &[usize], updater: PathBuf) -> (Rig, tempfile::T
 
 // ---------------------------------------------------------------- opening
 
-// C2, C57: a disc that was just opened waits to be asked, and plays through the built-in decoder, never VLC.
+// C2, C57: a disc that was just opened waits to be asked, and plays through the built-in decoder.
 #[test]
 fn a_disc_waits_to_be_asked_and_plays_through_the_built_in_decoder() {
     let (mut w, _src, _cue, _pcm) = cd_rig(&[450, 450]);
@@ -400,15 +400,11 @@ fn a_disc_waits_to_be_asked_and_plays_through_the_built_in_decoder() {
     assert_eq!(w.player.cd_current(), Some(0));
     assert_eq!(w.player.cd_status(), say::tracks(2));
     assert!(!w.player.cd.as_ref().unwrap().streaming);
-    // A file that VLC played before leaves nothing behind: the disc is the built-in decoder's.
-    w.player.pb.through_vlc = true;
     w.player.cd_play_track(0);
-    assert!(!w.player.pb.through_vlc);
     assert!(
         w.settle(15000, |p| p.playback().position() > 0.2),
         "track one plays"
     );
-    assert!(!w.player.pb.through_vlc);
 }
 
 // C4: reading a drive is only on Windows here; anywhere else the same plain words, and no panic.

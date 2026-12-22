@@ -14,3 +14,5 @@ LLVM compiler-rt builtins (llvm-mingw)	20261215	Apache-2.0 WITH LLVM-exception	h
 Android NDK (Clang, its compiler-rt builtins)	r29	Apache-2.0 WITH LLVM-exception	https://developer.android.com/ndk	cross-static	aarch64-linux-android armv7-linux-androideabi x86_64-linux-android (MediaCodec, zlib: the system's libmediandk and libz)
 FreeBSD base system (sysroot only)	14.5-RELEASE	BSD-2-Clause	https://www.freebsd.org/	cross-sysroot	x86_64-unknown-freebsd (nothing of it ships: the system's own libc and libz are used)
 Apple SDKs (sysroot only)	Xcode	Apple SDK terms	https://developer.apple.com/xcode/	cross-sysroot	aarch64-apple-ios aarch64-apple-tvos (VideoToolbox and zlib are the system's)
+libva	2.24.1	MIT	https://github.com/intel/libva	bundled-libs	libva.so* libva-drm.so*
+libdrm	2.4.134	MIT	https://dri.freedesktop.org/libdrm/	bundled-static	-

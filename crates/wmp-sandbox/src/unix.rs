@@ -142,6 +142,8 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
     } else {
         cmd.env_remove("WMP_SANDBOX_NETWORK");
     }
+    #[cfg(target_os = "macos")]
+    cmd.env(macos::MEMORY, limits.memory_bytes.to_string());
     let memory = limits.memory_bytes;
     let cpu = limits.cpu_seconds;
     #[cfg(target_os = "linux")]
@@ -166,7 +168,8 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
             }
             #[cfg(target_os = "macos")]
             {
-                // Not enforced by the kernel for most allocations; the parent's watchdog is the real cap.
+                // Not enforced by the kernel for most allocations: the child's allocator is the cap, and the
+                // parent's watchdog ends one that holds more in some other way.
                 let _ = set_limit!(libc::RLIMIT_DATA, memory, memory);
             }
             #[cfg(not(any(target_os = "linux", target_os = "macos")))]
@@ -335,8 +338,14 @@ mod macos {
         fn sandbox_free_error(errorbuf: *mut c_char);
     }
 
-    /// Denies every network operation for the rest of this process's life.
+    /// Tells the child its memory cap.
+    pub const MEMORY: &str = "WMP_SANDBOX_MEMORY";
+
+    /// Denies every network operation for the rest of this process's life, and caps its memory.
     pub fn enter() -> io::Result<()> {
+        if let Some(bytes) = std::env::var(MEMORY).ok().and_then(|v| v.parse().ok()) {
+            crate::alloc::cap(bytes);
+        }
         if std::env::var_os("WMP_SANDBOX_NETWORK").is_some_and(|v| v == "allow") {
             return confirm();
         }
