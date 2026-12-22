@@ -16,7 +16,6 @@ Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
-Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
 Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
@@ -141,6 +140,7 @@ action folder: {"type":"command","op":"app.cd.folder"}
 action template: {"type":"command","op":"app.cd.template"}
 action secure: {"type":"command","op":"app.cd.secure","params":{"on":false}}
 action offset: {"type":"command","op":"app.cd.offset"}
+action compare: {"type":"command","op":"app.cd.compare","params":{"on":true}}
 action copy: {"type":"command","op":"app.cd.copy"}
 action image: {"type":"command","op":"app.cd.image"}
 Page page: {"text":{},"buttons":[]}
@@ -167,6 +167,7 @@ ListItem folder: {"text":{"subtitle":"/music","title":"Folder","trailing":"Choos
 ListItem template: {"text":{"subtitle":"{artist}/{title}","title":"Names of files","trailing":"Change…"},"buttons":[]}
 ListItem secure: {"text":{"subtitle":"Each track is read twice, and again wherever the two disagree. A spot that never reads becomes silence, and the report says how much.","title":"Check every read twice","trailing":"On"},"buttons":[]}
 ListItem offset: {"text":{"subtitle":"Corrects a drive that reads a few samples early or late. Leave it at 0 unless you know your drive's figure.","title":"Drive offset","trailing":"6"},"buttons":[]}
+ListItem compare: {"text":{"subtitle":"Compares each track's checksum with other people's copies, in the AccurateRip and CUETools databases. Only the disc's table of contents is sent: the checksums are compared on this side, and no names and no audio are sent.","title":"Compare with other people's copies","trailing":"Off"},"buttons":[]}
 Stack do: {"text":{},"buttons":[]}
 Button copy: {"text":{"title":"Copy ticked tracks"},"buttons":[]}
 Button image: {"text":{"title":"Make image"},"buttons":[]}
@@ -174,7 +175,7 @@ Button stop: {"text":{"title":"Stop copying"},"buttons":[]}
 Text report: {"text":{"text":"all fine"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "secure", "offset", "copy", "image"]
+focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "secure", "offset", "compare", "copy", "image"]
 == 5 disc at 1100
 title: FILM
 action feature: {"type":"command","item":"f","op":"app.disc.choose"}
@@ -327,6 +328,7 @@ action nav-settings: {"type":"navigate","to":"/page/settings"}
 action nav-modules: {"type":"navigate","to":"/page/modules"}
 action nav-look: {"type":"navigate","to":"/page/look"}
 action nav-about: {"type":"navigate","to":"/page/about"}
+action about-credits: {"type":"command","op":"app.credits"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
@@ -337,11 +339,13 @@ Button nav-about: {"text":{"title":"About"},"buttons":[]}
 Text about-title: {"text":{"text":"WittyMediaPlayer 0.2.0"},"buttons":[]}
 Text about-what: {"text":{"text":"A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."},"buttons":[]}
 Text about-built: {"text":{"text":"Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."},"buttons":[]}
-Text about-cd: {"text":{"text":"If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer."},"buttons":[]}
+Text about-cd: {"text":{"text":"If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer."},"buttons":[]}
 Text about-licence: {"text":{"text":"GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."},"buttons":[]}
+Stack about-more: {"text":{},"buttons":[]}
+Button about-credits: {"text":{"title":"Open-source credits"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about"]
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "about-credits"]
 == 10 start at 420
 title: WittyMediaPlayer
 action open-file: {"type":"command","op":"app.openFile"}
@@ -360,7 +364,6 @@ Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
-Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
 Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
@@ -485,6 +488,7 @@ action folder: {"type":"command","op":"app.cd.folder"}
 action template: {"type":"command","op":"app.cd.template"}
 action secure: {"type":"command","op":"app.cd.secure","params":{"on":false}}
 action offset: {"type":"command","op":"app.cd.offset"}
+action compare: {"type":"command","op":"app.cd.compare","params":{"on":true}}
 action copy: {"type":"command","op":"app.cd.copy"}
 action image: {"type":"command","op":"app.cd.image"}
 Page page: {"text":{},"buttons":[]}
@@ -511,6 +515,7 @@ ListItem folder: {"text":{"subtitle":"/music","title":"Folder","trailing":"Choos
 ListItem template: {"text":{"subtitle":"{artist}/{title}","title":"Names of files","trailing":"Change…"},"buttons":[]}
 ListItem secure: {"text":{"subtitle":"Each track is read twice, and again wherever the two disagree. A spot that never reads becomes silence, and the report says how much.","title":"Check every read twice","trailing":"On"},"buttons":[]}
 ListItem offset: {"text":{"subtitle":"Corrects a drive that reads a few samples early or late. Leave it at 0 unless you know your drive's figure.","title":"Drive offset","trailing":"6"},"buttons":[]}
+ListItem compare: {"text":{"subtitle":"Compares each track's checksum with other people's copies, in the AccurateRip and CUETools databases. Only the disc's table of contents is sent: the checksums are compared on this side, and no names and no audio are sent.","title":"Compare with other people's copies","trailing":"Off"},"buttons":[]}
 Stack do: {"text":{},"buttons":[]}
 Button copy: {"text":{"title":"Copy ticked tracks"},"buttons":[]}
 Button image: {"text":{"title":"Make image"},"buttons":[]}
@@ -518,7 +523,7 @@ Button stop: {"text":{"title":"Stop copying"},"buttons":[]}
 Text report: {"text":{"text":"all fine"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "secure", "offset", "copy", "image"]
+focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "secure", "offset", "compare", "copy", "image"]
 == 15 disc at 420
 title: FILM
 action feature: {"type":"command","item":"f","op":"app.disc.choose"}
@@ -647,6 +652,7 @@ action nav-settings: {"type":"navigate","to":"/page/settings"}
 action nav-modules: {"type":"navigate","to":"/page/modules"}
 action nav-look: {"type":"navigate","to":"/page/look"}
 action nav-about: {"type":"navigate","to":"/page/about"}
+action about-credits: {"type":"command","op":"app.credits"}
 Page page: {"text":{},"buttons":[]}
 Stack nav: {"text":{},"buttons":[]}
 Button nav-start: {"text":{"title":"Start"},"buttons":[]}
@@ -657,11 +663,13 @@ Button nav-about: {"text":{"title":"About"},"buttons":[]}
 Text about-title: {"text":{"text":"WittyMediaPlayer 0.2.0"},"buttons":[]}
 Text about-what: {"text":{"text":"A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."},"buttons":[]}
 Text about-built: {"text":{"text":"Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."},"buttons":[]}
-Text about-cd: {"text":{"text":"If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer."},"buttons":[]}
+Text about-cd: {"text":{"text":"If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive, and copies of CDs are compared with other people's in the AccurateRip and CUETools databases. They are sent the disc's table of contents, and nothing else leaves this computer."},"buttons":[]}
 Text about-licence: {"text":{"text":"GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."},"buttons":[]}
+Stack about-more: {"text":{},"buttons":[]}
+Button about-credits: {"text":{"title":"Open-source credits"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about"]
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "about-credits"]
 == 20 start at 0
 title: WittyMediaPlayer
 action open-file: {"type":"command","op":"app.openFile"}
@@ -673,7 +681,6 @@ Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
-Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
 List drives: {"text":{"title":"Disc drives"},"buttons":[]}
 ListItem no-drive: {"text":{"title":"No disc drive found"},"buttons":[]}
 List recent: {"text":{"title":"Recent"},"buttons":[]}
@@ -811,6 +818,7 @@ action format: {"type":"command","item":"FLAC","op":"app.cd.format"}
 action quality: {"type":"command","item":"8","op":"app.cd.quality"}
 action folder: {"type":"command","op":"app.cd.folder"}
 action template: {"type":"command","op":"app.cd.template"}
+action compare: {"type":"command","op":"app.cd.compare","params":{"on":true}}
 action stop: {"type":"command","op":"app.cd.stop"}
 Page page: {"text":{},"buttons":[]}
 Text album: {"text":{"text":"Audio CD"},"buttons":[]}
@@ -835,6 +843,7 @@ ListItem format: {"text":{"title":"Format","trailing":"FLAC"},"buttons":[]}
 ListItem quality: {"text":{"title":"Quality","trailing":"5"},"buttons":[]}
 ListItem folder: {"text":{"subtitle":"/music","title":"Folder","trailing":"Choose…"},"buttons":[]}
 ListItem template: {"text":{"subtitle":"{artist}/{title}","title":"Names of files","trailing":"Change…"},"buttons":[]}
+ListItem compare: {"text":{"subtitle":"Compares each track's checksum with other people's copies, in the AccurateRip and CUETools databases. Only the disc's table of contents is sent: the checksums are compared on this side, and no names and no audio are sent.","title":"Compare with other people's copies","trailing":"Off"},"buttons":[]}
 Stack do: {"text":{},"buttons":[]}
 Button copy: {"text":{"title":"Copy ticked tracks"},"buttons":[]}
 Button image: {"text":{"title":"Make image"},"buttons":[]}
@@ -842,7 +851,7 @@ Button stop: {"text":{"title":"Stop copying"},"buttons":[]}
 Text report: {"text":{"text":"all fine"},"buttons":[]}
 Dock dock: {"text":{},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
-focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "stop"]
+focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "compare", "stop"]
 == 27 remote at 1600
 title: Remote
 action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}

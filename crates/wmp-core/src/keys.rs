@@ -344,10 +344,12 @@ pub fn cd_action_for(key: Key, mods: Mods, ctx: &Context) -> Option<Action> {
     match key {
         Key::F2 => on_list.then_some(Action::CdRename),
         Key::Space => (!(on_button || on_list)).then_some(Action::CdTogglePlay),
-        Key::Char('k') => Some(Action::CdTogglePlay),
-        Key::Char('n') => Some(Action::CdNext),
-        Key::Char('p') => Some(Action::CdPrevious),
-        Key::Char('s') => Some(Action::CdStop),
+        Key::Char('k') | Key::MediaPlayPause | Key::MediaPlay | Key::MediaPause => {
+            Some(Action::CdTogglePlay)
+        }
+        Key::Char('n') | Key::MediaNext => Some(Action::CdNext),
+        Key::Char('p') | Key::MediaPrevious => Some(Action::CdPrevious),
+        Key::Char('s') | Key::MediaStop => Some(Action::CdStop),
         Key::Char('v') => Some(Action::CdToggleVisuals),
         Key::Char('e') => Some(Action::CdToggleEffects),
         Key::Left | Key::Right => {

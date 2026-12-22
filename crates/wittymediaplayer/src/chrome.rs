@@ -6,8 +6,8 @@
 //! carry (`Command { op, item }` for the ones with a value, `App(name)` for the plain ones).
 
 use witty_scene::{
-    Access, Action, Align, Axis, Fill, Focus, NodeId, Paint, Rect, Rgba, Role, Scene, Scroller,
-    TextMeasure, TextStyle, Theme, When,
+    Access, Action, Align, Axis, Fill, Focus, NodeId, Paint, Range, Rect, Rgba, Role, Scene,
+    Scroller, TextMeasure, TextStyle, Theme, When,
 };
 use wmp_core::icons::Icon;
 use wmp_core::menus::{ControlBarModel, ControlButton, ControlId, Entry, Menu};
@@ -57,17 +57,23 @@ pub(crate) fn nobody(scene: &mut Scene, rect: Rect, scroller: Option<usize>, pai
 }
 
 /// A piece that is only drawn, shown while a node has focus, the pointer, or a press.
-fn shown(scene: &mut Scene, rect: Rect, scroller: Option<usize>, paint: Paint, when: When) {
+pub(crate) fn shown(
+    scene: &mut Scene,
+    rect: Rect,
+    scroller: Option<usize>,
+    paint: Paint,
+    when: When,
+) {
     let node = scene.push("", rect, scroller, paint);
     node.id = NodeId(0);
     node.when = when;
 }
 
-fn solid(c: Rgba) -> Fill {
+pub(crate) fn solid(c: Rgba) -> Fill {
     Fill::Solid(c)
 }
 
-fn box_paint(fill: Fill, radius: f32, border: Option<(f32, Rgba)>) -> Paint {
+pub(crate) fn box_paint(fill: Fill, radius: f32, border: Option<(f32, Rgba)>) -> Paint {
     Paint::Box {
         fill,
         radius,
@@ -542,7 +548,7 @@ pub fn dropdown(
                     a,
                     action,
                     100 + place as u32,
-                    "menu",
+                    &format!("menu-{place}"),
                     4.0,
                 );
                 y += ROW_H;
@@ -590,22 +596,29 @@ pub fn control_name(id: ControlId) -> &'static str {
     }
 }
 
+const CONTROLS: [ControlId; 11] = [
+    ControlId::Previous,
+    ControlId::PlayPause,
+    ControlId::Stop,
+    ControlId::Next,
+    ControlId::Mute,
+    ControlId::DiscMenu,
+    ControlId::TitleMenu,
+    ControlId::Audio,
+    ControlId::Subtitles,
+    ControlId::Visualizer,
+    ControlId::Fullscreen,
+];
+
 pub fn control_of(name: &str) -> Option<ControlId> {
-    [
-        ControlId::Previous,
-        ControlId::PlayPause,
-        ControlId::Stop,
-        ControlId::Next,
-        ControlId::Mute,
-        ControlId::DiscMenu,
-        ControlId::TitleMenu,
-        ControlId::Audio,
-        ControlId::Subtitles,
-        ControlId::Visualizer,
-        ControlId::Fullscreen,
-    ]
-    .into_iter()
-    .find(|id| control_name(*id) == name)
+    CONTROLS.into_iter().find(|id| control_name(*id) == name)
+}
+
+/// A node is one of the control bar's buttons.
+pub fn is_control(id: NodeId) -> bool {
+    CONTROLS
+        .iter()
+        .any(|c| NodeId::of(&format!("ctl:{}", control_name(*c))) == id)
 }
 
 /// Where the seek bar's track is in a window of this size: the control bar's geometry, for what is drawn above it.
@@ -729,7 +742,12 @@ pub fn control_bar(
     };
     let mut a = access(Role::Slider, view.seek_name);
     a.value = Some(words);
-    let slider = control(
+    if seekable {
+        let mut range = Range::new(0.0, view.duration, view.position.clamp(0.0, view.duration));
+        range.step = Some(10.0);
+        a.range = Some(range);
+    }
+    control(
         ui,
         scene,
         "seek",
@@ -738,10 +756,9 @@ pub fn control_bar(
         a,
         seekable.then(|| command("seek", "key")),
         50,
-        "controls",
+        "seek",
         8.0,
     );
-    let _ = slider;
     if seekable {
         // A click lands on one of the slices.
         let slice = track.w / SEEK_SLICES as f32;
@@ -879,6 +896,9 @@ pub fn control_bar(
             box_paint(solid(ui.theme.text), 6.0, Some((2.0, ui.theme.accent))),
         );
         let mut a = access(Role::Slider, "Volume");
+        let mut range = Range::new(0.0, 100.0, f64::from(level));
+        range.step = Some(5.0);
+        a.range = Some(range);
         a.value = Some(if view.muted {
             "muted".to_string()
         } else {
@@ -892,8 +912,8 @@ pub fn control_bar(
             None,
             a,
             Some(command("volume", "key")),
-            70,
-            "controls",
+            90,
+            "volume",
             8.0,
         );
         for i in 0..=10 {
@@ -1090,7 +1110,7 @@ pub fn now_playing(
 
 /// The CD screen's visuals: the visualizer's picture across the window, over the now-playing strip. A press, or Enter,
 /// moves to the next style; the arrows change it while it has the focus.
-pub fn cd_visuals(ui: &Ui<'_>, scene: &mut Scene, style: &str) {
+pub fn cd_visuals(ui: &Ui<'_>, scene: &mut Scene, style: &str, paints: Vec<Paint>) {
     let (width, height) = scene.size;
     let rect = Rect::new(
         0.0,
@@ -1104,7 +1124,9 @@ pub fn cd_visuals(ui: &Ui<'_>, scene: &mut Scene, style: &str) {
         None,
         box_paint(solid(Rgba([5, 8, 18, 255])), 0.0, None),
     );
-    scene.push("cd-visual-picture", rect, None, Paint::Video).id = NodeId(0);
+    for paint in paints {
+        nobody(scene, rect, None, paint);
+    }
     let mut a = access(Role::Image, "Visuals");
     a.value = Some(style.to_string());
     control(
@@ -1116,7 +1138,7 @@ pub fn cd_visuals(ui: &Ui<'_>, scene: &mut Scene, style: &str) {
         a,
         Some(Action::App(APP_CD_VISUAL)),
         30,
-        "now-playing",
+        "cd-visual",
         0.0,
     );
 }
@@ -1308,6 +1330,7 @@ pub fn message(
     title: &str,
     body: &str,
     (press, does): (&str, &'static str),
+    before: Option<&Scene>,
 ) {
     let (width, height) = scene.size;
     nobody(
@@ -1326,7 +1349,7 @@ pub fn message(
     sheet.action = Some(Action::App("message.sheet"));
     let panel_w = (width - 40.0).clamp(240.0, 560.0);
     let inner = panel_w - 40.0;
-    let body_style = style(TEXT + 1.0, ui.theme.text).lines(24);
+    let body_style = style(TEXT + 1.0, ui.theme.text).lines(1000);
     let body_h = ui.text.measure(body, &body_style, inner).height;
     let title_h = if title.is_empty() {
         0.0
@@ -1360,10 +1383,31 @@ pub fn message(
         );
         y += title_h;
     }
+    // More words than fit are scrolled, with the wheel, Page Up and Page Down, or a controller's triggers.
+    let room = Rect::new(panel.x + 20.0, y, inner, panel.bottom() - 78.0 - y);
+    let scroller = (body_h > room.h + 1.0).then(|| {
+        let id = NodeId::of("message-scroll");
+        let offset = before
+            .and_then(|b| b.scrollers.iter().find(|s| s.id == id))
+            .map_or(0.0, |s| s.offset);
+        scene.scrollers.push(Scroller {
+            id,
+            parent: None,
+            viewport: room,
+            axis: Axis::Vertical,
+            content: body_h,
+            offset: offset.clamp(0.0, body_h - room.h),
+            margin: ROW_H,
+            reversed: false,
+            covers: witty_scene::EVERYTHING,
+        });
+        scene.scrollers.len() - 1
+    });
+    let (x, y) = scroller.map_or((room.x, room.y), |_| (0.0, 0.0));
     nobody(
         scene,
-        Rect::new(panel.x + 20.0, y, inner, body_h),
-        None,
+        Rect::new(x, y, inner, body_h),
+        scroller,
         Paint::Text {
             text: body.to_string(),
             style: body_style,
@@ -1446,6 +1490,7 @@ pub const SHEET_FIELD: &str = "sheet-field";
 pub const SHEET_OK: &str = "sheet.ok";
 pub const SHEET_CANCEL: &str = "sheet.cancel";
 pub const SHEET_CHOOSE: &str = "sheet.choose";
+pub const SHEET_CALM: &str = "sheet.calm";
 /// The op of a press on one of a sheet's choices; the item is its place in the list.
 pub const SHEET_PICK: &str = "sheet-pick";
 
@@ -1568,7 +1613,7 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
             },
         );
         y += lh + 6.0;
-        let rect = Rect::new(x, y, inner, row_h);
+        let rect = Rect::new(x, y, inner - 96.0, row_h);
         nobody(
             scene,
             rect,
@@ -1596,10 +1641,12 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
             Access::new(Role::TextField, label).value(value),
             Some(Action::App("sheet.field")),
             order,
-            "sheet",
+            "sheet-field",
             8.0,
         );
-        order += 1;
+        let keys = Rect::new(rect.right() + 8.0, y, 88.0, row_h);
+        crate::letters::opener(ui, scene, keys, TEXT + 1.0, order + 1, "sheet-field");
+        order += 2;
         first = Some(id);
         y += row_h + 12.0;
     }
@@ -1646,7 +1693,7 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
             a,
             Some(command(SHEET_PICK, i.to_string())),
             order,
-            "sheet",
+            &format!("sheet-choice-{i}"),
             8.0,
         );
         order += 1;

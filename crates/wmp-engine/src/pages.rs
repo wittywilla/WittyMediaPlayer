@@ -147,6 +147,8 @@ pub struct State {
     pub visualizer: bool,
     /// Where Java is, for a Blu-ray's Java menus. `None` leaves the choice off the Settings page.
     pub java: Option<Java>,
+    /// The visualizer's calm mode is on. `None` leaves the choice off the Settings page.
+    pub calm: Option<bool>,
     /// Theme import is offered.
     #[serde(rename = "themeImport")]
     pub theme_import: bool,
@@ -315,6 +317,8 @@ pub const ACTIONS: &[&str] = &[
     "app.remote.page",
     "app.remote.close",
     "app.firstRun.done",
+    "app.credits",
+    "app.visuals.calm",
 ];
 
 // ---------------------------------------------------------------- builder

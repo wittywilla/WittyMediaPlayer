@@ -98,7 +98,6 @@ pub struct Disc {
     lost: Option<Arc<AtomicBool>>,
     bad: Option<Arc<AtomicU64>>,
     bad_told: bool,
-    hdr_told: bool,
     /// Pictures asked for and not there: not asked for again.
     art_missing: Vec<String>,
 }
@@ -510,7 +509,6 @@ impl Player {
             lost: None,
             bad: None,
             bad_told: false,
-            hdr_told: false,
             art_missing: Vec::new(),
         });
         self.settings.remember_recent(path);
@@ -696,10 +694,6 @@ impl Player {
                 self.disc_seek_to(start, true);
             }
         } else if let Some(media) = p.media.clone().filter(|m| m.kind == "clip") {
-            if media.hdr && !d.hdr_told {
-                d.hdr_told = true;
-                self.show_notice("This disc's picture is high dynamic range. It is shown without tone mapping here, so it may look washed out.");
-            }
             self.disc_play(&media);
         } else {
             // A menu with nothing behind it: its pictures are all there is.
@@ -1313,6 +1307,22 @@ impl Player {
         self.disc.as_ref().is_some_and(|d| d.bdj_view.is_some())
     }
 
+    /// Sends a key to the disc's Java applications. `false` when there are none on screen.
+    pub(crate) fn disc_java_key(&mut self, key: &str) -> bool {
+        let on = self.disc_java_on();
+        if on {
+            self.disc_act(
+                Action {
+                    kind: "key".into(),
+                    key: key.into(),
+                    ..Action::default()
+                },
+                false,
+            );
+        }
+        on
+    }
+
     // ---------------------------------------------------------------- the viewer
 
     pub(crate) fn disc_press(&mut self, n: i64) {
@@ -1345,6 +1355,9 @@ impl Player {
     }
 
     pub(crate) fn disc_press_selected(&mut self) {
+        if self.disc_java_key("enter") {
+            return;
+        }
         let Some(d) = self.disc.as_ref() else { return };
         if d.in_menu() && d.selected != 0 {
             let n = d.selected;
@@ -1378,21 +1391,12 @@ impl Player {
     }
 
     pub(crate) fn disc_move(&mut self, dir: Direction) {
-        if self.disc_java_on() {
-            let key = match dir {
-                Direction::Up => "up",
-                Direction::Down => "down",
-                Direction::Left => "left",
-                Direction::Right => "right",
-            };
-            self.disc_act(
-                Action {
-                    kind: "key".into(),
-                    key: key.into(),
-                    ..Action::default()
-                },
-                false,
-            );
+        if self.disc_java_key(match dir {
+            Direction::Up => "up",
+            Direction::Down => "down",
+            Direction::Left => "left",
+            Direction::Right => "right",
+        }) {
             return;
         }
         let Some(d) = self.disc.as_ref() else { return };
@@ -1439,6 +1443,9 @@ impl Player {
     }
 
     pub(crate) fn disc_digit(&mut self, digit: u8) {
+        if self.disc_java_key(&format!("digit{digit}")) {
+            return;
+        }
         let Some(d) = self.disc.as_ref() else { return };
         let want = i64::from(digit);
         if d.in_menu() {
@@ -1504,6 +1511,9 @@ impl Player {
     }
 
     pub(crate) fn disc_toggle_popup(&mut self) {
+        if self.disc_java_key("popup") {
+            return;
+        }
         let Some(d) = self.disc.as_ref() else { return };
         if !d.has_popup() {
             self.disc_root_menu();

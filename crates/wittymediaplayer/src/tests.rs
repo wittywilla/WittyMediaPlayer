@@ -6,7 +6,7 @@ use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use witty_scene::{Action, Node, Paint, Role, Scene};
+use witty_scene::{Action, Node, NodeId, Paint, Role, Scene};
 use witty_shell::{App, Ask, Event, Geometry, Waker};
 use witty_text::Text;
 use wmp_core::keys::{Key, Mods};
@@ -1098,6 +1098,122 @@ fn key_events_give_the_right_actions() {
         Some((Key::Char('o'), Mods::CTRL)),
         "the shell's Ctrl is the player's"
     );
+}
+
+/// Gives the focus to a node, as the shell does when the viewer moves to it.
+fn focus(w: &mut Rig, key: &str) -> NodeId {
+    let id = NodeId::of(key);
+    let scene = w.scene();
+    assert!(
+        scene.node(id).is_some_and(|n| n.focus.is_some()),
+        "{key} can't be reached"
+    );
+    w.player.focused(&scene, id);
+    id
+}
+
+#[test]
+fn the_picture_keeps_the_arrows_and_the_sliders_their_own() {
+    use witty_scene::Direction;
+    let mut w = rig();
+    w.play(30.0);
+    let scene = w.scene();
+    let video = NodeId::of("video");
+    assert_eq!(scene.default_focus, Some(video));
+    for way in [Direction::Up, Direction::Left] {
+        assert!(w.player.keeps(&scene, video, way));
+    }
+    assert!(
+        !w.player
+            .keeps(&scene, NodeId::of("ctl:mute"), Direction::Left)
+    );
+    let seek = focus(&mut w, "seek");
+    assert!(w.player.keeps(&scene, seek, Direction::Right));
+    assert!(!w.player.keeps(&scene, seek, Direction::Up));
+    assert!(w.event(Event::SetValue(seek, 20.0)));
+    assert!(w.settle(3000, |p| p.playback().position() >= 19.0));
+    let volume = focus(&mut w, "volume");
+    assert!(w.event(named(witty_shell::NamedKey::Home)));
+    assert_eq!(w.player.playback().volume, 0);
+    assert!(w.event(Event::Right));
+    assert_eq!(w.player.playback().volume, 5);
+    assert!(w.event(Event::SetValue(volume, 60.0)));
+    assert_eq!(w.player.playback().volume, 60);
+    // Nothing is kept under a menu.
+    w.press("File");
+    let scene = w.scene();
+    assert!(!w.player.keeps(&scene, video, Direction::Up));
+}
+
+#[test]
+fn the_credits_open_from_about_and_find_a_part() {
+    let mut w = rig();
+    w.player.show_page(wmp_engine::pages::PAGE_CREDITS);
+    w.press("Open-source credits");
+    assert!(
+        w.player.credits_searching(),
+        "{:?}",
+        w.player.shown_message()
+    );
+    assert!(w.player.goes_back());
+    let id = NodeId::of(crate::credits::SEARCH);
+    assert!(w.event(Event::Type(id, "wmp-core".into())));
+    assert_eq!(w.player.credits_query(), "wmp-core");
+    assert!(w.event(Event::Erase(id)));
+    assert_eq!(w.player.credits_query(), "wmp-cor");
+    w.player.credits_search(String::new());
+    let scene = w.scene();
+    let row = scene
+        .nodes
+        .iter()
+        .find_map(|n| match &n.action {
+            Some(a @ Action::Command { item, .. }) if item.starts_with("row:") => Some(a.clone()),
+            _ => None,
+        })
+        .expect("a part");
+    w.player.act(row, &mut Ask::default());
+    assert!(!w.player.credits_searching());
+    assert!(names(&w.scene()).iter().any(|n| n.contains("Licence: ")));
+    // Back goes to the list, then to About.
+    assert!(w.event(Event::Back));
+    assert!(w.player.credits_searching());
+    assert!(w.event(Event::Back));
+    assert!(w.player.credits.is_none());
+    assert_eq!(w.player.screen(), Screen::Pages);
+}
+
+#[test]
+fn a_controller_types_and_reaches_the_menus() {
+    use witty_shell::Button;
+    let mut w = rig();
+    // Start opens the menus on the pages, and closes them.
+    assert!(w.event(Event::Button(Button::Menu)));
+    assert!(w.player.menu_is_open());
+    assert!(w.event(Event::Button(Button::Menu)));
+    assert!(!w.player.menu_is_open());
+    // The top button brings letters up for a field.
+    w.player.credits_open();
+    assert!(w.event(Event::Button(Button::Search)));
+    for key in ["m", "i", "t", "Delete"] {
+        w.press(key);
+    }
+    assert_eq!(w.player.credits_query(), "mi");
+    assert!(w.event(Event::Button(Button::Options)));
+    assert_eq!(w.player.credits_query(), "m");
+    assert!(w.event(Event::Back));
+    assert!(w.player.letters.is_none() && w.player.credits_searching());
+}
+
+#[test]
+fn calm_mode_is_in_the_settings_and_kept() {
+    let mut w = rig();
+    w.player.settings.set_flashing_notice_seen();
+    assert!(!w.player.calm());
+    w.player.set_calm(true);
+    assert!(w.player.calm());
+    let saved = Settings::load(&w.dir.path().join("settings.json"));
+    assert_eq!(saved.extra["visualizer"]["calm"], 1);
+    assert!(saved.flashing_notice_seen(), "the notice stays seen");
 }
 
 #[test]
