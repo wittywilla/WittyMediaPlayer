@@ -6,6 +6,8 @@ use std::sync::atomic::AtomicBool;
 use std::time::{Duration, Instant};
 
 use wmp_engine::cd::{self, CdError, Options, SECTOR_BYTES};
+#[cfg(not(windows))]
+use wmp_engine::drives::mounts;
 use wmp_engine::drives::{self, DriveError, Helper, Limits, PROGRAM};
 use wmp_engine::imaging::{self, ImagingError, Source};
 
@@ -277,6 +279,111 @@ fn a_data_disc_is_read_whole_and_a_dead_helper_ends_the_copy() {
     drives::list_with(&fake.helper).unwrap();
     let mut s = [0u8; 2048];
     assert!(raw.read_at(&mut s, 0).is_err());
+}
+
+/// A disc's kind by the folders it has, and protected when told so.
+#[cfg(not(windows))]
+struct Checks {
+    protected: bool,
+}
+
+#[cfg(not(windows))]
+impl imaging::DiscChecks for Checks {
+    fn classify(&self, path: &Path) -> std::io::Result<String> {
+        Ok(if std::fs::metadata(path)?.is_dir() {
+            if path.join("VIDEO_TS").is_dir() {
+                imaging::KIND_DVD
+            } else {
+                imaging::KIND_DATA
+            }
+        } else {
+            imaging::KIND_DATA
+        }
+        .into())
+    }
+    fn check_protected(&self, _: &Path, _: &str, _: bool) -> Result<(), imaging::Refusal> {
+        if self.protected {
+            Err(imaging::Refusal::protected())
+        } else {
+            Ok(())
+        }
+    }
+}
+
+/// Makes an image of `source`, the fake drive's disc being mounted at `at`; the last line said, and the file made.
+#[cfg(not(windows))]
+fn image_of(fake: &Fake, at: &Path, source: &str, protected: bool) -> (imaging::Progress, Vec<u8>) {
+    let out = tempfile::tempdir().unwrap();
+    let path = out.path().join("copy.iso");
+    let mounted = [mounts::Mount {
+        device: DRIVE.into(),
+        at: at.to_str().unwrap().into(),
+    }];
+    let mut said = Vec::new();
+    imaging::run_image_on(
+        &fake.helper,
+        &mounted,
+        source,
+        path.to_str().unwrap(),
+        &AtomicBool::new(false),
+        &Checks { protected },
+        &mut said,
+    );
+    let last = String::from_utf8(said).unwrap();
+    let last = serde_json::from_str(last.lines().last().unwrap()).unwrap();
+    (last, std::fs::read(&path).unwrap_or_default())
+}
+
+// New: a drive's disc is copied sector by sector outside Windows too, named by its device or where it is mounted.
+#[cfg(not(windows))]
+#[test]
+fn an_image_is_made_of_a_drives_disc() {
+    let fake = Fake::new(limits());
+    fake.set("data", "");
+    let at = tempfile::tempdir().unwrap();
+    for source in [at.path().to_str().unwrap(), DRIVE] {
+        let (last, copy) = image_of(&fake, at.path(), source, false);
+        assert_eq!(last.event, "done", "{source}: {last:?}");
+        assert_eq!(copy.len(), 700 * 2048);
+        assert!(copy.iter().enumerate().all(|(i, &b)| b == (i % 251) as u8));
+    }
+}
+
+#[cfg(not(windows))]
+#[test]
+fn a_protected_disc_in_a_drive_is_not_copied() {
+    let fake = Fake::new(limits());
+    fake.set("data", "");
+    let at = tempfile::tempdir().unwrap();
+    std::fs::create_dir(at.path().join("VIDEO_TS")).unwrap();
+    let source = at.path().to_str().unwrap();
+    let refused = |protected| {
+        let (last, copy) = image_of(&fake, at.path(), source, protected);
+        assert_eq!(last.code, imaging::CODE_PROTECTED, "{last:?}");
+        assert!(copy.is_empty());
+    };
+    // The drive says so.
+    refused(false);
+    assert!(fake.log().iter().any(|l| l.1 == "protection"));
+    // The drive doesn't, and the disc's own structure does.
+    fake.set("clear", "");
+    refused(true);
+    assert!(
+        !fake.log().iter().any(|l| l.1 == "data"),
+        "nothing was read"
+    );
+}
+
+#[cfg(not(windows))]
+#[test]
+fn an_audio_cd_or_an_empty_drive_makes_no_image() {
+    let fake = Fake::new(limits());
+    let at = tempfile::tempdir().unwrap();
+    let (last, _) = image_of(&fake, at.path(), DRIVE, false);
+    assert_eq!(last.code, imaging::CODE_AUDIO_CD, "{last:?}");
+    fake.set("empty", "");
+    let (last, _) = image_of(&fake, at.path(), DRIVE, false);
+    assert_eq!(last.code, imaging::CODE_NO_MEDIA, "{last:?}");
 }
 
 /// The real helper, when a build names one (`WMP_CD_DRIVE_PROGRAM=<scripts/build-cd-drive.sh folder>/witty-cd-drive
