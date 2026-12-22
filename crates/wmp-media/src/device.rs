@@ -3,8 +3,10 @@
 //!
 //! The sound follows the system's usual output. When the one it plays on goes away (a headset unplugged, a screen
 //! turned off), the stream is opened again on the next, in the layout the player already mixes to: every system
-//! converts that for its device. With nothing to play for a while the stream is paused, and the device sleeps. On Linux the sound server (PulseAudio, or PipeWire by the same protocol) is asked
-//! over its socket, with no library, and says what speakers there are; ALSA is for computers without one.
+//! converts that for its device. With nothing to play for a while the stream is paused, and the device sleeps. On Linux
+//! the sound server (PulseAudio, or PipeWire by the same protocol) is asked over its socket, with no library, and says
+//! what speakers there are; ALSA is for computers without one. FreeBSD has OSS, Windows WASAPI, Apple's systems Core
+//! Audio and Android AAudio.
 
 use crate::audiooutput::{AudioOutput, PullHandle};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
@@ -35,7 +37,7 @@ impl Lost {
                     let _ = self.wake.send(());
                 }
             }
-            // A gap in the sound, or the system having moved the stream by itself.
+            // Such as the system having moved the stream by itself.
             _ => log::debug!("audio device: {e}"),
         }
     }
@@ -77,10 +79,10 @@ fn build<T: SizedSample + FromSample<i16> + Send + 'static>(
     let mut scratch: Vec<i16> = Vec::new();
     device.build_output_stream(
         config,
-        move |data: &mut [T], info: &cpal::OutputCallbackInfo| {
+        move |data: &mut [T], info: &cpal::CallbackInfo| {
             scratch.resize(data.len() / channels * ring, 0);
             let ts = info.timestamp();
-            pull.pull(&mut scratch, ts.playback.duration_since(ts.callback));
+            pull.pull(&mut scratch, ts.device.duration_since(ts.callback));
             lay(&scratch, ring, data, channels);
         },
         move |e| lost.heard(&e),
@@ -110,7 +112,7 @@ fn start(
         other => return Err(format!("Unsupported sample format {other:?}")),
     }
     .map_err(|e| e.to_string())?;
-    stream.play().map_err(|e| e.to_string())?;
+    stream.start().map_err(|e| e.to_string())?;
     Ok(stream)
 }
 
@@ -221,7 +223,7 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
                 if let Some(open) = &stream
                     && play != playing
                 {
-                    let done = if play { open.play() } else { open.pause() };
+                    let done = if play { open.start() } else { open.pause() };
                     if let Err(e) = done {
                         // Not every device can be paused. It is closed, and opened again when there is sound.
                         log::debug!("the sound device doesn't pause or go on: {e}");
@@ -287,13 +289,13 @@ mod tests {
     }
 
     #[test]
-    fn a_lost_device_is_told_once_and_a_gap_in_the_sound_not_at_all() {
+    fn a_lost_device_is_told_once_and_one_the_system_changed_not_at_all() {
         let (wake, woken) = mpsc::channel();
         let lost = Lost {
             flag: Arc::default(),
             wake,
         };
-        lost.heard(&ErrorKind::Xrun.into());
+        lost.heard(&ErrorKind::DeviceChanged.into());
         assert!(woken.try_recv().is_err());
         lost.heard(&ErrorKind::DeviceNotAvailable.into());
         lost.heard(&ErrorKind::StreamInvalidated.into());

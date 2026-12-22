@@ -61,7 +61,8 @@ typedef struct VkPhysicalDeviceFeatures2 {
     void           *pNext;
     VkBool32        features[55];
 } VkPhysicalDeviceFeatures2;
-_Static_assert(sizeof(VkPhysicalDeviceFeatures2) == 240,
-               "VkPhysicalDeviceFeatures2 must be 240 bytes (Vulkan 1.1 frozen ABI)");
+// WITTY PATCH (see PATCH.md): 228 where pointers are 4 bytes (32-bit Android).
+_Static_assert(sizeof(VkPhysicalDeviceFeatures2) == (sizeof(void *) == 8 ? 240 : 228),
+               "VkPhysicalDeviceFeatures2 must be 240 bytes, 228 with 32-bit pointers (Vulkan 1.1 frozen ABI)");
 
 #endif

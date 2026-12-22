@@ -22,6 +22,18 @@ variables that locate FFmpeg (`FFMPEG_DIR`, `FFMPEG_PKG_CONFIG_PATH`, `PKG_CONFI
 `PKG_CONFIG_ALLOW_CROSS`, `VCPKG_ROOT`, `SYSROOT`) and `cargo:rerun-if-changed` for `libavcodec/version.h` and
 `libavutil/version.h` in each include directory it resolves.
 
+Third change, for cross builds against a prebuilt FFmpeg (iPhone, iPad, Apple TV, Android, FreeBSD, Windows on
+ARM, made by `scripts/setup-toolchain-cross.sh`): upstream only looks for a sysroot when it builds FFmpeg itself
+(the `build` feature), so bindgen read the build machine's own C headers for another system. `find_sysroot` now
+uses `$SYSROOT`, and Xcode's SDK for iOS and tvOS, for any cross build; the NDK lookup still needs `build`. And a
+static FFmpeg from `FFMPEG_DIR` (iOS and tvOS) also links what its own `lib/pkgconfig/*.pc` list as
+`Libs.private` or, for a static-only build, `Libs` (zlib, the encoders' libraries, frameworks), read by `link_private_libraries` without pkg-config.
+There FFmpeg's own libraries are linked `static:-bundle`, so a static library of an app (for relinking under the
+LGPL) doesn't carry FFmpeg inside it.
+
+Fourth change: the Vulkan stub (`hwcontext_stubs/vulkan/vulkan.h`) checks that `VkPhysicalDeviceFeatures2` is 240
+bytes, which is only so with 64-bit pointers; 32-bit Android's is 228, and the check knows both.
+
 ## The patch
 
 Unified diff against upstream 9.1.1:
@@ -75,7 +87,7 @@ The `E[A-Z0-9]+` alternative in the variable list is for the `errno` constants (
 
 1. Download the new release: `cargo download` or unpack `~/.cargo/registry/src/*/ffmpeg-sys-next-<new>/`.
 2. Replace this directory's files with it, except `PATCH.md`; delete `.cargo_vcs_info.json` and `.cargo-ok`.
-3. Re-apply both hunks above in `build.rs` (the allowlists go after the last `.blocklist_function(...)` line,
+3. Re-apply the hunks above in `build.rs`, and the third change (`find_sysroot`, `link_private_libraries`) (the allowlists go after the last `.blocklist_function(...)` line,
    before `.opaque_type`; the rerun lines after the last `rerun-if-changed`). Update the line numbers here.
 4. Bump the version the `[patch.crates-io]` entry matches (it matches by version), refresh `Cargo.lock` so the
    package has no `source` line, and build `wmp-media` on every platform.
