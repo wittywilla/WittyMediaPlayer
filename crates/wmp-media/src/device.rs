@@ -201,7 +201,6 @@ pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
                 }
             };
             let _ = started_tx.send(Ok(()));
-            drop(device);
             let mut playing = true;
             loop {
                 let resting = pull.resting();

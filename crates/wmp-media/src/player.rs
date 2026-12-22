@@ -2488,7 +2488,7 @@ fn ticker(sh: Arc<Shared>) {
     let (mut pos, mut ahead) = (-1.0f64, -1.0f64);
     let mut watch = StallWatch::new(sh.clock.now());
     let mut resting = true;
-    // When it last looked: the next look is a tick after this.
+    // When the last look was due: the next is a tick after this.
     let mut looked = sh.clock.now();
     loop {
         {
@@ -2516,7 +2516,7 @@ fn ticker(sh: Arc<Shared>) {
                 g = sh.clock.wait(&sh.tick_cv, g, looked, TICK);
             }
         }
-        looked = sh.clock.now();
+        looked = look_due(looked, sh.clock.now());
         if !sh.watching() {
             continue;
         }
@@ -2538,6 +2538,14 @@ fn ticker(sh: Arc<Shared>) {
             sh.out.bump();
         }
     }
+}
+
+/// When the look being taken `now` was due, `last` being when the one before it was. A system that wakes threads late
+/// (to save power, macOS does) would otherwise lose a little on every look. After a longer hold-up the missed looks
+/// aren't made up for.
+fn look_due(last: Duration, now: Duration) -> Duration {
+    let due = last + TICK;
+    if now < due + TICK { due } else { now }
 }
 
 /// What the ticker counts as progress: frames decoded and shown, sound written, the position in milliseconds.
@@ -3119,6 +3127,19 @@ mod stall_tests {
         assert_eq!(w.at(ms(6000)), 4.0);
         w.pause(false, ms(6000));
         assert_eq!(w.at(ms(7000)), 8.0);
+    }
+
+    #[test]
+    fn looks_that_come_late_are_still_four_a_second() {
+        // Every wake 60 ms late, for four seconds.
+        let (mut due, mut looks) = (ms(0), 0);
+        while due < ms(4000) {
+            due = look_due(due, due + TICK + ms(60));
+            looks += 1;
+        }
+        assert_eq!((looks, due), (16, ms(4000)));
+        // A hold-up of a second is one late look, not four at once.
+        assert_eq!(look_due(ms(0), ms(1000)), ms(1000));
     }
 
     #[test]

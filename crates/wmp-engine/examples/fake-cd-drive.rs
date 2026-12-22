@@ -71,7 +71,7 @@ impl Backend for Fake {
             name: "Made Up Drive".into(),
             label: String::new(),
             media,
-            audio: media,
+            audio: media && !self.has("data"),
         }])
     }
 
@@ -123,7 +123,11 @@ impl Backend for Fake {
 
     fn protection(&mut self, _: &str) -> Result<i32, DriveError> {
         self.log("protection");
-        Ok(witty_disc_drive::PROTECTION_CSS)
+        Ok(if self.has("clear") {
+            witty_disc_drive::PROTECTION_NONE
+        } else {
+            witty_disc_drive::PROTECTION_CSS
+        })
     }
 
     fn size(&mut self, _: &str) -> Result<u64, DriveError> {

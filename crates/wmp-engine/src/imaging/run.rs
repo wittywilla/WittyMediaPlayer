@@ -10,7 +10,7 @@ use super::{
     FileSource, ImagingError, KIND_DVD, KIND_FILE, MSG_DVD_PROTECTED, MSG_NO_MEDIA, Options,
     Progress, Source, check_out, copy,
 };
-use crate::drives;
+use crate::drives::{self, Helper, mounts};
 
 /// Makes the first letter a capital, for a sentence made of an error.
 pub(crate) fn capitalize(s: &str) -> String {
@@ -28,9 +28,14 @@ fn say(out: &mut dyn Write, p: &Progress) {
     }
 }
 
-fn open_source(path: &str, drive: bool) -> Result<Box<dyn Source>, String> {
-    if drive {
-        return drives::open_raw(path)
+/// `device` is the drive's, when the disc is in one.
+fn open_source(
+    helper: &Helper,
+    path: &str,
+    device: Option<&str>,
+) -> Result<Box<dyn Source>, String> {
+    if let Some(device) = device {
+        return drives::open_raw_with(helper, device)
             .map(|d| Box::new(d) as Box<dyn Source>)
             .map_err(|e| e.to_string());
     }
@@ -42,6 +47,28 @@ fn open_source(path: &str, drive: bool) -> Result<Box<dyn Source>, String> {
 /// Copies a disc, printing one JSON line per report. Setting `cancel` stops it (Ctrl+C, a Stop button, ...), and the
 /// partial file goes with it. Returns the exit code.
 pub fn run_image_with(
+    source: &str,
+    out: &str,
+    cancel: &AtomicBool,
+    checks: &dyn DiscChecks,
+    stdout: &mut dyn Write,
+) -> i32 {
+    let mounted = mounts::current();
+    run_image_on(
+        drives::system(),
+        &mounted,
+        source,
+        out,
+        cancel,
+        checks,
+        stdout,
+    )
+}
+
+/// [`run_image_with`], with the drive helper and what the system has mounted given.
+pub fn run_image_on(
+    helper: &Helper,
+    mounted: &[mounts::Mount],
     source: &str,
     out: &str,
     cancel: &AtomicBool,
@@ -60,19 +87,58 @@ pub fn run_image_with(
         );
         1
     };
-    let (mut path, mut drive) = (source.to_string(), false);
+    // Where the disc's files are, and the drive's own name when it is in one: a root is both on Windows; elsewhere
+    // files are where the disc is mounted, and sectors and protection are asked of the device.
+    let (mut path, mut device, mut audio) = (source.to_string(), None, false);
+    let listed = || helper.list().map(|found| mounts::place(found, mounted));
     if drives::is_drive_root(&path) {
         path = drives::normalize_root(&path);
-        drive = true;
+        if !drives::has_media(&path) {
+            return fail(stdout, CODE_NO_MEDIA, MSG_NO_MEDIA);
+        }
+        audio = listed().is_ok_and(|l| drives::find(&l, &path).is_some_and(|d| d.audio));
+        device = Some(path.clone());
+    } else if !cfg!(windows) && (drives::is_drive_path(&path) || Path::new(&path).is_dir()) {
+        match listed() {
+            Ok(list) => {
+                if let Some(d) = drives::find(&list, &path) {
+                    if !d.media {
+                        return fail(
+                            stdout,
+                            CODE_NO_MEDIA,
+                            "There's no disc in the drive, or the system hasn't mounted it.",
+                        );
+                    }
+                    (path, device, audio) = (d.path.clone(), Some(d.name.clone()), d.audio);
+                }
+            }
+            Err(e) if drives::is_drive_path(&path) => {
+                return fail(
+                    stdout,
+                    CODE_UNREADABLE,
+                    &format!("This disc couldn't be read: {e}"),
+                );
+            }
+            // A folder, on a computer whose drives can't be asked about.
+            Err(_) => {}
+        }
     }
-    if drive && !drives::has_media(&path) {
-        return fail(stdout, CODE_NO_MEDIA, MSG_NO_MEDIA);
+    let drive = device.is_some();
+    // An audio CD has no files, so this comes before anything looks for them.
+    if audio {
+        return fail(
+            stdout,
+            CODE_AUDIO_CD,
+            "This is an audio CD, which has no files to put in an image.",
+        );
     }
     // Writing the image onto the disc being copied can't work, and on a hard disk it would be a surprise to
     // overwrite the source.
     if drive && let Ok(abs) = std::path::absolute(out) {
         let a = abs.to_string_lossy();
-        if a.len() >= 2 && a.as_bytes()[1] == b':' && a[..2].eq_ignore_ascii_case(&path[..2]) {
+        let same_letter =
+            a.len() >= 2 && a.as_bytes()[1] == b':' && a[..2].eq_ignore_ascii_case(&path[..2]);
+        if same_letter || (!cfg!(windows) && abs.starts_with(&path)) {
             return fail(
                 stdout,
                 "destination",
@@ -97,20 +163,16 @@ pub fn run_image_with(
             "Only discs and disc images can be copied.",
         );
     }
-    if drive && drives::is_audio_cd(&path) {
-        return fail(
-            stdout,
-            CODE_AUDIO_CD,
-            "This is an audio CD, which has no files to put in an image.",
-        );
-    }
-    if drive && kind == KIND_DVD && drives::protection(&path) == drives::PROTECTION_CSS {
+    if kind == KIND_DVD
+        && let Some(device) = &device
+        && helper.protection(device).ok() == Some(drives::PROTECTION_CSS)
+    {
         return fail(stdout, CODE_PROTECTED, MSG_DVD_PROTECTED);
     }
     if let Err(r) = checks.check_protected(Path::new(&path), &kind, drive) {
         return fail(stdout, &r.code, &r.message);
     }
-    let src = match open_source(&path, drive) {
+    let src = match open_source(helper, &path, device.as_deref()) {
         Ok(s) => s,
         Err(e) => {
             return fail(

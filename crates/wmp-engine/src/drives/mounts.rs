@@ -59,7 +59,7 @@ pub fn current() -> Vec<Mount> {
 }
 
 /// The device's name with links followed, and macOS's raw form of a disk made the plain one.
-fn device_name(path: &str) -> String {
+pub(super) fn device_name(path: &str) -> String {
     let real = std::fs::canonicalize(path)
         .map(|p| p.to_string_lossy().into_owned())
         .unwrap_or_else(|_| path.to_string());

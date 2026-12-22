@@ -274,11 +274,8 @@ fn start_lists_drives_and_recent() {
     let (mut play, mut image, mut gone) = (Vec::new(), Vec::new(), Vec::new());
     walk(&doc.root, &mut |n| {
         if n.component == "Button" && n.id.ends_with("-play") {
-            let mut label = n.props["label"].as_str().unwrap().to_string();
-            if n.action.is_none() {
-                label.push_str("(off)");
-            }
-            play.push(label);
+            assert!(n.action.is_some(), "a button that does nothing");
+            play.push(n.props["label"].as_str().unwrap().to_string());
         } else if n.component == "Button" && n.id.ends_with("-image") {
             image.push(n.id.clone());
         } else if n.component == "ListItem"
@@ -288,7 +285,7 @@ fn start_lists_drives_and_recent() {
             assert!(n.action.is_none(), "a missing file must not open");
         }
     });
-    assert_eq!(play, ["Play", "Open CD", "Play(off)"], "drive buttons");
+    assert_eq!(play, ["Play", "Open CD"], "an empty drive has no button");
     assert_eq!(
         image.len(),
         1,

@@ -64,7 +64,7 @@ impl DriveProbe for FakeDrives {
 fn engine_with(dvd: FakeDisc, bluray: FakeDisc) -> Engine {
     let engines = Engines::new().with(dvd.engine()).with(bluray.engine());
     let mut cfg = Config::new("0.1.0", engines);
-    cfg.drives = Box::new(FakeDrives::default());
+    cfg.drives = Arc::new(FakeDrives::default());
     Engine::new(cfg)
 }
 
@@ -114,10 +114,6 @@ fn err_code(r: Result<Reply, CallError>) -> CallError {
 #[test]
 fn helper_answers_plainly() {
     let mut h = engine();
-    assert!(
-        h.handle("drives", &Value::Null).unwrap().json.is_array(),
-        "listing drives"
-    );
     let dir = tempfile::tempdir().unwrap();
     let movie = dir.path().join("movie.mkv");
     fs::write(&movie, b"x").unwrap();
@@ -170,19 +166,24 @@ fn helper_makes_pages() {
     assert_eq!(e.code, "bad-page");
 }
 
+// New: a drive can take seconds to answer, so a page never asks one.
 #[test]
-fn the_start_page_lists_the_drives_the_engine_reads() {
+fn the_start_page_lists_the_drives_it_is_given_and_reads_none() {
     let mut cfg = Config::new("0.1.0", Engines::new());
-    cfg.drives = Box::new(FakeDrives {
-        roots: vec!["/mnt/disc".into()],
+    cfg.drives = Arc::new(FakeDrives {
+        roots: vec!["/mnt/own".into()],
         media: true,
         ..FakeDrives::default()
     });
     let h = Engine::new(cfg);
-    let v = h
-        .pages(&json!({ "page": "start", "width": 900, "state": {} }))
-        .unwrap();
-    assert!(v.to_string().contains("drive-0-play"), "{v}");
+    let page = |drives: Value| {
+        h.pages(&json!({ "page": "start", "width": 900, "state": {}, "drives": drives }))
+            .unwrap()
+            .to_string()
+    };
+    assert!(!page(json!([])).contains("drive-0-play"));
+    let given = page(json!([{ "path": "/mnt/disc", "name": "given", "media": true }]));
+    assert!(given.contains("drive-0-play") && given.contains("/mnt/disc"));
 }
 
 // Was: engine/main_test.go:TestModulesFitThisPlayer
@@ -289,7 +290,7 @@ fn drives_are_refused_in_plain_words() {
     let engines = || Engines::new().with(FakeDisc::dvd().engine());
     // No disc in the drive.
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives {
+    cfg.drives = Arc::new(FakeDrives {
         roots: vec![p.clone()],
         media: false,
         ..FakeDrives::default()
@@ -301,7 +302,7 @@ fn drives_are_refused_in_plain_words() {
     );
     // A drive that reports copy protection is refused before anything is read.
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives {
+    cfg.drives = Arc::new(FakeDrives {
         roots: vec![p.clone()],
         media: true,
         css: true,
@@ -316,7 +317,7 @@ fn drives_are_refused_in_plain_words() {
     let data = tempfile::tempdir().unwrap();
     let d = path_str(data.path()).to_string();
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives {
+    cfg.drives = Arc::new(FakeDrives {
         roots: vec![d.clone()],
         media: true,
         audio: true,
@@ -326,7 +327,7 @@ fn drives_are_refused_in_plain_words() {
     assert_eq!(e.code, session::CODE_AUDIO_CD);
     // The same folder, read as a drive without protection, plays.
     let mut cfg = Config::new("0.1.0", engines());
-    cfg.drives = Box::new(FakeDrives {
+    cfg.drives = Arc::new(FakeDrives {
         roots: vec![p.clone()],
         media: true,
         ..FakeDrives::default()
@@ -624,7 +625,7 @@ fn a_hostile_disc_costs_that_session_and_nothing_else() {
 fn a_disc_that_never_answers_is_given_up_on() {
     let engines = Engines::new().with(FakeDisc::dvd().engine());
     let mut cfg = Config::new("0.1.0", engines);
-    cfg.drives = Box::new(FakeDrives::default());
+    cfg.drives = Arc::new(FakeDrives::default());
     cfg.call_limit = Duration::from_millis(100);
     let mut h = Engine::new(cfg);
     let (_dir, root) = skeleton(Kind::Dvd, &["VIDEO_TS/HANG"]);

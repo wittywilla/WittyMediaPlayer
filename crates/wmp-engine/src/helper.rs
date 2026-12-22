@@ -1,6 +1,6 @@
 //! What the window asks about discs, drives and pages.
 //!
-//! The window calls an [`Engine`]: `open`, `drives`, `pages`, `modules`, `close`, and, about the open disc,
+//! The window calls an [`Engine`]: `open`, `pages`, `modules`, `close`, and, about the open disc,
 //! `action`, `title`, `locate`, `art`, `sound`, `subs`, `subpic`, `guide` and `choose`. The disc itself is read by a
 //! program of its own ([`crate::remote`]): the window's Engine has [`Config::helper`] set and passes those calls on.
 //! The Engine inside the helper has none, and runs the disc engines, each call under [`crate::guard`]. Either way a
@@ -128,7 +128,7 @@ impl Modules for BuiltinModules {
 }
 
 /// What the Engine asks about drives. [`SystemDrives`] answers from [`crate::drives`].
-pub trait DriveProbe: Send {
+pub trait DriveProbe: Send + Sync {
     /// The optical drives.
     fn list(&self) -> Result<Vec<crate::drives::Drive>, String>;
     /// `D:` or `D:\`.
@@ -234,7 +234,7 @@ pub struct Config {
     /// The disc modules.
     pub modules: Box<dyn Modules>,
     /// The drives.
-    pub drives: Box<dyn DriveProbe>,
+    pub drives: Arc<dyn DriveProbe>,
     /// The audio CD reader.
     pub audio_cd: Box<dyn AudioCd>,
     /// The longest an open may take.
@@ -259,7 +259,7 @@ impl Config {
                     .collect(),
             )),
             engines,
-            drives: Box::new(SystemDrives),
+            drives: Arc::new(SystemDrives),
             audio_cd: Box::new(SystemAudioCd),
             open_limit: Duration::from_secs(120),
             call_limit: Duration::from_secs(30),
@@ -365,17 +365,6 @@ impl Engine {
                 let prefs = params.get("prefs").cloned().unwrap_or(Value::Null);
                 self.open(path, &prefs)
             }
-            "drives" => self.drives().map(Reply::json),
-            "eject" => {
-                let path = params
-                    .get("path")
-                    .and_then(Value::as_str)
-                    .ok_or_else(|| CallError::plain("eject needs a path"))?;
-                // Nothing of the disc stays open while the tray moves.
-                self.close();
-                self.cfg.drives.eject(path).map_err(CallError::plain)?;
-                Ok(Reply::empty())
-            }
             "pages" => self.pages(params).map(Reply::json),
             "modules" => Ok(Reply::json(self.modules())),
             "close" => {
@@ -467,23 +456,17 @@ impl Engine {
         self.open_disc(path, kind, drive, prefs)
     }
 
-    /// The optical drives, as JSON.
-    pub fn drives(&self) -> Result<Value, CallError> {
-        let list = self.cfg.drives.list().map_err(CallError::plain)?;
-        serde_json::to_value(list).map_err(|e| CallError::plain(e.to_string()))
+    /// The drives, for the window to list and eject on threads of its own: a drive can take seconds to answer.
+    pub fn drive_probe(&self) -> Arc<dyn DriveProbe> {
+        self.cfg.drives.clone()
     }
 
     /// The document for one of the window's non-playback screens ([`pages`]). The window sends the page and what it
-    /// keeps; the drives and the disc modules are read here.
+    /// keeps and the drives it last listed, so no drive is touched here; the disc modules are read here.
     pub fn pages(&self, params: &Value) -> Result<Value, CallError> {
         let mut req: pages::Request =
             serde_json::from_value(params.clone()).map_err(|e| CallError::plain(e.to_string()))?;
         req.modules = self.cfg.modules.statuses();
-        if req.page == pages::PAGE_START
-            && let Ok(list) = self.cfg.drives.list()
-        {
-            req.drives = list.iter().map(pages::Drive::from).collect();
-        }
         pages::render_json(&req).map_err(|e| CallError::coded("bad-page", e.to_string()))
     }
 

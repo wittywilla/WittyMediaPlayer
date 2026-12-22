@@ -11,14 +11,13 @@ action recent-clear: {"type":"command","op":"app.clearRecent"}
 action dock-settings: {"type":"navigate","to":"/page/settings"}
 action dock-look: {"type":"navigate","to":"/page/look"}
 Page page: {"text":{},"buttons":[]}
-Text brand: {"text":{"text":"WittyMediaPlayer"},"buttons":[]}
 Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
 Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
-List drives: {"text":{"title":"Disc drives"},"buttons":[]}
+Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
 Button drive-0-play: {"text":{"title":"Play"},"buttons":[]}
@@ -28,7 +27,6 @@ ListItem drive-1: {"text":{"subtitle":"audio CD","title":"E:"},"buttons":[]}
 Button drive-1-play: {"text":{"title":"Open CD"},"buttons":[]}
 Stack drive-2-row: {"text":{},"buttons":[]}
 ListItem drive-2: {"text":{"subtitle":"no disc","title":"F:"},"buttons":[]}
-Button drive-2-play: {"text":{"title":"Play"},"buttons":[]}
 List recent: {"text":{"title":"Recent"},"buttons":[]}
 ListItem recent-0: {"text":{"subtitle":"C:/Movies","title":"film.mkv"},"buttons":[]}
 ListItem recent-1: {"text":{"subtitle":"/tmp","title":"gone.iso","trailing":"not found"},"buttons":[]}
@@ -357,14 +355,13 @@ action recent-clear: {"type":"command","op":"app.clearRecent"}
 action dock-settings: {"type":"navigate","to":"/page/settings"}
 action dock-look: {"type":"navigate","to":"/page/look"}
 Page page: {"text":{},"buttons":[]}
-Text brand: {"text":{"text":"WittyMediaPlayer"},"buttons":[]}
 Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
 Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
 Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
-List drives: {"text":{"title":"Disc drives"},"buttons":[]}
+Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
 Button drive-0-play: {"text":{"title":"Play"},"buttons":[]}
@@ -374,7 +371,6 @@ ListItem drive-1: {"text":{"subtitle":"audio CD","title":"E:"},"buttons":[]}
 Button drive-1-play: {"text":{"title":"Open CD"},"buttons":[]}
 Stack drive-2-row: {"text":{},"buttons":[]}
 ListItem drive-2: {"text":{"subtitle":"no disc","title":"F:"},"buttons":[]}
-Button drive-2-play: {"text":{"title":"Play"},"buttons":[]}
 List recent: {"text":{"title":"Recent"},"buttons":[]}
 ListItem recent-0: {"text":{"subtitle":"C:/Movies","title":"film.mkv"},"buttons":[]}
 ListItem recent-1: {"text":{"subtitle":"/tmp","title":"gone.iso","trailing":"not found"},"buttons":[]}
@@ -673,7 +669,6 @@ action open-folder: {"type":"command","op":"app.openFolder"}
 action dock-settings: {"type":"navigate","to":"/page/settings"}
 action dock-look: {"type":"navigate","to":"/page/look"}
 Page page: {"text":{},"buttons":[]}
-Text brand: {"text":{"text":"WittyMediaPlayer"},"buttons":[]}
 Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
 Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
