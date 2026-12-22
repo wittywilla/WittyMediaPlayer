@@ -134,7 +134,14 @@ pub fn run_updater_until(
     limit: Duration,
     stop: &AtomicBool,
 ) -> Result<Value, String> {
-    let mut child = Command::new(path)
+    let mut command = Command::new(path);
+    // The updater is a console program: without this a console window flashes up beside the player.
+    #[cfg(windows)]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        std::os::windows::process::CommandExt::creation_flags(&mut command, CREATE_NO_WINDOW);
+    }
+    let mut child = command
         .args(args)
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
