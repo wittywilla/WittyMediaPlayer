@@ -40,6 +40,7 @@ pub fn from_key_event(pressed: Pressed, ctrl: bool, shift: bool, alt: bool) -> O
             NamedKey::Enter => Key::Enter,
             NamedKey::Escape => Key::Escape,
             NamedKey::Backspace => Key::Backspace,
+            NamedKey::F1 => Key::F1,
             NamedKey::F2 => Key::F2,
             NamedKey::Home => Key::Home,
             NamedKey::End => Key::End,

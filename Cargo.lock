@@ -1786,6 +1786,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "heck"
+version = "0.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2304e00983f87ffb38b55b444b5e3b60a884b5d30c0fca7d82fe33449bbe55ea"
+
+[[package]]
 name = "hermit-abi"
 version = "0.5.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2256,6 +2262,12 @@ dependencies = [
 ]
 
 [[package]]
+name = "lazy_static"
+version = "1.5.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "20870f649af7073d53e38067b2a84312175d56ea15217e1b15bc83506ec50afb"
+
+[[package]]
 name = "lazycell"
 version = "1.3.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2561,6 +2573,12 @@ dependencies = [
  "thiserror 2.0.21",
  "unicode-ident",
 ]
+
+[[package]]
+name = "natord"
+version = "1.0.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "308d96db8debc727c3fd9744aac51751243420e46edf401010908da7f8d5e57c"
 
 [[package]]
 name = "ndk"
@@ -3896,6 +3914,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "rspolib"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4fda9a7796aff63a7b1b39ccc93fffaaf65e20042984b4843041a49ca4677535"
+dependencies = [
+ "lazy_static",
+ "natord",
+ "snafu",
+ "unicode-linebreak",
+ "unicode-width",
+]
+
+[[package]]
 name = "rustc-hash"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4233,6 +4264,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "snafu"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6e84b3f4eacbf3a1ce05eac6763b4d629d60cbc94d632e4092c54ade71f1e1a2"
+dependencies = [
+ "snafu-derive",
+]
+
+[[package]]
+name = "snafu-derive"
+version = "0.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c1c97747dbf44bb1ca44a561ece23508e99cb592e862f22222dcf42f51d1e451"
+dependencies = [
+ "heck",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "softbuffer"
 version = "0.4.8"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4393,6 +4445,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.10",
+]
+
+[[package]]
+name = "sys-locale"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8eab9a99a024a169fe8a903cf9d4a3b3601109bcc13bd9e3c6fff259138626c4"
+dependencies = [
+ "libc",
 ]
 
 [[package]]
@@ -4700,6 +4761,12 @@ name = "unicode-ident"
 version = "1.0.27"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a2c754d6c33795a1c324727428e5a7dedb5b06195f9890bdbcba760d3e246563"
+
+[[package]]
+name = "unicode-linebreak"
+version = "0.1.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b09c83c3c29d37506a3e260c08c03743a6bb66a9cd432c6934ab501a190571f"
 
 [[package]]
 name = "unicode-segmentation"
@@ -5845,7 +5912,7 @@ dependencies = [
 [[package]]
 name = "witty-bluray"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyBluray?rev=be9138d85f1992dc5e34496fd828f68225dee605#be9138d85f1992dc5e34496fd828f68225dee605"
+source = "git+https://github.com/wittywilla/WittyBluray?rev=a30e8e40b2e6951e4d9ae9cb018216e81c4f33a8#a30e8e40b2e6951e4d9ae9cb018216e81c4f33a8"
 dependencies = [
  "fast_image_resize",
  "libc",
@@ -5874,7 +5941,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-check"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -5887,7 +5954,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-drive"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
 dependencies = [
  "serde",
  "serde_json",
@@ -5897,7 +5964,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
 dependencies = [
  "witty-isofs",
 ]
@@ -5905,18 +5972,19 @@ dependencies = [
 [[package]]
 name = "witty-disc-image"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
 dependencies = [
  "base64 0.22.1",
  "miniz_oxide 0.8.9",
  "serde",
  "sha1",
+ "witty-isofs",
 ]
 
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
 dependencies = [
  "serde",
  "serde_json",
@@ -5927,7 +5995,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-wire"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
 dependencies = [
  "serde",
  "serde_json",
@@ -5937,7 +6005,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=222a660b04c8f19f13bbb1a542f5acf5c47b3670#222a660b04c8f19f13bbb1a542f5acf5c47b3670"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=8fb15b059a4f706344c42b1cb5e00e7e3e5040b2#8fb15b059a4f706344c42b1cb5e00e7e3e5040b2"
 dependencies = [
  "fast_image_resize",
  "png",
@@ -5954,7 +6022,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=6f168e2e401845c3057bfd72fff2713d1583dbfd#6f168e2e401845c3057bfd72fff2713d1583dbfd"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -6066,7 +6134,7 @@ dependencies = [
 [[package]]
 name = "wittycd-lookup"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyCD?rev=37c23d57a757ef8b590201f3ea6eaeb43bdb07e1#37c23d57a757ef8b590201f3ea6eaeb43bdb07e1"
+source = "git+https://github.com/wittywilla/WittyCD?rev=d92443d71ac1b3ccc841ac8307aeff63e4583459#d92443d71ac1b3ccc841ac8307aeff63e4583459"
 dependencies = [
  "rustls",
  "serde",
@@ -6133,8 +6201,10 @@ dependencies = [
  "dirs",
  "log",
  "naga",
+ "rspolib",
  "serde",
  "serde_json",
+ "sys-locale",
  "tempfile",
  "zip",
 ]

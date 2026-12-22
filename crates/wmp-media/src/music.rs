@@ -65,6 +65,40 @@ fn run(
     generation: u64,
     stop: &Arc<AtomicBool>,
 ) {
+    decode(source, looping, audio.sample_rate(), stop, |samples| {
+        audio.write_music(samples, generation, stop)
+    });
+}
+
+/// The most of a short sound that is kept, in seconds.
+const SHORT: usize = 10;
+
+/// A short sound out of the bytes of a file, as [`AudioOutput::chime`] takes it. Empty when it can't be read.
+pub fn short_sound(audio: &AudioOutput, bytes: Vec<u8>) -> Vec<i16> {
+    crate::init();
+    let source = MediaSource::Stream {
+        io: Box::new(std::io::Cursor::new(bytes)),
+        name: "sound.wav".into(),
+    };
+    let rate = audio.sample_rate();
+    let most = rate as usize * 2 * SHORT;
+    let mut all = Vec::new();
+    decode(source, false, rate, &Arc::default(), |samples| {
+        all.extend_from_slice(samples);
+        all.len() < most
+    });
+    all.truncate(most);
+    all
+}
+
+/// Decodes sound to stereo at this rate, and hands it on until `write` has had enough.
+fn decode(
+    source: MediaSource,
+    looping: bool,
+    out_rate: u32,
+    stop: &Arc<AtomicBool>,
+    mut write: impl FnMut(&[i16]) -> bool,
+) {
     let flag = stop.clone();
     let interrupt = move || flag.load(Ordering::Acquire);
     let input = match source {
@@ -99,7 +133,6 @@ fn run(
     else {
         return;
     };
-    let out_rate = audio.sample_rate();
     let mut swr: Option<(resampling::Context, format::Sample, u32, u16)> = None;
     let mut samples: Vec<i16> = Vec::new();
     let mut played_any = false;
@@ -145,7 +178,7 @@ fn run(
                         .map(|b| i16::from_le_bytes([b[0], b[1]])),
                 );
                 played_any = true;
-                if !audio.write_music(&samples, generation, stop) {
+                if !write(&samples) {
                     return;
                 }
             }
@@ -155,5 +188,32 @@ fn run(
         if !looping || !played_any || stop.load(Ordering::Acquire) || input.seek(0, ..1).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_short_sound_is_read_and_what_is_none_is_silent() {
+        let out = crate::NullSink::manual(2);
+        assert!(short_sound(&out, b"no sound".to_vec()).is_empty());
+        // A tenth of a second, 16-bit stereo at the output's rate.
+        let (rate, frames) = (out.sample_rate(), out.sample_rate() / 10);
+        let mut wav = b"RIFF".to_vec();
+        wav.extend((frames * 4 + 36).to_le_bytes());
+        wav.extend(b"WAVEfmt ");
+        wav.extend(16u32.to_le_bytes());
+        wav.extend([1, 0, 2, 0]);
+        wav.extend(rate.to_le_bytes());
+        wav.extend((rate * 4).to_le_bytes());
+        wav.extend([4, 0, 16, 0]);
+        wav.extend(b"data");
+        wav.extend((frames * 4).to_le_bytes());
+        wav.extend([5, 0].repeat(frames as usize * 2));
+        let sound = short_sound(&out, wav);
+        assert_eq!(sound.len(), frames as usize * 2);
+        assert!(sound.iter().all(|s| *s == 5));
     }
 }

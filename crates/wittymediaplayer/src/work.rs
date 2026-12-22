@@ -9,6 +9,8 @@ use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde_json::Value;
 use witty_shell::Waker;
@@ -48,6 +50,10 @@ pub enum Done {
     Opened(Box<Opened>),
     /// A picture of the film, kept there, or why not.
     Picture(Result<PathBuf, String>),
+    /// The cover of the song at this path.
+    Art(PathBuf, Option<crate::music::Cover>),
+    /// The songs of this folder.
+    Album(PathBuf, Vec<crate::music::Read>),
 }
 
 /// An engine that went to a thread of its own to open something, back with its answer.
@@ -151,11 +157,11 @@ pub fn run_updater_until(
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
         .spawn()
-        .map_err(|e| format!("The updater program wouldn't start: {e}."))?;
+        .map_err(|e| say!("The updater program wouldn't start: {e}.", e))?;
     let mut out = child
         .stdout
         .take()
-        .ok_or("The updater program has no answer to give.")?;
+        .ok_or(tr("The updater program has no answer to give."))?;
     let reader = std::thread::spawn(move || {
         let mut bytes = Vec::new();
         let _ = out.by_ref().take(8 << 20).read_to_end(&mut bytes);
@@ -174,9 +180,9 @@ pub fn run_updater_until(
             Ok(None) => {
                 let _ = child.kill();
                 let _ = child.wait();
-                return Err("The updater program took too long.".into());
+                return Err(tr("The updater program took too long.").into());
             }
-            Err(e) => return Err(format!("The updater program couldn't be waited for: {e}.")),
+            Err(e) => return Err(say!("The updater program couldn't be waited for: {e}.", e)),
         }
     }
     let bytes = reader.join().unwrap_or_default();
@@ -185,9 +191,9 @@ pub fn run_updater_until(
         .lines()
         .rev()
         .find(|l| !l.trim().is_empty())
-        .ok_or("The updater program said nothing.")?;
+        .ok_or(tr("The updater program said nothing."))?;
     let value: Value = serde_json::from_str(line)
-        .map_err(|_| "The updater program's answer couldn't be read.".to_string())?;
+        .map_err(|_| tr("The updater program's answer couldn't be read.").to_string())?;
     match value.get("error").and_then(Value::as_str) {
         Some(why) => Err(why.to_string()),
         None => Ok(value),

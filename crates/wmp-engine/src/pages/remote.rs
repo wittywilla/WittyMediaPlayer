@@ -1,6 +1,8 @@
 //! WittyRemote.
 
 use std::collections::{BTreeMap, BTreeSet};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::json;
@@ -86,7 +88,7 @@ impl Builder {
     /// drawn with a dashed outline.
     pub(super) fn remote(&mut self) -> Result<(), PageError> {
         let t = load_remote()?;
-        self.page("Remote", "devices");
+        self.page(tr("Remote"), "devices");
         let st = self.st().remote.clone();
         let kind = if st.kind.is_empty() {
             "video".to_string()
@@ -99,11 +101,14 @@ impl Builder {
             _ => kind.clone(),
         };
         if let Some(rest) = label.strip_prefix("A ") {
-            label = format!("a {rest}"); // "A video file" in the middle of a sentence
+            label = say!("a {rest}", rest); // "A video file" in the middle of a sentence
         }
         self.add(caption(
             "remote-for",
-            &format!("For {label}. Keys it doesn't use stay where they are, dimmed."),
+            &say!(
+                "For {label}. Keys it doesn't use stay where they are, dimmed.",
+                label
+            ),
         ));
         let pages = if t.pages.is_empty() {
             vec![t.groups.clone()]
@@ -151,8 +156,8 @@ impl Builder {
         if !both && pages.len() > 1 {
             let other = 1 - want;
             let label = match other {
-                0 => "Keys",
-                1 => "Digits and colours",
+                0 => tr("Keys"),
+                1 => tr("Digits and colours"),
                 _ => "",
             };
             self.add(button(

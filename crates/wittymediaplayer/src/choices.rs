@@ -2,11 +2,14 @@
 //! the keys. What each choice may be is in [`wmp_core::options`].
 
 use std::path::Path;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde_json::Value;
 use wmp_core::keys;
 use wmp_core::kinds;
 use wmp_core::options;
+use wmp_core::words;
 use wmp_engine::pages::{FileKind, KeyRow};
 
 use crate::app::Player;
@@ -23,7 +26,7 @@ pub fn key_rows(chosen: &std::collections::BTreeMap<String, char>) -> Vec<KeyRow
         .iter()
         .map(|b| KeyRow {
             id: b.id.into(),
-            name: b.name.into(),
+            name: tr(b.name).into(),
             key: keys::key_name(keys::key_of(chosen, b)),
             changed: chosen.contains_key(b.id),
         })
@@ -35,7 +38,7 @@ pub fn file_kinds() -> Vec<FileKind> {
     kinds::GROUPS
         .iter()
         .map(|(name, endings)| FileKind {
-            name: (*name).into(),
+            name: tr(name).into(),
             endings: endings.join(", "),
         })
         .collect()
@@ -108,6 +111,9 @@ impl Player {
         }
         self.pb.hardware = self.settings.choices.hardware;
         self.apply_delays();
+        self.apply_level();
+        words::speak(Some(&*self.settings.choices.words).filter(|w| !w.is_empty()));
+        self.rtl = words::right_to_left();
         if self.look.flat != self.settings.flat_look {
             self.look.set_flat(self.settings.flat_look);
         }
@@ -142,24 +148,26 @@ impl Player {
         self.save();
         self.apply_choices();
         self.page_note(if page == "all" {
-            "Every setting is as in a new player."
+            tr("Every setting is as in a new player.")
         } else {
-            "This page is as in a new player."
+            tr("This page is as in a new player.")
         });
     }
 
     pub(crate) fn settings_save_to(&mut self, to: &Path) {
         let words = match std::fs::write(to, options::export(&self.settings)) {
-            Ok(()) => format!("The settings are saved in {}.", to.display()),
-            Err(why) => format!("The settings couldn't be saved there: {why}."),
+            Ok(()) => say!("The settings are saved in {to}.", to = to.display()),
+            Err(why) => say!("The settings couldn't be saved there: {why}.", why),
         };
         self.page_note(&words);
     }
 
     pub(crate) fn settings_take_from(&mut self, from: &Path) {
         let text = match std::fs::metadata(from) {
-            Ok(m) if m.len() > MOST => Err("That file has no settings of WittyMediaPlayer in it."),
-            _ => std::fs::read_to_string(from).map_err(|_| "That file couldn't be read."),
+            Ok(m) if m.len() > MOST => {
+                Err(tr("That file has no settings of WittyMediaPlayer in it."))
+            }
+            _ => std::fs::read_to_string(from).map_err(|_| tr("That file couldn't be read.")),
         };
         let taken = text
             .map_err(String::from)
@@ -169,13 +177,14 @@ impl Player {
                 self.save();
                 self.apply_choices();
                 match left {
-                    0 => "The settings of that file are in use.".to_string(),
-                    n => format!(
-                        "The settings of that file are in use, but for {n} this player doesn't know."
+                    0 => tr("The settings of that file are in use.").to_string(),
+                    n => say!(
+                        "The settings of that file are in use, but for {n} this player doesn't know.",
+                        n
                     ),
                 }
             }
-            Err(why) => format!("{why} Nothing was changed."),
+            Err(why) => say!("{why} Nothing was changed.", why),
         };
         self.page_note(&words);
     }
@@ -186,10 +195,10 @@ impl Player {
             return;
         };
         self.menu_close();
-        self.say_aloud(&format!("Press a key for {}", what.name));
+        self.say_aloud(&say!("Press a key for {name}", name = tr(what.name)));
         self.dialog = Some(Dialog::Key {
             id: what.id,
-            name: what.name,
+            name: tr(what.name),
             note: String::new(),
         });
     }
@@ -216,7 +225,7 @@ impl Player {
         let url = self.pages.player_update.as_ref().map(|u| u.url.clone());
         match url.filter(|u| u.starts_with("https://github.com/")) {
             Some(url) => self.link = Some(url),
-            None => self.page_note("There is no page to open."),
+            None => self.page_note(tr("There is no page to open.")),
         }
     }
 }

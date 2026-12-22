@@ -2,6 +2,7 @@
 //! won't read is skipped and counted instead of ending playback, and a disc pulled from the drive is
 //! reported as gone.
 
+use crate::words::tr;
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
@@ -237,7 +238,7 @@ impl ByteSource for ExtentReader {
 impl Read for ExtentReader {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         ByteSource::read(self, buf)
-            .map_err(|_| io::Error::new(io::ErrorKind::Interrupted, "the read was stopped"))
+            .map_err(|_| io::Error::new(io::ErrorKind::Interrupted, tr("the read was stopped")))
     }
 }
 
@@ -248,7 +249,7 @@ impl Seek for ExtentReader {
             SeekFrom::End(d) => self.total.checked_add_signed(d),
             SeekFrom::Current(d) => self.pos.checked_add_signed(d),
         };
-        let bad = || io::Error::new(io::ErrorKind::InvalidInput, "outside the disc's data");
+        let bad = || io::Error::new(io::ErrorKind::InvalidInput, tr("outside the disc's data"));
         ByteSource::seek(self, target.ok_or_else(bad)?).map_err(|_| bad())
     }
 }

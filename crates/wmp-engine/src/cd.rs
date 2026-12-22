@@ -10,6 +10,8 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde::{Deserialize, Serialize};
 
@@ -206,7 +208,7 @@ impl Info {
             pregap: f.pregap,
             start: f.pregap,
             end: f.start,
-            title: "Hidden track".into(),
+            title: tr("Hidden track").into(),
             pre_emphasis: f.pre_emphasis,
             ..Track::default()
         })
@@ -358,16 +360,16 @@ impl Report {
     /// Says in words how a track came out.
     pub fn quality(&self) -> String {
         if self.unreadable > 0 {
-            format!(
-                "{} sectors couldn't be read and are silent",
-                self.unreadable
+            say!(
+                "{unreadable} sectors couldn't be read and are silent",
+                unreadable = self.unreadable
             )
         } else if self.disagreed > 0 || self.retries > 0 {
-            "Read correctly, after some retries".into()
+            tr("Read correctly, after some retries").into()
         } else if self.verified {
-            "Read correctly, checked twice".into()
+            tr("Read correctly, checked twice").into()
         } else {
-            "Read correctly".into()
+            tr("Read correctly").into()
         }
     }
 }
@@ -563,7 +565,10 @@ fn read_track(
     let secure = opt.secure && !src.exact();
     let total = t.sectors();
     if total <= 0 {
-        return Err(CdError::Other(format!("track {} has no audio", t.number)));
+        return Err(CdError::Other(say!(
+            "track {number} has no audio",
+            number = t.number
+        )));
     }
     let total = total as usize;
     let chunks = total.div_ceil(CHUNK_SECTORS);
@@ -662,8 +667,9 @@ fn nothing_there(paths: &[&Path]) -> Result<(), CdError> {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            return Err(CdError::Other(format!(
-                "{name} is already there, and copying a disc never overwrites anything"
+            return Err(CdError::Other(say!(
+                "{name} is already there, and copying a disc never overwrites anything",
+                name
             )));
         }
     }
@@ -698,13 +704,15 @@ pub fn write_image(
 ) -> Result<Report, CdError> {
     let info = src.info().clone();
     if !ext(&cue_path.to_string_lossy()).eq("cue") {
-        return Err(CdError::Other("the image's name has to end in .cue".into()));
+        return Err(CdError::Other(
+            tr("the image's name has to end in .cue").into(),
+        ));
     }
     let bin_path = cue_path.with_extension("bin");
     nothing_there(&[cue_path, &bin_path])?;
     let audio = info.audio_tracks();
     let (Some(f), Some(l)) = (audio.first(), audio.last()) else {
-        return Err(CdError::Other("this disc has no audio tracks".into()));
+        return Err(CdError::Other(tr("this disc has no audio tracks").into()));
     };
     let (first, end) = (f.pregap, l.end);
     let started = Instant::now();

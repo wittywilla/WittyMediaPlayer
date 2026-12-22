@@ -18,11 +18,13 @@ pub mod encoder;
 mod ff;
 mod gapless;
 mod layout;
+pub mod loudness;
 pub mod music;
 pub mod picture;
 pub mod player;
 pub mod ripper;
 pub mod subs;
+pub mod tags;
 pub mod timeline;
 
 pub use audiooutput::{AudioOutput, NullSink, SampleTap};
@@ -31,7 +33,9 @@ pub use clock::{Clock, ManualClock, SharedClock, SystemClock};
 pub use encoder::{
     AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
 };
-pub use music::Music;
+pub use loudness::{Level, Loudness};
+pub use music::{Music, short_sound};
+pub use tags::{Tags, read_cover, read_tags};
 
 /// Whether this computer has a hardware video decoding device that starts (for tests and the about box).
 pub fn hardware_decoding_available() -> bool {
@@ -39,7 +43,7 @@ pub fn hardware_decoding_available() -> bool {
 }
 
 pub use player::{
-    ByteSource, Chapter, CoverArt, Event, Hdr, HwTest, MAX_SPEED, MIN_SPEED, MediaSource,
+    ByteSource, Bytes, Chapter, CoverArt, Event, Hdr, HwTest, MAX_SPEED, MIN_SPEED, MediaSource,
     OpenOptions, Pixels, Planes, Player, PlayerState, PlayerStats, Primaries, Status, Transfer,
     VideoFrame,
 };

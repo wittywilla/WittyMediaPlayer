@@ -11,6 +11,8 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde_json::{Value, json};
 use witty_paint::Pictures;
@@ -20,6 +22,8 @@ use wmp_core::disc_memory::{self, DiscPick};
 use wmp_core::extent_reader::StopHandle;
 use wmp_core::keys::Direction;
 use wmp_core::menus::{self, Command as Menu, DiscState, DiscTitle, Track, TrackState};
+use wmp_core::trouble::Trouble;
+use wmp_core::words::tr_any;
 use wmp_engine::disc::session::{
     self, Action, BdjPoll, Info, Media, Menu as MenuView, Presentation, SubEvent, TitleView,
 };
@@ -100,6 +104,8 @@ pub struct Disc {
     bad_told: bool,
     /// Pictures asked for and not there: not asked for again.
     art_missing: Vec<String>,
+    /// The sounds its buttons and applications made so far, ready to be played. Empty for one that can't be read.
+    sounds: std::collections::HashMap<i64, Arc<[i16]>>,
 }
 
 impl Disc {
@@ -432,10 +438,16 @@ impl Player {
         self.engine.set_java(self.java_found.then_some(&place));
         self.pages.java_status = match found {
             Ok(program) => {
-                format!("Java: {program}. Blu-ray menus that are Java programs run.")
+                say!(
+                    "Java: {program}. Blu-ray menus that are Java programs run.",
+                    program
+                )
             }
             Err(why) => {
-                format!("{why}. Blu-rays with Java menus play from their playlists instead.")
+                say!(
+                    "{why}. Blu-rays with Java menus play from their playlists instead.",
+                    why
+                )
             }
         };
         self.pages.changed();
@@ -510,6 +522,7 @@ impl Player {
             bad: None,
             bad_told: false,
             art_missing: Vec::new(),
+            sounds: std::collections::HashMap::new(),
         });
         self.settings.remember_recent(path);
         self.save();
@@ -571,21 +584,18 @@ impl Player {
     }
 
     fn disc_failed(&mut self, why: &CallError) {
-        let words = if why.message.is_empty() {
-            menus::say::COULDNT_OPEN.to_string()
-        } else {
-            why.message.clone()
-        };
         if !self.engine.has_disc()
             || why.code == session::CODE_UNREADABLE
             || why.code == session::CODE_PROTECTED
         {
-            // The disc can't be used any more: said plainly, and the start page is back.
-            self.status("");
-            self.go_home();
-            self.show_message("", &words);
+            // The disc can't be used any more: said plainly, with what to do next.
+            let path = self
+                .disc
+                .as_ref()
+                .map_or_else(String::new, |d| d.path.clone());
+            self.show_trouble(Trouble::of_refusal(&why.code), &path, &why.message);
         } else {
-            self.show_notice(&words);
+            self.show_notice(&tr_any(&why.message));
         }
     }
 
@@ -739,7 +749,7 @@ impl Player {
     /// Plays a clip's bytes through the player.
     fn disc_play(&mut self, media: &Media) {
         let Some(reader) = thumbs::reader_for(media) else {
-            self.show_notice("This part of the disc could not be read.");
+            self.show_notice(tr("This part of the disc could not be read."));
             return;
         };
         let (stop, lost, bad) = (
@@ -754,7 +764,7 @@ impl Player {
             .map(|t| t.palette.clone())
             .unwrap_or_default();
         let label = if d.info.label.is_empty() {
-            "Disc".to_string()
+            tr("Disc").to_string()
         } else {
             d.info.label.clone()
         };
@@ -782,6 +792,7 @@ impl Player {
                 })
                 .collect(),
             palette,
+            deinterlace: media.deinterlace,
         };
         self.pb.open_stream(
             Box::new(reader),
@@ -1123,14 +1134,13 @@ impl Player {
     fn disc_check_reader(&mut self) {
         let Some(d) = self.disc.as_mut() else { return };
         if d.lost.as_ref().is_some_and(|l| l.load(Ordering::SeqCst)) {
-            self.status("");
-            self.go_home();
-            self.show_message("", menus::say::DISC_TAKEN_OUT);
+            let path = d.path.clone();
+            self.show_trouble(Trouble::TakenOut, &path, "");
             return;
         }
         if !d.bad_told && d.bad.as_ref().is_some_and(|b| b.load(Ordering::SeqCst) > 0) {
             d.bad_told = true;
-            self.show_notice("Part of this disc couldn't be read and was skipped. It may be scratched or dirty: see Disc, Disc health.");
+            self.show_notice(tr("Part of this disc couldn't be read and was skipped. It may be scratched or dirty: see Disc, Disc health."));
         }
     }
 
@@ -1286,6 +1296,9 @@ impl Player {
             if let Some(p) = poll.presentation {
                 self.disc_apply(p);
             }
+            for id in poll.sounds {
+                self.disc_sound(id);
+            }
             if let Some(pause) = poll.pause {
                 self.pb.set_paused(pause);
             }
@@ -1327,7 +1340,47 @@ impl Player {
 
     // ---------------------------------------------------------------- the viewer
 
+    /// Plays one of the disc's own short sounds.
+    fn disc_sound(&mut self, id: i64) {
+        let Some(d) = self.disc.as_ref() else { return };
+        let sound = match d.sounds.get(&id) {
+            Some(sound) => sound.clone(),
+            None => {
+                // A sound that isn't there is no reason to say anything.
+                let wav = self.engine.call("sound", &json!({ "id": id }));
+                let wav = wav.ok().and_then(|r| r.blob).unwrap_or_default();
+                let sound = self.pb.short_sound(wav);
+                if let Some(d) = self.disc.as_mut() {
+                    d.sounds.insert(id, sound.clone());
+                }
+                sound
+            }
+        };
+        if !sound.is_empty() {
+            self.pb.chime(&sound);
+        }
+    }
+
+    /// The sound a menu's button makes when it is selected, or pressed. The disc counts them from 1.
+    fn disc_button_sound(&mut self, n: i64, pressed: bool) {
+        let menu = self.disc.as_ref().and_then(|d| d.menu.as_ref());
+        let id = menu
+            .filter(|m| m.has_sounds)
+            .and_then(|m| m.buttons.iter().find(|b| b.n == n))
+            .map_or(0, |b| {
+                if pressed {
+                    b.sound_press
+                } else {
+                    b.sound_select
+                }
+            });
+        if id > 0 {
+            self.disc_sound(id - 1);
+        }
+    }
+
     pub(crate) fn disc_press(&mut self, n: i64) {
+        self.disc_button_sound(n, true);
         let a = self.with_position(Action {
             kind: "press".into(),
             button: n,
@@ -1381,6 +1434,7 @@ impl Player {
         }
         d.selected = n;
         d.hl_frame = 0;
+        self.disc_button_sound(n, false);
         self.disc_refresh_layer();
         self.disc_act(
             Action {
@@ -1432,6 +1486,7 @@ impl Player {
             d.selected = n;
             d.hl_frame = 0;
         }
+        self.disc_button_sound(n, false);
         self.disc_refresh_layer();
         self.focus_want = Some(NodeId::of(&format!("disc-button-{n}")));
         self.disc_act(
@@ -1539,7 +1594,7 @@ impl Player {
             return;
         }
         if !force && d.locked("seek", self.settings.obey_locks) {
-            self.show_notice("This disc doesn't allow skipping here.");
+            self.show_notice(tr("This disc doesn't allow skipping here."));
             return;
         }
         let sec = sec.clamp(0.0, (d.title_duration() - 0.5).max(0.0));
@@ -1566,7 +1621,7 @@ impl Player {
             return;
         }
         if d.locked("skip", self.settings.obey_locks) {
-            self.show_notice("This disc doesn't allow skipping here.");
+            self.show_notice(tr("This disc doesn't allow skipping here."));
             return;
         }
         let chapters = d.chapters();
@@ -1593,7 +1648,7 @@ impl Player {
             return;
         }
         if d.locked("skip", self.settings.obey_locks) {
-            self.show_notice("This disc doesn't allow skipping here.");
+            self.show_notice(tr("This disc doesn't allow skipping here."));
             return;
         }
         let (chapters, p) = (d.chapters(), self.pb.position());
@@ -1700,7 +1755,7 @@ impl Player {
 
     pub(crate) fn disc_switch_audio(&mut self, n: i64) {
         if self.disc_locked("audio") {
-            self.show_notice("This disc doesn't allow changing the audio here.");
+            self.show_notice(tr("This disc doesn't allow changing the audio here."));
             return;
         }
         let language = self
@@ -1725,7 +1780,7 @@ impl Player {
 
     pub(crate) fn disc_switch_subtitle(&mut self, n: i64) {
         if self.disc_locked("subtitle") {
-            self.show_notice("This disc doesn't allow changing the subtitles here.");
+            self.show_notice(tr("This disc doesn't allow changing the subtitles here."));
             return;
         }
         let language = self
@@ -1753,7 +1808,7 @@ impl Player {
 
     pub(crate) fn disc_switch_angle(&mut self, n: i64) {
         if self.disc_locked("angle") {
-            self.show_notice("This disc doesn't allow changing the angle here.");
+            self.show_notice(tr("This disc doesn't allow changing the angle here."));
             return;
         }
         let a = Action {
@@ -1906,10 +1961,10 @@ impl Player {
         };
         let Some(d) = self.disc.as_ref() else { return };
         let at = d.chapters().get(chapter).copied().unwrap_or(0.0);
-        let label = format!(
-            "Scene {}, {}",
-            chapter + 1,
-            wmp_core::video::format_time(at)
+        let label = say!(
+            "Scene {chapter}, {format_time}",
+            chapter = chapter + 1,
+            format_time = wmp_core::video::format_time(at)
         );
         let key = (i64::from(d.ttn()), chapter as i64 + 1);
         self.preview_box(ui, scene, at_fraction, key, &label);

@@ -12,6 +12,7 @@ use std::process::{Child, ChildStdin, Command, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, OnceLock, PoisonError, TryLockError};
 use std::time::{Duration, Instant};
+use wmp_core::words::tr;
 
 use witty_disc_drive::{
     Client, Drive as Found, DriveError as LinkError, Sectors, Toc, Transport, codes,
@@ -279,7 +280,7 @@ impl Helper {
             .map_err(|e| DriveError::Start(e.to_string()))?;
         let (Some(to), Some(out)) = (child.stdin.take(), child.stdout.take()) else {
             end(child);
-            return Err(DriveError::Start("it has no pipes".into()));
+            return Err(DriveError::Start(tr("it has no pipes").into()));
         };
         let (tx, from) = mpsc::channel();
         std::thread::spawn(move || {
@@ -421,7 +422,7 @@ impl Helper {
                 if now.tracks != toc.tracks || now.lead_out != toc.lead_out {
                     return Err(LinkError::refused(
                         codes::NO_DISC,
-                        "The disc was taken out of the drive.",
+                        tr("The disc was taken out of the drive."),
                     ));
                 }
                 open.audio = Some(path.to_string());

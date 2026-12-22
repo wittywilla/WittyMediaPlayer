@@ -2,6 +2,9 @@
 //! the copy job and its report, and what the screen says. The copying itself is the helper's and the
 //! encoder's.
 
+use crate::later;
+use crate::say;
+use crate::words::tr;
 use serde_json::Value;
 
 use crate::rip::{RipNames, RipOptions};
@@ -55,7 +58,7 @@ impl CdInfo {
             number: 0,
             start: int(t, "pregap"),
             end: int(t, "start"),
-            title: say::HIDDEN_TRACK.into(),
+            title: tr(say::HIDDEN_TRACK).into(),
             pre_emphasis: flag(t, "preEmphasis"),
             ..CdTrack::default()
         });
@@ -143,7 +146,7 @@ impl CdSheet {
             .map(|t| CdRow {
                 checked: true,
                 title: if t.title.is_empty() {
-                    format!("Track {}", t.number)
+                    say!("Track {number}", number = t.number)
                 } else {
                     t.title.clone()
                 },
@@ -331,9 +334,9 @@ pub struct RipResult {
 
 /// The copy report's file name: `Album - copy report.txt`.
 pub fn report_file_name(album: &str) -> String {
-    format!(
-        "{} - copy report.txt",
-        crate::rip::safe_part(if album.is_empty() { "CD" } else { album })
+    say!(
+        "{safe_part} - copy report.txt",
+        safe_part = crate::rip::safe_part(if album.is_empty() { "CD" } else { album })
     )
 }
 
@@ -341,12 +344,16 @@ pub fn report_file_name(album: &str) -> String {
 pub fn report_text(job: &RipJob, results: &[RipResult], version: &str, when: &str) -> String {
     let format_name = crate::rip::rip_format(&job.format).map_or(job.format.as_str(), |f| f.name);
     let mut l = vec![
-        format!("WittyMediaPlayer {version}, copied {when}"),
-        format!("Format: {format_name}"),
-        format!(
-            "Reading: {}, drive offset {} samples",
-            if job.secure { "checked twice" } else { "once" },
-            job.offset
+        say!("WittyMediaPlayer {version}, copied {when}", version, when),
+        say!("Format: {format_name}", format_name),
+        say!(
+            "Reading: {once}, drive offset {offset} samples",
+            once = if job.secure {
+                tr("checked twice")
+            } else {
+                tr("once")
+            },
+            offset = job.offset
         ),
         String::new(),
     ];
@@ -356,15 +363,19 @@ pub fn report_text(job: &RipJob, results: &[RipResult], version: &str, when: &st
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            l.push(format!(
-                "Track {:02}: {}. CRC {}, {} retries, {} unreadable sectors. {}",
-                r.number, r.quality, r.crc, r.retries, r.unreadable, name
-            ));
+            l.push(say!("Track {number}: {quality}. CRC {crc}, {retries} retries, {unreadable} unreadable sectors. {name}", number = format_args!("{:02}", r.number), quality = r.quality, crc = r.crc, retries = r.retries, unreadable = r.unreadable, name));
             if !r.copies.is_empty() {
-                l.push(format!("    Other people's copies: {}", r.copies));
+                l.push(say!(
+                    "    Other people's copies: {copies}",
+                    copies = r.copies
+                ));
             }
         } else {
-            l.push(format!("Track {:02}: not copied. {}", r.number, r.error));
+            l.push(say!(
+                "Track {number}: not copied. {error}",
+                number = format_args!("{:02}", r.number),
+                error = r.error
+            ));
         }
     }
     l.join("\n") + "\n"
@@ -391,7 +402,11 @@ pub const CLASSIC_COLOURS: &[(&str, &str)] = &[
 
 /// What the Look choice says.
 pub fn look_name(classic: bool) -> &'static str {
-    if classic { "Classic" } else { "App theme" }
+    if classic {
+        tr("Classic")
+    } else {
+        tr("App theme")
+    }
 }
 
 /// What the CD screen's now-playing strip says about the track it is on.
@@ -415,7 +430,7 @@ pub fn within_track(info: &CdInfo, index: usize, position: f64) -> f64 {
 pub fn now_playing(sheet: &CdSheet, index: usize, within: f64, left: bool) -> NowPlaying {
     let (Some(track), Some(row)) = (sheet.info.tracks.get(index), sheet.rows.get(index)) else {
         return NowPlaying {
-            title: "No disc".into(),
+            title: tr("No disc").into(),
             artist: String::new(),
             lcd: "-- --:--".into(),
         };
@@ -452,52 +467,73 @@ pub fn now_playing(sheet: &CdSheet, index: usize, within: f64, left: bool) -> No
 
 /// What the CD screen says.
 pub mod say {
+    use super::{later, say, tr};
+
     /// "1 track", "2 tracks".
     pub fn count(n: usize) -> String {
-        format!("{n} {}", if n == 1 { "track" } else { "tracks" })
+        if n == 1 {
+            tr("1 track").into()
+        } else {
+            say!("{n} tracks", n)
+        }
     }
     pub fn tracks(n: usize) -> String {
         format!("{}.", count(n))
     }
     /// The name of the sound before track 1.
-    pub const HIDDEN_TRACK: &str = "Hidden track";
-    pub const END_OF_DISC: &str = "The end of the disc.";
-    pub const TICK_FIRST: &str = "Tick the tracks to copy first.";
-    pub const CHOOSE_FOLDER: &str = "Choose a folder that exists to copy to.";
-    pub const DRIVE_BUSY: &str =
-        "The drive can't copy and play at once. Stop copying first, or wait until it's done.";
-    pub const STOPPING: &str = "Stopping…";
-    pub const MAKING_IMAGE: &str = "Making an image of the disc…";
-    pub const LOOKING_UP: &str = "Asking MusicBrainz about this disc…";
+    pub const HIDDEN_TRACK: &str = later!("Hidden track");
+    pub const END_OF_DISC: &str = later!("The end of the disc.");
+    pub const TICK_FIRST: &str = later!("Tick the tracks to copy first.");
+    pub const CHOOSE_FOLDER: &str = later!("Choose a folder that exists to copy to.");
+    pub const DRIVE_BUSY: &str = later!(
+        "The drive can't copy and play at once. Stop copying first, or wait until it's done."
+    );
+    pub const STOPPING: &str = later!("Stopping…");
+    pub const MAKING_IMAGE: &str = later!("Making an image of the disc…");
+    pub const LOOKING_UP: &str = later!("Asking MusicBrainz about this disc…");
     pub const LOOKUP_UNREACHABLE: &str =
-        "MusicBrainz couldn't be reached. You can still type the names in.";
+        later!("MusicBrainz couldn't be reached. You can still type the names in.");
     pub const LOOKUP_UNKNOWN: &str =
-        "MusicBrainz doesn't know this disc yet. You can type the names in.";
+        later!("MusicBrainz doesn't know this disc yet. You can type the names in.");
     /// The readout's name, for a screen reader.
-    pub const LCD: &str = "Track and time. Click to switch between time gone and time left.";
-    pub const COVER: &str = "The album's cover";
-    pub const NO_COVER: &str = "No cover";
-    pub const SEEK: &str = "Position in this track";
-    pub const LOOK: &str = "How this screen looks";
+    pub const LCD: &str =
+        later!("Track and time. Click to switch between time gone and time left.");
+    pub const COVER: &str = later!("The album's cover");
+    pub const NO_COVER: &str = later!("No cover");
+    pub const SEEK: &str = later!("Position in this track");
+    pub const LOOK: &str = later!("How this screen looks");
     pub const NAMES_APPLIED: &str =
-        "Names from MusicBrainz. You can change any of them: choose a track and press F2.";
+        later!("Names from MusicBrainz. You can change any of them: choose a track and press F2.");
 
     pub fn copying(n: usize) -> String {
-        format!("Copying {}…", count(n))
+        say!("Copying {count}…", count = count(n))
     }
     pub fn stopped(good: usize, total: usize) -> String {
-        let were = if good == 1 { "was" } else { "were" };
-        format!(
-            "Stopped. {good} of {} {were} finished, and the unfinished file was removed.",
-            count(total)
-        )
+        let count = count(total);
+        if good == 1 {
+            say!(
+                "Stopped. 1 of {count} was finished, and the unfinished file was removed.",
+                count
+            )
+        } else {
+            say!(
+                "Stopped. {good} of {count} were finished, and the unfinished file was removed.",
+                good,
+                count
+            )
+        }
     }
     pub fn copied(good: usize, total: usize, folder: &str) -> String {
-        format!("Copied {good} of {} to {folder}.", count(total))
+        say!(
+            "Copied {good} of {count} to {folder}.",
+            good,
+            count = count(total),
+            folder
+        )
     }
     /// A ripped track's note on the panel.
     pub fn busy_opening() -> &'static str {
-        "A CD is being copied. Stop that or let it finish first."
+        tr("A CD is being copied. Stop that or let it finish first.")
     }
 }
 

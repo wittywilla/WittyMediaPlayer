@@ -4,6 +4,8 @@
 
 use std::sync::Arc;
 use std::time::Instant;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde_json::{Value, json};
 use witty_paint::{Handles, View, Views};
@@ -271,14 +273,17 @@ impl Player {
         let name = viz.controls().current_name();
         let words = match key {
             VisualizerKey::PreviousEffect | VisualizerKey::NextEffect => name.to_string(),
-            VisualizerKey::Random if viz.settings().random => "Effects in random order".into(),
-            VisualizerKey::Random => "Effects in order".into(),
+            VisualizerKey::Random if viz.settings().random => tr("Effects in random order").into(),
+            VisualizerKey::Random => tr("Effects in order").into(),
             VisualizerKey::Favourite if viz.controls().is_favourite() => {
-                format!("{name} is a favourite")
+                say!("{name} is a favourite", name)
             }
-            VisualizerKey::Favourite => format!("{name} is no favourite now"),
+            VisualizerKey::Favourite => say!("{name} is no favourite now", name),
             VisualizerKey::Stronger | VisualizerKey::Weaker => {
-                format!("Strength {:.0}%", viz.settings().intensity * 100.0)
+                say!(
+                    "Strength {intensity}%",
+                    intensity = format_args!("{:.0}", viz.settings().intensity * 100.0)
+                )
             }
         };
         if self.cd.is_some()

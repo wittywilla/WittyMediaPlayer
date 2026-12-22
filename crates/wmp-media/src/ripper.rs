@@ -8,6 +8,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 /// One track to copy.
 #[derive(Clone, Debug)]
@@ -302,7 +304,7 @@ fn run(
     if rip_format(&job.format).is_none() {
         return (
             false,
-            "This player doesn't write that format.".to_string(),
+            tr("This player doesn't write that format.").to_string(),
             None,
         );
     }
@@ -335,18 +337,19 @@ fn run(
                 };
                 notify(RipNotice::TrackStarted(number));
                 let Some(t) = job.tracks.iter().find(|t| t.number == number) else {
-                    trouble = "The helper program sent a track that wasn't asked for.".to_string();
+                    trouble =
+                        tr("The helper program sent a track that wasn't asked for.").to_string();
                     break;
                 };
                 let Some(path) = unique_path(&t.path) else {
-                    trouble = format!("The folder for track {number} couldn't be made.");
+                    trouble = say!("The folder for track {number} couldn't be made.", number);
                     break;
                 };
                 if path
                     .parent()
                     .is_some_and(|p| std::fs::create_dir_all(p).is_err())
                 {
-                    trouble = format!("The folder for track {number} couldn't be made.");
+                    trouble = say!("The folder for track {number} couldn't be made.", number);
                     break;
                 }
                 final_path = path;
@@ -354,7 +357,7 @@ fn run(
                 s.push(".part");
                 part_path = PathBuf::from(s);
                 if let Err(why) = encoder.open(&part_path, &job.format, &job.quality, &t.tags) {
-                    trouble = format!("Track {number}: {why}");
+                    trouble = say!("Track {number}: {why}", number, why);
                     let _ = std::fs::remove_file(&part_path);
                     part_path.clear();
                     break;
@@ -364,7 +367,7 @@ fn run(
             }
             RipEvent::Edges { before, after: a } => {
                 if open && let Err(e) = encoder.lead_in(&before) {
-                    trouble = format!("Track {}: {e}", current.number);
+                    trouble = say!("Track {number}: {e}", number = current.number, e);
                     break;
                 }
                 after = a;
@@ -378,11 +381,11 @@ fn run(
             }
             RipEvent::Pcm(bytes) => {
                 if bytes.is_empty() || bytes.len() > MAX_PCM || !open {
-                    trouble = "The helper program stopped sending this track.".to_string();
+                    trouble = tr("The helper program stopped sending this track.").to_string();
                     break;
                 }
                 if let Err(e) = encoder.write(&bytes) {
-                    trouble = format!("Track {}: {e}", current.number);
+                    trouble = say!("Track {number}: {e}", number = current.number, e);
                     break;
                 }
             }
@@ -399,16 +402,23 @@ fn run(
                 current.unreadable = unreadable;
                 current.quality = quality;
                 if !open {
-                    trouble = format!("Track {}: {}", current.number, "Nothing is open.");
+                    trouble = say!(
+                        "Track {number}: {open}",
+                        number = current.number,
+                        open = tr("Nothing is open.")
+                    );
                     break;
                 }
                 if let Err(e) = encoder.finish_before(&after) {
-                    trouble = format!("Track {}: {e}", current.number);
+                    trouble = say!("Track {number}: {e}", number = current.number, e);
                     break;
                 }
                 open = false;
                 if std::fs::rename(&part_path, &final_path).is_err() {
-                    trouble = format!("Track {} couldn't be given its name.", current.number);
+                    trouble = say!(
+                        "Track {number} couldn't be given its name.",
+                        number = current.number
+                    );
                     break;
                 }
                 part_path.clear();
@@ -436,7 +446,7 @@ fn run(
                 if code != "unreadable" {
                     trouble = message;
                 } else if trouble.is_empty() {
-                    trouble = "Some tracks couldn't be read. The rest were copied.".to_string();
+                    trouble = tr("Some tracks couldn't be read. The rest were copied.").to_string();
                 }
             }
             RipEvent::Finished => break,
@@ -575,7 +585,7 @@ impl RipSource for PcmRipSource {
                             return Some(RipEvent::Error {
                                 number: n,
                                 code: "unreadable".into(),
-                                message: "This track couldn't be read.".into(),
+                                message: tr("This track couldn't be read.").into(),
                             });
                         }
                         Ok(got) => {
@@ -600,7 +610,7 @@ impl RipSource for PcmRipSource {
                         verified: true,
                         retries: 0,
                         unreadable: 0,
-                        quality: "Copied exactly".into(),
+                        quality: tr("Copied exactly").into(),
                     };
                     let _ = number;
                     self.state = PcmState::Idle;

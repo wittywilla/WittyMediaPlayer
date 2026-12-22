@@ -2,6 +2,9 @@
 //! code); the window runs it only when the viewer asks, or at start when they turned that on, and shows what it found.
 
 use std::time::Duration;
+use wmp_core::later;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use serde_json::Value;
 use wmp_engine::modupdate::Channel;
@@ -12,8 +15,10 @@ use crate::work::{Done, run_updater};
 
 /// What is said when the updater isn't there to ask.
 pub const MISSING_FOR_UPDATES: &str =
-    "The updater program wasn't found, so this player can't look for updates.";
-pub const MISSING_FOR_NAMES: &str = "The updater program wasn't found, so this disc can't be looked up. You can still type the names in.";
+    later!("The updater program wasn't found, so this player can't look for updates.");
+pub const MISSING_FOR_NAMES: &str = later!(
+    "The updater program wasn't found, so this disc can't be looked up. You can still type the names in."
+);
 
 /// How long a look for updates may take.
 const CHECK_LIMIT: Duration = Duration::from_secs(90);
@@ -38,8 +43,8 @@ impl Player {
     pub fn check_for_updates(&mut self, asked: bool) {
         let Some(updater) = self.updater.clone() else {
             if asked {
-                self.pages.module_note = MISSING_FOR_UPDATES.into();
-                self.status(MISSING_FOR_UPDATES);
+                self.pages.module_note = tr(MISSING_FOR_UPDATES).into();
+                self.status(tr(MISSING_FOR_UPDATES));
             }
             return;
         };
@@ -48,7 +53,7 @@ impl Player {
         }
         self.checking = true;
         if asked {
-            self.pages.module_note = "Looking for updates…".into();
+            self.pages.module_note = tr("Looking for updates…").into();
         }
         let work = self.work.clone();
         std::thread::spawn(move || {
@@ -67,13 +72,15 @@ impl Player {
             Ok(found) if found["newer"].as_bool().unwrap_or(false) => {
                 let latest = found["latest"].as_str().unwrap_or_default().to_string();
                 let url = found["url"].as_str().unwrap_or_default().to_string();
-                self.pages.module_note = format!("WittyMediaPlayer {latest} is ready: {url}");
+                self.pages.module_note =
+                    say!("WittyMediaPlayer {latest} is ready: {url}", latest, url);
                 self.pages.player_update = Some(PlayerUpdate {
                     version: latest.clone(),
                     url,
                 });
-                let words = format!(
-                    "WittyMediaPlayer {latest} is ready. Settings, Updates opens its page."
+                let words = say!(
+                    "WittyMediaPlayer {latest} is ready. Settings, Updates opens its page.",
+                    latest
                 );
                 if asked {
                     self.status(&words);
@@ -86,7 +93,7 @@ impl Player {
                 let note = found["note"].as_str().unwrap_or_default();
                 if asked {
                     self.pages.module_note = if note.is_empty() {
-                        format!("WittyMediaPlayer {version} is the newest version.")
+                        say!("WittyMediaPlayer {version} is the newest version.", version)
                     } else {
                         note.to_string()
                     };
@@ -96,7 +103,7 @@ impl Player {
             }
             Err(why) => {
                 if asked {
-                    self.pages.module_note = format!("Couldn't look for updates. {why}");
+                    self.pages.module_note = say!("Couldn't look for updates. {why}", why);
                     let words = self.pages.module_note.clone();
                     self.status(&words);
                 }

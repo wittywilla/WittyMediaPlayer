@@ -11,7 +11,9 @@ use witty_scene::{
 };
 use wmp_core::icons::Icon;
 use wmp_core::menus::{ControlBarModel, ControlButton, ControlId, Entry, Menu};
+use wmp_core::say;
 use wmp_core::theme::{Finish, lighter};
+use wmp_core::words::tr;
 
 pub const MENU_H: f32 = 30.0;
 pub const CONTROLS_H: f32 = 84.0;
@@ -358,7 +360,7 @@ pub fn menu_bar(
     let mut x = 6.0;
     let mut titles = Vec::new();
     let nav = scene.push("menu-bar", bar, None, Paint::None);
-    nav.access = Some(access(Role::Toolbar, "Menu bar"));
+    nav.access = Some(access(Role::Toolbar, tr("Menu bar")));
     for (i, menu) in menus.iter().enumerate() {
         let name = menu.plain_title();
         let w = width_of(ui.text, &name, TEXT) + 22.0;
@@ -460,7 +462,7 @@ fn rows_of(entries: &[Entry], path: &str, indent: u32, out: &mut Vec<Row>) {
                 });
                 if !sub.enabled {
                     out.push(Row::Note {
-                        text: "Not available".into(),
+                        text: tr("Not available").into(),
                         indent: indent + 1,
                     });
                 }
@@ -767,6 +769,41 @@ pub fn is_control(id: NodeId) -> bool {
         .any(|c| NodeId::of(&format!("ctl:{}", control_name(*c))) == id)
 }
 
+/// The node of this button.
+pub fn is_button(id: NodeId, button: ControlId) -> bool {
+    NodeId::of(&format!("ctl:{}", control_name(button))) == id
+}
+
+/// What a button does, over it, while the pointer rests on it. A screen reader has the button's name already.
+pub fn tip(ui: &mut Ui<'_>, scene: &mut Scene, over: Rect, words: &str) {
+    // What was drawn was measured in the window's points, and this is drawn in the bars' own.
+    let over = Rect::new(
+        over.x / ui.zoom,
+        over.y / ui.zoom,
+        over.w / ui.zoom,
+        over.h / ui.zoom,
+    );
+    let w = width_of(ui.text, words, TEXT) + 20.0;
+    let most = (scene.size.0 - w - 6.0).max(6.0);
+    let x = (over.x + over.w / 2.0 - w / 2.0).clamp(6.0, most);
+    let rect = Rect::new(x, over.y - 34.0, w, 26.0);
+    let edge = Some((1.0, ui.theme.border));
+    nobody(
+        scene,
+        rect,
+        None,
+        box_paint(solid(ui.theme.card), 6.0, edge),
+    );
+    line(
+        ui,
+        scene,
+        None,
+        rect,
+        words,
+        style(TEXT, ui.theme.text).centered(),
+    );
+}
+
 /// Where the seek bar's track is in a window of this size: the control bar's geometry, for what is drawn above it.
 pub fn seek_track(size: (f32, f32)) -> Rect {
     let (width, height) = size;
@@ -798,7 +835,7 @@ pub fn control_bar(
         box_paint(solid(ui.theme.border), 0.0, None),
     );
     let group = scene.push("controls", strip, None, Paint::None);
-    group.access = Some(access(Role::Toolbar, "Playback controls"));
+    group.access = Some(access(Role::Toolbar, tr("Playback controls")));
 
     // The seek bar.
     let (time_left, time_right) = view.model.time_texts();
@@ -878,13 +915,13 @@ pub fn control_bar(
     );
     let seekable = view.model.seekable() && view.duration > 0.0;
     let words = if view.duration > 0.0 {
-        format!(
-            "{} of {}",
-            wmp_core::video::format_time(view.position),
-            wmp_core::video::format_time(view.duration)
+        say!(
+            "{format_time} of {format_time2}",
+            format_time = wmp_core::video::format_time(view.position),
+            format_time2 = wmp_core::video::format_time(view.duration)
         )
     } else {
-        "Nothing to seek".to_string()
+        tr("Nothing to seek").to_string()
     };
     let mut a = access(Role::Slider, view.seek_name);
     a.value = Some(words);
@@ -1044,7 +1081,7 @@ pub fn control_bar(
             None,
             box_paint(solid(ui.theme.text), 6.0, Some((2.0, ui.theme.accent))),
         );
-        let mut a = access(Role::Slider, "Volume");
+        let mut a = access(Role::Slider, tr("Volume"));
         let mut range = Range::new(0.0, 100.0, f64::from(level));
         range.step = Some(5.0);
         a.range = Some(range);
@@ -1093,7 +1130,7 @@ pub fn small_bar(
     let dark = box_paint(solid(Rgba([0, 0, 0, 170])), 0.0, None);
     nobody(scene, strip, None, dark);
     let group = scene.push("controls", strip, None, Paint::None);
-    group.access = Some(access(Role::Toolbar, "Playback controls"));
+    group.access = Some(access(Role::Toolbar, tr("Playback controls")));
     let play = view.model.button(ControlId::PlayPause);
     let buttons = [
         (
@@ -1107,14 +1144,14 @@ pub fn small_bar(
             width - 88.0,
             "small-back",
             Icon::ExitFullscreen,
-            "Back to the window as it was".to_string(),
+            tr("Back to the window as it was").to_string(),
             command("small", ""),
         ),
         (
             width - 46.0,
             "ctl:stop",
             Icon::Stop,
-            "Close what plays".to_string(),
+            tr("Close what plays").to_string(),
             command("control", "stop"),
         ),
     ];
@@ -1156,10 +1193,10 @@ pub fn small_bar(
     nobody(scene, done, None, box_paint(solid(white), 3.0, None));
     let seekable = view.model.seekable() && view.duration > 0.0;
     let mut a = access(Role::Slider, view.seek_name);
-    a.value = Some(format!(
-        "{} of {}",
-        wmp_core::video::format_time(view.position),
-        wmp_core::video::format_time(view.duration)
+    a.value = Some(say!(
+        "{format_time} of {format_time2}",
+        format_time = wmp_core::video::format_time(view.position),
+        format_time2 = wmp_core::video::format_time(view.duration)
     ));
     if seekable {
         let at = view.position.clamp(0.0, view.duration);
@@ -1193,7 +1230,7 @@ pub fn now_playing(
         box_paint(solid(ui.theme.border), 0.0, None),
     );
     let group = scene.push("now-playing", strip, None, Paint::None);
-    group.access = Some(access(Role::Group, "Now playing"));
+    group.access = Some(access(Role::Group, tr("Now playing")));
     // The cover, or a drawn disc.
     let pic = Rect::new(10.0, top + 8.0, NOW_H - 16.0, NOW_H - 16.0);
     let label = match cover {
@@ -1209,7 +1246,7 @@ pub fn now_playing(
                     placeholder: ui.theme.card,
                 },
             );
-            say::COVER
+            tr(say::COVER)
         }
         None => {
             nobody(
@@ -1238,7 +1275,7 @@ pub fn now_playing(
                     Some((1.0, ui.theme.border)),
                 ),
             );
-            say::NO_COVER
+            tr(say::NO_COVER)
         }
     };
     scene.push("cd-cover", pic, None, Paint::None).access = Some(access(Role::Image, label));
@@ -1251,7 +1288,7 @@ pub fn now_playing(
         46.0,
     );
     // The Look choice, beside the readout.
-    let look_words = format!("Look: {look}");
+    let look_words = say!("Look: {look}", look);
     let look_w = width_of(ui.text, &look_words, TEXT) + 24.0;
     let choice = Rect::new(
         lcd.x - 10.0 - look_w,
@@ -1273,7 +1310,7 @@ pub fn now_playing(
         &look_words,
         style(TEXT, ui.theme.text).centered(),
     );
-    let mut a = access(Role::Button, say::LOOK);
+    let mut a = access(Role::Button, tr(say::LOOK));
     a.value = Some(look.to_string());
     control(
         ui,
@@ -1322,7 +1359,7 @@ pub fn now_playing(
         &np.lcd,
         style(26.0, Rgba([255, 180, 60, 255])).centered(),
     );
-    let mut a = access(Role::Button, say::LCD);
+    let mut a = access(Role::Button, tr(say::LCD));
     a.value = Some(np.lcd.clone());
     control(
         ui,
@@ -1368,7 +1405,7 @@ pub fn cd_visuals(ui: &Ui<'_>, scene: &mut Scene, style: &str, paints: Vec<Paint
     for paint in paints {
         nobody(scene, rect, None, paint);
     }
-    let mut a = access(Role::Image, "Visuals");
+    let mut a = access(Role::Image, tr("Visuals"));
     a.value = Some(style.to_string());
     control(
         ui,
@@ -1427,6 +1464,114 @@ pub fn centred(ui: &mut Ui<'_>, scene: &mut Scene, words: &str, area: Rect, size
     );
     let n = scene.push("picture-status", rect, None, Paint::None);
     n.access = Some(access(Role::Text, words));
+}
+
+/// The song that plays, in the middle: its cover (its name among the pictures, and its width by its height), and under
+/// it the title, who plays it and the album.
+pub fn song(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    area: Rect,
+    cover: Option<(&str, f32)>,
+    words: [&str; 3],
+) {
+    let sizes = [24.0, 17.0, 14.0];
+    let colours = [255, 215, 170];
+    let foot = 24.0 * 1.6 + 17.0 * 1.6 + 14.0 * 1.6;
+    // Room for the words comes first: a small window has no cover.
+    let side = (area.h - foot - 60.0).min(area.w * 0.6).min(460.0);
+    let cover = cover.filter(|_| side >= 80.0);
+    let high = foot + if cover.is_some() { side + 20.0 } else { 0.0 };
+    let mut y = area.y + ((area.h - high) / 2.0).max(0.0);
+    if let Some((url, shape)) = cover {
+        let (w, h) = if shape >= 1.0 {
+            (side, side / shape)
+        } else {
+            (side * shape, side)
+        };
+        let at = Rect::new(area.x + (area.w - w) / 2.0, y + side - h, w, h);
+        nobody(scene, at, None, picture(url));
+        y += side + 20.0;
+    }
+    for (i, line_words) in words.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
+        let rect = Rect::new(area.x + 20.0, y, area.w - 40.0, sizes[i] * 1.6);
+        let c = colours[i];
+        let st = style(sizes[i], Rgba([c, c, c, 255])).centered();
+        line(ui, scene, None, rect, line_words, st);
+        y += sizes[i] * 1.6;
+    }
+    say_song(scene, area, words);
+}
+
+/// The same in a corner over the visualizer, while the controls show.
+pub fn song_corner(
+    ui: &mut Ui<'_>,
+    scene: &mut Scene,
+    area: Rect,
+    cover: Option<(&str, f32)>,
+    words: [&str; 3],
+) {
+    let from = from_here(scene);
+    let (high, pad) = (84.0, 10.0);
+    let beside = if cover.is_some() { high } else { pad };
+    let wide = words
+        .iter()
+        .map(|w| width_of(ui.text, w, 17.0))
+        .fold(0.0, f32::max);
+    let w = (beside + wide + pad * 2.0).min(area.w * 0.6);
+    let rect = Rect::new(area.x + 14.0, area.bottom() - high - 14.0, w, high);
+    nobody(
+        scene,
+        rect,
+        None,
+        box_paint(solid(Rgba([0, 0, 0, 170])), 10.0, None),
+    );
+    if let Some((url, _)) = cover {
+        let at = Rect::new(
+            rect.x + pad,
+            rect.y + pad,
+            high - pad * 2.0,
+            high - pad * 2.0,
+        );
+        nobody(scene, at, None, picture(url));
+    }
+    let mut y = rect.y + pad;
+    for (i, line_words) in words.iter().enumerate().filter(|(_, w)| !w.is_empty()) {
+        let at = Rect::new(
+            rect.x + beside + pad / 2.0,
+            y,
+            (w - beside - pad).max(1.0),
+            21.0,
+        );
+        let c = if i == 0 { 255 } else { 205 };
+        let size = if i == 0 { 16.0 } else { 13.5 };
+        line(
+            ui,
+            scene,
+            None,
+            at,
+            line_words,
+            style(size, Rgba([c, c, c, 255])),
+        );
+        y += 21.0;
+    }
+    say_song(scene, rect, words);
+    turn(ui, scene, from);
+}
+
+fn picture(url: &str) -> Paint {
+    Paint::Image {
+        url: url.into(),
+        fill: false,
+        radius: 6.0,
+        placeholder: Rgba::TRANSPARENT,
+    }
+}
+
+fn say_song(scene: &mut Scene, rect: Rect, words: [&str; 3]) {
+    let said: Vec<&str> = words.into_iter().filter(|w| !w.is_empty()).collect();
+    let n = scene.push("picture-status", rect, None, Paint::None);
+    n.access = Some(access(Role::Text, &said.join(", ")));
 }
 
 /// How the viewer wants subtitles that are text.
@@ -2030,7 +2175,7 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
         );
         n.access = Some(Access::new(
             Role::Text,
-            format!("Progress {} percent", (p * 100.0).round() as i32),
+            say!("Progress {it} percent", it = (p * 100.0).round() as i32),
         ));
         y += progress_h;
     }

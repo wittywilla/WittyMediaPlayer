@@ -340,3 +340,70 @@ fn normal_play_never_stalls_and_ticks_slowly() {
     assert!((4..=22).contains(&bumps), "{bumps} bumps in 5 s");
     assert!(wait_until(|| p.state().position > 5.0));
 }
+
+/// Sound of this many seconds in a file of its own.
+fn song(dir: &tempfile::TempDir, name: &str, seconds: usize) -> std::path::PathBuf {
+    let pcm = cd_tone(seconds * 75);
+    let mut wav = Vec::with_capacity(44 + pcm.len());
+    let size = pcm.len() as u32;
+    wav.extend_from_slice(b"RIFF");
+    wav.extend_from_slice(&(size + 36).to_le_bytes());
+    wav.extend_from_slice(b"WAVEfmt ");
+    wav.extend_from_slice(&16u32.to_le_bytes());
+    wav.extend_from_slice(&[1, 0, 2, 0]);
+    wav.extend_from_slice(&44_100u32.to_le_bytes());
+    wav.extend_from_slice(&176_400u32.to_le_bytes());
+    wav.extend_from_slice(&[4, 0, 16, 0]);
+    wav.extend_from_slice(b"data");
+    wav.extend_from_slice(&size.to_le_bytes());
+    wav.extend_from_slice(&pcm);
+    let path = dir.path().join(name);
+    std::fs::write(&path, wav).unwrap();
+    path
+}
+
+#[test]
+fn music_goes_on_into_the_next_song_without_a_pause() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (song(&dir, "1.wav", 2), song(&dir, "2.wav", 3));
+    let r = Rig::new();
+    let went: Arc<std::sync::Mutex<Vec<std::path::PathBuf>>> = Arc::default();
+    let (w, e) = (went.clone(), r.ended.clone());
+    r.p.set_event_handler(move |ev| match ev {
+        Event::Next(path) => w.lock().unwrap().push(path),
+        Event::Ended => {
+            e.fetch_add(1, Ordering::Relaxed);
+        }
+        _ => {}
+    });
+    r.p.set_next(Some(second.clone()));
+    r.p.open(MediaSource::File(first));
+    assert!(wait_until(|| r.p.state().status == Status::Playing));
+    r.run(1.5);
+    assert!(went.lock().unwrap().is_empty(), "the first still plays");
+    // Two seconds of the first and one of the second: no time was lost between them.
+    r.run(1.5);
+    assert!(wait_until(|| went.lock().unwrap().len() == 1));
+    assert_eq!(went.lock().unwrap()[0], second);
+    assert_eq!(r.ended(), 0);
+    let s = r.p.state();
+    assert!((s.duration - 3.0).abs() < 0.1, "{}", s.duration);
+    assert!((s.position - 1.0).abs() < 0.1, "{}", s.position);
+    // Nothing is said to come after it, so it ends.
+    r.p.set_next(None);
+    r.run(2.5);
+    assert!(wait_until(|| r.ended() == 1));
+}
+
+#[test]
+fn a_song_that_was_next_and_is_not_any_more_is_not_played() {
+    let dir = tempfile::tempdir().unwrap();
+    let (first, second) = (song(&dir, "1.wav", 2), song(&dir, "2.wav", 2));
+    let r = Rig::new();
+    r.p.set_next(Some(second));
+    r.p.open(MediaSource::File(first));
+    assert!(wait_until(|| r.p.state().status == Status::Playing));
+    r.p.set_next(None);
+    r.run(2.5);
+    assert!(wait_until(|| r.ended() == 1));
+}

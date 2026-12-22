@@ -11,6 +11,8 @@
 mod cd;
 mod choices;
 mod disc;
+mod help;
+mod music;
 mod remote;
 mod screens;
 pub mod sdui;
@@ -19,6 +21,7 @@ pub mod sdui;
 mod tests;
 
 use std::collections::BTreeMap;
+use wmp_core::words::tr;
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -29,6 +32,8 @@ use sdui::{
 
 pub use cd::{CD, CDTrack};
 pub use disc::{Choice, Disc, Guide, format_time};
+pub use help::Trouble;
+pub use music::{Album, Now, Song};
 pub use remote::RemoteState;
 pub use wmp_core::options::Row;
 
@@ -69,6 +74,15 @@ pub const PAGE_REMOTE: &str = "remote";
 /// The credits.
 pub const PAGE_CREDITS: &str = "about";
 
+/// The first run's second step.
+pub const PAGE_WELCOME: &str = "welcome";
+/// Every key, and where the rest is.
+pub const PAGE_HELP: &str = "help";
+/// What kept something from playing.
+pub const PAGE_TROUBLE: &str = "trouble";
+/// The songs of the folder that plays.
+pub const PAGE_ALBUM: &str = "album";
+
 /// Every page of the player, a closed set.
 pub const ALL_PAGES: &[&str] = &[
     PAGE_START,
@@ -89,6 +103,10 @@ pub const ALL_PAGES: &[&str] = &[
     PAGE_DIAGNOSIS,
     PAGE_REMOTE,
     PAGE_CREDITS,
+    PAGE_WELCOME,
+    PAGE_HELP,
+    PAGE_TROUBLE,
+    PAGE_ALBUM,
 ];
 
 /// Why a page could not be made.
@@ -177,6 +195,15 @@ pub struct State {
     pub cd: Option<CD>,
     /// WittyRemote.
     pub remote: RemoteState,
+    /// What kept something from playing, for its page.
+    pub trouble: Trouble,
+    /// There is no sound device.
+    #[serde(rename = "noSound")]
+    pub no_sound: bool,
+    /// The music that plays on while a page is open.
+    pub now: Option<Now>,
+    /// The songs of the folder that plays.
+    pub album: Album,
     /// The visualizer is on.
     pub visualizer: bool,
     /// Which Java runs a Blu-ray's Java menus. `None` leaves the choice off the Settings page.
@@ -365,6 +392,10 @@ pub fn render(req: &Request) -> Result<Document, PageError> {
         PAGE_DIAGNOSIS => b.diagnosis()?,
         PAGE_REMOTE => b.remote()?,
         PAGE_CREDITS => b.about(),
+        PAGE_WELCOME => b.welcome(),
+        PAGE_HELP => b.help(),
+        PAGE_TROUBLE => b.trouble(),
+        PAGE_ALBUM => b.album(),
         other => return Err(PageError::UnknownPage(other.to_string())),
     }
     Ok(b.document())
@@ -431,7 +462,17 @@ pub const ACTIONS: &[&str] = &[
     "app.remote.key",
     "app.remote.page",
     "app.remote.close",
+    "app.firstRun.next",
     "app.firstRun.done",
+    "app.sound.help",
+    "app.sound.again",
+    "app.now.play",
+    "app.now.next",
+    "app.now.previous",
+    "app.now.show",
+    "app.album.play",
+    "app.album.mix",
+    "app.album.add",
     "app.credits",
     "app.visuals.calm",
 ];
@@ -646,7 +687,7 @@ fn dock(id: &str, actions: &[&str], mut buttons: Vec<Node>) -> Node {
     node(
         "Dock",
         id,
-        props(json!({ "title": "Options", "legend": true })),
+        props(json!({ "title": tr("Options"), "legend": true })),
         buttons,
     )
 }

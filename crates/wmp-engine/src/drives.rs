@@ -5,6 +5,7 @@
 //! here asks only the system about its file systems: where a disc is mounted, and whether a path is on a disc drive.
 
 use serde::{Deserialize, Serialize};
+use wmp_core::words::tr;
 
 use crate::imaging::Source;
 
@@ -162,7 +163,7 @@ pub fn eject_with(helper: &Helper, path: &str) -> Result<(), DriveError> {
     let drives = list_with(helper)?;
     let drive = find(&drives, path).ok_or_else(|| DriveError::Refused {
         code: witty_disc_drive::codes::NO_DRIVE.into(),
-        message: "That isn't a disc drive.".into(),
+        message: tr("That isn't a disc drive.").into(),
     })?;
     // The helper knows the drive by its letter's root or its device.
     helper.eject(if cfg!(windows) {

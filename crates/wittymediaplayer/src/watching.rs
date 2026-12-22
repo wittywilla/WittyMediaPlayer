@@ -4,6 +4,8 @@
 use std::io::Write;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use witty_paint::Pictures;
 use witty_scene::{NodeId, Rect, Rgba, Scene};
@@ -92,9 +94,9 @@ impl Player {
             .map(|d| format!("disc:{}", d.fingerprint));
         self.disc_left = of.and_then(|of| self.left_at(&of));
         if let Some(place) = &self.disc_left {
-            let words = format!(
-                "You were at {}. The Disc menu goes back there.",
-                format_time(place.at)
+            let words = say!(
+                "You were at {format_time}. The Disc menu goes back there.",
+                format_time = format_time(place.at)
             );
             self.show_notice(&words);
         }
@@ -106,7 +108,10 @@ impl Player {
         };
         self.disc_play_title(i64::from(place.title), 0);
         self.disc_seek_to(place.at, true);
-        self.show_notice(&format!("Going on from {}", format_time(place.at)));
+        self.show_notice(&say!(
+            "Going on from {format_time}",
+            format_time = format_time(place.at)
+        ));
     }
 
     // ---------------------------------------------------------------- the queue
@@ -142,7 +147,7 @@ impl Player {
 
     pub(crate) fn queue_play(&mut self, i: usize) {
         if let Some(path) = self.settings.queue.go_to(i) {
-            self.open_path(&path);
+            self.open_this(&path);
         }
     }
 
@@ -158,7 +163,10 @@ impl Player {
                 }
                 return;
             }
-            ("play", Some(i)) => return self.queue_play(i),
+            ("play", Some(i)) => {
+                self.going_on = None;
+                return self.queue_play(i);
+            }
             ("up", Some(i)) => queue.shift(i, -1),
             ("down", Some(i)) => queue.shift(i, 1),
             ("remove", Some(i)) => queue.remove(i),
@@ -182,9 +190,10 @@ impl Player {
         if let Some(i) = self.pb.chapters.iter().position(|c| c.0 > at + 0.5) {
             self.chapter_play(i);
         } else if let Some(i) = self.settings.queue.after(self.repeat()) {
+            self.going_on = Some(0);
             self.queue_play(i);
         } else if !self.pb.chapters.is_empty() {
-            self.show_notice("This is the last chapter.");
+            self.show_notice(tr("This is the last chapter."));
         }
     }
 
@@ -202,7 +211,10 @@ impl Player {
             _ if at - start > INTO => self.jump(start),
             Some(i) if i > 0 => self.chapter_play(i - 1),
             _ => match self.settings.queue.before() {
-                Some(i) => self.queue_play(i),
+                Some(i) => {
+                    self.going_on = None;
+                    self.queue_play(i);
+                }
                 None => self.jump(0.0),
             },
         }
@@ -229,6 +241,7 @@ impl Player {
         match (repeat, next) {
             (Repeat::One, _) if again => {}
             (_, Some(i)) if self.settings.choices.go_on => {
+                self.going_on = self.going_on.or(Some(0));
                 self.queue_play(i);
                 return true;
             }
@@ -265,9 +278,9 @@ impl Player {
     pub(crate) fn delay_by(&mut self, sound: bool, by: Option<i64>) {
         let choices = &mut self.settings.choices;
         let (what, delay) = if sound {
-            ("Sound", &mut choices.sound_delay)
+            (tr("Sound"), &mut choices.sound_delay)
         } else {
-            ("Subtitles", &mut choices.subtitle_delay)
+            (tr("Subtitles"), &mut choices.subtitle_delay)
         };
         *delay = by.map_or(0, |by| (*delay + by).clamp(-DELAY_MOST, DELAY_MOST));
         let words = format!("{what}: {}", menus::delay_text(*delay));
@@ -289,7 +302,7 @@ impl Player {
         };
         self.settings.choices.shape = (*id).into();
         self.save();
-        self.show_notice(&format!("Picture shape: {words}"));
+        self.show_notice(&say!("Picture shape: {words}", words = tr(words)));
     }
 
     pub(crate) fn shape_next(&mut self) {
@@ -313,7 +326,7 @@ impl Player {
     /// Keeps what is on the screen as a PNG, on a thread of its own.
     pub(crate) fn picture_keep(&mut self) {
         let Some((frame, shape)) = self.pb.picture().zip(self.pb.aspect()) else {
-            self.show_notice("There is no picture to keep.");
+            self.show_notice(tr("There is no picture to keep."));
             return;
         };
         let folder = self.pictures_folder();
@@ -357,9 +370,9 @@ impl Player {
         self.settings.choices.on_top = on;
         if self.on_top_apply() {
             self.show_notice(if on {
-                "The window stays over the others"
+                tr("The window stays over the others")
             } else {
-                "The window goes behind others again"
+                tr("The window goes behind others again")
             });
         }
         self.save();
@@ -490,12 +503,15 @@ impl Player {
             .cd_place()
             .unwrap_or_else(|| (self.pb.position(), self.pb.duration()));
         let title = self.pb.title();
+        let tags = self.pb.tags();
         let now = self.pb.has_media.then(|| Now {
             title: if title.is_empty() {
                 self.pb.name.clone()
             } else {
                 title
             },
+            artist: tags.artist,
+            album: tags.album,
             playing: self.pb.playing(),
             at,
             length,
@@ -516,7 +532,7 @@ impl Player {
                 if wanted == self.pb.playing() {
                 } else if cd {
                     self.cd_toggle_play();
-                } else if wanted && self.screen() == Screen::Pages {
+                } else if wanted && self.screen() == Screen::Pages && !self.music_on() {
                     self.leave_pages_for_film();
                 } else {
                     self.toggle_play();
@@ -580,20 +596,28 @@ impl Player {
             .filter(std::fs::Metadata::is_file)
             .map_or_else(String::new, |m| crate::sheets::size_text(m.len() as f64));
         let length = self.seek_length();
+        let tags = self.pb.tags();
         add(
-            if self.disc.is_some() { "Disc" } else { "File" },
+            if self.disc.is_some() {
+                tr("Disc")
+            } else {
+                tr("File")
+            },
             vec![
-                ("Name", self.pb.name.clone()),
-                ("Title", self.pb.title()),
+                (tr("Name"), self.pb.name.clone()),
+                (tr("Title"), self.pb.title()),
+                (tr("Artist"), tags.artist),
+                (tr("Album"), tags.album),
+                (tr("Year"), tags.year),
                 (
-                    "Folder",
+                    tr("Folder"),
                     place
                         .parent()
                         .map_or_else(String::new, |p| p.display().to_string()),
                 ),
-                ("Size", size),
+                (tr("Size"), size),
                 (
-                    "Length",
+                    tr("Length"),
                     if length > 0.0 {
                         format_time(length)
                     } else {
@@ -601,7 +625,7 @@ impl Player {
                     },
                 ),
                 (
-                    "Chapters",
+                    tr("Chapters"),
                     match self.pb.chapters.len() {
                         0 => String::new(),
                         n => n.to_string(),
@@ -611,31 +635,53 @@ impl Player {
         );
         if let Some(frame) = self.pb.picture() {
             let how = if stats.hw_decode {
-                "By the graphics hardware".to_string()
+                tr("By the graphics hardware").to_string()
             } else if stats.hw_note.is_empty() {
-                "By the processor".to_string()
+                tr("By the processor").to_string()
             } else {
-                format!("By the processor: {}", stats.hw_note)
+                say!("By the processor: {hw_note}", hw_note = stats.hw_note)
             };
             let range = match frame.hdr.as_ref().map(|h| h.transfer) {
-                Some(wmp_media::Transfer::Pq) => "High dynamic range, PQ",
-                Some(wmp_media::Transfer::Hlg) => "High dynamic range, HLG",
-                None => "Standard",
+                Some(wmp_media::Transfer::Pq) => tr("High dynamic range, PQ"),
+                Some(wmp_media::Transfer::Hlg) => tr("High dynamic range, HLG"),
+                None => tr("Standard"),
             };
             add(
-                "Picture",
+                tr("Picture"),
                 vec![
-                    ("Size", format!("{} by {}", frame.width, frame.height)),
                     (
-                        "Shape",
-                        format!("{:.2} to 1", self.pb.aspect().unwrap_or_default()),
+                        tr("Size"),
+                        say!(
+                            "{width} by {height}",
+                            width = frame.width,
+                            height = frame.height
+                        ),
                     ),
-                    ("Format", stats.video_codec.to_uppercase()),
-                    ("Light", range.to_string()),
-                    ("Decoded", how),
                     (
-                        "Pictures left out",
-                        format!("{} of {}", stats.frames_dropped, stats.frames_decoded),
+                        tr("Shape"),
+                        say!(
+                            "{aspect} to 1",
+                            aspect = format_args!("{:.2}", self.pb.aspect().unwrap_or_default())
+                        ),
+                    ),
+                    (tr("Format"), stats.video_codec.to_uppercase()),
+                    (tr("Light"), range.to_string()),
+                    (tr("Decoded"), how),
+                    (
+                        tr("Half pictures"),
+                        if stats.deinterlacing {
+                            tr("Put together").to_string()
+                        } else {
+                            String::new()
+                        },
+                    ),
+                    (
+                        tr("Pictures left out"),
+                        say!(
+                            "{frames_dropped} of {frames_decoded}",
+                            frames_dropped = stats.frames_dropped,
+                            frames_decoded = stats.frames_decoded
+                        ),
                     ),
                 ],
             );
@@ -648,7 +694,10 @@ impl Player {
                 .filter_map(|e| match e {
                     menus::Entry::Item(i) => {
                         let now = if i.checked == Some(true) { ", on" } else { "" };
-                        Some(("Track", format!("{}{now}", chrome::plain_label(&i.label))))
+                        Some((
+                            tr("Track"),
+                            format!("{}{now}", chrome::plain_label(&i.label)),
+                        ))
                     }
                     _ => None,
                 })
@@ -656,10 +705,10 @@ impl Player {
         };
         let mut sound = named(&menus.audio.entries);
         if !stats.audio_codec.is_empty() {
-            sound.insert(0, ("Format", stats.audio_codec.to_uppercase()));
+            sound.insert(0, (tr("Format"), stats.audio_codec.to_uppercase()));
         }
-        add("Sound", sound);
-        add("Subtitles", named(&menus.subtitles.entries));
+        add(tr("Sound"), sound);
+        add(tr("Subtitles"), named(&menus.subtitles.entries));
         all
     }
 
@@ -667,7 +716,7 @@ impl Player {
         match kept {
             Ok(path) => {
                 let name = crate::disc::file_name(&path.to_string_lossy()).to_string();
-                self.show_notice(&format!("Kept as {name}"));
+                self.show_notice(&say!("Kept as {name}", name));
             }
             Err(why) => self.show_message("", &why),
         }
@@ -676,9 +725,10 @@ impl Player {
     /// Several files, or a folder of them: they go in the queue, and the first of them plays.
     pub(crate) fn play_these(&mut self, files: &[PathBuf]) {
         let first = self.queue_add(files);
+        self.going_on = Some(0);
         self.queue_play(first);
         if self.is_opening() {
-            self.show_notice(&format!("{} files are in the queue", files.len()));
+            self.show_notice(&say!("{files} files are in the queue", files = files.len()));
         }
     }
 
@@ -686,7 +736,7 @@ impl Player {
     pub(crate) fn refuse_address(&mut self, words: &str) -> bool {
         let address = wmp_core::kinds::is_address(words);
         if address {
-            self.show_message("", say::NO_ADDRESSES);
+            self.show_message("", tr(say::NO_ADDRESSES));
         }
         address
     }
@@ -697,7 +747,7 @@ fn part_of(fraction: f32) -> i64 {
 }
 
 /// Something that differs from one press to the next, for mixing the queue.
-fn seed() -> u64 {
+pub(crate) fn seed() -> u64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(1, |d| d.as_nanos() as u64)
@@ -759,7 +809,11 @@ fn picture_name(film: &str, at: f64) -> String {
         .take(120)
         .collect();
     let clean = clean.trim().trim_matches('.');
-    let name = if clean.is_empty() { "Picture" } else { clean };
+    let name = if clean.is_empty() {
+        tr("Picture")
+    } else {
+        clean
+    };
     format!("{name} {}", format_time(at).replace(':', "."))
 }
 
@@ -772,12 +826,13 @@ fn keep_picture(
 ) -> Result<PathBuf, String> {
     let rgba = crate::playback::as_video(frame)
         .to_rgba()
-        .ok_or("This picture couldn't be read.")?;
+        .ok_or(tr("This picture couldn't be read."))?;
     let (width, height, rgba) = in_shape(frame.width, frame.height, &rgba, shape);
     let sorry = |why: &dyn std::fmt::Display| {
-        format!(
-            "The picture couldn't be kept in {}: {why}. Another folder can be chosen in Settings, Picture.",
-            folder.display()
+        say!(
+            "The picture couldn't be kept in {folder}: {why}. Another folder can be chosen in Settings, Picture.",
+            folder = folder.display(),
+            why
         )
     };
     let mut bytes = Vec::new();
@@ -810,7 +865,7 @@ fn keep_picture(
             Err(e) => return Err(sorry(&e)),
         }
     }
-    Err(sorry(&"there are too many of that name"))
+    Err(sorry(&tr("there are too many of that name")))
 }
 
 /// A picture as wide as it is shown: a DVD's pixels aren't square.

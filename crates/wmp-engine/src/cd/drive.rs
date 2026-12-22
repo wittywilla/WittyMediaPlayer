@@ -1,6 +1,8 @@
 //! A physical audio CD by sector, read by the drive helper (`crate::drives`), as any CD player would.
 
 use witty_disc_drive::{MAX_READ, Toc as DiscToc, codes, flags};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use super::toc::info_of_disc;
 use super::{CHUNK_SECTORS, CdError, CdSource, Info, ReadResult, SECTOR_BYTES};
@@ -26,7 +28,7 @@ fn refused(e: DriveError) -> CdError {
         DriveError::Stopped => CdError::NoAnswer,
         DriveError::Refused { code, message } => match code.as_str() {
             codes::NO_READ => CdError::NoRead,
-            codes::NOT_AUDIO => CdError::Other("this disc has no audio tracks".into()),
+            codes::NOT_AUDIO => CdError::Other(tr("this disc has no audio tracks").into()),
             codes::NO_DISC => CdError::DiscGone,
             _ => CdError::Other(message.trim_end_matches('.').to_string()),
         },
@@ -47,7 +49,7 @@ fn open(helper: &Helper, path: &str, silent_failures: bool) -> Result<Box<dyn Cd
     };
     let (disc, held) = helper.open_audio(&path).map_err(|e| match e.code() {
         // Nothing was in it to be taken out.
-        Some(codes::NO_DISC) => CdError::Other("there's no disc in the drive".into()),
+        Some(codes::NO_DISC) => CdError::Other(tr("there's no disc in the drive").into()),
         _ => refused(e),
     })?;
     let mut info = info_of_disc(&disc)?;
@@ -84,9 +86,9 @@ impl DriveSource {
             return match got.flags.iter().position(lost) {
                 Some(bad) => ReadResult::failed(
                     bad * SECTOR_BYTES,
-                    CdError::Other(format!(
-                        "the drive couldn't read sector {}",
-                        lba + bad as i64
+                    CdError::Other(say!(
+                        "the drive couldn't read sector {bad}",
+                        bad = lba + bad as i64
                     )),
                 ),
                 None => ReadResult::ok(p.len()),
@@ -125,9 +127,9 @@ impl DriveSource {
                     let at = i + bad;
                     return ReadResult::failed(
                         at * SECTOR_BYTES,
-                        CdError::Other(format!(
-                            "the drive couldn't read sector {}",
-                            lba + at as i64
+                        CdError::Other(say!(
+                            "the drive couldn't read sector {at}",
+                            at = lba + at as i64
                         )),
                     );
                 }

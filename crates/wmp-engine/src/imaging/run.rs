@@ -4,6 +4,8 @@
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use super::{
     CODE_AUDIO_CD, CODE_NO_MEDIA, CODE_NOT_VIDEO, CODE_PROTECTED, CODE_UNREADABLE, DiscChecks,
@@ -94,7 +96,7 @@ pub fn run_image_on(
     if drives::is_drive_root(&path) {
         path = drives::normalize_root(&path);
         if !drives::has_media(&path) {
-            return fail(stdout, CODE_NO_MEDIA, MSG_NO_MEDIA);
+            return fail(stdout, CODE_NO_MEDIA, tr(MSG_NO_MEDIA));
         }
         audio = listed().is_ok_and(|l| drives::find(&l, &path).is_some_and(|d| d.audio));
         device = Some(path.clone());
@@ -106,7 +108,7 @@ pub fn run_image_on(
                         return fail(
                             stdout,
                             CODE_NO_MEDIA,
-                            "There's no disc in the drive, or the system hasn't mounted it.",
+                            tr("There's no disc in the drive, or the system hasn't mounted it."),
                         );
                     }
                     (path, device, audio) = (d.path.clone(), Some(d.name.clone()), d.audio);
@@ -116,7 +118,7 @@ pub fn run_image_on(
                 return fail(
                     stdout,
                     CODE_UNREADABLE,
-                    &format!("This disc couldn't be read: {e}"),
+                    &say!("This disc couldn't be read: {e}", e),
                 );
             }
             // A folder, on a computer whose drives can't be asked about.
@@ -129,7 +131,7 @@ pub fn run_image_on(
         return fail(
             stdout,
             CODE_AUDIO_CD,
-            "This is an audio CD, which has no files to put in an image.",
+            tr("This is an audio CD, which has no files to put in an image."),
         );
     }
     // Writing the image onto the disc being copied can't work, and on a hard disk it would be a surprise to
@@ -142,7 +144,7 @@ pub fn run_image_on(
             return fail(
                 stdout,
                 "destination",
-                "The image can't be saved on the disc it's copied from. Pick another folder.",
+                tr("The image can't be saved on the disc it's copied from. Pick another folder."),
             );
         }
     }
@@ -152,7 +154,7 @@ pub fn run_image_on(
             return fail(
                 stdout,
                 CODE_UNREADABLE,
-                &format!("This disc couldn't be read: {e}"),
+                &say!("This disc couldn't be read: {e}", e),
             );
         }
     };
@@ -160,14 +162,14 @@ pub fn run_image_on(
         return fail(
             stdout,
             CODE_NOT_VIDEO,
-            "Only discs and disc images can be copied.",
+            tr("Only discs and disc images can be copied."),
         );
     }
     if kind == KIND_DVD
         && let Some(device) = &device
         && helper.protection(device).ok() == Some(drives::PROTECTION_CSS)
     {
-        return fail(stdout, CODE_PROTECTED, MSG_DVD_PROTECTED);
+        return fail(stdout, CODE_PROTECTED, tr(MSG_DVD_PROTECTED));
     }
     if let Err(r) = checks.check_protected(Path::new(&path), &kind, drive) {
         return fail(stdout, &r.code, &r.message);
@@ -178,7 +180,7 @@ pub fn run_image_on(
             return fail(
                 stdout,
                 CODE_UNREADABLE,
-                &format!("This disc couldn't be read: {e}"),
+                &say!("This disc couldn't be read: {e}", e),
             );
         }
     };
@@ -207,7 +209,7 @@ pub fn run_image_on(
         Err(ImagingError::Cancelled) => fail(
             stdout,
             "cancelled",
-            "The copy was stopped, and the partial file removed.",
+            tr("The copy was stopped, and the partial file removed."),
         ),
         Err(e) => fail(
             stdout,

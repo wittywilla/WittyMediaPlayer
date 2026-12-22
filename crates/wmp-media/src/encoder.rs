@@ -9,6 +9,8 @@ use ffmpeg_next::ffi::*;
 use std::ffi::{CStr, CString, c_int, c_void};
 use std::path::PathBuf;
 use std::ptr;
+use wmp_core::say;
+use wmp_core::words::tr;
 
 const IN_RATE: i32 = 44100;
 const BYTES_PER_FRAME: usize = 4;
@@ -71,9 +73,9 @@ pub fn rip_formats() -> &'static [RipFormat] {
                 codecs: &["flac"],
                 lossless: true,
                 qualities: vec![
-                    q("5", "Balanced", 0, -1, 5),
-                    q("8", "Smallest files, slower", 0, -1, 8),
-                    q("0", "Fastest, bigger files", 0, -1, 0),
+                    q("5", tr("Balanced"), 0, -1, 5),
+                    q("8", tr("Smallest files, slower"), 0, -1, 8),
+                    q("0", tr("Fastest, bigger files"), 0, -1, 0),
                 ],
                 default_quality: 0,
             },
@@ -84,7 +86,7 @@ pub fn rip_formats() -> &'static [RipFormat] {
                 muxer: "ipod",
                 codecs: &["alac"],
                 lossless: true,
-                qualities: vec![q("", "Lossless", 0, -1, -1)],
+                qualities: vec![q("", tr("Lossless"), 0, -1, -1)],
                 default_quality: 0,
             },
             RipFormat {
@@ -94,7 +96,7 @@ pub fn rip_formats() -> &'static [RipFormat] {
                 muxer: "wav",
                 codecs: &["pcm_s16le"],
                 lossless: true,
-                qualities: vec![q("", "Exactly as on the disc", 0, -1, -1)],
+                qualities: vec![q("", tr("Exactly as on the disc"), 0, -1, -1)],
                 default_quality: 0,
             },
             RipFormat {
@@ -109,8 +111,8 @@ pub fn rip_formats() -> &'static [RipFormat] {
                     q("256", "256 kbit/s", 256_000, -1, -1),
                     q("192", "192 kbit/s", 192_000, -1, -1),
                     q("128", "128 kbit/s", 128_000, -1, -1),
-                    q("v0", "Variable, about 245 kbit/s", 0, 0, -1),
-                    q("v2", "Variable, about 190 kbit/s", 0, 2, -1),
+                    q("v0", tr("Variable, about 245 kbit/s"), 0, 0, -1),
+                    q("v2", tr("Variable, about 190 kbit/s"), 0, 2, -1),
                 ],
                 default_quality: 0,
             },
@@ -130,7 +132,7 @@ pub fn rip_formats() -> &'static [RipFormat] {
             },
             RipFormat {
                 id: "opus",
-                name: "Opus",
+                name: tr("Opus"),
                 extension: "opus",
                 muxer: "ogg",
                 codecs: &["libopus", "opus"],
@@ -144,15 +146,15 @@ pub fn rip_formats() -> &'static [RipFormat] {
             },
             RipFormat {
                 id: "vorbis",
-                name: "Ogg Vorbis",
+                name: tr("Ogg Vorbis"),
                 extension: "ogg",
                 muxer: "ogg",
                 codecs: &["libvorbis", "vorbis"],
                 lossless: false,
                 qualities: vec![
-                    q("q8", "Quality 8, about 256 kbit/s", 0, 8, -1),
-                    q("q6", "Quality 6, about 192 kbit/s", 0, 6, -1),
-                    q("q4", "Quality 4, about 128 kbit/s", 0, 4, -1),
+                    q("q8", tr("Quality 8, about 256 kbit/s"), 0, 8, -1),
+                    q("q6", tr("Quality 6, about 192 kbit/s"), 0, 6, -1),
+                    q("q4", tr("Quality 4, about 128 kbit/s"), 0, 4, -1),
                 ],
                 default_quality: 1,
             },
@@ -432,11 +434,14 @@ impl AudioEncoder {
         tags: &TrackTags,
     ) -> Result<State, String> {
         let Some(f) = rip_format(format_id) else {
-            return self.fail("This player doesn't write that format.", 0);
+            return self.fail(tr("This player doesn't write that format."), 0);
         };
         let Some(codec) = f.codecs.iter().find_map(|c| find_encoder(c)) else {
             return self.fail(
-                &format!("This copy of the player has no {} encoder.", f.name),
+                &say!(
+                    "This copy of the player has no {name} encoder.",
+                    name = f.name
+                ),
                 0,
             );
         };
@@ -449,7 +454,7 @@ impl AudioEncoder {
             st.pkt = av_packet_alloc();
             st.frame = av_frame_alloc();
             if st.ctx.is_null() || st.pkt.is_null() || st.frame.is_null() {
-                return self.fail("Not enough memory.", 0);
+                return self.fail(tr("Not enough memory."), 0);
             }
             if (*codec).capabilities & AV_CODEC_CAP_EXPERIMENTAL as c_int != 0 {
                 (*st.ctx).strict_std_compliance = FF_COMPLIANCE_EXPERIMENTAL;
@@ -485,7 +490,10 @@ impl AudioEncoder {
                 }
             }
             if chosen == AVSampleFormat::AV_SAMPLE_FMT_NONE {
-                return self.fail(&format!("The {} encoder can't take this audio.", f.name), 0);
+                return self.fail(
+                    &say!("The {name} encoder can't take this audio.", name = f.name),
+                    0,
+                );
             }
             let mut rates: *const c_void = ptr::null();
             let mut rate_count: c_int = 0;
@@ -528,7 +536,7 @@ impl AudioEncoder {
             }
 
             let Some(utf8) = path.to_str().and_then(|s| CString::new(s).ok()) else {
-                return self.fail("Couldn't set up the file.", 0);
+                return self.fail(tr("Couldn't set up the file."), 0);
             };
             let muxer = CString::new(f.muxer).unwrap_or_default();
             let rc = avformat_alloc_output_context2(
@@ -538,18 +546,21 @@ impl AudioEncoder {
                 utf8.as_ptr(),
             );
             if rc < 0 || st.fmt.is_null() {
-                return self.fail("Couldn't set up the file.", rc);
+                return self.fail(tr("Couldn't set up the file."), rc);
             }
             if (*(*st.fmt).oformat).flags & AVFMT_GLOBALHEADER as c_int != 0 {
                 (*st.ctx).flags |= AV_CODEC_FLAG_GLOBAL_HEADER as c_int;
             }
             let rc = avcodec_open2(st.ctx, codec, ptr::null_mut());
             if rc < 0 {
-                return self.fail(&format!("The {} encoder wouldn't start.", f.name), rc);
+                return self.fail(
+                    &say!("The {name} encoder wouldn't start.", name = f.name),
+                    rc,
+                );
             }
             st.stream = avformat_new_stream(st.fmt, ptr::null());
             if st.stream.is_null() {
-                return self.fail("Couldn't set up the file.", 0);
+                return self.fail(tr("Couldn't set up the file."), 0);
             }
             (*st.stream).time_base = (*st.ctx).time_base;
             avcodec_parameters_from_context((*st.stream).codecpar, st.ctx);
@@ -586,7 +597,7 @@ impl AudioEncoder {
                     } else {
                         let cs = avformat_new_stream(st.fmt, ptr::null());
                         if cs.is_null() {
-                            return self.fail("Couldn't add the cover.", 0);
+                            return self.fail(tr("Couldn't add the cover."), 0);
                         }
                         (*cs).disposition = AV_DISPOSITION_ATTACHED_PIC as c_int;
                         (*cs).time_base = AVRational { num: 1, den: 90000 };
@@ -616,7 +627,7 @@ impl AudioEncoder {
                 ptr::null_mut(),
             );
             if rc < 0 || st.swr.is_null() || swr_init(st.swr) < 0 {
-                return self.fail("Couldn't convert the audio for this format.", 0);
+                return self.fail(tr("Couldn't convert the audio for this format."), 0);
             }
             st.frame_size = if (*st.ctx).frame_size > 0 {
                 (*st.ctx).frame_size
@@ -625,15 +636,15 @@ impl AudioEncoder {
             };
             st.fifo = av_audio_fifo_alloc((*st.ctx).sample_fmt, 2, st.frame_size * 4);
             if st.fifo.is_null() {
-                return self.fail("Not enough memory.", 0);
+                return self.fail(tr("Not enough memory."), 0);
             }
             let rc = avio_open(&mut (*st.fmt).pb, utf8.as_ptr(), AVIO_FLAG_WRITE as c_int);
             if rc < 0 {
-                return self.fail("Couldn't write this file.", rc);
+                return self.fail(tr("Couldn't write this file."), rc);
             }
             let rc = avformat_write_header(st.fmt, ptr::null_mut());
             if rc < 0 {
-                return self.fail("Couldn't start writing this file.", rc);
+                return self.fail(tr("Couldn't start writing this file."), rc);
             }
             st.header_written = true;
             if !st.cover_stream.is_null() {
@@ -646,7 +657,7 @@ impl AudioEncoder {
                 let mut pic = pic;
                 av_packet_free(&mut pic);
                 if rc < 0 {
-                    return self.fail("Couldn't write the cover.", rc);
+                    return self.fail(tr("Couldn't write the cover."), rc);
                 }
             }
         }
@@ -657,7 +668,7 @@ impl AudioEncoder {
     /// rate is converted on from there, so the copy joins the one before it without a seam; the rest don't need it.
     pub fn lead_in(&mut self, pcm: &[u8]) -> Result<(), String> {
         let Some(mut st) = self.st.take() else {
-            return self.fail("Nothing is open.", 0);
+            return self.fail(tr("Nothing is open."), 0);
         };
         let mut r = Ok(());
         if st.converts() {
@@ -671,7 +682,7 @@ impl AudioEncoder {
     /// 16-bit stereo at 44.1 kHz, any amount at a time.
     pub fn write(&mut self, pcm: &[u8]) -> Result<(), String> {
         let Some(mut st) = self.st.take() else {
-            return self.fail("Nothing is open.", 0);
+            return self.fail(tr("Nothing is open."), 0);
         };
         st.taken += (pcm.len() / BYTES_PER_FRAME) as i64;
         let r = self
@@ -705,7 +716,7 @@ impl AudioEncoder {
                 0,
             );
             if rc < 0 {
-                return self.fail("Not enough memory.", 0);
+                return self.fail(tr("Not enough memory."), 0);
             }
             let input = pcm.map_or(ptr::null(), <[u8]>::as_ptr);
             let from: *const *const u8 = if pcm.is_some() { &input } else { ptr::null() };
@@ -725,7 +736,7 @@ impl AudioEncoder {
             av_freep(out as *mut c_void);
             av_freep(&mut out as *mut _ as *mut c_void);
             if !ok {
-                return self.fail("The audio couldn't be converted.", 0);
+                return self.fail(tr("The audio couldn't be converted."), 0);
             }
         }
         Ok(())
@@ -736,7 +747,7 @@ impl AudioEncoder {
         unsafe {
             let rc = avcodec_send_frame(st.ctx, frame);
             if rc < 0 {
-                return self.fail("The encoder stopped.", rc);
+                return self.fail(tr("The encoder stopped."), rc);
             }
             loop {
                 let rc = avcodec_receive_packet(st.ctx, st.pkt);
@@ -744,14 +755,14 @@ impl AudioEncoder {
                     return Ok(());
                 }
                 if rc < 0 {
-                    return self.fail("The encoder stopped.", rc);
+                    return self.fail(tr("The encoder stopped."), rc);
                 }
                 av_packet_rescale_ts(st.pkt, (*st.ctx).time_base, (*st.stream).time_base);
                 (*st.pkt).stream_index = (*st.stream).index;
                 st.packets += 1;
                 let rc = av_interleaved_write_frame(st.fmt, st.pkt);
                 if rc < 0 {
-                    return self.fail("Couldn't write the file. Is the disk full?", rc);
+                    return self.fail(tr("Couldn't write the file. Is the disk full?"), rc);
                 }
             }
         }
@@ -768,7 +779,7 @@ impl AudioEncoder {
                 (*st.frame).sample_rate = (*st.ctx).sample_rate;
                 av_channel_layout_copy(&mut (*st.frame).ch_layout, &(*st.ctx).ch_layout);
                 if av_frame_get_buffer(st.frame, 0) < 0 {
-                    return self.fail("Not enough memory.", 0);
+                    return self.fail(tr("Not enough memory."), 0);
                 }
                 if av_audio_fifo_read(
                     st.fifo,
@@ -776,7 +787,7 @@ impl AudioEncoder {
                     n,
                 ) != n
                 {
-                    return self.fail("The audio couldn't be converted.", 0);
+                    return self.fail(tr("The audio couldn't be converted."), 0);
                 }
                 (*st.frame).pts = st.pts;
                 st.pts += n as i64;
@@ -795,10 +806,10 @@ impl AudioEncoder {
     /// Ends the file properly, `next` being what the disc holds just after this track: see [`Self::lead_in`].
     pub fn finish_before(&mut self, next: &[u8]) -> Result<(), String> {
         let Some(mut st) = self.st.take() else {
-            return self.fail("Nothing is open.", 0);
+            return self.fail(tr("Nothing is open."), 0);
         };
         if !st.header_written {
-            return self.fail("Nothing is open.", 0);
+            return self.fail(tr("Nothing is open."), 0);
         }
         // The copy is exactly as long as the track: what comes of the audio after it stays out.
         let left = |st: &State| (st.frames_out(st.taken) - st.converted).max(0);
@@ -814,11 +825,11 @@ impl AudioEncoder {
         unsafe {
             let rc = av_write_trailer(st.fmt);
             if rc < 0 {
-                return self.fail("Couldn't finish writing the file.", rc);
+                return self.fail(tr("Couldn't finish writing the file."), rc);
             }
             let closed = avio_closep(&mut (*st.fmt).pb);
             if closed < 0 {
-                return self.fail("Couldn't finish writing the file.", closed);
+                return self.fail(tr("Couldn't finish writing the file."), closed);
             }
         }
         // MP3, Opus, Vorbis and the lossless formats say how long they are to the sample by themselves.
@@ -831,7 +842,7 @@ impl AudioEncoder {
                 && let Err(e) =
                     crate::gapless::tag_m4a(&path, delay, after, st.converted.max(0) as u64)
             {
-                self.error = format!("Couldn't finish writing the file. ({e})");
+                self.error = say!("Couldn't finish writing the file. ({e})", e);
                 return Err(self.error.clone());
             }
         }

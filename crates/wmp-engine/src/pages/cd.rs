@@ -2,6 +2,8 @@
 
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use wmp_core::say;
+use wmp_core::words::tr;
 
 use super::screens::on_off;
 use super::*;
@@ -95,18 +97,18 @@ fn next(list: &[String], cur: &str) -> String {
 impl Builder {
     /// The CD screen's panel: tracks with their ticks, the copy choices, look up, images.
     pub(super) fn cd(&mut self) {
-        self.page("Audio CD", "music");
+        self.page(tr("Audio CD"), "music");
         let Some(c) = self.st().cd.clone() else {
             self.add(notice(
                 "no-cd",
                 "info",
                 "",
-                "No audio CD is open. Put one in a drive and open it from the start page.",
+                tr("No audio CD is open. Put one in a drive and open it from the start page."),
             ));
             return;
         };
         let title = if c.title.is_empty() {
-            "Audio CD".to_string()
+            tr("Audio CD").to_string()
         } else {
             c.title.clone()
         };
@@ -131,29 +133,29 @@ impl Builder {
         self.add(caption("album-sub", &head.join(" · ")));
         self.add(list(
             "names",
-            "Names",
+            tr("Names"),
             vec![
                 item(
                     "name-album",
-                    "Album",
+                    tr("Album"),
                     &c.title,
-                    "Change…",
+                    tr("Change…"),
                     "edit",
                     Some(command("app.cd.album", "album", None)),
                 ),
                 item(
                     "name-artist",
-                    "Artist",
+                    tr("Artist"),
                     &c.artist,
-                    "Change…",
+                    tr("Change…"),
                     "edit",
                     Some(command("app.cd.album", "artist", None)),
                 ),
                 item(
                     "name-year",
-                    "Year",
+                    tr("Year"),
                     &c.year,
-                    "Change…",
+                    tr("Change…"),
                     "edit",
                     Some(command("app.cd.album", "year", None)),
                 ),
@@ -163,19 +165,26 @@ impl Builder {
             self.add(notice("status", "info", "", &c.status));
         }
         if c.busy {
-            self.add(para("overall", &format!("Copying: {}%", c.percent)));
+            self.add(para(
+                "overall",
+                &say!("Copying: {percent}%", percent = c.percent),
+            ));
         }
         let mut tracks = Vec::with_capacity(c.tracks.len());
         for t in &c.tracks {
             let num = t.number.to_string();
             // The tick box says what ticking does: this track is copied.
             let tick = if t.title.is_empty() {
-                format!("Copy track {}", t.number)
+                say!("Copy track {number}", number = t.number)
             } else {
-                format!("Copy track {}, {}", t.number, t.title)
+                say!(
+                    "Copy track {number}, {title}",
+                    number = t.number,
+                    title = t.title
+                )
             };
             let mut p = props(json!({
-                "title": if t.title.is_empty() { format!("Track {}", t.number) } else { t.title.clone() },
+                "title": if t.title.is_empty() { say!("Track {number}", number = t.number) } else { t.title.clone() },
                 "number": t.number,
                 "durationSec": t.duration_sec as i64,
                 "checked": t.checked,
@@ -195,7 +204,7 @@ impl Builder {
             }
             // A short result after the length: how its copy went, or why it isn't copied.
             if t.data {
-                p.insert("note".into(), json!("Data track: not copied"));
+                p.insert("note".into(), json!(tr("Data track: not copied")));
             } else if !t.result.is_empty() {
                 p.insert("note".into(), json!(t.result));
             }
@@ -213,7 +222,7 @@ impl Builder {
         ));
         let mut lookup = button(
             "lookup",
-            "Look up names",
+            tr("Look up names"),
             "secondary",
             Some(command("app.cd.lookup", "", None)),
         );
@@ -225,13 +234,13 @@ impl Builder {
             vec![
                 button(
                     "select-all",
-                    "Tick all",
+                    tr("Tick all"),
                     "ghost",
                     Some(command("app.cd.all", "", None)),
                 ),
                 button(
                     "select-none",
-                    "Tick none",
+                    tr("Tick none"),
                     "ghost",
                     Some(command("app.cd.none", "", None)),
                 ),
@@ -242,14 +251,14 @@ impl Builder {
             self.add(caption("lookup-note", &c.lookup));
         }
         let folder = if c.folder.is_empty() {
-            "Not chosen"
+            tr("Not chosen")
         } else {
             &c.folder
         };
         let mut opts = vec![
             item(
                 "format",
-                "Format",
+                tr("Format"),
                 "",
                 &c.format,
                 "music",
@@ -257,7 +266,7 @@ impl Builder {
             ),
             item(
                 "quality",
-                "Quality",
+                tr("Quality"),
                 "",
                 &c.quality,
                 "",
@@ -269,17 +278,17 @@ impl Builder {
             ),
             item(
                 "folder",
-                "Folder",
+                tr("Folder"),
                 folder,
-                "Choose…",
+                tr("Choose…"),
                 "folder",
                 Some(command("app.cd.folder", "", None)),
             ),
             item(
                 "template",
-                "Names of files",
+                tr("Names of files"),
                 &c.template,
-                "Change…",
+                tr("Change…"),
                 "edit",
                 Some(command("app.cd.template", "", None)),
             ),
@@ -288,16 +297,16 @@ impl Builder {
             // An image reads the same every time: these only mean something for a drive.
             opts.push(item(
                 "secure",
-                "Check every read twice",
-                "Each track is read twice, and again wherever the two disagree. A spot that never reads becomes silence, and the report says how much.",
+                tr("Check every read twice"),
+                tr("Each track is read twice, and again wherever the two disagree. A spot that never reads becomes silence, and the report says how much."),
                 on_off(c.secure),
                 "shield",
                 Some(command("app.cd.secure", "", Some(props(json!({ "on": !c.secure }))))),
             ));
             opts.push(item(
                 "offset",
-                "Drive offset",
-                "Corrects a drive that reads a few samples early or late. Leave it at 0 unless you know your drive's figure.",
+                tr("Drive offset"),
+                tr("Corrects a drive that reads a few samples early or late. Leave it at 0 unless you know your drive's figure."),
                 &c.offset.to_string(),
                 "settings",
                 Some(command("app.cd.offset", "", None)),
@@ -305,7 +314,7 @@ impl Builder {
         }
         opts.push(item(
             "compare",
-            "Compare with other people's copies",
+            tr("Compare with other people's copies"),
             crate::cd::ripsum::VERIFY_NOTICE,
             on_off(c.compare),
             "check",
@@ -315,22 +324,22 @@ impl Builder {
                 Some(props(json!({ "on": !c.compare }))),
             )),
         ));
-        self.add(list("options", "Copy", opts));
+        self.add(list("options", tr("Copy"), opts));
         let mut copy = button(
             "copy",
-            "Copy ticked tracks",
+            tr("Copy ticked tracks"),
             "primary",
             Some(command("app.cd.copy", "", None)),
         );
         let mut img = button(
             "image",
-            "Make image",
+            tr("Make image"),
             "secondary",
             Some(command("app.cd.image", "", None)),
         );
         let mut stop = button(
             "stop",
-            "Stop copying",
+            tr("Stop copying"),
             "secondary",
             Some(command("app.cd.stop", "", None)),
         );

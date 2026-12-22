@@ -39,6 +39,11 @@ LIBVA_VERSION=2.24.1
 LIBVA_SHA256=eec6050b52876f229bd35e9df17cd31a06785e18e6f7990c445b584628483d67
 LIBDRM_VERSION=2.4.134
 LIBDRM_SHA256=ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95
+# Linux only: the Vulkan headers (Apache-2.0 or MIT), for hardware decoding through Vulkan video where a driver has no
+# VA-API. Only headers: FFmpeg loads the computer's own Vulkan loader (part of its graphics stack) when it is there.
+# Not newer than 1.4.369: later ones dropped a name FFmpeg 9.1 still uses (VK_KHR_PORTABILITY_SUBSET_EXTENSION_NAME).
+VULKAN_HEADERS_VERSION=1.4.369
+VULKAN_HEADERS_SHA256=a63c6efc6f611e46aa83d65947398d548a718d3a32075e7b2238a930b3a42ced
 MESON_VERSION=1.13.1
 MESON_SHA256=5d9174368bcbd90902a8283311ac28f8d8a4aca7e0a01a8da4d547917add3cf2
 LAME_VERSION=4.1
@@ -144,11 +149,22 @@ if [ "$OS" = Linux ]; then
     rm -f "$P/lib/libva.la" "$P/lib/libva-drm.la"
   fi
   VAAPI_CONFIGURE="--enable-vaapi --enable-hwaccel=$VAAPI_HWACCELS"
+  # Vulkan video: the headers into this prefix, with the pkg-config file FFmpeg asks for. Nothing is linked.
+  if [ "$(cat "$P/.vulkan-headers" 2>/dev/null)" != "$VULKAN_HEADERS_VERSION" ]; then
+    fetch "https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v$VULKAN_HEADERS_VERSION.tar.gz" "Vulkan-Headers-$VULKAN_HEADERS_VERSION.tar.gz" "$VULKAN_HEADERS_SHA256"
+    untar "Vulkan-Headers-$VULKAN_HEADERS_VERSION" "Vulkan-Headers-$VULKAN_HEADERS_VERSION.tar.gz"
+    rm -rf "$P/include/vulkan" "$P/include/vk_video"
+    cp -R "$T/src/Vulkan-Headers-$VULKAN_HEADERS_VERSION/include/vulkan" "$T/src/Vulkan-Headers-$VULKAN_HEADERS_VERSION/include/vk_video" "$P/include/"
+    mkdir -p "$P/lib/pkgconfig"
+    printf 'Name: vulkan\nDescription: Vulkan headers\nVersion: %s\nCflags: -I%s/include\n' "$VULKAN_HEADERS_VERSION" "$P" >"$P/lib/pkgconfig/vulkan.pc"
+    printf '%s' "$VULKAN_HEADERS_VERSION" >"$P/.vulkan-headers"
+  fi
+  VAAPI_CONFIGURE="$VAAPI_CONFIGURE --enable-vulkan --enable-hwaccel=$VULKAN_HWACCELS"
 fi
 
 # FFmpeg: only what a player needs, no network code, no libbluray, no libdvdread; LGPL (no
 # --enable-nonfree ever, and no --enable-gpl in the store profile: see ffmpeg-components.sh); shared libraries, so anyone can replace them. Hardware
-# decoding: VideoToolbox on macOS, VA-API on Linux (libva built above, shipped in the package).
+# decoding: VideoToolbox on macOS, VA-API on Linux (libva built above, shipped in the package), and Vulkan video.
 if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   untar "ffmpeg-$FFMPEG_VERSION" "ffmpeg-$FFMPEG_VERSION.tar.xz"
