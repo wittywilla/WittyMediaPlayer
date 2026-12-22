@@ -80,7 +80,7 @@ LAME_VERSION=4.1
 if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/lib/libvorbisenc.a" ]; then
   fetch "https://downloads.xiph.org/releases/ogg/libogg-$OGG_VERSION.tar.gz" "libogg-$OGG_VERSION.tar.gz" "$OGG_SHA256"
   fetch "https://downloads.xiph.org/releases/vorbis/libvorbis-$VORBIS_VERSION.tar.gz" "libvorbis-$VORBIS_VERSION.tar.gz" "$VORBIS_SHA256"
-  fetch "https://github.com/xiph/opus/releases/download/v$OPUS_VERSION/opus-$OPUS_VERSION.tar.gz" "opus-$OPUS_VERSION.tar.gz" "$OPUS_SHA256"
+  fetch "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz" "opus-$OPUS_VERSION.tar.gz" "$OPUS_SHA256"
   fetch "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "lame-$LAME_VERSION.tar.gz" "$LAME_SHA256"
   PM="$(cygpath -m "$P")"
   build_cmake() { # <folder> <extra args>
@@ -136,7 +136,7 @@ chmod +x "$T/pkgconfig-shim/pkg-config"
 . "$(dirname "${BASH_SOURCE[0]}")/ffmpeg-components.sh"
 # Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring MinGW's C++ and
 # thread DLLs.
-BUILT_WITH="$BUILT_WITH|no-gfxcapture"
+BUILT_WITH="$BUILT_WITH|no-gfxcapture|d3d12va"
 if [ ! -f "$P/bin/avcodec-63.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
@@ -147,15 +147,19 @@ if [ ! -f "$P/bin/avcodec-63.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" !
     ./configure --prefix="$P" --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --x86asmexe=nasm \
       --enable-shared --disable-static --enable-version3 --enable-w32threads --disable-pthreads \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
-      --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels --enable-zlib --enable-d3d11va --enable-dxva2 --disable-filter=gfxcapture \
+      --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels --enable-zlib --enable-d3d11va --enable-dxva2 --enable-d3d12va --disable-filter=gfxcapture \
       --pkg-config="$T/pkgconfig-shim/pkg-config" --enable-libmp3lame --enable-libopus --enable-libvorbis $EXTRA_CONFIGURE \
       --enable-encoder="$ENC" --enable-muxer="$MUX" \
       --enable-protocol="$PROTOCOLS" \
-      --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2 \
+      --enable-hwaccel=h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2,h264_d3d12va,hevc_d3d12va,vp9_d3d12va,av1_d3d12va \
       ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} \
       --extra-cflags="-I$(cygpath -m "$P/include")" --extra-ldflags="-L$(cygpath -m "$P/lib") -static-libgcc" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
     ffmpeg_guard_configured
+    # A decoder whose headers are missing is dropped without a word by configure: stop instead.
+    for h in H264 HEVC VP9 AV1; do
+      grep -q "^#define CONFIG_${h}_D3D12VA_HWACCEL 1" config_components.h || { echo "FFmpeg was configured without ${h}'s D3D12 decoding: the MinGW headers lack something for it." >&2; exit 1; }
+    done
     # What got built in, for the log (and the job summary where there is one).
     {
       echo "FFmpeg components: $(for k in DECODER ENCODER DEMUXER MUXER PARSER BSF FILTER PROTOCOL HWACCEL; do printf '%s=%s ' "$k" "$(grep -c "^#define CONFIG_[A-Z0-9_]*_$k 1" config_components.h)"; done)"
