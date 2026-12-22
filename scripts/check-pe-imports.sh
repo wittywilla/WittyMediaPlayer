@@ -24,15 +24,18 @@ CARRIED="$(cd "$PKG" && find . -type f | tr A-Z a-z)"
 carried() { # <file> <dll, in lower case>
   local rel dir up
   rel="$(printf '%s' "./${1#"$PKG"/}" | tr A-Z a-z)"; dir="${rel%/*}"; up="${dir%/*}"
-  grep -qxF -e "./$2" -e "$dir/$2" -e "$up/$2" <<<"$CARRIED"
+  # And Java's libraries in bin need jvm.dll from bin/server, which java.exe has loaded before them.
+  grep -qxF -e "./$2" -e "$dir/$2" -e "$up/$2" -e "$dir/server/$2" <<<"$CARRIED"
 }
 # What every Windows install has (lower case, without .dll), plus api-ms-win-core-*.
-ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 dwrite windowscodecs hid wtsapi32 uiautomationcore combase shcore propsys dcomp msimg32 iphlpapi mswsock mmdevapi winspool.drv powrprof dsound winhttp "
+ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 dwrite windowscodecs hid wtsapi32 uiautomationcore combase shcore propsys dcomp msimg32 iphlpapi mswsock mmdevapi winspool.drv powrprof dsound winhttp rpcrt4 pdh psapi "
 while IFS= read -r f; do
   base="$(basename "$f")"
   for dll in $("$OBJDUMP" -p "$f" 2>/dev/null | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r'); do
     low="$(echo "$dll" | tr A-Z a-z)"
     stem="${low%.dll}"
+    # A package for Windows on Arm (WMP_UCRT=1) may use the UCRT: Windows 10 and later has it, and Arm has no older.
+    if [ "${WMP_UCRT:-}" = 1 ]; then case "$low" in ucrtbase.dll|api-ms-win-crt-*) continue ;; esac; fi
     # Never from outside: the C and C++ runtimes aren't on a clean Windows.
     case "$low" in
       vcruntime*|msvcp*|ucrtbase*|api-ms-win-crt-*|libgcc_s*|libwinpthread*|libstdc++*)
