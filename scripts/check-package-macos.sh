@@ -39,6 +39,9 @@ for f in $(machos); do
   fi
 done
 
+# The same for Java's programs, and nothing newer than the oldest macOS the app says it runs on.
+bash "$(dirname "$0")/check-package-libs.sh" macos "$APP" || fail=1
+
 # The drive helper: in a desktop build, holding libcdio itself; not in a store build.
 H="$APP/Contents/Helpers/witty-cd-drive"
 if [ "${WMP_FFMPEG_PROFILE:-desktop}" = store ]; then
@@ -61,7 +64,7 @@ if find "$APP" -iname "*QtCore*" | grep -q .; then say "Qt must not ship"; fi
 
 # The licences have to go with it.
 D="$APP/Contents/Resources"
-for f in LICENSE NOTICE README.md licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/GPL-2.0.txt licenses/AGPL-3.0.txt; do
+for f in LICENSE NOTICE README.md licenses/SOURCE-OFFER.txt licenses/THIRD-PARTY.txt licenses/THIRD-PARTY.tsv licenses/LGPL-3.0.txt licenses/GPL-3.0.txt licenses/GPL-2.0.txt licenses/AGPL-3.0.txt; do
   [ -s "$D/$f" ] || say "$f is missing"
 done
 

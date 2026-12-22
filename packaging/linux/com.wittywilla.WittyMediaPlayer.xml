@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 WittyWilla and contributors -->
+<!-- Disc image kinds the desktop may not know. Their weight is below the usual 50, so where the
+     system has its own name for a file, that one is used. -->
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-wittymediaplayer-ccd">
+    <comment>CloneCD disc image</comment>
+    <generic-icon name="media-optical"/>
+    <glob pattern="*.ccd" weight="40"/>
+  </mime-type>
+  <mime-type type="application/x-wittymediaplayer-mds">
+    <comment>MDS disc image</comment>
+    <generic-icon name="media-optical"/>
+    <glob pattern="*.mds" weight="40"/>
+  </mime-type>
+  <mime-type type="application/x-wittymediaplayer-nrg">
+    <comment>NRG disc image</comment>
+    <generic-icon name="media-optical"/>
+    <glob pattern="*.nrg" weight="40"/>
+  </mime-type>
+  <mime-type type="application/x-wittymediaplayer-udf">
+    <comment>UDF disc image</comment>
+    <generic-icon name="media-optical"/>
+    <glob pattern="*.udf" weight="40"/>
+  </mime-type>
+  <!-- A raw CD data image (.bin): known by the mark at the start of its first sector, never by its
+       name, which many other files share. -->
+  <mime-type type="application/x-wittymediaplayer-raw-disc">
+    <comment>Raw CD disc image</comment>
+    <generic-icon name="media-optical"/>
+    <magic priority="40">
+      <match type="string" value="\x00\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\x00" offset="0"/>
+    </magic>
+  </mime-type>
+</mime-info>

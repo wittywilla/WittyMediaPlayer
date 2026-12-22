@@ -1,16 +1,21 @@
 #!/usr/bin/env bash
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 WittyWilla and contributors
-# Builds WittyMediaPlayer for Linux into an AppImage: one file that runs on most desktops with
-# nothing installed. Runs on Linux, x86_64 or aarch64, for that machine's processor.
+# Builds WittyMediaPlayer for Linux, from a clean checkout: an AppImage (one file that runs on most
+# desktops with nothing installed), a .deb, an .rpm and, when asked, a Flatpak bundle. Runs on Linux,
+# x86_64 or aarch64, for that machine's processor. It signs and publishes nothing.
 #
-#   bash scripts/setup-toolchain-unix.sh    (once)
 #   bash scripts/build-linux.sh
+#
+# The build machine needs what scripts/setup-toolchain-unix.sh names (which this runs), Rust, binutils
+# and git; with WMP_FLATPAK=1 also flatpak and flatpak-builder, with the flathub remote added.
 #
 # The result lands in .build/linux/ , which Git ignores:
 #   WittyMediaPlayer-<version>-linux-<arch>.AppDir/      the folder the image is made from
 #   WittyMediaPlayer-<version>-linux-<arch>.AppImage     the image, to share
-#   source/                                             FFmpeg's, libcdio's and Java's source, to go beside it
+#   WittyMediaPlayer-<version>-linux-<arch>.deb, .rpm   installed under /opt/wittymediaplayer
+#   WittyMediaPlayer-<version>-linux-<arch>.flatpak     with WMP_FLATPAK=1
+#   source/ and ...-third-party-source.tar.gz           FFmpeg's, libcdio's and Java's source, to go beside them
 #
 # APPIMAGETOOL=<program> uses your own appimagetool instead of the pinned download in
 # packaging/linux/tools.lock. The window needs the desktop's own libasound, X11 or Wayland and
@@ -35,7 +40,9 @@ VERSION="$(bash "$HERE/scripts/version.sh")"
 NAME="WittyMediaPlayer-$VERSION-linux-$ARCH"
 APP="$OUT/$NAME.AppDir"
 
-[ -f "$FF/lib/libavcodec.so" ] || { echo "Run scripts/setup-toolchain-unix.sh first." >&2; exit 1; }
+# Quick when it is already made.
+bash "$HERE/scripts/setup-toolchain-unix.sh"
+[ -f "$FF/lib/libavcodec.so" ] || { echo "scripts/setup-toolchain-unix.sh made no FFmpeg in $FF." >&2; exit 1; }
 mkdir -p "$OUT/tools"
 
 # The programs. Their libraries are found beside them in the image, through AppRun.
@@ -50,7 +57,7 @@ REL="$CARGO_TARGET_DIR/release"
 # The AppDir: nothing in it but what's needed to run and what its licences ask for.
 rm -rf "$APP"
 mkdir -p "$APP/usr/bin/bin" "$APP/usr/lib" "$APP/usr/share/doc/wittymediaplayer/licenses" \
-  "$APP/usr/share/applications" "$APP/usr/share/metainfo" "$APP/usr/share/icons/hicolor/256x256/apps" "$APP/usr/share/icons/hicolor/scalable/apps"
+  "$APP/usr/share/applications" "$APP/usr/share/metainfo" "$APP/usr/share/mime/packages"
 install -m 0755 "$REL/wittymediaplayer" "$APP/usr/bin/wittymediaplayer"
 install -m 0755 "$REL/wittymediaplayer-updater" "$REL/wmp-disc-helper" "$APP/usr/bin/bin/"
 bash "$HERE/scripts/build-cd-drive.sh" "$APP/usr/bin/bin"
@@ -76,10 +83,12 @@ fi
 # The menu entry, its icon and the description software centres read, where AppImage tools look.
 cp "$HERE/packaging/linux/$APP_ID.desktop" "$APP/$APP_ID.desktop"
 cp "$HERE/packaging/linux/$APP_ID.desktop" "$APP/usr/share/applications/"
-sed "s/@VERSION@/$VERSION/" "$HERE/packaging/linux/$APP_ID.metainfo.xml" > "$APP/usr/share/metainfo/$APP_ID.metainfo.xml"
+DATE="$(date -u -d "@${SOURCE_DATE_EPOCH:-$(git -C "$HERE" log -1 --format=%ct)}" +%F)"
+sed "s/@VERSION@/$VERSION/; s/@DATE@/$DATE/" "$HERE/packaging/linux/$APP_ID.metainfo.xml" > "$APP/usr/share/metainfo/$APP_ID.metainfo.xml"
+# Our own names for the disc images a desktop may not know.
+cp "$HERE/packaging/linux/$APP_ID.xml" "$APP/usr/share/mime/packages/"
+python3 -I "$HERE/packaging/linux/icons.py" "$HERE/resources" "$APP/usr/share/icons/hicolor"
 cp "$HERE/resources/icon-256.png" "$APP/$APP_ID.png"
-cp "$HERE/resources/icon-256.png" "$APP/usr/share/icons/hicolor/256x256/apps/$APP_ID.png"
-cp "$HERE/resources/icon.svg" "$APP/usr/share/icons/hicolor/scalable/apps/$APP_ID.svg"
 ln -s "$APP_ID.png" "$APP/.DirIcon"
 cp "$HERE/README.md" "$HERE/LICENSE" "$HERE/NOTICE" "$APP/usr/share/doc/wittymediaplayer/"
 cp "$HERE/licenses/"* "$APP/usr/share/doc/wittymediaplayer/licenses/"
@@ -126,3 +135,61 @@ ARCH="$IMAGE_ARCH" VERSION="$VERSION" APPIMAGE_EXTRACT_AND_RUN=1 "$TOOL" --runti
 chmod +x "$TARGET"
 du -sh "$APP" "$TARGET"
 echo "Built $TARGET"
+
+# ---- The .deb and the .rpm: the same files under /opt, the menu entry and the rest under /usr/share.
+STAGE="${OUT:?}/stage"
+rm -rf "${STAGE:?}"
+mkdir -p "$STAGE/opt/wittymediaplayer" "$STAGE/usr"
+cp -a "$APP/usr/bin" "$APP/usr/lib" "$STAGE/opt/wittymediaplayer/"
+cp -a "$APP/usr/share" "$STAGE/usr/"
+bash "$HERE/scripts/check-package-tree.sh" "$STAGE/opt/wittymediaplayer" "$STAGE/usr/share"
+
+# The oldest C library they run with: the newest one anything in them asks for.
+GLIBC="$(find "$STAGE/opt" -type f -exec readelf -V {} + 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)"
+[ -n "$GLIBC" ] || { echo "Couldn't tell which C library the programs need." >&2; exit 1; }
+CONF="$OUT/nfpm.yaml"
+sed "s/@VERSION@/$VERSION/; s/@ARCH@/$ARCH/; s/@GLIBC@/$GLIBC/g" "$HERE/packaging/linux/nfpm.yaml.in" > "$CONF"
+{
+  printf 'contents:\n  - {src: "%s", dst: /opt/wittymediaplayer, type: tree}\n' "$STAGE/opt/wittymediaplayer"
+  printf '  - {src: /opt/wittymediaplayer/bin/wittymediaplayer, dst: /usr/bin/wittymediaplayer, type: symlink}\n'
+  # File by file: a whole tree would make the package claim /usr/share's own folders.
+  (cd "$STAGE" && find usr/share -type f | LC_ALL=C sort) | while IFS= read -r f; do
+    printf '  - {src: "%s", dst: "/%s"}\n' "$STAGE/$f" "$f"
+  done
+} >> "$CONF"
+
+NFPM_TAR="$OUT/tools/nfpm-$IMAGE_ARCH.tar.gz"
+fetch_locked "$NFPM_TAR" "nfpm-$IMAGE_ARCH"
+NFPM_DIR="$OUT/tools/nfpm-$IMAGE_ARCH"
+rm -rf "${NFPM_DIR:?}"
+mkdir -p "$NFPM_DIR"
+tar -xzf "$NFPM_TAR" -C "$NFPM_DIR" nfpm
+for kind in deb rpm; do
+  "$NFPM_DIR/nfpm" package --config "$CONF" --packager "$kind" --target "$OUT/$NAME.$kind"
+done
+# The .deb as it came out, checked once more.
+if command -v dpkg-deb >/dev/null; then
+  UNPACKED="${OUT:?}/unpacked-deb"
+  rm -rf "${UNPACKED:?}"
+  dpkg-deb -x "$OUT/$NAME.deb" "$UNPACKED"
+  bash "$HERE/scripts/check-package-tree.sh" "$UNPACKED/opt/wittymediaplayer" "$UNPACKED/usr/share"
+  rm -rf "${UNPACKED:?}"
+fi
+
+# ---- The Flatpak: the same files under /app (packaging/linux/com.wittywilla.WittyMediaPlayer.yml).
+TREE="${OUT:?}/flatpak-tree"
+rm -rf "${TREE:?}"
+mkdir -p "$TREE"
+cp -a "$APP/usr/bin" "$APP/usr/lib" "$APP/usr/share" "$TREE/"
+bash "$HERE/scripts/check-package-tree.sh" "$TREE" "$TREE/share"
+if [ "${WMP_FLATPAK:-0}" = 1 ]; then
+  command -v flatpak-builder >/dev/null || { echo "WMP_FLATPAK=1 needs flatpak-builder." >&2; exit 1; }
+  flatpak-builder --user --force-clean --install-deps-from=flathub --state-dir="$OUT/flatpak-state" \
+    --repo="$OUT/flatpak-repo" "$OUT/flatpak-build" "$HERE/packaging/linux/$APP_ID.yml"
+  flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+    "$OUT/flatpak-repo" "$OUT/$NAME.flatpak" "$APP_ID"
+fi
+
+# The source that goes beside every one of them.
+tar -C "$OUT" -czf "$OUT/$NAME-third-party-source.tar.gz" source
+du -sh "$OUT/$NAME".*

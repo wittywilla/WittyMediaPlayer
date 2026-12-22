@@ -1,0 +1,41 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+# The Flatpak. It holds the files scripts/build-linux.sh already built and checked (.build/linux/
+# flatpak-tree): WMP_FLATPAK=1 bash scripts/build-linux.sh makes the bundle.
+#
+# The permissions are only what playing files and reading drives take. There is no network: looking a
+# CD up and looking for updates don't work here (Flatpak does the updating).
+app-id: com.wittywilla.WittyMediaPlayer
+runtime: org.freedesktop.Platform
+runtime-version: '26.08'
+sdk: org.freedesktop.Sdk
+command: wittymediaplayer
+finish-args:
+  # The window and sound.
+  - --socket=wayland
+  - --socket=fallback-x11
+  - --share=ipc
+  - --socket=pulseaudio
+  # Optical drives (/dev/sr*), the graphics card and game controllers. Flatpak has nothing narrower
+  # for a drive.
+  - --device=all
+  # Discs where the desktop mounts them, and the person's films. A disc image's sheet names other
+  # files beside it, which the file picker alone would not hand over.
+  - --filesystem=/run/media:ro
+  - --filesystem=/media:ro
+  - --filesystem=/mnt:ro
+  - --filesystem=xdg-videos:ro
+  # Writable: CD copies go to the Music folder unless another is chosen.
+  - --filesystem=xdg-music
+build-options:
+  # The programs are stripped already, and Java must stay as it was made.
+  strip: false
+  no-debuginfo: true
+modules:
+  - name: wittymediaplayer
+    buildsystem: simple
+    build-commands:
+      - cp -a bin lib share /app/
+    sources:
+      - type: dir
+        path: ../../.build/linux/flatpak-tree
