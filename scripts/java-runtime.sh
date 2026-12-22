@@ -117,6 +117,15 @@ for f in "$WORK/java/bin"/*; do
   case "$(basename "$f")" in java|java.exe|*.dll|server) ;; *) rm -rf "$f" ;; esac
 done
 [ -f "$WORK/java/bin/java$EXE" ] || die "jlink made no java"
+if [ "$1" = windows ]; then
+  # The Visual C++ runtime lies in bin, beside java.exe, where Windows finds it for bin/server/jvm.dll too. witty's
+  # packages must have it beside each file that imports it, so jvm.dll gets its own copy. (OpenJDK's build for Arm has
+  # no api-ms-win-crt-*: that part is Windows' own there.)
+  for f in "$WORK/java/bin"/vcruntime140*.dll "$WORK/java/bin"/api-ms-win-crt-*.dll; do
+    [ ! -f "$f" ] || cp "$f" "$WORK/java/bin/server/"
+  done
+  [ -f "$WORK/java/bin/server/vcruntime140.dll" ] || die "the runtime came without the Visual C++ runtime"
+fi
 [ -f "$WORK/java/legal/java.base/LICENSE" ] || die "the runtime came without its licence"
 
 # Windows and macOS have fonts. A Linux server may have none, nor fontconfig, and Java can then draw no text at all.
