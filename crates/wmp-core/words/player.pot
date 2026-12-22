@@ -1229,6 +1229,9 @@ msgstr ""
 msgid "Not sure which {unit} is the film. See Disc, Why this {unit}"
 msgstr ""
 
+msgid "Nothing in this file could be played: it may be damaged."
+msgstr ""
+
 msgid "Nothing is in the queue"
 msgstr ""
 
@@ -2081,6 +2084,9 @@ msgstr ""
 msgid "The picture couldn't be kept in {folder}: {why}. Another folder can be chosen in Settings, Picture."
 msgstr ""
 
+msgid "The picture is too large to play, so there is only sound."
+msgstr ""
+
 msgid "The player can't read this kind of file"
 msgstr ""
 
@@ -2300,10 +2306,22 @@ msgstr ""
 msgid "This file can't be found."
 msgstr ""
 
+msgid "This file can't be read any further: its drive or network share may be in trouble."
+msgstr ""
+
+msgid "This file ends early: it may be damaged or not finished."
+msgstr ""
+
 msgid "This file has no picture or sound that WittyMediaPlayer can play."
 msgstr ""
 
 msgid "This file has nothing to play."
+msgstr ""
+
+msgid "This file is empty."
+msgstr ""
+
+msgid "This file is gone: was its drive or network share taken away?"
 msgstr ""
 
 msgid "This file uses a format WittyMediaPlayer can't decode."
@@ -2337,6 +2355,9 @@ msgid "This part of the disc couldn't be read."
 msgstr ""
 
 msgid "This picture couldn't be read."
+msgstr ""
+
+msgid "This picture is too large to play."
 msgstr ""
 
 msgid "This player can't send the {key} key to a disc."
