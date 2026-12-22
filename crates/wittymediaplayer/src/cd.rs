@@ -1501,7 +1501,7 @@ pub(crate) fn focus_of(scene: &Scene, id: NodeId) -> (Focus, Option<String>) {
     }
     match &node.action {
         // A track's row plays it and its tick box ticks it; F2 renames the track on either.
-        Some(Action::Command { op, item }) if op == "app.cd.play" || op == "app.cd.toggle" => {
+        Some(Action::Command { op, item, .. }) if op == "app.cd.play" || op == "app.cd.toggle" => {
             (Focus::TrackList, Some(item.clone()))
         }
         Some(Action::Command { op, .. }) if op.starts_with("app.") => (Focus::TrackList, None),

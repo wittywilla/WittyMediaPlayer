@@ -221,10 +221,7 @@ pub fn menu_bar(
         line(ui, scene, None, rect, &name, style(TEXT, color).centered());
         let mut a = access(Role::Button, &name);
         a.expanded = Some(on);
-        let action = menu.enabled.then(|| Action::Command {
-            op: "menu".into(),
-            item: i.to_string(),
-        });
+        let action = menu.enabled.then(|| Action::command("menu", i.to_string()));
         control(
             ui,
             scene,
@@ -523,10 +520,7 @@ pub fn dropdown(
                 if let Some(on) = checked {
                     a.value = Some(if *on { "on".into() } else { "off".into() });
                 }
-                let action = enabled.then(|| Action::Command {
-                    op: "menu-item".into(),
-                    item: path.clone(),
-                });
+                let action = enabled.then(|| Action::command("menu-item", path.clone()));
                 control(
                     ui,
                     scene,
@@ -730,10 +724,7 @@ pub fn control_bar(
         track,
         None,
         a,
-        seekable.then(|| Action::Command {
-            op: "seek".into(),
-            item: "key".into(),
-        }),
+        seekable.then(|| Action::command("seek", "key")),
         50,
         "controls",
         8.0,
@@ -749,10 +740,10 @@ pub fn control_bar(
                 None,
                 Paint::None,
             );
-            n.action = Some(Action::Command {
-                op: "seek".into(),
-                item: format!("{}", (i as f32 + 0.5) / SEEK_SLICES as f32),
-            });
+            n.action = Some(Action::command(
+                "seek",
+                format!("{}", (i as f32 + 0.5) / SEEK_SLICES as f32),
+            ));
         }
     }
 
@@ -822,10 +813,9 @@ pub fn control_bar(
         } else if !button.enabled {
             a.value = Some("unavailable".into());
         }
-        let action = button.enabled.then(|| Action::Command {
-            op: "control".into(),
-            item: control_name(button.id).into(),
-        });
+        let action = button
+            .enabled
+            .then(|| Action::command("control", control_name(button.id)));
         control(
             ui,
             scene,
@@ -889,10 +879,7 @@ pub fn control_bar(
             rect,
             None,
             a,
-            Some(Action::Command {
-                op: "volume".into(),
-                item: "key".into(),
-            }),
+            Some(Action::command("volume", "key")),
             70,
             "controls",
             8.0,
@@ -906,10 +893,7 @@ pub fn control_bar(
                 Paint::None,
             );
             n.id = NodeId(0);
-            n.action = Some(Action::Command {
-                op: "volume".into(),
-                item: (i * 10).to_string(),
-            });
+            n.action = Some(Action::command("volume", (i * 10).to_string()));
         }
     }
 }
@@ -1642,10 +1626,7 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
             rect,
             None,
             a,
-            Some(Action::Command {
-                op: SHEET_PICK.into(),
-                item: i.to_string(),
-            }),
+            Some(Action::command(SHEET_PICK, i.to_string())),
             order,
             "sheet",
             8.0,

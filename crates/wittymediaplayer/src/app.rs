@@ -1528,18 +1528,18 @@ impl App for Player {
             Action::Back => {
                 self.back();
             }
-            Action::Command { op, item } if op.starts_with("app.") => {
+            Action::Command { op, item, .. } if op.starts_with("app.") => {
                 match Command::parse(&op, &item) {
                     Some(command) => self.page_command(command),
                     None => log::error!("nothing does {op}"),
                 }
             }
-            Action::Command { op, item } if op == chrome::SHEET_PICK => {
+            Action::Command { op, item, .. } if op == chrome::SHEET_PICK => {
                 if let Ok(i) = item.parse::<usize>() {
                     self.dialog_pick(i);
                 }
             }
-            Action::Command { op, item } => self.own_command(&op, &item, ask),
+            Action::Command { op, item, .. } => self.own_command(&op, &item, ask),
             Action::App(APP_MESSAGE_OK) => self.message = None,
             Action::App(
                 name @ (chrome::SHEET_OK | chrome::SHEET_CANCEL | chrome::SHEET_CHOOSE),

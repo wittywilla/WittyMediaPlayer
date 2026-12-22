@@ -630,7 +630,7 @@ fn the_control_bar_has_names_and_seeks() {
     );
     // A click on the seek bar goes to that place.
     let slice = scene.nodes.iter().rev().find_map(|n| match &n.action {
-        Some(Action::Command { op, item }) if op == "seek" && item.starts_with("0.5") => {
+        Some(Action::Command { op, item, .. }) if op == "seek" && item.starts_with("0.5") => {
             n.action.clone()
         }
         _ => None,
@@ -849,13 +849,7 @@ fn java_picture_presses_reach_the_disc_as_pointer_actions() {
     assert_eq!((x, y), (990, 570));
     let cell = cells
         .iter()
-        .find(|n| {
-            n.action
-                == Some(Action::Command {
-                    op: "disc-pointer".into(),
-                    item: "990,570".into(),
-                })
-        })
+        .find(|n| n.action == Some(Action::command("disc-pointer", "990,570")))
         .expect("the middle cell");
     w.player
         .act(cell.action.clone().unwrap(), &mut Ask::default());
@@ -1468,7 +1462,7 @@ fn the_remote_opens_over_playback_and_its_keys_work() {
         .nodes
         .iter()
         .filter_map(|n| match &n.action {
-            Some(Action::Command { op, item }) if op == "app.remote.key" => Some(item.clone()),
+            Some(Action::Command { op, item, .. }) if op == "app.remote.key" => Some(item.clone()),
             _ => None,
         })
         .collect();
@@ -1479,19 +1473,13 @@ fn the_remote_opens_over_playback_and_its_keys_work() {
     // Pause through the remote.
     assert!(w.player.playback().playing());
     w.player.act(
-        Action::Command {
-            op: "app.remote.key".into(),
-            item: "pause".into(),
-        },
+        Action::command("app.remote.key", "pause"),
         &mut Ask::default(),
     );
     assert!(!w.player.playback().playing());
     // A key a video has no use for is said, not swallowed.
     w.player.act(
-        Action::Command {
-            op: "app.remote.key".into(),
-            item: "nonsense".into(),
-        },
+        Action::command("app.remote.key", "nonsense"),
         &mut Ask::default(),
     );
     assert!(

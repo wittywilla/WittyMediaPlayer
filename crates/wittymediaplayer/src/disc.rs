@@ -2045,10 +2045,7 @@ impl Player {
                         );
                     }
                     let name = menus::say::menu_option(i + 1, count);
-                    let act = Some(SceneAction::Command {
-                        op: "disc-press".into(),
-                        item: b.n.to_string(),
-                    });
+                    let act = Some(SceneAction::command("disc-press", b.n.to_string()));
                     chrome::control(
                         ui,
                         scene,
@@ -2088,10 +2085,7 @@ impl Player {
                             None,
                             Paint::None,
                         )
-                        .action = Some(SceneAction::Command {
-                        op: "disc-pointer".into(),
-                        item: format!("{x},{y}"),
-                    });
+                        .action = Some(SceneAction::command("disc-pointer", format!("{x},{y}")));
                 }
             }
         }

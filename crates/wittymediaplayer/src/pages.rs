@@ -375,7 +375,7 @@ impl Pages {
         let mut scene = page.scene(space, before, text);
         // A page's actions carry parameters the scene's don't: put them in the item, where `Command::parse` reads them.
         for node in &mut scene.nodes {
-            if let Some(Action::Command { op, item }) = &mut node.action
+            if let Some(Action::Command { op, item, .. }) = &mut node.action
                 && let Some((want_op, want_item, params)) = self.params.get(&node.id.0)
                 && want_op == op
                 && want_item == item
