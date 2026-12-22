@@ -21,10 +21,10 @@ base64 = "0.22"
 ureq = { version = "3", default-features = false, features = ["rustls-no-provider", "rustls-webpki-roots"] }
 rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "prefer-post-quantum", "std", "tls12"] }
 # WittyCD's lookup of names, covers and other people's copies.
-wittycd-lookup = { git = "https://github.com/wittywilla/WittyCD", rev = "d92443d71ac1b3ccc841ac8307aeff63e4583459" }
+wittycd-lookup = { git = "https://github.com/wittywilla/WittyCD", rev = "00da2564220a32fc13efc8344ea4687608ec230f" }
 
 [dev-dependencies]
-wittycd-lookup = { git = "https://github.com/wittywilla/WittyCD", rev = "d92443d71ac1b3ccc841ac8307aeff63e4583459", features = ["stand-in"] }
+wittycd-lookup = { git = "https://github.com/wittywilla/WittyCD", rev = "00da2564220a32fc13efc8344ea4687608ec230f", features = ["stand-in"] }
 
 [lints]
 workspace = true
