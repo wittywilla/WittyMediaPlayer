@@ -32,7 +32,7 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
 - **Plays and copies audio CDs,** from a drive or an image (`.cue`, `.toc`, `.ccd`, `.nrg`, `.chd`, `.bin`): tick the
   tracks and copy them to FLAC, ALAC, WAV, MP3, AAC, Opus or Ogg Vorbis, with careful reading, tags and cover art, or
   make a `.cue` and `.bin` image of the disc.
-- **Shows music as light:** [WittyVisualizer](https://github.com/wittywilla/WittyVisualizer) brings seventeen effects
+- **Shows music as light:** [WittyVisualizer](https://github.com/wittywilla/WittyVisualizer) brings eighteen effects
   to audio files, full screen, with a flash limiter and a calm mode. It's off until you turn it on (V).
 - **Says no plainly:** a copy-protected disc gets a clear message. Nothing here unlocks copy protection.
 - **Runs well on small machines:** the picture is drawn by the graphics card, and hardware decoding is used where the card has it.
