@@ -25,15 +25,15 @@ thiserror = "2"
 log = "0.4"
 tempfile = "3"
 
-witty-screens = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "da30594786a5db72084a95e7fcfddb57f7dcf952", default-features = false }
+witty-screens = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "af44a503d4bc50f1914f150595861bd0048685af", default-features = false }
 
 # The drawing stack the client uses too, so the player looks like it on every platform. Pinned by commit.
-witty-shell = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "da30594786a5db72084a95e7fcfddb57f7dcf952" }
-witty-scene = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "da30594786a5db72084a95e7fcfddb57f7dcf952" }
-witty-paint = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "da30594786a5db72084a95e7fcfddb57f7dcf952" }
-witty-text = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "da30594786a5db72084a95e7fcfddb57f7dcf952" }
-witty-page = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "da30594786a5db72084a95e7fcfddb57f7dcf952" }
-witty-credits = { package = "witty-app-credits", git = "https://github.com/wittywilla/WittyMediaSDK", rev = "da30594786a5db72084a95e7fcfddb57f7dcf952" }
+witty-shell = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "af44a503d4bc50f1914f150595861bd0048685af" }
+witty-scene = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "af44a503d4bc50f1914f150595861bd0048685af" }
+witty-paint = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "af44a503d4bc50f1914f150595861bd0048685af" }
+witty-text = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "af44a503d4bc50f1914f150595861bd0048685af" }
+witty-page = { git = "https://github.com/wittywilla/WittyMediaSDK", rev = "af44a503d4bc50f1914f150595861bd0048685af" }
+witty-credits = { package = "witty-app-credits", git = "https://github.com/wittywilla/WittyMediaSDK", rev = "af44a503d4bc50f1914f150595861bd0048685af" }
 
 # ffmpeg-sys-next 9.1.1 with its bindgen restricted to FFmpeg's own API: vendor/ffmpeg-sys-next/PATCH.md.
 [patch.crates-io]
