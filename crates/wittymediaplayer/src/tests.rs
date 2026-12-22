@@ -2222,7 +2222,8 @@ fn typing_on_the_settings_page_searches_it_and_escape_ends_that_first() {
 fn java_menus_follow_the_choice_and_say_why() {
     let mut w = rig();
     let here = wmp_engine::disc::java_here();
-    assert_eq!(here.on, cfg!(target_os = "linux"));
+    // On only where a disc's program has been tested to stay inside.
+    assert_eq!(here.on, here.why == wmp_engine::disc::Why::Proven);
     assert!(!w.player.pages.java_status.is_empty());
     set(&mut w, "discs.java", "off".into());
     assert!(!w.player.java_found);
