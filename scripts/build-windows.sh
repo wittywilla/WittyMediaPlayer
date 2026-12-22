@@ -31,19 +31,20 @@ export LIBCLANG_PATH="$(cygpath -m /mingw64/bin)"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
 rustup target add "$TARGET" >/dev/null
 
-# The three programs. The icon, version details and manifest are embedded by each crate's build.rs.
-(cd "$HERE" && cargo build --release --locked --target "$TARGET" -p wittymediaplayer -p wmp-updater -p wmp-uninstall)
+# The four programs. The icon, version details and manifest are embedded by each crate's build.rs.
+(cd "$HERE" && cargo build --release --locked --target "$TARGET" -p wittymediaplayer -p wmp-updater -p wmp-disc-helper -p wmp-uninstall)
 REL="$CARGO_TARGET_DIR/$TARGET/release"
 
 # The package: nothing in it but what's needed to run and what its licences ask for.
 rm -rf "$PKG"
 mkdir -p "$PKG/licenses" "$PKG/bin"
-# What a person opens stays at the top. The updater, which is the only program with network code,
-# is in bin.
+# What a person opens stays at the top. In bin: the updater, which is the only program with network code,
+# the disc reader and the drive reader.
 cp "$REL/wittymediaplayer.exe" "$PKG/wittymediaplayer.exe"
 cp "$REL/wittymediaplayer-uninstall.exe" "$PKG/Uninstall WittyMediaPlayer.exe"
-cp "$REL/wittymediaplayer-updater.exe" "$PKG/bin/"
-strip --strip-unneeded "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG/bin/wittymediaplayer-updater.exe" 2>/dev/null || true
+cp "$REL/wittymediaplayer-updater.exe" "$REL/wmp-disc-helper.exe" "$PKG/bin/"
+bash "$HERE/scripts/build-cd-drive.sh" "$PKG/bin" "$TARGET"
+strip --strip-unneeded "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG"/bin/*.exe 2>/dev/null || true
 for lib in avcodec-62 avformat-62 avutil-60 swresample-6 swscale-9 avfilter-11; do cp "$FF/bin/$lib.dll" "$PKG/"; done
 
 # Any MinGW runtime library a program or FFmpeg DLL imports (libwinpthread, libgcc, ...) comes

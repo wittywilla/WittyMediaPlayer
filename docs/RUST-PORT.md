@@ -11,10 +11,13 @@ WittyMediaServer's `docs/plans/parity/discs-player.md` (rows MPL-001 to MPL-100)
 |---|---|---|
 | `wittymediaplayer` | The window and the command line (`--version`, `--self-test`) | `src/ui`, `src/sdui`, `src/main.cpp`, `engine/main.go` (flags) |
 | `wmp-core` | What the window knows without drawing: settings, recent list, themes and import, keys, menus, control bar, remote, subtitles, disc memory and guide, extent reader, rip names, CD formats | `src/ui/theme.cpp`, `src/disc`, `src/media/extentreader.cpp`, parts of `src/ui` and `src/cd` |
-| `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying, downloaded module versions | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
+| `wmp-engine` | Discs: classification, fingerprints, the disc engines behind a guard, SDUI pages, drives, imaging, CD reading and copying | `engine/internal/*`, `engine/cdmain.go`, `engine/main.go` (helper) |
 | `wmp-media` | Playback (FFmpeg, audio out), CD streams and the rip encoders | `src/media`, `src/cd/audioencoder.cpp`, `src/cd/cdripper.cpp` |
 | `wmp-visual` | The visualizer: WittyVisualizer v0.3.0's eighteen effects (the old README said seventeen), four processor-drawn styles, spectrum, flash limiter | `src/visual`, WittyVisualizer's player part |
 | `wmp-updater` | `wittymediaplayer-updater`: the only program with network code | `engine/cmd/wittymediaplayer-updater`, `engine/internal/cdlookup` |
+| `wmp-disc-helper` | The program that reads discs, apart from the window | `engine/main.go` (helper) |
+| `wmp-sandbox` | Starts a program under memory, network and process limits | new |
+| `wmp-winres` | The Windows icon, manifest and version details of each program | `.rc` files |
 | `wmp-uninstall` | `wittymediaplayer-uninstall` | `engine/cmd/wittymediaplayer-uninstall`, `engine/internal/uninstall` |
 
 ## Decisions
@@ -24,16 +27,15 @@ Each was made without waiting, as the owner asks; each can change.
 1. **The window is built on WittyMediaClient's crates** (`witty-shell`, `witty-scene`, `witty-paint`, `witty-text`,
    `witty-page`), pinned by commit. *Why:* the player then looks and behaves like the client on every platform, and
    its SDUI pages are laid out by the same WittyScreens code as the client's. Qt goes.
-2. **No helper process** (refines the shared plan's decision 4). The built-in disc engines (`witty-dvd`,
-   `witty-bluray`, on WittyDisc's `witty-isofs` and `witty-disc-session`, with CD images through WittyDisc's `witty-disc-image` and its audio feature) are linked in. Every disc call
-   runs on a worker thread under `catch_unwind` with a time limit (`wmp_engine::guard`). A panic or a call that hangs
-   is reported as "This disc may be damaged" and the window keeps going, which is what MPL-089 asked of the helper.
-   *Why:* the Go helper existed because Go couldn't be linked into a Qt app; Rust engines are memory-safe, and one
-   process is lighter on a small machine.
+2. **Disc code runs in a program of its own, `wmp-disc-helper`** (see "Discs" below). The engines (`witty-dvd`,
+   `witty-bluray`, on WittyDisc's crates) are linked into it, under memory and network limits; the window asks it in
+   frames. A crash, a stack overflow, too much memory or a hang costs that disc and not the window. *Why:* a panic can
+   be caught inside one process, a stack overflow or an abort can't, and a disc is a stranger's data. Audio CDs, CD
+   images and the pages stay in the window.
 3. **The disc engines are the ones the player was built with; newer engines come as a player update.** The Disc
    modules page shows the built-in WittyDVD, WittyBluray and WittyCD versions, and **Look for updates now** (and the
    start-up check, off by default) asks GitHub for a newer signed player release. There are no per-module downloads,
-   no "Go back to the previous version" and no automatic rollback any more. *Why:* the Rust engines run inside the
+   no "Go back to the previous version" and no automatic rollback any more. *Why:* the Rust engines ship with the
    player, and the API 7 modules speak HTTP routes, not the old helper protocol, so a downloaded engine would need
    native code loaded at run time (unsafe and different on every platform) or a protocol that no longer exists.
    Going back to an older version also breaks the owner's rule against supporting older module versions. The
@@ -41,10 +43,10 @@ Each was made without waiting, as the owner asks; each can change.
    player's own update channel.
 4. **`--helper` and `--watch-stdin` are gone, and so are the other 0.9 engine flags** (`--drives`, `--image`,
    `--cd-image`, `--cd-rip`, `--cd-stream`): 0.10.0 keeps no backwards compatibility and no Rust code ran them, the
-   window calls the same functions in its own process. A copy started from the window runs on a thread and stops
+   window calls the same functions itself. A copy started from the window runs on a thread and stops
    through a cancel flag instead of a closed stdin. The program keeps `--version` and `--self-test`. The stdout-protocol
    wrappers (`run_image`, `run_cd_image`, `run_cd_rip`, `run_cd_stream`, `drives_json`, `watch_stop`) are deleted;
-   the `_with` forms stay. *Why:* there is no helper to start, and nothing else calls them.
+   `run_image_with` and `run_cd_image_with` stay. *Why:* nothing else calls them.
 5. **Decoding is FFmpeg through `ffmpeg-next`** (`avcodec`, `avformat`, `avfilter` for the speed control, `swresample`, `swscale`), opened with a
    protocol whitelist of `file` and the player's own byte reader, so nothing can reach the network even with a
    system FFmpeg. Release builds use the minimal FFmpeg from `scripts/setup-toolchain*.sh` (`--disable-network`, no
@@ -52,7 +54,9 @@ Each was made without waiting, as the owner asks; each can change.
    D3D11VA, VA-API where present, with software otherwise. *Why:* the same promises as before, MPL-093 and MPL-097.
    The client's `witty-player` (libmpv, AVPlayer) can't read a disc's byte extents or hand samples to the
    visualizer and the encoders, so the player keeps its own playback.
-6. **Sound goes out through `cpal`**; tests use a null sink and never open a sound device.
+6. **Sound goes out through `cpal`**; tests use a null sink and never open a sound device. On Linux it speaks to the
+   sound server (PulseAudio, or PipeWire by the same protocol) over its socket, with ALSA where there is none. A device
+   that goes away is replaced by the system's next one.
 7. **The visualizer draws with wgpu** (WittyVisualizer's GLSL through naga) with a processor fallback, and stops
    entirely while it is hidden.
 8. **Network code lives only in `wittymediaplayer-updater`** (`ureq` with rustls): GitHub for module updates,
@@ -83,7 +87,8 @@ Each was made without waiting, as the owner asks; each can change.
     `MediaSource::Stream` over its extents on the built-in engine, with its timeline for the title's time.
 
 13. **Sound goes out on as many speakers as the device has (2 to 8), and surround stays surround.** The output opens the
-    device's widest layout at its usual rate (`AudioOutput::channels`); a source with more than two channels is
+    layout the system says the speakers have (`AudioOutput::channels`); only bare ALSA, which always says two, is tried at
+    its widest first; a source with more than two channels is
     resampled to that layout (5.1 and 7.1 keep their channels) and mixed down only when the device has fewer. Mono and
     stereo sources play on the front pair and the other speakers stay silent: nothing is made up. *Why:* the owner's
     full-parity rule, once VLC (which played surround) was removed. *Checked:* `tests/surround.rs` reads each channel
@@ -94,24 +99,20 @@ Each was made without waiting, as the owner asks; each can change.
 
 ## Windows handoff
 
-What a Windows machine has to check, because this port was written on a Mac:
+Checked on the Windows PC (x86_64-pc-windows-msvc, no sound, no disc drive), 2026-12-22, `disc-helper` 91cf764: every
+workspace test passes, the disc helper's and the sandbox's included. CI does the same with x86_64-pc-windows-gnu, and
+`release.yml` builds the MSI and the portable ZIP, installs them on a clean runner and plays a clip there.
 
-- Build: `bash scripts/setup-toolchain.sh` then `bash scripts/build-windows.sh` (FFmpeg, then `cargo build --release`).
-- `cargo test --workspace` on Windows runs the `#[cfg(windows)]` tests: drive letters, raw CD reads, free space, the
-  uninstaller's registry, shortcuts and other accounts, the module sandbox's job object.
-- D3D11VA hardware decoding on a real graphics card.
-- The MSI (`packaging/windows`) and the portable ZIP's uninstaller (`scripts/test/check-msi.ps1`, `uninstall-portable.ps1`).
-- A real disc in a real drive has never been played or copied by the Rust player.
+What only a Windows machine with the hardware can still show:
 
-### Run on Windows so far (2026-12-17, windows-pc, x86_64-pc-windows-msvc, Rust 1.100.1, no sound, no disc drive)
+- A real disc in a real drive: a DVD and a Blu-ray without copy protection, an audio CD (ideally scratched), one with a
+  data track. `witty-cd-drive.exe` reads them; the tests use a stand-in.
+- Speakers: a 5.1 or 7.1 device, and a headset pulled out while something plays (the sound should go on from the next
+  device).
+- Hardware decoding of 10-bit HDR film on an HDR display.
+- Blu-ray Java menus through `wmp-disc-helper.exe`, with Java installed.
 
-| Crate | Result |
-|---|---|
-| `wmp-core` | 61 passed |
-| `wmp-uninstall` | 26 passed (incl. the real registry, stopping programs and the Windows-only tests) |
-| `wmp-engine --features testing` at `01d7659` | 108 passed, 3 ignored (need a real disc), 1 failed: `modhost::tests::sums_are_read_strictly`, in the module-download code that decision 3 removes |
-
-Not run on Windows yet: `wmp-media` (needs the FFmpeg build), `wmp-updater`, `wmp-visual`, the window, the MSI and the portable ZIP.
+To build: `bash scripts/setup-toolchain.sh` once, then `bash scripts/build-windows.sh`, in an MSYS2 MINGW64 shell.
 
 ## Player state for the client
 
@@ -182,6 +183,8 @@ Hardware decoding leaves a decoder that stops mid-stream (errors, no pictures, a
 
 H.264 hardware decoding (`wmp-media/tests/hardware.rs`) uses real hardware where the machine has a decoder, and a forced failure falls back to software. It skips where the FFmpeg has no libopenh264 (the PC's WSL FFmpeg has none, and cmake is not installed there to build the test one).
 
+Time is injected: `wmp_media::Clock` (now and wait) is what the player's wall clock, the state ticker (four updates a second, a stall after more than a second) and the null sink's real-time pacing read, through the audio output (`AudioOutput::clock`). Production is `SystemClock` (one `Instant::now()` to read, the condition variable's own timed wait, no extra thread); `NullSink::with_clock` takes a `ManualClock` that moves only when a test says (`common::run` moves it a step at a time, once the sound for the step is queued and the picture has reached the clock; a wait on the clock names the time it was decided on, so no move can be missed). `state.rs`, the pause, stop and music tests of `player.rs` and the unit tests of the wall clock, `StallWatch` and the null sink therefore check "2x ends in half the time", "4 Hz at most" and "a stall after exactly 1 s" without waiting and without tolerances for load. The few tests that need the system's clock are in `tests/strict_timing.rs` (a 5 s clip ends within 5.3 s, 2x within 2.7 s, four updates a second): skipped unless `WMP_STRICT_TIMING=1`, and run last and one at a time (`--test-threads=1`) as a CI step on each system.
+
 Still skipped, and why: the `#[ignore]`d real-disc tests (`WITTY_TEST_DVD`, `WITTY_TEST_BD`) need a real, unencrypted disc; no Java in the PC's WSL; no hardware video decoder in WSL (so the MPEG-2 and H.264 tests play in software there, as designed).
 
 ## The clean-machine package check
@@ -208,6 +211,36 @@ come in ordinary memory (NV12 and the like), so `HW_FRAMES_IN_MEMORY` tells the 
 fallback to software works as on the others. MediaCodec runs on the NDK's AMediaCodec (FFmpeg picks it when no Java VM is set), so no JNI
 hookup is needed. FreeBSD decodes in software: VA-API there would need libva bundled, as the Linux package does, which the cross build doesn't
 yet. Sound: cpal from its main line (pinned by commit) for Core Audio on tvOS and OSS on FreeBSD, which its 0.18 release lacks.
+
+## Optical drives: the helper `witty-cd-drive`
+
+The drives are read by WittyDisc's helper program, not by the player: `wmp_engine::drives::Helper` starts
+`witty-cd-drive` from the player's own folder (never from `PATH` or a system folder) when a drive is first needed and
+speaks `witty-disc-drive`'s messages to it on its stdin and stdout. It stays while a disc is in use, is ended after 20
+seconds with nothing to do and when the player closes, and after it dies or hangs the next request starts another.
+Drive lists, an audio CD's contents and sectors, a data disc's sectors (Windows imaging), the protection a drive
+reports and the tray all go through it; only mount points and drive letter types are asked of the system.
+
+On Linux and macOS it holds libcdio and libcdio-paranoia (GPL-3.0-or-later), linked statically, so nothing is
+installed. `scripts/build-cd-drive.sh` builds it from the pinned WittyDisc commit; every package carries it but
+the Linux and macOS store ones (libcdio is GPL; on Windows the helper uses only the system's calls). The helper
+sends no word when a disc goes in or out, so the list is read when it is shown, and a disc taken out while in use is found by the next read.
+
+## Discs: the helper `wmp-disc-helper`
+
+The DVD and Blu-ray engines never run in the window. `wmp_engine::remote` starts `wmp-disc-helper` from the player's
+own folder for each folder, image or drive that may hold a disc, and asks it in `witty-disc-wire` frames on its stdin
+and stdout; a chapter's picture gets a helper of its own. A plain file starts none. An abort, a stack overflow, too much
+memory or no answer ends the helper: the viewer is told that the disc may be damaged, and the next disc has a new one.
+
+`wmp-sandbox` holds it down. Memory: 1 GB (2 GB where Java may run for a Blu-ray's menus; on Linux the limits are on
+address space, so 4 and 16 GB). Linux and macOS: no network, enforced by the system. Windows: low integrity, so it reads
+the viewer's files and writes none but Java's folder, and may start no program unless Java may run (then four processes
+in all). Windows can only take the network from a program by taking the viewer's files too (an AppContainer), so there
+"no network" rests on the helper having no network code, which a test checks. Elsewhere it can still write as the viewer.
+
+`crates/wmp-disc-helper/tests/helper.rs` runs it with engines that crash on purpose (`--features test-engines`), and the
+packaged program's `--self-test` starts the packaged one.
 
 ## VA-API hardware decoding in the Linux package
 

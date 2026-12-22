@@ -116,6 +116,12 @@ fn folder_has(dir: &Path, name: &str) -> bool {
     true
 }
 
+/// Whether a path may hold a disc: a folder, or a file named like a disc image. Any other file is played as it is.
+pub fn may_be_disc(path: impl AsRef<Path>) -> bool {
+    let p = path.as_ref();
+    is_image_path(p) || p.is_dir()
+}
+
 /// Says what a path holds without reading more than it has to.
 ///
 /// A folder is a DVD if it is `VIDEO_TS` or holds one, a Blu-ray if it is `BDMV` or `BDAV` or holds one of those

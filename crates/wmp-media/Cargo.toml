@@ -15,12 +15,11 @@ device = ["dep:cpal"]
 serde.workspace = true
 serde_json.workspace = true
 wmp-core.workspace = true
-thiserror.workspace = true
 log.workspace = true
 ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling", "filter"] }
 # cpal's main line, for the hosts its last release (0.18) lacks: OSS on FreeBSD (no ALSA there). Core Audio on tvOS
 # and AAudio on Android are released already. Back to a released version when 0.19 is out.
-cpal = { git = "https://github.com/RustAudio/cpal", rev = "1cf1fc7ef92e7989448d38ac61bd56e01c2f4442", optional = true }
+cpal = { git = "https://github.com/RustAudio/cpal", rev = "1cf1fc7ef92e7989448d38ac61bd56e01c2f4442", optional = true, features = ["pulseaudio"] }
 
 [dev-dependencies]
 tempfile.workspace = true

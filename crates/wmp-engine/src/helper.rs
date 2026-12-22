@@ -1,16 +1,17 @@
-//! What the Go helper process did for the window, now an [`Engine`] in the player's own process.
+//! What the window asks about discs, drives and pages.
 //!
-//! The window calls it the way it called the helper: `open`, `drives`, `pages`, `modules`,
-//! `close`, and, about the open disc, `action`, `title`, `locate`, `art`, `sound`, `subs`, `subpic`, `guide` and
-//! `choose`. Each answers the same JSON the helper wrote. Every call into a disc engine runs under
-//! [`crate::guard`]: a panic or a call that takes too long is "This disc may be damaged", the disc is closed, and
-//! the window carries on.
+//! The window calls an [`Engine`]: `open`, `pages`, `modules`, `close`, and, about the open disc,
+//! `action`, `title`, `locate`, `art`, `sound`, `subs`, `subpic`, `guide` and `choose`. The disc itself is read by a
+//! program of its own ([`crate::remote`]): the window's Engine has [`Config::helper`] set and passes those calls on.
+//! The Engine inside the helper has none, and runs the disc engines, each call under [`crate::guard`]. Either way a
+//! disc that breaks its engine is "This disc may be damaged", the disc is closed, and the window carries on.
 //!
 //! Imaging, drives and the CD runners are other modules' ([`crate::imaging`], [`crate::drives`],
 //! [`crate::cd`]); the Engine only reads their answers through the small traits below, so each can be tested with a
 //! stand-in and none of them is needed to answer a page.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -20,6 +21,7 @@ use serde_json::{Map, Value, json};
 use crate::disc::{self, DiscError, DiscSession, Engines, Kind, Prefs, Start, session};
 use crate::guard::{self, Guarded};
 use crate::pages;
+use crate::remote::Helper;
 
 /// The most bytes of guide sent with an open disc, well inside a protocol's line.
 pub const MAX_GUIDE: usize = 256 << 10;
@@ -126,7 +128,7 @@ impl Modules for BuiltinModules {
 }
 
 /// What the Engine asks about drives. [`SystemDrives`] answers from [`crate::drives`].
-pub trait DriveProbe: Send {
+pub trait DriveProbe: Send + Sync {
     /// The optical drives.
     fn list(&self) -> Result<Vec<crate::drives::Drive>, String>;
     /// `D:` or `D:\`.
@@ -141,6 +143,8 @@ pub trait DriveProbe: Send {
     fn protection(&self, root: &str) -> i32;
     /// It holds an audio CD.
     fn is_audio_cd(&self, p: &str) -> bool;
+    /// Opens the drive's tray.
+    fn eject(&self, p: &str) -> Result<(), String>;
 }
 
 /// The computer's own drives.
@@ -174,6 +178,10 @@ impl DriveProbe for SystemDrives {
     fn is_audio_cd(&self, p: &str) -> bool {
         crate::drives::is_audio_cd(p)
     }
+
+    fn eject(&self, p: &str) -> Result<(), String> {
+        crate::drives::eject_with(crate::drives::system(), p).map_err(|e| e.to_string())
+    }
 }
 
 /// What `open` asks the CD code first: whether a path is an audio CD (a drive's or an image), and what it holds.
@@ -189,7 +197,7 @@ pub struct SystemAudioCd;
 
 impl AudioCd for SystemAudioCd {
     fn probe(&self, path: &str) -> Result<Option<Value>, CallError> {
-        let drive = crate::drives::is_drive_root(path) && crate::drives::is_audio_cd(path);
+        let drive = crate::drives::is_drive_path(path) && crate::drives::is_audio_cd(path);
         let image = crate::cd::is_image(path);
         if !(drive || image || crate::cd::may_be_image(path)) {
             return Ok(None);
@@ -226,13 +234,15 @@ pub struct Config {
     /// The disc modules.
     pub modules: Box<dyn Modules>,
     /// The drives.
-    pub drives: Box<dyn DriveProbe>,
+    pub drives: Arc<dyn DriveProbe>,
     /// The audio CD reader.
     pub audio_cd: Box<dyn AudioCd>,
     /// The longest an open may take.
     pub open_limit: Duration,
     /// The longest any other call may take.
     pub call_limit: Duration,
+    /// The program that runs the disc engines for this one; none runs them here.
+    pub helper: Option<PathBuf>,
 }
 
 impl Config {
@@ -249,24 +259,94 @@ impl Config {
                     .collect(),
             )),
             engines,
-            drives: Box::new(SystemDrives),
+            drives: Arc::new(SystemDrives),
             audio_cd: Box::new(SystemAudioCd),
             open_limit: Duration::from_secs(120),
             call_limit: Duration::from_secs(30),
+            helper: None,
         }
     }
 }
 
-/// The helper: answers the window's calls, and holds the one open disc.
+/// Answers the window's calls, and holds the one open disc.
 pub struct Engine {
     cfg: Config,
+    /// The disc, when it is read here.
     session: Option<Arc<Mutex<Box<dyn DiscSession>>>>,
+    /// The helper that has the disc, when it isn't.
+    remote: Option<Arc<Helper>>,
+    java: Option<disc::JavaPlace>,
+}
+
+/// Looks into a disc beside the one that plays, for a chapter's picture. It can go to another thread.
+#[derive(Clone)]
+pub struct Peeker {
+    engines: Engines,
+    helper: Option<PathBuf>,
+    limit: Duration,
+}
+
+impl Peeker {
+    /// What plays at a chapter's start, on a session of its own (a helper of its own, too, so whatever this meets
+    /// the film goes on).
+    pub fn media(
+        &self,
+        path: &str,
+        kind: Kind,
+        drive: bool,
+        prefs: &Prefs,
+        (ttn, chapter): (i64, i64),
+    ) -> Option<session::Media> {
+        let at = json!({ "path": path, "kind": kind.as_str(), "drive": drive, "prefs": prefs, "ttn": ttn, "chapter": chapter });
+        let Some(program) = &self.helper else {
+            let (engines, limit) = (self.engines.clone(), self.limit);
+            return guard::call(limit, move || peek(&engines, &at)).ok()?.ok()?;
+        };
+        let helper = Helper::start(program, None).ok()?;
+        helper.peek(&at, self.limit).ok()?
+    }
+}
+
+fn peek(engines: &Engines, at: &Value) -> Result<Option<session::Media>, CallError> {
+    let d: Disc = arg(at)?;
+    let mut s = engines.open(&d.path, d.kind()?, d.drive, d.prefs)?;
+    let contract = s.contract();
+    let _ = contract.info();
+    let p = contract.start(&Start::Title {
+        ttn: d.ttn,
+        chapter: d.chapter,
+    });
+    let _ = contract.close();
+    Ok(p.media)
+}
+
+/// A disc a helper is asked about, and a chapter of it.
+#[derive(Deserialize, Default)]
+#[serde(default)]
+struct Disc {
+    path: String,
+    kind: String,
+    drive: bool,
+    prefs: Prefs,
+    ttn: i64,
+    chapter: i64,
+}
+
+impl Disc {
+    fn kind(&self) -> Result<Kind, CallError> {
+        Kind::parse(&self.kind).ok_or_else(|| CallError::plain("no such kind of disc"))
+    }
 }
 
 impl Engine {
     /// An Engine with nothing open.
     pub fn new(cfg: Config) -> Engine {
-        Engine { cfg, session: None }
+        Engine {
+            cfg,
+            session: None,
+            remote: None,
+            java: None,
+        }
     }
 
     /// The commands the window carries out for the pages ([`pages::ACTIONS`]).
@@ -285,7 +365,6 @@ impl Engine {
                 let prefs = params.get("prefs").cloned().unwrap_or(Value::Null);
                 self.open(path, &prefs)
             }
-            "drives" => self.drives().map(Reply::json),
             "pages" => self.pages(params).map(Reply::json),
             "modules" => Ok(Reply::json(self.modules())),
             "close" => {
@@ -293,6 +372,60 @@ impl Engine {
                 Ok(Reply::empty())
             }
             _ => self.call(method, params),
+        }
+    }
+
+    /// Answers what the window's Engine asks a helper's ([`crate::remote`]).
+    pub(crate) fn answer(&mut self, op: &str, p: &Value) -> Result<Reply, CallError> {
+        match op {
+            "classify" => {
+                let d: Disc = arg(p)?;
+                let kind = guard::call(self.cfg.open_limit, move || classify(&d.path))??;
+                Ok(Reply::json(json!({ "kind": kind.as_str() })))
+            }
+            "open" => {
+                let d: Disc = arg(p)?;
+                self.close();
+                self.open_disc(d.path.clone(), d.kind()?, d.drive, d.prefs)
+            }
+            // The disc's own structure says it is protected, or this answers with nothing.
+            "unprotected" => {
+                let d: Disc = arg(p)?;
+                let (engines, kind) = (self.cfg.engines.clone(), d.kind()?);
+                guard::call(self.cfg.open_limit, move || {
+                    crate::imaging::DiscChecks::check_protected(
+                        &engines,
+                        std::path::Path::new(&d.path),
+                        kind.as_str(),
+                        d.drive,
+                    )
+                })?
+                .map_err(|r| CallError {
+                    code: r.code,
+                    message: r.message,
+                })?;
+                Ok(Reply::empty())
+            }
+            "peek" => {
+                let (engines, at) = (self.cfg.engines.clone(), p.clone());
+                let media = guard::call(self.cfg.open_limit, move || peek(&engines, &at))??;
+                json_of(&media)
+            }
+            "java" => {
+                #[derive(Deserialize)]
+                #[serde(rename_all = "camelCase")]
+                struct Java {
+                    folder: String,
+                    data_dir: PathBuf,
+                }
+                let j: Java = arg(p)?;
+                self.set_java(Some(&disc::JavaPlace {
+                    folder: j.folder,
+                    data_dir: j.data_dir,
+                }));
+                Ok(Reply::empty())
+            }
+            _ => self.call(op, p),
         }
     }
 
@@ -313,26 +446,27 @@ impl Engine {
         } else {
             serde_json::from_value(prefs.clone()).map_err(|e| CallError::plain(e.to_string()))?
         };
+        if let Some(h) = self.remote.clone() {
+            let r = h.open(&path, kind, drive, &prefs, self.cfg.open_limit);
+            if r.is_err() {
+                self.close();
+            }
+            return r;
+        }
         self.open_disc(path, kind, drive, prefs)
     }
 
-    /// The optical drives, as JSON.
-    pub fn drives(&self) -> Result<Value, CallError> {
-        let list = self.cfg.drives.list().map_err(CallError::plain)?;
-        serde_json::to_value(list).map_err(|e| CallError::plain(e.to_string()))
+    /// The drives, for the window to list and eject on threads of its own: a drive can take seconds to answer.
+    pub fn drive_probe(&self) -> Arc<dyn DriveProbe> {
+        self.cfg.drives.clone()
     }
 
     /// The document for one of the window's non-playback screens ([`pages`]). The window sends the page and what it
-    /// keeps; the drives and the disc modules are read here.
+    /// keeps and the drives it last listed, so no drive is touched here; the disc modules are read here.
     pub fn pages(&self, params: &Value) -> Result<Value, CallError> {
         let mut req: pages::Request =
             serde_json::from_value(params.clone()).map_err(|e| CallError::plain(e.to_string()))?;
         req.modules = self.cfg.modules.statuses();
-        if req.page == pages::PAGE_START
-            && let Ok(list) = self.cfg.drives.list()
-        {
-            req.drives = list.iter().map(pages::Drive::from).collect();
-        }
         pages::render_json(&req).map_err(|e| CallError::coded("bad-page", e.to_string()))
     }
 
@@ -343,6 +477,9 @@ impl Engine {
 
     /// Ends the session in progress, if any.
     pub fn close(&mut self) {
+        if let Some(h) = self.remote.take() {
+            h.close();
+        }
         let Some(s) = self.session.take() else { return };
         // Closing a session that hangs mustn't hang the window: it gets a moment, then is left behind.
         let _ = guard::call(Duration::from_secs(5), move || {
@@ -353,17 +490,36 @@ impl Engine {
     }
 
     /// Tells the disc engines where Java is (for a Blu-ray's Java menus), or that it is nowhere.
-    pub fn set_java(&self, place: Option<&disc::JavaPlace>) {
+    pub fn set_java(&mut self, place: Option<&disc::JavaPlace>) {
+        self.java = place.cloned();
         self.cfg.engines.set_java(place);
     }
 
-    /// The disc engines, to open a second session of the open disc (a chapter's picture, say).
-    pub fn engines(&self) -> &Engines {
-        &self.cfg.engines
+    /// What a copy asks about the disc: its kind, and whether it is protected.
+    pub fn checks(&self) -> Box<dyn crate::imaging::DiscChecks + Send> {
+        match &self.cfg.helper {
+            Some(program) => Box::new(crate::remote::Checks {
+                program: program.clone(),
+                limit: self.cfg.open_limit,
+            }),
+            None => Box::new(self.cfg.engines.clone()),
+        }
+    }
+
+    /// What looks into the disc for a chapter's picture.
+    pub fn peeker(&self) -> Peeker {
+        Peeker {
+            engines: self.cfg.engines.clone(),
+            helper: self.cfg.helper.clone(),
+            limit: self.cfg.call_limit,
+        }
     }
 
     /// The open disc's Java applications, when it runs them.
     pub fn bdj(&self) -> Option<Arc<dyn session::Bdj>> {
+        if let Some(h) = &self.remote {
+            return h.bdj();
+        }
         let s = self.session.as_ref()?;
         let mut s = s.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
         s.contract().bdj()
@@ -371,13 +527,13 @@ impl Engine {
 
     /// Whether a disc is open.
     pub fn has_disc(&self) -> bool {
-        self.session.is_some()
+        self.session.is_some() || self.remote.as_ref().is_some_and(|h| h.has_disc())
     }
 
     // ---------------------------------------------------------------- open
 
     /// Turns what the viewer opened into a path and kind, or a plain refusal.
-    fn resolve(&self, path: &str) -> Result<(String, Kind, bool), CallError> {
+    fn resolve(&mut self, path: &str) -> Result<(String, Kind, bool), CallError> {
         let d = &self.cfg.drives;
         let mut path = path.to_string();
         let mut drive = false;
@@ -392,17 +548,19 @@ impl Engine {
                 );
             }
         }
-        let kind = match disc::classify(&path) {
-            Ok(k) => k,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Err(DiscError::refuse(
-                    session::CODE_UNREADABLE,
-                    "This can't be found. It may have been moved, or the disc taken out.",
-                )
-                .into());
+        let kind = match &self.cfg.helper {
+            // An image's file system is the disc's too: the helper reads it. A plain file needs none.
+            Some(program) if disc::may_be_disc(&path) => {
+                let h = Helper::start(program, self.java.as_ref())?;
+                let kind = h.classify(&path, self.cfg.open_limit)?;
+                if matches!(kind, Kind::Dvd | Kind::Bluray) {
+                    self.remote = Some(h);
+                }
+                kind
             }
-            Err(e) => return Err(CallError::plain(e.to_string())),
+            _ => classify(&path)?,
         };
+        let d = &self.cfg.drives;
         if kind == Kind::Data {
             if drive && d.is_audio_cd(&path) {
                 return Err(
@@ -476,10 +634,17 @@ impl Engine {
     /// Answers a call about the open disc: `action`, `title`, `locate`, `art`, `sound`, `subs`, `subpic`, `guide`,
     /// `choose`.
     pub fn call(&mut self, method: &str, params: &Value) -> Result<Reply, CallError> {
+        let op = Op::parse(method, params)?;
+        if let Some(h) = self.remote.clone() {
+            let r = h.ask(method, params, self.cfg.call_limit);
+            if !h.has_disc() {
+                self.close();
+            }
+            return r;
+        }
         let Some(session) = self.session.clone() else {
             return Err(CallError::plain("no disc is open"));
         };
-        let op = Op::parse(method, params)?;
         let out = guard::call(self.cfg.call_limit, move || {
             let mut s = session
                 .lock()
@@ -501,6 +666,32 @@ impl Drop for Engine {
     fn drop(&mut self) {
         self.close();
     }
+}
+
+/// What a path holds, or in plain words why that can't be said.
+fn classify(path: &str) -> Result<Kind, CallError> {
+    disc::classify(path).map_err(|e| {
+        if e.kind() == std::io::ErrorKind::NotFound {
+            DiscError::refuse(
+                session::CODE_UNREADABLE,
+                "This can't be found. It may have been moved, or the disc taken out.",
+            )
+            .into()
+        } else {
+            CallError::plain(e.to_string())
+        }
+    })
+}
+
+/// The size a PNG has to be drawn at to be `tall` lines high in its own shape; `None` when it is that high already.
+fn taller(png: &[u8], tall: u32) -> Option<(u32, u32)> {
+    let at = |i: usize| Some(u32::from_be_bytes(png.get(i..i + 4)?.try_into().ok()?));
+    let (w, h) = (at(16)?, at(20)?);
+    let tall = tall.min(2160);
+    (h > 0 && tall > h).then(|| {
+        let wide = (u64::from(w) * u64::from(tall)).div_ceil(u64::from(h));
+        (u32::try_from(wide).unwrap_or(u32::MAX).min(8192), tall)
+    })
 }
 
 fn missing(what: &str) -> CallError {
@@ -526,6 +717,7 @@ enum Op {
         kind: String,
         n: i64,
         frame: i64,
+        tall: u32,
     },
     Sound(i64),
     Subs {
@@ -565,6 +757,7 @@ impl Op {
             from: f64,
             to: f64,
             key: String,
+            tall: u32,
         }
         #[derive(Deserialize, Default)]
         #[serde(default)]
@@ -588,6 +781,7 @@ impl Op {
                     kind: i.kind,
                     n: i.n,
                     frame: i.frame,
+                    tall: i.tall,
                 }
             }
             "sound" => Op::Sound(arg::<In>(p)?.id),
@@ -619,11 +813,20 @@ impl Op {
                 kind,
                 n,
                 frame,
+                tall,
             } => {
-                let b = s
+                let own = s
                     .contract()
                     .art(art, &kind, n, frame, None)
                     .ok_or_else(|| missing("picture"))?;
+                // A DVD's menu is 480 or 576 lines: drawn again at the window's height it isn't blurred.
+                let b = match taller(&own, tall) {
+                    Some(size) => s
+                        .contract()
+                        .art(art, &kind, n, frame, Some(size))
+                        .unwrap_or(own),
+                    None => own,
+                };
                 Ok(Reply {
                     json: json!({}),
                     blob: Some(b),

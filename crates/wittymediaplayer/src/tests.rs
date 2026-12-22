@@ -2,6 +2,8 @@
 //! size and given the shell's events and actions. Only synthetic media (a tone made here), and no sound is ever made.
 
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, Receiver, Sender, TryRecvError};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use witty_scene::{Action, Node, Paint, Role, Scene};
@@ -43,6 +45,9 @@ impl DriveProbe for NoDrives {
     fn is_audio_cd(&self, _: &str) -> bool {
         false
     }
+    fn eject(&self, _: &str) -> Result<(), String> {
+        Ok(())
+    }
 }
 
 /// A window with no sound, no drives and no window, keeping its settings in a folder of its own.
@@ -68,12 +73,21 @@ pub(crate) fn rig_configured(
     engines: Engines,
     tweak: impl FnOnce(&mut Config),
 ) -> Rig {
+    rig_woken(settings, engines, Waker::new(|| {}), tweak)
+}
+
+fn rig_woken(
+    settings: Settings,
+    engines: Engines,
+    waker: Waker,
+    tweak: impl FnOnce(&mut Config),
+) -> Rig {
     let dir = tempfile::tempdir().unwrap();
     let mut config = Config::new("0.10.0-test", engines);
-    config.drives = Box::new(NoDrives);
+    config.drives = Arc::new(NoDrives);
     tweak(&mut config);
     let player = Player::with(Parts {
-        waker: Waker::new(|| {}),
+        waker,
         audio: NullSink::new(),
         engine: Engine::new(config),
         settings,
@@ -743,7 +757,7 @@ fn every_page_command_is_carried_out_or_says_why_not() {
         ) {
             continue; // Those open the system's pickers.
         }
-        let command = crate::pages::Command::parse(op, "x").unwrap_or_else(|| panic!("{op}"));
+        let command = crate::pages::Command::parse(op, "x", "").unwrap_or_else(|| panic!("{op}"));
         w.player.page_command(command);
         w.key(Key::Escape);
     }
@@ -833,7 +847,7 @@ fn java_picture_presses_reach_the_disc_as_pointer_actions() {
     assert_eq!((x, y), (990, 570));
     let cell = cells
         .iter()
-        .find(|n| n.action == Some(Action::command("disc-pointer", "990,570")))
+        .find(|n| n.action == Some(crate::chrome::command("disc-pointer", "990,570")))
         .expect("the middle cell");
     w.player
         .act(cell.action.clone().unwrap(), &mut Ask::default());
@@ -1370,11 +1384,14 @@ fn cd_lookup_without_an_updater_says_so() {
 // Was: imagedialog.cpp, the Make disc image dialog
 #[test]
 fn the_image_dialog_copies_a_disc_and_says_how_it_went() {
-    let mut w = rig();
     let (_d, path) = fake_dvd(&[]);
+    let mut g = Gated::new(None);
+    g.list(vec![drive("/made/up"), drive(&path)]);
+    let mut w = g.w;
     w.player.open_image_dialog(Some(&path));
     let dialog = w.player.image_dialog().expect("the dialog opens");
-    assert_eq!(dialog.sources.len(), 1, "what was open is the one to copy");
+    assert_eq!(dialog.sources.len(), 2);
+    assert_eq!(dialog.picked, 1, "what was open is the one to copy");
     let scene = w.scene();
     assert!(
         find(&scene, "Choose where to save…").is_some_and(|n| n.action.is_some()),
@@ -1407,9 +1424,184 @@ fn the_image_dialog_copies_a_disc_and_says_how_it_went() {
     assert!(!w.player.image_dialog().unwrap().status.is_empty());
     assert!(w.key(Key::Escape));
     assert!(w.player.image_dialog().is_none());
-    // With no disc anywhere, it says so.
-    w.player.open_image_dialog(None);
-    assert!(w.player.image_dialog().unwrap().status.contains("no disc"));
+}
+
+#[test]
+fn the_image_dialog_says_when_there_is_no_disc_to_copy() {
+    let mut w = rig();
+    // A disc folder on a disk is no disc: it has no sectors to copy.
+    let (_d, path) = fake_dvd(&[]);
+    for open in [None, Some(path.as_str())] {
+        w.player.open_image_dialog(open);
+        assert!(w.settle(10000, |p| !p.listing), "the drives are listed");
+        let dialog = w.player.image_dialog().unwrap();
+        assert!(dialog.sources.is_empty());
+        assert!(dialog.status.contains("no disc"));
+    }
+}
+
+/// Drives that answer only when a test says what they found.
+struct GatedDrives {
+    /// Told each time a listing starts.
+    asked: Mutex<Sender<()>>,
+    answers: Mutex<Receiver<Vec<Drive>>>,
+    /// A folder to take for a drive with a disc in it.
+    root: Option<String>,
+}
+
+impl DriveProbe for GatedDrives {
+    fn list(&self) -> Result<Vec<Drive>, String> {
+        let _ = self.asked.lock().unwrap().send(());
+        Ok(self.answers.lock().unwrap().recv().unwrap_or_default())
+    }
+    fn is_drive_root(&self, _: &str) -> bool {
+        false
+    }
+    fn normalize_root(&self, p: &str) -> String {
+        p.into()
+    }
+    fn is_drive(&self, p: &str) -> bool {
+        self.root.as_deref() == Some(p)
+    }
+    fn has_media(&self, _: &str) -> bool {
+        true
+    }
+    fn protection(&self, _: &str) -> i32 {
+        0
+    }
+    fn is_audio_cd(&self, _: &str) -> bool {
+        false
+    }
+    fn eject(&self, _: &str) -> Result<(), String> {
+        Err("The tray is stuck.".into())
+    }
+}
+
+/// A window on [`GatedDrives`], and the test's ends of them.
+struct Gated {
+    w: Rig,
+    asked: Receiver<()>,
+    answer: Sender<Vec<Drive>>,
+    woken: Receiver<()>,
+}
+
+const WAIT: Duration = Duration::from_secs(10);
+
+impl Gated {
+    fn new(root: Option<String>) -> Gated {
+        let (asked_tx, asked) = mpsc::channel();
+        let (answer, answers) = mpsc::channel();
+        let (woken_tx, woken) = mpsc::channel();
+        let woken_tx = Mutex::new(woken_tx);
+        let waker = Waker::new(move || {
+            let _ = woken_tx.lock().unwrap().send(());
+        });
+        let engines = Engines::new().with(wmp_engine::disc::fake::FakeDisc::dvd().engine());
+        let w = rig_woken(Settings::default(), engines, waker, |config| {
+            config.drives = Arc::new(GatedDrives {
+                asked: Mutex::new(asked_tx),
+                answers: Mutex::new(answers),
+                root,
+            });
+        });
+        Gated {
+            w,
+            asked,
+            answer,
+            woken,
+        }
+    }
+
+    /// Wakes the window as the shell would until the condition holds.
+    fn until(&mut self, what: &str, cond: impl Fn(&Player) -> bool) {
+        while !cond(&self.w.player) {
+            self.woken.recv_timeout(WAIT).expect(what);
+            self.w.player.wake(&mut Ask::default());
+        }
+    }
+
+    /// Answers the listing under way, and lets the window hear it.
+    fn list(&mut self, drives: Vec<Drive>) {
+        self.asked.recv_timeout(WAIT).expect("a listing starts");
+        self.answer.send(drives).unwrap();
+        self.woken.recv_timeout(WAIT).expect("the window is woken");
+        self.w.player.wake(&mut Ask::default());
+    }
+}
+
+fn drive(path: &str) -> Drive {
+    Drive {
+        path: path.into(),
+        name: format!("name of {path}"),
+        label: "MADE UP".into(),
+        media: true,
+        audio: false,
+    }
+}
+
+// New: a drive can take seconds to answer, and the window doesn't wait for it, to open or to close.
+#[test]
+fn the_window_draws_before_the_drives_answer() {
+    let mut g = Gated::new(None);
+    g.asked.recv_timeout(WAIT).expect("a listing starts");
+    assert!(!g.w.scene().nodes.is_empty());
+    assert!(g.w.player.drives.is_empty() && g.w.player.listing);
+    drop(g.w);
+}
+
+#[test]
+fn the_drives_appear_once_they_answer_and_asking_meanwhile_lists_once_more() {
+    let mut g = Gated::new(None);
+    g.w.scene();
+    g.w.player.refresh_drives();
+    g.w.player.refresh_drives();
+    g.list(vec![drive("/made/up")]);
+    assert_eq!(g.w.player.drives, [drive("/made/up")]);
+    let scene = g.w.scene();
+    assert!(
+        find(&scene, "name of /made/up, MADE UP").is_some() && find(&scene, "Make image").is_some(),
+        "the start page shows the drive: {:?}",
+        names(&scene)
+    );
+    assert!(g.w.player.listing, "one more listing");
+    g.list(vec![drive("/made/up")]);
+    assert!(!g.w.player.listing, "and only one");
+    assert_eq!(g.asked.try_recv(), Err(TryRecvError::Empty));
+}
+
+#[test]
+fn the_image_dialog_fills_in_when_the_drives_answer_and_keeps_the_choice() {
+    let mut g = Gated::new(None);
+    g.w.player.open_image_dialog(None);
+    let dialog = g.w.player.image_dialog().unwrap();
+    assert!(dialog.sources.is_empty() && dialog.status.starts_with("Looking"));
+    g.list(vec![drive("/made/a"), drive("/made/b")]);
+    let dialog = g.w.player.image_dialog().unwrap();
+    assert_eq!(dialog.sources.len(), 2);
+    assert!(dialog.status.starts_with("Looking") || dialog.status.is_empty());
+    g.w.player.dialog_pick(1);
+    // The opening asked once more.
+    g.list(vec![drive("/made/c"), drive("/made/a"), drive("/made/b")]);
+    let dialog = g.w.player.image_dialog().unwrap();
+    assert_eq!(dialog.sources[dialog.picked].path, "/made/b");
+    assert_eq!(dialog.status, "");
+}
+
+#[test]
+fn a_tray_that_wont_open_is_said() {
+    let disc = tempfile::tempdir().unwrap();
+    std::fs::create_dir(disc.path().join("VIDEO_TS")).unwrap();
+    std::fs::write(disc.path().join("VIDEO_TS/VIDEO_TS.IFO"), b"x").unwrap();
+    std::fs::write(disc.path().join("VIDEO_TS/VTS_01_1.VOB"), b"x").unwrap();
+    let root = disc.path().display().to_string();
+    let mut g = Gated::new(Some(root.clone()));
+    g.w.player.open_path(&root);
+    // The disc was opened before its drive was listed.
+    g.list(vec![drive(&root)]);
+    assert!(g.w.player.eject_disc());
+    g.until("the eject answers", |p| {
+        p.status_text() == "The tray is stuck."
+    });
 }
 
 // Was: new, the dialogs of the window take text and answer Enter and Escape
@@ -1457,13 +1649,13 @@ fn the_remote_opens_over_playback_and_its_keys_work() {
     // Pause through the remote.
     assert!(w.player.playback().playing());
     w.player.act(
-        Action::command("app.remote.key", "pause"),
+        crate::chrome::command("app.remote.key", "pause"),
         &mut Ask::default(),
     );
     assert!(!w.player.playback().playing());
     // A key a video has no use for is said, not swallowed.
     w.player.act(
-        Action::command("app.remote.key", "nonsense"),
+        crate::chrome::command("app.remote.key", "nonsense"),
         &mut Ask::default(),
     );
     assert!(

@@ -21,23 +21,42 @@ base64 = "0.22"
 
 # disc, pages, helper
 witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "93f0a65" }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "a0afa8f" }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "35bb909" }
 witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
 witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+# remote, drives: the disc and drive helpers, and what they are asked in
+witty-disc-drive = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+wmp-sandbox = { path = "../wmp-sandbox" }
 
 # drives, imaging, cd
 witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c", features = ["audio"] }
 
-# drives, imaging, cd: Windows
+# imaging: the room on a disk
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
+
+# drives, imaging: Windows
 [target.'cfg(windows)'.dependencies]
-windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_IO", "Win32_System_Diagnostics_Debug"] }
+windows-sys = { version = "0.61", features = ["Win32_Foundation", "Win32_Storage_FileSystem", "Win32_System_Diagnostics_Debug"] }
 
 # disc, pages, helper: the scripted disc engine for other crates' tests
 [features]
 testing = []
 
+# The drive helper the tests talk to: built by cargo test, never shipped.
+[[example]]
+name = "fake-cd-drive"
+path = "examples/fake-cd-drive.rs"
+
+[[test]]
+name = "drive_helper"
+required-features = ["testing"]
+
 [dev-dependencies]
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "a0afa8f", features = ["testkit"] }
+# the tests of this crate use its own testing features
+wmp-engine = { path = ".", features = ["testing"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "35bb909", features = ["testkit"] }
 tempfile.workspace = true
 
 [lints]

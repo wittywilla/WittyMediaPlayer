@@ -407,22 +407,6 @@ fn a_disc_waits_to_be_asked_and_plays_through_the_built_in_decoder() {
     );
 }
 
-// C4: reading a drive is only on Windows here; anywhere else the same plain words, and no panic.
-#[cfg(not(windows))]
-#[test]
-fn a_drive_cant_be_read_on_this_system_yet() {
-    for root in ["D:", "d:\\", "E:/"] {
-        let why = disc_cd::open(root)
-            .err()
-            .expect("a drive can't be opened here");
-        assert_eq!(
-            why.to_string(),
-            "reading audio CDs from a drive isn't supported on this system yet",
-            "{root}"
-        );
-    }
-}
-
 // C13: an image with no music on it is refused in words.
 #[test]
 fn an_image_with_no_audio_tracks_is_refused() {
@@ -1358,28 +1342,6 @@ fn the_engines_runners_give_each_failure_a_code_and_a_sentence() {
     assert_eq!(
         (line["event"].as_str(), line["verified"].as_bool()),
         (Some("done"), Some(true))
-    );
-    // A copy asked for a track the disc doesn't have.
-    let mut said = Vec::new();
-    let args = [
-        cue.clone(),
-        "9".to_string(),
-        "burst".to_string(),
-        "0".to_string(),
-    ];
-    assert_eq!(disc_cd::run_cd_rip_with(&args, &go, &mut said), 1);
-    let line = last(&said);
-    assert_eq!(
-        (
-            line["track"].as_i64(),
-            line["code"].as_str(),
-            line["message"].as_str()
-        ),
-        (
-            Some(9),
-            Some("failed"),
-            Some("This disc has no audio track 9.")
-        )
     );
 }
 

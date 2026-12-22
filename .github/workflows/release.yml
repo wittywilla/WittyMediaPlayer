@@ -214,6 +214,14 @@ jobs:
       - name: Start it and play the clip
         shell: bash
         run: bash scripts/test/smoke-package.sh windows "$APP_DIR" tests/fixtures/smoke.mkv
+      - name: Remove it, and install it for this account and for everyone with its options
+        if: matrix.kind == 'msi'
+        shell: pwsh
+        run: |
+          $msi = (Get-ChildItem package -Filter "*-windows-amd64.msi").FullName
+          $p = Start-Process msiexec.exe -ArgumentList @("/x", "`"$msi`"", "/qn") -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "msiexec /x exited $($p.ExitCode)" }
+          ./scripts/test/install-both-ways.ps1 -Msi $msi
 
   smoke-linux:
     needs: linux

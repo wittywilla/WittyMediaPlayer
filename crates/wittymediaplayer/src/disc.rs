@@ -14,7 +14,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 use witty_paint::Pictures;
-use witty_scene::{Access, Action as SceneAction, Fill, NodeId, Paint, Rect, Rgba, Role, Scene};
+use witty_scene::{Access, Fill, NodeId, Paint, Rect, Rgba, Role, Scene};
 use wmp_core::disc_guide::DiscGuide;
 use wmp_core::disc_memory::{self, DiscPick};
 use wmp_core::extent_reader::StopHandle;
@@ -426,12 +426,11 @@ impl Player {
             // With no settings folder there is nowhere the uninstaller knows to write Java's files: none is
             // given, and the engine then runs no Java.
             .unwrap_or_default();
-        self.engine.set_java(Some(&wmp_engine::disc::JavaPlace {
-            folder: folder.clone(),
-            data_dir,
-        }));
         let found = wmp_engine::disc::find_java(&folder);
         self.java_found = found.is_ok();
+        let place = wmp_engine::disc::JavaPlace { folder, data_dir };
+        // Without Java the disc reader isn't given the memory Java would take.
+        self.engine.set_java(self.java_found.then_some(&place));
         self.pages.java_status = match found {
             Ok(program) => {
                 format!("Java found: {program}. Blu-ray menus that are Java programs run.")
@@ -906,6 +905,11 @@ impl Player {
         }
     }
 
+    /// How many lines the window has, in pixels.
+    fn lines(&self) -> u32 {
+        self.viewport_pixels().1
+    }
+
     fn disc_fetch_art(&mut self, art: i64, kind: &str, n: i64, frame: i64) {
         let url = art_url(art, kind, n, frame);
         if self.pictures.contains(&url)
@@ -916,7 +920,8 @@ impl Player {
         {
             return;
         }
-        let params = json!({ "art": art, "kind": kind, "n": n, "frame": frame });
+        let params =
+            json!({ "art": art, "kind": kind, "n": n, "frame": frame, "tall": self.lines() });
         let got = self
             .engine
             .call("art", &params)
@@ -1257,9 +1262,8 @@ impl Player {
             && let Some(d) = self.disc.as_ref()
         {
             let (path, kind, drive, prefs) = (d.path.clone(), d.kind, d.drive, d.prefs.clone());
-            let engines = self.engine.engines().clone();
-            self.thumbs
-                .start_wanted(&engines, &path, kind, drive, &prefs);
+            let peeker = self.engine.peeker();
+            self.thumbs.start_wanted(peeker, &path, kind, drive, &prefs);
         }
         let Some(d) = self.disc.as_mut() else {
             return changed;
@@ -2010,7 +2014,7 @@ impl Player {
                         );
                     }
                     let name = menus::say::menu_option(i + 1, count);
-                    let act = Some(SceneAction::command("disc-press", b.n.to_string()));
+                    let act = Some(chrome::command("disc-press", b.n.to_string()));
                     chrome::control(
                         ui,
                         scene,
@@ -2050,7 +2054,7 @@ impl Player {
                             None,
                             Paint::None,
                         )
-                        .action = Some(SceneAction::command("disc-pointer", format!("{x},{y}")));
+                        .action = Some(chrome::command("disc-pointer", format!("{x},{y}")));
                 }
             }
         }

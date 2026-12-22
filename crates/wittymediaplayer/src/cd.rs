@@ -501,6 +501,29 @@ impl Player {
         drop(cd);
     }
 
+    /// Opens the tray of the drive the open disc or CD is in. `false` when nothing open is in a drive.
+    pub(crate) fn eject_disc(&mut self) -> bool {
+        let path = match (&self.disc, &self.cd) {
+            (Some(d), _) if d.drive => d.path.clone(),
+            (_, Some(cd)) if cd.sheet.info.drive => cd.sheet.info.path.clone(),
+            _ => return false,
+        };
+        if self.cd_busy() {
+            self.status(wmp_core::cd::say::busy_opening());
+            return true;
+        }
+        self.go_home();
+        // The tray can take seconds to open.
+        let probe = self.engine.drive_probe();
+        if !self
+            .work
+            .spawn("drive-eject", move || Done::Ejected(probe.eject(&path)))
+        {
+            self.status("The drive couldn't be opened.");
+        }
+        true
+    }
+
     pub(crate) fn cd_say(&mut self, words: &str) {
         if let Some(cd) = &mut self.cd {
             cd.status = words.to_string();

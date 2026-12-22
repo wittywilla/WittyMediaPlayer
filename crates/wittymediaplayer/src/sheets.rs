@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 use witty_scene::Scene;
 use witty_shell::{Event, Key as Pressed, NamedKey};
 use wmp_core::keys::Key;
+use wmp_engine::drives;
 use wmp_engine::imaging;
 
 use crate::app::Player;
@@ -40,8 +41,13 @@ pub struct ImageSource {
     pub label: String,
 }
 
+const LOOKING: &str = "Looking for discs…";
+const NO_DISC: &str = "There's no disc to copy. Put one in a drive and open this again.";
+
 /// The Make disc image dialog.
 pub struct ImageDialog {
+    /// What was open when it was asked for.
+    open: Option<String>,
     pub sources: Vec<ImageSource>,
     pub picked: usize,
     pub status: String,
@@ -377,6 +383,23 @@ impl Player {
     pub fn open_image_dialog(&mut self, source: Option<&str>) {
         self.refresh_drives();
         self.menu_close();
+        let open = source.filter(|p| !p.is_empty()).map(str::to_string);
+        let (sources, picked) = self.image_sources(open.as_deref(), None);
+        let status = self.image_status(&sources).to_string();
+        self.say_aloud("Make a disc image");
+        self.dialog = Some(Dialog::Image(ImageDialog {
+            open,
+            sources,
+            picked,
+            status,
+            progress: None,
+            running: None,
+            out: String::new(),
+        }));
+    }
+
+    /// What the dialog can copy, and which of it is chosen: `keep` when it is still there, else what is open.
+    fn image_sources(&self, open: Option<&str>, keep: Option<&str>) -> (Vec<ImageSource>, usize) {
         let mut sources: Vec<ImageSource> = self
             .drives
             .iter()
@@ -388,17 +411,15 @@ impl Player {
             })
             .collect();
         let mut picked = 0;
-        // What is open: a disc folder, or a drive. A disc that is already an image file needs no copying.
-        if let Some(path) = source.filter(|p| !p.is_empty()) {
-            let image = Path::new(path)
-                .extension()
-                .is_some_and(|e| e.eq_ignore_ascii_case("iso") || e.eq_ignore_ascii_case("img"));
+        // What is open, when it is in a drive. A disc that is already an image file needs no copying.
+        if let Some(path) = open {
             match sources
                 .iter()
                 .position(|s| path.to_lowercase().starts_with(&s.path.to_lowercase()))
             {
                 Some(i) => picked = i,
-                None if !image && Path::new(path).exists() => {
+                // A drive that isn't listed yet. A folder on a disk has no sectors to copy.
+                None if drives::is_drive_path(path) => {
                     let name = Path::new(path)
                         .file_name()
                         .map_or_else(|| path.to_string(), |n| n.to_string_lossy().into_owned());
@@ -414,20 +435,43 @@ impl Player {
                 None => {}
             }
         }
-        let status = if sources.is_empty() {
-            "There's no disc to copy. Put one in a drive and open this again.".to_string()
-        } else {
-            String::new()
+        if let Some(i) = keep.and_then(|k| sources.iter().position(|s| s.path == k)) {
+            picked = i;
+        }
+        (sources, picked)
+    }
+
+    fn image_status(&self, sources: &[ImageSource]) -> &'static str {
+        match (sources.is_empty(), self.listing) {
+            (false, _) => "",
+            (true, true) => LOOKING,
+            (true, false) => NO_DISC,
+        }
+    }
+
+    /// The drives have been listed: an open image dialog that hasn't started copying shows them.
+    pub(crate) fn image_drives_listed(&mut self) {
+        let Some(Dialog::Image(d)) = &self.dialog else {
+            return;
         };
-        self.say_aloud("Make a disc image");
-        self.dialog = Some(Dialog::Image(ImageDialog {
-            sources,
-            picked,
-            status,
-            progress: None,
-            running: None,
-            out: String::new(),
-        }));
+        if !d.out.is_empty() {
+            return;
+        }
+        let keep = d.sources.get(d.picked).map(|s| s.path.as_str());
+        let (sources, picked) = self.image_sources(d.open.as_deref(), keep);
+        let status = self.image_status(&sources);
+        let Some(Dialog::Image(d)) = &mut self.dialog else {
+            return;
+        };
+        d.sources = sources;
+        d.picked = picked;
+        // Anything else said (a name already taken) stays.
+        if [LOOKING, NO_DISC, ""].contains(&d.status.as_str()) && d.status != status {
+            d.status = status.into();
+            if !status.is_empty() {
+                self.say_aloud(status);
+            }
+        }
     }
 
     fn image_choose(&mut self) {
@@ -472,15 +516,11 @@ impl Player {
             self.settings.image_dir = dir.display().to_string();
             self.save();
         }
-        let (work, engines, out) = (
-            self.work.clone(),
-            self.engine.engines().clone(),
-            out.to_string(),
-        );
+        let (work, checks, out) = (self.work.clone(), self.engine.checks(), out.to_string());
         std::thread::spawn(move || {
             let post = work.clone();
             let mut lines = Lines::new(move |line| post.post(Done::Image(line)));
-            imaging::run_image_with(&source.path, &out, &cancel, &engines, &mut lines);
+            imaging::run_image_with(&source.path, &out, &cancel, checks.as_ref(), &mut lines);
             work.post(Done::Image(json!({ "event": "end" })));
         });
     }

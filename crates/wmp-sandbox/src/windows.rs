@@ -143,7 +143,7 @@ fn make_job(limits: &Limits) -> io::Result<Handle> {
         | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
         | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION
         | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    info.BasicLimitInformation.ActiveProcessLimit = 1;
+    info.BasicLimitInformation.ActiveProcessLimit = limits.processes.max(1);
     info.ProcessMemoryLimit = mem;
     info.JobMemoryLimit = mem;
     if let Some(s) = limits.cpu_seconds {
@@ -280,6 +280,42 @@ fn grant_container_read(exe: &Path, sid: PSID) -> io::Result<()> {
     }
 }
 
+/// Lets a program of low integrity write in `dir`.
+fn allow_low_writes(dir: &Path) -> io::Result<()> {
+    let mut sd: PSECURITY_DESCRIPTOR = null_mut();
+    // A mandatory label of low integrity, for the folder and what is made in it.
+    ok("the label", unsafe {
+        ConvertStringSecurityDescriptorToSecurityDescriptorW(
+            wide("S:(ML;OICI;NW;;;LW)").as_ptr(),
+            SDDL_REVISION_1,
+            &mut sd,
+            null_mut(),
+        )
+    })?;
+    let (mut present, mut defaulted) = (0, 0);
+    let mut sacl: *mut ACL = null_mut();
+    let got = ok("the label's list", unsafe {
+        GetSecurityDescriptorSacl(sd, &mut present, &mut sacl, &mut defaulted)
+    });
+    let mut path = wide(std::path::absolute(dir)?);
+    let rc = got.map(|()| unsafe {
+        SetNamedSecurityInfoW(
+            path.as_mut_ptr(),
+            SE_FILE_OBJECT,
+            LABEL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            null(),
+            sacl,
+        )
+    });
+    unsafe { LocalFree(sd) };
+    match rc? {
+        0 => Ok(()),
+        e => Err(io::Error::from_raw_os_error(e as i32)),
+    }
+}
+
 /// This process's token with every privilege removed and its integrity lowered.
 fn low_token() -> io::Result<Handle> {
     let mut own: HANDLE = null_mut();
@@ -332,6 +368,9 @@ fn low_token() -> io::Result<Handle> {
 
 pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Result<Spawned> {
     let job = make_job(limits)?;
+    for dir in &limits.writable {
+        allow_low_writes(dir)?;
+    }
     let (stdin_parent, stdin_child) = pipe(false)?;
     let (stdout_parent, stdout_child) = pipe(true)?;
     let (stderr_parent, stderr_child) = pipe(true)?;

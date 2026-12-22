@@ -10,7 +10,7 @@
 # The result lands in .build/linux/ , which Git ignores:
 #   WittyMediaPlayer-<version>-linux-<arch>.AppDir/      the folder the image is made from
 #   WittyMediaPlayer-<version>-linux-<arch>.AppImage     the image, to share
-#   source/                                             FFmpeg's source, to go beside it
+#   source/                                             FFmpeg's and libcdio's source, to go beside it
 #
 # APPIMAGETOOL=<program> uses your own appimagetool instead of the pinned download in
 # packaging/linux/tools.lock. The window needs the desktop's own libasound, X11 or Wayland and
@@ -44,7 +44,7 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
 # The window looks for FFmpeg in ../lib from its own folder ($ORIGIN), so it needs no LD_LIBRARY_PATH.
 # It is a DT_RPATH (not RUNPATH) on purpose: that one is passed on to the libraries it loads, so FFmpeg's
 # own libraries find each other in the same folder too.
-(cd "$HERE" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--disable-new-dtags,-rpath,\$ORIGIN/../lib" cargo build --release --locked -p wittymediaplayer -p wmp-updater)
+(cd "$HERE" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--disable-new-dtags,-rpath,\$ORIGIN/../lib" cargo build --release --locked -p wittymediaplayer -p wmp-updater -p wmp-disc-helper)
 REL="$CARGO_TARGET_DIR/release"
 
 # The AppDir: nothing in it but what's needed to run and what its licences ask for.
@@ -52,8 +52,9 @@ rm -rf "$APP"
 mkdir -p "$APP/usr/bin/bin" "$APP/usr/lib" "$APP/usr/share/doc/wittymediaplayer/licenses" \
   "$APP/usr/share/applications" "$APP/usr/share/metainfo" "$APP/usr/share/icons/hicolor/256x256/apps" "$APP/usr/share/icons/hicolor/scalable/apps"
 install -m 0755 "$REL/wittymediaplayer" "$APP/usr/bin/wittymediaplayer"
-install -m 0755 "$REL/wittymediaplayer-updater" "$APP/usr/bin/bin/wittymediaplayer-updater"
-strip --strip-unneeded "$APP/usr/bin/wittymediaplayer" "$APP/usr/bin/bin/wittymediaplayer-updater"
+install -m 0755 "$REL/wittymediaplayer-updater" "$REL/wmp-disc-helper" "$APP/usr/bin/bin/"
+bash "$HERE/scripts/build-cd-drive.sh" "$APP/usr/bin/bin"
+strip --strip-unneeded "$APP/usr/bin/wittymediaplayer" "$APP"/usr/bin/bin/*
 install -m 0755 "$HERE/packaging/linux/AppRun" "$APP/AppRun"
 # FFmpeg: the libraries the window links to, at the versions it links to.
 for lib in libavcodec.so.62 libavformat.so.62 libavutil.so.60 libswresample.so.6 libswscale.so.9 libavfilter.so.11; do
@@ -83,6 +84,10 @@ cp "$HERE/licenses/"* "$APP/usr/share/doc/wittymediaplayer/licenses/"
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
 cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$T/downloads"/libva-*.tar.bz2 "$T/downloads"/libdrm-*.tar.xz "$OUT/source/"
+# GPL: what the drive helper holds travels beside it too (scripts/build-cd-drive.sh says how it is built).
+if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
+  cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"
+fi
 { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 bash "$HERE/scripts/check-package-linux.sh" "$APP"

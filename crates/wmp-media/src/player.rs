@@ -7,6 +7,7 @@
 
 use crate::audiooutput::AudioOutput;
 use crate::cdstream::{CdPcmSource, CdStream};
+use crate::clock::SharedClock;
 use crate::ff;
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
 use crate::timeline::Timeline;
@@ -434,7 +435,8 @@ struct Wall {
     /// The stretch of playback this clock is for (see [`Place`]).
     generation: u64,
     base: f64,
-    at: Instant,
+    /// When `base` was set, by the clock.
+    at: Duration,
     paused: bool,
     /// Media seconds per second of real time.
     speed: f64,
@@ -442,9 +444,33 @@ struct Wall {
 
 impl Wall {
     /// The clock goes on from `t`.
-    fn start(&mut self, t: f64) {
+    fn start(&mut self, t: f64, now: Duration) {
         self.base = t;
-        self.at = Instant::now();
+        self.at = now;
+    }
+    fn pause(&mut self, on: bool, now: Duration) {
+        if on && !self.paused && self.base >= 0.0 {
+            self.base += now.saturating_sub(self.at).as_secs_f64() * self.speed;
+        }
+        self.paused = on;
+        self.at = now;
+    }
+    fn set_speed(&mut self, speed: f64, now: Duration) {
+        if self.base >= 0.0 && !self.paused {
+            self.base += now.saturating_sub(self.at).as_secs_f64() * self.speed;
+        }
+        self.speed = speed;
+        self.at = now;
+    }
+    /// Media seconds at `now`; -1 before it was set.
+    fn at(&self, now: Duration) -> f64 {
+        if self.base < 0.0 {
+            -1.0
+        } else if self.paused {
+            self.base
+        } else {
+            self.base + now.saturating_sub(self.at).as_secs_f64() * self.speed
+        }
     }
 }
 
@@ -505,6 +531,8 @@ impl Outputs {
 
 /// Everything one playing session's threads share.
 struct Shared {
+    /// Time for the wall clock, the ticker and the pacing: the audio output's.
+    clock: SharedClock,
     out: Arc<Outputs>,
     audio: Arc<AudioOutput>,
     opts: OpenOptions,
@@ -579,7 +607,7 @@ impl Shared {
 
     // ---- the wall clock, when there is no sound to follow
     fn set_wall(&self, t: f64) {
-        lock(&self.wall).start(t);
+        lock(&self.wall).start(t, self.clock.now());
     }
     /// Does `f` to what playback shows of itself (the clock, the position, what is over), unless a seek has gone
     /// elsewhere since `generation`: then it does nothing, and says so. A seek can't come in between.
@@ -592,31 +620,14 @@ impl Shared {
         true
     }
     fn pause_wall(&self, on: bool) {
-        let mut w = lock(&self.wall);
-        if on && !w.paused && w.base >= 0.0 {
-            w.base += w.at.elapsed().as_secs_f64() * w.speed;
-        }
-        w.paused = on;
-        w.at = Instant::now();
+        lock(&self.wall).pause(on, self.clock.now());
     }
     /// The clock goes on from where it is, at another speed.
     fn set_wall_speed(&self, speed: f64) {
-        let mut w = lock(&self.wall);
-        if w.base >= 0.0 && !w.paused {
-            w.base += w.at.elapsed().as_secs_f64() * w.speed;
-        }
-        w.speed = speed;
-        w.at = Instant::now();
+        lock(&self.wall).set_speed(speed, self.clock.now());
     }
     fn wall(&self) -> f64 {
-        let w = lock(&self.wall);
-        if w.base < 0.0 {
-            -1.0
-        } else if w.paused {
-            w.base
-        } else {
-            w.base + w.at.elapsed().as_secs_f64() * w.speed
-        }
+        lock(&self.wall).at(self.clock.now())
     }
     /// The time the picture should be at now: the sound being heard, or the wall clock.
     fn clock(&self) -> f64 {
@@ -644,10 +655,17 @@ impl Shared {
             g = self.pause_cv.wait(g).unwrap_or_else(|e| e.into_inner());
         }
     }
-    /// Sleeps, but wakes for a stop, a pause or a seek.
-    fn sleep(&self, d: Duration) {
+    /// Sleeps until `d` of the clock after `since`, but wakes for a stop, a pause or a seek away from `generation`.
+    fn sleep(&self, generation: u64, since: Duration, d: Duration) {
         let g = lock(&self.pause_mu);
-        let _ = self.pause_cv.wait_timeout(g, d);
+        // Each of these is set before its setter takes this lock to notify, so none can slip past.
+        if self.stop.load(Ordering::Acquire)
+            || self.paused.load(Ordering::Acquire)
+            || self.seek_gen.load(Ordering::Acquire) != generation
+        {
+            return;
+        }
+        drop(self.clock.wait(&self.pause_cv, g, since, d));
     }
     fn wake_all(&self) {
         self.vq.wake();
@@ -704,7 +722,7 @@ impl Shared {
             let mut w = lock(&self.wall);
             let generation = self.seek_gen.fetch_add(1, Ordering::AcqRel) + 1;
             w.generation = generation;
-            w.start(target);
+            w.start(target, self.clock.now());
             w.paused = self.paused.load(Ordering::Acquire);
             self.video_done
                 .store(self.v_index.load(Ordering::Acquire) < 0, Ordering::Release);
@@ -1619,7 +1637,7 @@ impl Presenter {
             self.place.until = -1.0;
             let paused = sh.paused.load(Ordering::Acquire);
             if !sh.if_still(self.place.generation, |w| {
-                w.start(if t >= 0.0 { t } else { target });
+                w.start(if t >= 0.0 { t } else { target }, sh.clock.now());
                 w.paused = paused;
             }) {
                 return;
@@ -1664,9 +1682,11 @@ impl Presenter {
                 if self.stale() {
                     break;
                 }
+                // Read before the picture's time, so a move of the clock in between ends the sleep at once.
+                let since = sh.clock.now();
                 let now = sh.clock();
                 if now < 0.0 {
-                    sh.if_still(self.place.generation, |w| w.start(t));
+                    sh.if_still(self.place.generation, |w| w.start(t, sh.clock.now()));
                     break;
                 }
                 let speed = sh.speed.load();
@@ -1674,7 +1694,11 @@ impl Presenter {
                 if delay <= 0.002 {
                     break;
                 }
-                sh.sleep(Duration::from_secs_f64(delay.min(0.05)));
+                sh.sleep(
+                    self.place.generation,
+                    since,
+                    Duration::from_secs_f64(delay.min(0.05)),
+                );
             }
             sh.pacing.store(false, Ordering::Release);
         }
@@ -2349,7 +2373,7 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64, mut place
                 let last = sh.audio.position_sec();
                 if sh.if_still(generation, |w| {
                     if last >= 0.0 {
-                        w.start(last);
+                        w.start(last, sh.clock.now());
                     }
                     sh.audio_done.store(true, Ordering::Release);
                 }) {
@@ -2468,9 +2492,10 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64, mut place
 /// paused player costs nothing here.
 fn ticker(sh: Arc<Shared>) {
     let (mut pos, mut ahead) = (-1.0f64, -1.0f64);
-    let mut marks = (0i64, 0i64, 0i64, 0i64);
-    let mut moved = Instant::now();
+    let mut watch = StallWatch::new(sh.clock.now());
     let mut resting = true;
+    // When the last look was due: the next is a tick after this.
+    let mut looked = sh.clock.now();
     loop {
         {
             let mut g = lock(&sh.tick_mu);
@@ -2478,45 +2503,39 @@ fn ticker(sh: Arc<Shared>) {
                 if sh.stop.load(Ordering::Acquire) {
                     return;
                 }
-                if sh.watching() {
+                if !sh.watching() {
+                    resting = true;
+                    g = sh.tick_cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                    continue;
+                }
+                if resting {
+                    // Starting over: whatever came before was a pause or a seek, not a stall.
+                    resting = false;
+                    looked = sh.clock.now();
+                    watch.restart(looked);
+                    pos = -1.0;
+                    ahead = -1.0;
+                }
+                if sh.clock.now() >= looked + TICK {
                     break;
                 }
-                resting = true;
-                g = sh.tick_cv.wait(g).unwrap_or_else(|e| e.into_inner());
+                g = sh.clock.wait(&sh.tick_cv, g, looked, TICK);
             }
-            if resting {
-                // Starting over: whatever came before was a pause or a seek, not a stall.
-                resting = false;
-                moved = Instant::now();
-                pos = -1.0;
-                ahead = -1.0;
-            }
-            drop(
-                sh.tick_cv
-                    .wait_timeout(g, TICK)
-                    .unwrap_or_else(|e| e.into_inner()),
-            );
         }
-        if sh.stop.load(Ordering::Acquire) {
-            return;
-        }
+        looked = look_due(looked, sh.clock.now());
         if !sh.watching() {
             continue;
         }
         let here = stream_position_of(&sh);
-        let now_marks = (
+        let marks = (
             sh.frames_decoded.load(Ordering::Relaxed),
             sh.frames_shown.load(Ordering::Relaxed),
             sh.audio.frames_written(),
             (here * 1000.0) as i64,
         );
-        if now_marks != marks {
-            marks = now_marks;
-            moved = Instant::now();
-        }
         // A picture waiting for its time, or the file read to its end, is a wait that was asked for.
         let waiting = sh.pacing.load(Ordering::Acquire) || sh.eof.load(Ordering::Acquire);
-        let stalled = !waiting && moved.elapsed() > STALL_AFTER;
+        let stalled = watch.look(sh.clock.now(), marks, waiting);
         let was = sh.stalled.swap(stalled, Ordering::AcqRel);
         let read = sh.buffered(here);
         if was != stalled || (here - pos).abs() >= 0.001 || (read - ahead).abs() >= 0.1 {
@@ -2524,6 +2543,47 @@ fn ticker(sh: Arc<Shared>) {
             ahead = read;
             sh.out.bump();
         }
+    }
+}
+
+/// When the look being taken `now` was due, `last` being when the one before it was. A system that wakes threads late
+/// (to save power, macOS does) would otherwise lose a little on every look. After a longer hold-up the missed looks
+/// aren't made up for.
+fn look_due(last: Duration, now: Duration) -> Duration {
+    let due = last + TICK;
+    if now < due + TICK { due } else { now }
+}
+
+/// What the ticker counts as progress: frames decoded and shown, sound written, the position in milliseconds.
+type Marks = (i64, i64, i64, i64);
+
+/// Tells a stall: nothing has moved for longer than [`STALL_AFTER`] and nothing asked for the wait. It reads no
+/// clock of its own, the time is handed in, so a test says exactly how long it has been.
+struct StallWatch {
+    marks: Marks,
+    moved: Duration,
+}
+
+impl StallWatch {
+    fn new(now: Duration) -> StallWatch {
+        StallWatch {
+            marks: (0, 0, 0, 0),
+            moved: now,
+        }
+    }
+
+    /// Starting over: whatever came before was a pause or a seek, not a stall.
+    fn restart(&mut self, now: Duration) {
+        self.moved = now;
+    }
+
+    /// Whether this is a stall, at `now`, with the counters as they are.
+    fn look(&mut self, now: Duration, marks: Marks, waiting: bool) -> bool {
+        if marks != self.marks {
+            self.marks = marks;
+            self.moved = now;
+        }
+        !waiting && now.saturating_sub(self.moved) > STALL_AFTER
     }
 }
 
@@ -2643,6 +2703,7 @@ impl Player {
         let demux = Arc::new(Signal::default());
         let paused = self.paused.load(Ordering::Acquire);
         let sh = Arc::new(Shared {
+            clock: self.audio.clock(),
             out: self.out.clone(),
             audio: self.audio.clone(),
             opts,
@@ -2671,7 +2732,7 @@ impl Player {
             wall: Mutex::new(Wall {
                 generation,
                 base: -1.0,
-                at: Instant::now(),
+                at: self.audio.clock().now(),
                 paused,
                 speed: self.speed.load(),
             }),
@@ -2693,6 +2754,19 @@ impl Player {
             frames_dropped: AtomicI64::new(0),
             thread: Mutex::new(None),
         });
+        // A clock moved by hand (a test's) wakes whatever sleeps on it; the system's has nothing to do here.
+        let weak = Arc::downgrade(&sh);
+        sh.clock.on_advance(Box::new(move || {
+            let Some(s) = weak.upgrade() else {
+                return false;
+            };
+            {
+                let _g = lock(&s.pause_mu);
+                s.pause_cv.notify_all();
+            }
+            s.wake_ticker();
+            true
+        }));
         let s2 = sh.clone();
         match std::thread::Builder::new()
             .name("wmp-demux".into())
@@ -3006,6 +3080,114 @@ impl Drop for Player {
             }
             std::thread::sleep(Duration::from_millis(10));
         }
+    }
+}
+
+#[cfg(test)]
+mod stall_tests {
+    use super::*;
+
+    fn ms(n: u64) -> Duration {
+        Duration::from_millis(n)
+    }
+
+    fn wall() -> Wall {
+        Wall {
+            generation: 0,
+            base: -1.0,
+            at: Duration::ZERO,
+            paused: false,
+            speed: 1.0,
+        }
+    }
+
+    #[test]
+    fn the_wall_clock_runs_at_the_speed_and_stops_when_paused() {
+        let mut w = wall();
+        assert_eq!(w.at(ms(5000)), -1.0, "not set yet");
+        w.start(10.0, ms(1000));
+        assert_eq!(w.at(ms(1000)), 10.0);
+        assert_eq!(w.at(ms(3500)), 12.5);
+        w.pause(true, ms(3500));
+        assert_eq!(w.at(ms(60_000)), 12.5, "a pause holds the time");
+        w.pause(false, ms(60_000));
+        assert_eq!(w.at(ms(61_000)), 13.5);
+        // Pausing twice, or resuming twice, loses and gains nothing.
+        w.pause(true, ms(62_000));
+        w.pause(true, ms(70_000));
+        assert_eq!(w.at(ms(80_000)), 14.5);
+    }
+
+    #[test]
+    fn the_wall_clock_goes_on_from_where_it_is_at_a_new_speed() {
+        let mut w = wall();
+        w.start(0.0, ms(0));
+        w.set_speed(2.0, ms(1000));
+        assert_eq!(w.at(ms(1000)), 1.0, "up to the change it ran at 1x");
+        assert_eq!(w.at(ms(2000)), 3.0);
+        w.set_speed(0.5, ms(2000));
+        assert_eq!(w.at(ms(4000)), 4.0);
+        // A change while paused is kept for when it runs again.
+        w.pause(true, ms(4000));
+        w.set_speed(4.0, ms(5000));
+        assert_eq!(w.at(ms(6000)), 4.0);
+        w.pause(false, ms(6000));
+        assert_eq!(w.at(ms(7000)), 8.0);
+    }
+
+    #[test]
+    fn looks_that_come_late_are_still_four_a_second() {
+        // Every wake 60 ms late, for four seconds.
+        let (mut due, mut looks) = (ms(0), 0);
+        while due < ms(4000) {
+            due = look_due(due, due + TICK + ms(60));
+            looks += 1;
+        }
+        assert_eq!((looks, due), (16, ms(4000)));
+        // A hold-up of a second is one late look, not four at once.
+        assert_eq!(look_due(ms(0), ms(1000)), ms(1000));
+    }
+
+    #[test]
+    fn a_stall_is_nothing_moving_for_more_than_a_second() {
+        let mut w = StallWatch::new(ms(0));
+        let marks = (10, 10, 4800, 200);
+        assert!(!w.look(ms(0), marks, false));
+        assert!(!w.look(ms(250), marks, false));
+        assert!(
+            !w.look(ms(1000), marks, false),
+            "a second exactly is not yet"
+        );
+        assert!(w.look(ms(1001), marks, false));
+        assert!(w.look(ms(5000), marks, false), "and it stays one");
+        // Moving again ends it, and the second starts over from there.
+        let moved = (11, 11, 4800, 240);
+        assert!(!w.look(ms(5250), moved, false));
+        assert!(!w.look(ms(6250), moved, false));
+        assert!(w.look(ms(6251), moved, false));
+    }
+
+    #[test]
+    fn a_wait_that_was_asked_for_is_no_stall() {
+        let mut w = StallWatch::new(ms(0));
+        let marks = (1, 1, 1, 1);
+        assert!(!w.look(ms(0), marks, true));
+        assert!(
+            !w.look(ms(60_000), marks, true),
+            "a picture waiting for its time"
+        );
+        // The moment the wait is over, the minute that passed counts: nothing moved all that time.
+        assert!(w.look(ms(60_250), marks, false));
+    }
+
+    #[test]
+    fn a_pause_or_seek_starts_the_second_over() {
+        let mut w = StallWatch::new(ms(0));
+        let marks = (1, 1, 1, 1);
+        assert!(!w.look(ms(0), marks, false));
+        w.restart(ms(30_000));
+        assert!(!w.look(ms(30_900), marks, false));
+        assert!(w.look(ms(31_001), marks, false));
     }
 }
 

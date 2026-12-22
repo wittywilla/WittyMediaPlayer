@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use witty_shell::Waker;
+use wmp_engine::drives::Drive;
 use wmp_media::RipNotice;
 
 /// What a job has to say.
@@ -32,6 +33,10 @@ pub enum Done {
     },
     /// One line of the disc image dialog's copy.
     Image(Value),
+    /// The optical drives, listed.
+    Drives(Vec<Drive>),
+    /// How opening a drive's tray went.
+    Ejected(Result<(), String>),
 }
 
 /// The inbox, and the way to wake the window.
@@ -57,6 +62,17 @@ impl Work {
         self.waker.wake();
     }
 
+    /// Does a job on a thread of its own and leaves what it has to say. `false` when no thread would start. The
+    /// thread is never waited for, so one stuck on a drive doesn't stop the program closing.
+    pub fn spawn(&self, name: &str, job: impl FnOnce() -> Done + Send + 'static) -> bool {
+        let work = self.clone();
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || work.post(job()))
+            .map_err(|e| log::warn!("the {name} thread wouldn't start: {e}"))
+            .is_ok()
+    }
+
     /// Everything left since last time.
     pub fn take(&self) -> Vec<Done> {
         self.inbox
@@ -73,18 +89,11 @@ pub const UPDATER: &str = if cfg!(windows) {
     "wittymediaplayer-updater"
 };
 
-/// Where the updater is: in a `bin` folder beside the program (Windows, and Linux's `usr/bin/bin`), in the app's
-/// `Helpers` folder (macOS), or beside the program itself (a build). `None` when it isn't anywhere.
+pub use wmp_engine::program;
+
+/// Where the updater is; `None` when it isn't there.
 pub fn find_updater() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
-    [
-        dir.join("bin").join(UPDATER),
-        dir.join("../Helpers").join(UPDATER),
-        dir.join(UPDATER),
-    ]
-    .into_iter()
-    .find(|p| p.is_file())
+    Some(program(UPDATER)).filter(|p| p.is_file())
 }
 
 /// Runs the updater (or whatever stands in for it) with these arguments and reads the one line of JSON it answers

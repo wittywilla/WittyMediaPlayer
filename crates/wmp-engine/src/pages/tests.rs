@@ -274,11 +274,8 @@ fn start_lists_drives_and_recent() {
     let (mut play, mut image, mut gone) = (Vec::new(), Vec::new(), Vec::new());
     walk(&doc.root, &mut |n| {
         if n.component == "Button" && n.id.ends_with("-play") {
-            let mut label = n.props["label"].as_str().unwrap().to_string();
-            if n.action.is_none() {
-                label.push_str("(off)");
-            }
-            play.push(label);
+            assert!(n.action.is_some(), "a button that does nothing");
+            play.push(n.props["label"].as_str().unwrap().to_string());
         } else if n.component == "Button" && n.id.ends_with("-image") {
             image.push(n.id.clone());
         } else if n.component == "ListItem"
@@ -288,7 +285,7 @@ fn start_lists_drives_and_recent() {
             assert!(n.action.is_none(), "a missing file must not open");
         }
     });
-    assert_eq!(play, ["Play", "Open CD", "Play(off)"], "drive buttons");
+    assert_eq!(play, ["Play", "Open CD"], "an empty drive has no button");
     assert_eq!(
         image.len(),
         1,
@@ -730,79 +727,64 @@ fn the_remote_table_is_the_catalogues() {
     }
 }
 
-/// Reads a document the Go provider wrote (SDUI 1, catalogue 8) as a current one: the envelope is replaced, the tree
-/// is the same shape.
-fn as_current(mut v: Value) -> witty_screens::Document {
-    let m = v.as_object_mut().expect("a document is an object");
-    m.remove("catalog");
-    m.remove("layout");
-    m.insert("version".into(), sdui::VERSION.into());
-    serde_json::from_value(v).expect("the old tree reads as a current one")
-}
-
-/// What a page says and does, as a renderer is told it and without pixels: every part's text and action, and the
-/// order focus goes in; and each action in full, as the window carries it out.
-fn says_and_does(doc: &witty_screens::Document) -> Value {
-    let mut actions = Vec::new();
+/// What a page says and does, as a renderer is told it and without pixels: its title, each part's words and action,
+/// and the order focus goes in.
+fn outline(doc: &witty_screens::Document) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    writeln!(out, "title: {}", doc.page.title).unwrap();
     walk(&doc.root, &mut |n| {
         if let Some(a) = &n.action {
-            actions.push(serde_json::json!({ "id": n.id, "action": a }));
+            let a = serde_json::to_string(a).unwrap();
+            writeln!(out, "action {}: {a}", n.id).unwrap();
         }
     });
     let n = witty_screens::normalise(doc);
-    let text: Vec<Value> = n
-        .visible
-        .iter()
-        .map(|e| serde_json::json!({ "id": e.id, "type": e.kind, "text": e.text, "buttons": e.buttons, "action": e.action }))
-        .collect();
-    serde_json::json!({
-        "title": doc.page.title,
-        "text": text,
-        "plain": n.visible.iter().flat_map(|e| e.text.values()).map(|t| witty_screens::plain_text(t)).collect::<Vec<_>>(),
-        "actions": actions,
-        "focus": n.focus.order,
-        "start": n.focus.default,
-    })
+    for e in &n.visible {
+        let words = serde_json::json!({ "text": e.text, "buttons": e.buttons });
+        writeln!(out, "{} {}: {words}", e.kind, e.id).unwrap();
+    }
+    writeln!(out, "focus from {:?}: {:?}", n.focus.default, n.focus.order).unwrap();
+    out
 }
 
-/// Every page of a set of requests the Go provider answered, compared with what this one makes: the same text, the
-/// same actions and the same focus order. The expected documents are the Go provider's own (SDUI 1), kept as it
-/// wrote them; they are read as current documents and both are compared through `witty_screens::normalise`.
-// Was: new, the old pages were checked against the server's decoder only (replaces the comparison of raw v1 JSON)
+/// Every page at several sizes and in several states says and does what `pages.txt` has. After a change that is
+/// meant, `WMP_WRITE_PAGES=1 cargo test -p wmp-engine pages_say_and_do` writes the file again, to be read in the diff.
 #[test]
-fn documents_say_and_do_what_the_go_provider_wrote() {
+fn pages_say_and_do_what_was_last_agreed() {
+    use std::fmt::Write;
     #[derive(serde::Deserialize)]
     struct Item {
         request: Request,
         modules: Vec<Module>,
         drives: Vec<Drive>,
     }
-    #[derive(serde::Deserialize)]
-    struct Fixture {
-        requests: Vec<Item>,
-        expected: Vec<Value>,
-    }
-    let fx: Fixture = serde_json::from_str(include_str!("parity.json")).unwrap();
-    assert_eq!(fx.requests.len(), fx.expected.len());
-    for (i, (it, want)) in fx.requests.into_iter().zip(fx.expected).enumerate() {
+    let items: Vec<Item> = serde_json::from_str(include_str!("requests.json")).unwrap();
+    let mut got = String::new();
+    for (i, it) in items.into_iter().enumerate() {
         let mut req = it.request;
         req.modules = it.modules;
         req.drives = it.drives;
-        let name = format!("#{i} {} at {}", req.page, req.width);
+        writeln!(got, "== {i} {} at {}", req.page, req.width).unwrap();
         match render_json(&req) {
-            Ok(mut got) => {
-                got.as_object_mut().unwrap().remove("layout");
-                let got = serde_json::from_value::<witty_screens::Document>(got).expect(&name);
-                let want = as_current(want);
-                assert_eq!(says_and_does(&got), says_and_does(&want), "{name}");
-            }
-            Err(e) => assert_eq!(
-                serde_json::json!({ "error": e.to_string() }),
-                want,
-                "{name}"
-            ),
+            Ok(v) => got += &outline(&serde_json::from_value(v).unwrap()),
+            Err(e) => writeln!(got, "error: {e}").unwrap(),
         }
     }
+    if std::env::var_os("WMP_WRITE_PAGES").is_some() {
+        let file = concat!(env!("CARGO_MANIFEST_DIR"), "/src/pages/pages.txt");
+        std::fs::write(file, &got).unwrap();
+        return;
+    }
+    let mut want = include_str!("pages.txt").lines();
+    let mut page = "";
+    for line in got.lines() {
+        if line.starts_with("== ") {
+            page = line;
+        }
+        assert_eq!(Some(line), want.next(), "{page}");
+    }
+    assert_eq!(want.next(), None, "a page less than was agreed");
 }
 
 /// Properties the player's own pages carry that the catalogue doesn't list. The window reads them: a key of

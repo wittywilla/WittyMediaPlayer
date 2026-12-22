@@ -11,6 +11,8 @@ use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU32, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use crate::clock::{self, SharedClock};
+
 /// The most channels an output has.
 pub const MAX_CHANNELS: usize = 8;
 /// The channels the music beside a picture has.
@@ -122,7 +124,7 @@ struct Ring {
     generation: u64,
     paused: bool,
     /// The position, kept fresh by the device side: (media seconds, when, media seconds per second heard).
-    anchor: Option<(f64, Instant, f64)>,
+    anchor: Option<(f64, Duration, f64)>,
     moving: bool,
     idle: bool,
     /// A second stream mixed in beside the main one: music under a still. It has no clock, and never moves the
@@ -146,8 +148,10 @@ struct Shared {
     latency_us: AtomicU32,
     device: AtomicBool,
     tap: SampleTap,
+    /// The time everything here is measured by: the system's, or a test's own.
+    clock: SharedClock,
     /// The null sink's clock: when it started playing, and how many frames it has played since.
-    null_clock: Mutex<Option<(std::time::Instant, u64)>>,
+    null_clock: Mutex<Option<(Duration, u64)>>,
 }
 
 impl Shared {
@@ -159,7 +163,7 @@ impl Shared {
         let Some((since, played)) = clock.as_mut() else {
             return;
         };
-        let due = (since.elapsed().as_secs_f64() * self.rate as f64) as u64;
+        let due = (self.clock.now().saturating_sub(*since).as_secs_f64() * self.rate as f64) as u64;
         let ch = self.channels;
         let mut left = due.saturating_sub(*played) as usize * ch;
         *played = due;
@@ -168,6 +172,24 @@ impl Shared {
             let n = left.min(1024 * ch);
             self.pull(&mut buf[..n]);
             left -= n;
+        }
+    }
+
+    /// The null sink's time starts at the first sound it is given (not whenever its thread gets to look), unless
+    /// it is already running.
+    fn null_begin(&self) {
+        if self.device.load(Ordering::Relaxed) {
+            return;
+        }
+        {
+            let r = lock(&self.ring);
+            if r.paused || (r.samples.is_empty() && r.music.is_empty()) {
+                return;
+            }
+        }
+        let mut clock = lock(&self.null_clock);
+        if clock.is_none() {
+            *clock = Some((self.clock.now(), 0));
         }
     }
 
@@ -249,7 +271,7 @@ impl Shared {
         let latency = self.latency_us.load(Ordering::Relaxed) as f64 / 1e6;
         let (pos, scale) = Self::pts_of(&r, r.read, self.rate);
         if pos >= 0.0 {
-            r.anchor = Some(((pos - latency * scale).max(0.0), Instant::now(), scale));
+            r.anchor = Some(((pos - latency * scale).max(0.0), self.clock.now(), scale));
             r.moving = true;
         }
         let read = r.read;
@@ -277,12 +299,20 @@ impl NullSink {
     /// An output on the null sink.
     #[allow(clippy::new_ret_no_self)]
     pub fn new() -> Arc<AudioOutput> {
-        NullSink::with_channels(2)
+        NullSink::with_clock(clock::system())
+    }
+
+    /// An output on the null sink that follows this clock: a test's [`ManualClock`](crate::ManualClock) plays
+    /// exactly as much sound as it has been moved on by.
+    pub fn with_clock(clock: SharedClock) -> Arc<AudioOutput> {
+        let out = AudioOutput::build(NULL_RATE, 2, false, clock);
+        out.start_null();
+        out
     }
 
     /// An output on the null sink with a speaker layout of `channels` (2 to 8), for tests of surround sound.
     pub fn with_channels(channels: usize) -> Arc<AudioOutput> {
-        let out = AudioOutput::build(NULL_RATE, channels, false);
+        let out = AudioOutput::build(NULL_RATE, channels, false, clock::system());
         out.start_null();
         out
     }
@@ -290,12 +320,13 @@ impl NullSink {
     /// An output of `channels` (2 to 8) that nothing pulls from but the test itself, with
     /// [`AudioOutput::pull_for_test`], so it can read exactly what would reach each speaker. Opens no device.
     pub fn manual(channels: usize) -> Arc<AudioOutput> {
-        AudioOutput::build(NULL_RATE, channels, false)
+        // A clock nobody moves: reading the position never plays anything by itself.
+        AudioOutput::build(NULL_RATE, channels, false, crate::ManualClock::new())
     }
 }
 
 impl AudioOutput {
-    fn build(rate: u32, channels: usize, device: bool) -> Arc<AudioOutput> {
+    fn build(rate: u32, channels: usize, device: bool, clock: SharedClock) -> Arc<AudioOutput> {
         let shared = Arc::new(Shared {
             rate,
             channels: channels.clamp(2, MAX_CHANNELS),
@@ -319,6 +350,7 @@ impl AudioOutput {
             underruns: AtomicI64::new(0),
             volume: AtomicU32::new(1.0f32.to_bits()),
             latency_us: AtomicU32::new(0),
+            clock,
             null_clock: Mutex::new(None),
             device: AtomicBool::new(device),
             tap: SampleTap::new(),
@@ -338,7 +370,7 @@ impl AudioOutput {
 
     #[cfg(feature = "device")]
     pub(crate) fn new_device_output(rate: u32, channels: usize) -> Arc<AudioOutput> {
-        AudioOutput::build(rate, channels, true)
+        AudioOutput::build(rate, channels, true, clock::system())
     }
 
     #[cfg(feature = "device")]
@@ -354,6 +386,11 @@ impl AudioOutput {
     #[cfg(feature = "device")]
     pub(crate) fn pull_handle(&self) -> PullHandle {
         PullHandle(self.shared.clone())
+    }
+
+    /// The clock this output and the players on it keep time by.
+    pub fn clock(&self) -> SharedClock {
+        self.shared.clock.clone()
     }
 
     /// What decoders should give it: 16-bit interleaved sound at this rate.
@@ -379,28 +416,25 @@ impl AudioOutput {
             .spawn(move || {
                 // Plays at the speed of real time, measured (Shared::null_catch_up), not counted in ticks.
                 loop {
-                    {
-                        // Idle costs nothing: wait until there is something to play.
-                        let mut r = lock(&shared.ring);
-                        let mut waited = false;
-                        while (r.paused || (r.samples.is_empty() && r.music.is_empty()))
-                            && !shared.stopped.load(Ordering::Acquire)
-                        {
-                            if r.moving {
-                                r.moving = false;
-                            }
-                            if !waited {
-                                // Time spent idle or paused isn't owed.
-                                *lock(&shared.null_clock) = None;
-                            }
-                            waited = true;
-                            r = shared.data.wait(r).unwrap_or_else(|e| e.into_inner());
-                        }
-                        drop(r);
+                    // Idle costs nothing: wait until there is something to play.
+                    loop {
+                        // The count's lock before the ring's, as in `null_catch_up`: the other way round, a
+                        // position read as the sound ran out would leave both waiting for each other.
                         let mut clock = lock(&shared.null_clock);
-                        if clock.is_none() {
-                            *clock = Some((std::time::Instant::now(), 0));
+                        let mut r = lock(&shared.ring);
+                        if (!r.paused && !(r.samples.is_empty() && r.music.is_empty()))
+                            || shared.stopped.load(Ordering::Acquire)
+                        {
+                            if clock.is_none() {
+                                *clock = Some((shared.clock.now(), 0));
+                            }
+                            break;
                         }
+                        r.moving = false;
+                        // Time spent idle or paused isn't owed.
+                        *clock = None;
+                        drop(clock);
+                        drop(shared.data.wait(r).unwrap_or_else(|e| e.into_inner()));
                     }
                     if shared.stopped.load(Ordering::Acquire) {
                         return;
@@ -473,6 +507,8 @@ impl AudioOutput {
                 .fetch_add((n / ch) as i64, Ordering::Relaxed);
             self.shared.data.notify_all();
         }
+        drop(r);
+        self.shared.null_begin();
         true
     }
 
@@ -504,6 +540,8 @@ impl AudioOutput {
             at += n;
             self.shared.data.notify_all();
         }
+        drop(r);
+        self.shared.null_begin();
         true
     }
 
@@ -544,12 +582,21 @@ impl AudioOutput {
     }
 
     pub fn set_paused(&self, paused: bool) {
+        if paused && !self.shared.device.load(Ordering::Relaxed) {
+            // The null sink plays what it owes up to here and stops counting: time spent paused is never owed,
+            // however soon it goes on again.
+            self.shared.null_catch_up();
+            *lock(&self.shared.null_clock) = None;
+        }
         let mut r = lock(&self.shared.ring);
         r.paused = paused;
         if paused {
             r.moving = false;
         }
         drop(r);
+        if !paused {
+            self.shared.null_begin();
+        }
         self.shared.data.notify_all();
         self.shared.room.notify_all();
     }
@@ -583,7 +630,14 @@ impl AudioOutput {
             None => -1.0,
             Some((pos, at, scale)) => {
                 if r.moving && !r.paused {
-                    pos + at.elapsed().as_secs_f64().min(0.1) * scale
+                    pos + self
+                        .shared
+                        .clock
+                        .now()
+                        .saturating_sub(at)
+                        .as_secs_f64()
+                        .min(0.1)
+                        * scale
                 } else {
                     pos
                 }
@@ -656,6 +710,7 @@ impl Drop for AudioOutput {
 }
 
 /// What a device callback calls to be given sound.
+#[derive(Clone)]
 pub struct PullHandle(Arc<Shared>);
 
 impl PullHandle {
@@ -690,7 +745,7 @@ mod music_tests {
     // Music is added to the main stream, and plays alone when there is none, without touching the picture's clock.
     #[test]
     fn music_mixes_into_the_main_stream() {
-        let out = AudioOutput::build(NULL_RATE, 2, false);
+        let out = NullSink::manual(2);
         let stop = AtomicBool::new(false);
         out.clear(1);
         out.clear_music(1);
@@ -713,24 +768,28 @@ mod music_tests {
     }
 
     // Was: the null sink counted 10 ms per tick, and Windows wakes a 10 ms wait after 15.6 ms or more, so its clock
-    // ran at a third of real time. It now follows the time that has really passed.
+    // ran at a third of real time. It now plays what the clock says is owed, however late it is looked at.
     #[test]
-    fn the_null_sink_keeps_real_time() {
-        let out = NullSink::new();
+    fn the_null_sink_plays_what_the_clock_owes_it() {
+        let clock = crate::ManualClock::new();
+        let out = NullSink::with_clock(clock.clone());
         let stop = AtomicBool::new(false);
         out.clear(1);
         let second = vec![0i16; NULL_RATE as usize * 2];
-        let start = std::time::Instant::now();
         assert!(out.write(&second, 0.0, 1, &stop));
-        std::thread::sleep(Duration::from_millis(600));
-        let (pos, wall) = (out.position_sec(), start.elapsed().as_secs_f64());
+        assert!(out.position_sec() <= 0.0, "no time has passed");
+        clock.advance(Duration::from_millis(600));
+        let pos = out.position_sec();
+        assert!((pos - 0.6).abs() < 1e-4, "{pos} s played in 0.6 s");
+        // A long gap in one go is played in full, too.
+        clock.advance(Duration::from_millis(300));
+        let pos = out.position_sec();
+        assert!((pos - 0.9).abs() < 1e-4, "{pos} s played in 0.9 s");
+        // And the queue holds what is left.
         assert!(
-            pos <= wall + 0.02,
-            "ran ahead: {pos:.3} s played in {wall:.3} s"
-        );
-        assert!(
-            pos >= wall - 0.15,
-            "ran slow: {pos:.3} s played in {wall:.3} s"
+            (out.queued_sec() - 0.1).abs() < 1e-4,
+            "{}",
+            out.queued_sec()
         );
         out.stop();
     }

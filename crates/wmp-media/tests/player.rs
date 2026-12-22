@@ -6,7 +6,7 @@ use common::*;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use wmp_media::{
-    CdPcmSource, Event, MediaSource, MemoryCd, NullSink, Player, Status, language_name,
+    AudioOutput, CdPcmSource, Event, MediaSource, MemoryCd, NullSink, Player, Status, language_name,
 };
 
 struct Counts {
@@ -18,7 +18,12 @@ struct Counts {
 }
 
 fn player() -> (Player, Counts) {
-    let p = Player::new(NullSink::new());
+    player_on(NullSink::new())
+}
+
+/// A player on this output (one with a clock of the test's own, for a test of time).
+fn player_on(out: Arc<AudioOutput>) -> (Player, Counts) {
+    let p = Player::new(out);
     let c = Counts {
         frames: Arc::new(AtomicUsize::new(0)),
         ended: Arc::new(AtomicUsize::new(0)),
@@ -143,32 +148,35 @@ fn an_anamorphic_picture_says_its_shape() {
 // Was: tests/tst_core.cpp:pausesAndResumes
 #[test]
 fn pauses_and_resumes() {
-    // Steps on the engine's own events and state, not on how fast this computer plays: a slow or busy
-    // machine only takes longer to get there. The deadline is only there to end a hung run.
+    // Steps on the engine's own events and state, and on a clock the test moves (see `common::run`): how fast
+    // this computer plays changes how long it takes to get there, not what is found. The deadline of a wait is
+    // only there to end a hung run.
     let dir = tempfile::tempdir().unwrap();
     let clip = clip_in(&dir);
-    let (p, c) = player();
+    let (out, clock) = manual_sink();
+    let (p, c) = player_on(out.clone());
     p.open(MediaSource::File(clip));
-    // Playing: a few frames shown and the clock past its start.
+    assert!(wait_until(|| p.status() == Status::Playing));
+    // Playing: half a second on, a few frames shown and the clock past its start.
+    run(&p, &out, &clock, 0.5);
     assert!(wait_until(
-        || c.frames.load(Ordering::Relaxed) >= 5 && p.position() > 0.0
+        || c.frames.load(Ordering::Relaxed) >= 5 && p.position() > 0.2
     ));
     p.set_paused(true);
     assert!(wait_until(|| p.status() == Status::Paused));
-    // Paused: neither the clock nor the picture moves. Waiting can only make a moving player show itself.
+    settle();
+    // Paused: neither the clock nor the picture moves, however much time goes by.
     let at = p.position();
     let shown = c.frames.load(Ordering::Relaxed);
-    std::thread::sleep(std::time::Duration::from_millis(400));
-    assert!(
-        (p.position() - at).abs() < 0.02,
-        "moved from {at} to {}",
-        p.position()
-    );
-    assert!(c.frames.load(Ordering::Relaxed) - shown <= 1);
+    run(&p, &out, &clock, 10.0);
+    settle();
+    assert_eq!(p.position(), at);
+    assert_eq!(c.frames.load(Ordering::Relaxed), shown);
     assert_eq!(p.status(), Status::Paused);
     // Resumed: new frames arrive and the clock moves on from where it stopped.
     p.set_paused(false);
     assert!(wait_until(|| p.status() == Status::Playing));
+    run(&p, &out, &clock, 0.5);
     assert!(wait_until(
         || c.frames.load(Ordering::Relaxed) > shown + 3 && p.position() > at
     ));
@@ -440,15 +448,24 @@ fn plays_bytes_from_a_custom_source() {
 }
 
 #[test]
-fn stops_quickly_and_idles() {
+fn stops_without_waiting_for_time() {
     let dir = tempfile::tempdir().unwrap();
     let clip = clip_in(&dir);
-    let (p, _c) = player();
+    let (out, clock) = manual_sink();
+    let (p, _c) = player_on(out.clone());
     p.open(MediaSource::File(clip));
-    assert!(wait_until(|| p.position() > 0.2));
-    let t = std::time::Instant::now();
-    p.stop();
-    assert!(t.elapsed().as_millis() < 500);
+    assert!(wait_until(|| p.status() == Status::Playing));
+    run(&p, &out, &clock, 0.5);
+    // Nothing moves the clock from here, so a stop that waited for any time to pass (a sleep, a timeout) never
+    // comes back: it is the test that hangs, not a stopwatch that says it was slow.
+    let p = Arc::new(p);
+    let stopped = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (p2, s2) = (p.clone(), stopped.clone());
+    std::thread::spawn(move || {
+        p2.stop();
+        s2.store(true, Ordering::Release);
+    });
+    assert!(wait_until(|| stopped.load(Ordering::Acquire)));
     assert_eq!(p.status(), Status::Idle);
 }
 
@@ -497,19 +514,24 @@ fn music_plays_beside_the_main_stream() {
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("music.mkv");
     make_clip(&path, 1);
-    let audio = NullSink::new();
+    let (audio, clock) = manual_sink();
     let m = Music::play(audio.clone(), MediaSource::File(path), true);
     assert!(
         wait_until(|| audio.music_queued_sec() > 0.1),
         "the music is queued"
     );
     assert!(audio.queued_sec() == 0.0, "the main stream is not touched");
-    // It loops: still queued well after one pass of the 1 s piece has been heard.
-    assert!(wait_until(
-        || audio.frames_written() == 0 && audio.music_queued_sec() > 0.1
-    ));
-    std::thread::sleep(std::time::Duration::from_millis(1500));
-    assert!(audio.music_queued_sec() > 0.05, "it started over");
+    assert_eq!(audio.frames_written(), 0);
+    // It loops: a second and a half of the clock is heard, a quarter second at a time, of a piece that is one
+    // second long, and there is more queued after each of them.
+    for _ in 0..6 {
+        assert!(wait_until(|| audio.music_queued_sec() >= 0.25));
+        clock.advance(std::time::Duration::from_millis(250));
+    }
+    assert!(
+        wait_until(|| audio.music_queued_sec() > 0.05),
+        "it started over"
+    );
     m.stop();
     assert_eq!(
         audio.music_queued_sec(),

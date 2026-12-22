@@ -3,9 +3,12 @@
 What changed in WittyMediaPlayer, newest first. What changed before it had a repository of its own is in the
 [WittyMediaServer changelog](https://github.com/wittywilla/WittyMediaServer/blob/master/CHANGELOG.md).
 
-## Unreleased
+## 0.10.0-alpha (not released)
 
+- **Optical drives on Linux, macOS and Windows.** Drives are listed, and audio CDs played and copied, through a helper program of the player's own, `witty-cd-drive`, which comes in the package (with libcdio on Linux and macOS, so there is nothing to install). A drive that stops answering says so and leaves the window working. Store builds do not carry the helper.
 - VLC support removed: everything plays through the built-in engine; nothing extra to install.
+- Discs are read in a program of their own, `wmp-disc-helper`: a damaged disc can't take the window down.
+- DVD menus draw their buttons as sharp as the window, not at the disc's 480 or 576 lines.
 
 ## 0.1.4
 

@@ -22,6 +22,7 @@ use wmp_core::settings::{Settings, WindowGeometry};
 use wmp_core::theme::Themes;
 use wmp_core::video::fit;
 use wmp_engine::disc::Engines;
+use wmp_engine::drives::Drive;
 use wmp_engine::helper::{Config, Engine};
 use wmp_media::{AudioOutput, Event as Media, NullSink};
 use wmp_visual::cpu::Style;
@@ -125,7 +126,12 @@ pub struct Player {
     pub(crate) checking: bool,
     viewport: Option<Viewport>,
     menu_open: Option<usize>,
-    pub(crate) drives: Vec<menus::Drive>,
+    /// The optical drives as last listed: what the menu, the start page and the image dialog show.
+    pub(crate) drives: Vec<Drive>,
+    /// A thread is listing the drives.
+    pub(crate) listing: bool,
+    /// The drives were asked for again during a listing.
+    list_again: bool,
     message: Option<Message>,
     status: String,
     notice: Option<(String, Instant)>,
@@ -158,7 +164,10 @@ impl Player {
             note = Some("No sound device was found, so nothing will be heard.".to_string());
             NullSink::new()
         });
-        let engine = Engine::new(Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin()));
+        let mut config = Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin());
+        // Discs are read in a program of their own, never here (see `wmp_engine::remote`).
+        config.helper = Some(crate::work::program(wmp_engine::remote::PROGRAM));
+        let engine = Engine::new(config);
         let mut player = Player::with(Parts {
             waker,
             audio,
@@ -226,6 +235,8 @@ impl Player {
             viewport: None,
             menu_open: None,
             drives: Vec::new(),
+            listing: false,
+            list_again: false,
             message: None,
             status: String::new(),
             notice: None,
@@ -327,6 +338,14 @@ impl Player {
 
     pub(crate) fn menu_close(&mut self) {
         self.menu_open = None;
+    }
+
+    /// The window's size in pixels; nothing before it is first drawn.
+    pub(crate) fn viewport_pixels(&self) -> (u32, u32) {
+        self.viewport.map_or((0, 0), |v| {
+            let px = |n: f32| (n * v.scale).round() as u32;
+            (px(v.size.0), px(v.size.1))
+        })
     }
 
     /// The room a panel of this size lays a page out in, with the viewer's comfort settings.
@@ -496,23 +515,36 @@ impl Player {
         }
     }
 
+    /// Lists the drives on a thread of its own ([`Done::Drives`]): a drive spinning up takes seconds. One listing
+    /// runs at a time, and asking during one makes one more after it.
     pub(crate) fn refresh_drives(&mut self) {
-        let list = self
-            .engine
-            .drives()
-            .ok()
-            .and_then(|v| v.as_array().cloned())
-            .unwrap_or_default();
-        self.drives = list
-            .iter()
-            .map(|d| menus::Drive {
-                path: d["path"].as_str().unwrap_or_default().into(),
-                name: d["name"].as_str().unwrap_or_default().into(),
-                label: d["label"].as_str().unwrap_or_default().into(),
-                media: d["media"].as_bool().unwrap_or(false),
-                audio: d["audio"].as_bool().unwrap_or(false),
-            })
-            .collect();
+        if self.listing {
+            self.list_again = true;
+            return;
+        }
+        let probe = self.engine.drive_probe();
+        self.listing = self.work.spawn("drive-list", move || {
+            Done::Drives(probe.list().unwrap_or_else(|why| {
+                log::warn!("the drives couldn't be listed: {why}");
+                Vec::new()
+            }))
+        });
+    }
+
+    fn drives_listed(&mut self, drives: Vec<Drive>) {
+        self.listing = false;
+        if std::mem::take(&mut self.list_again) {
+            self.refresh_drives();
+        }
+        if drives != self.drives {
+            self.drives = drives;
+            // A disc opened before its drive was listed is in a drive all the same.
+            if let Some(disc) = &mut self.disc {
+                disc.drive |= self.drives.iter().any(|d| d.path == disc.path);
+            }
+            self.pages.changed();
+        }
+        self.image_drives_listed();
     }
 
     // ---------------------------------------------------------------- full screen and the visualizer
@@ -647,7 +679,17 @@ impl Player {
             tracks: self.tracks(),
             disc: self.disc_menu_state(),
             recent: self.settings.recent.clone(),
-            drives: self.drives.clone(),
+            drives: self
+                .drives
+                .iter()
+                .map(|d| menus::Drive {
+                    path: d.path.clone(),
+                    name: d.name.clone(),
+                    label: d.label.clone(),
+                    media: d.media,
+                    audio: d.audio,
+                })
+                .collect(),
             obey_locks: self.settings.obey_locks,
             forced_captions: self.settings.forced_subs,
             visualizer_showing: self.screen == Screen::Visualizer,
@@ -1304,10 +1346,11 @@ impl Player {
                     settings,
                     look,
                     classic_look,
+                    drives,
                     ..
                 } = self;
                 let look = classic_look.as_ref().filter(|_| classic).unwrap_or(&*look);
-                let mut scene = pages.scene(engine, settings, look, &space, before, text);
+                let mut scene = pages.scene(engine, settings, look, drives, &space, before, text);
                 if cd {
                     scene.size = viewport.size;
                     self.cd_chrome(&mut scene, text);
@@ -1477,12 +1520,12 @@ impl App for Player {
             Action::Back => {
                 self.back();
             }
-            Action::Command { op, item, .. } if op.starts_with("app.") => {
-                match Command::parse(&op, &item) {
-                    Some(command) => self.page_command(command),
-                    None => log::error!("nothing does {op}"),
-                }
-            }
+            Action::Command {
+                op, item, params, ..
+            } if op.starts_with("app.") => match Command::parse(&op, &item, &params) {
+                Some(command) => self.page_command(command),
+                None => log::error!("nothing does {op}"),
+            },
             Action::Command { op, item, .. } if op == chrome::SHEET_PICK => {
                 if let Ok(i) = item.parse::<usize>() {
                     self.dialog_pick(i);
@@ -1663,6 +1706,13 @@ impl Player {
             Done::Cover(g, answer) => self.cd_cover(g, answer),
             Done::Update { asked, answer } => self.updates_answer(asked, answer),
             Done::Image(line) => self.image_line(&line),
+            Done::Drives(drives) => self.drives_listed(drives),
+            Done::Ejected(answer) => {
+                if let Err(why) = answer {
+                    self.status(&why);
+                }
+                self.refresh_drives();
+            }
             Done::Rip(..) | Done::CdImage(..) => {}
         }
     }

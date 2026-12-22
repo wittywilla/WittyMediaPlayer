@@ -144,8 +144,18 @@ jobs:
           FFMPEG_DIR: ${{ env.WMP_TOOLCHAIN }}/ffmpeg-min
         run: |
           export LD_LIBRARY_PATH="$FFMPEG_DIR/lib"
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --features wmp-disc-helper/test-engines --locked -- -D warnings
+          cargo test --workspace --features wmp-disc-helper/test-engines --locked
+      # The few tests that need the system's clock, strictly (a 5 s clip ends within 5.3 s, at 2x within 2.7 s),
+      # run last, one at a time, with nothing else of ours running. The rest of the suite is muted and exact on a
+      # clock the tests move; these are skipped there without WMP_STRICT_TIMING.
+      - name: Strict timing, one test at a time
+        env:
+          FFMPEG_DIR: ${{ env.WMP_TOOLCHAIN }}/ffmpeg-min
+          WMP_STRICT_TIMING: "1"
+        run: |
+          export LD_LIBRARY_PATH="$FFMPEG_DIR/lib"
+          cargo test -p wmp-media --locked --test strict_timing -- --test-threads=1
 
   macos:
     runs-on: macos-latest
@@ -186,8 +196,18 @@ jobs:
           FFMPEG_DIR: ${{ env.WMP_TOOLCHAIN }}/ffmpeg-min
         run: |
           export DYLD_FALLBACK_LIBRARY_PATH="$FFMPEG_DIR/lib"
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --features wmp-disc-helper/test-engines --locked -- -D warnings
+          cargo test --workspace --features wmp-disc-helper/test-engines --locked
+      # The few tests that need the system's clock, strictly (a 5 s clip ends within 5.3 s, at 2x within 2.7 s),
+      # run last, one at a time, with nothing else of ours running. The rest of the suite is muted and exact on a
+      # clock the tests move; these are skipped there without WMP_STRICT_TIMING.
+      - name: Strict timing, one test at a time
+        env:
+          FFMPEG_DIR: ${{ env.WMP_TOOLCHAIN }}/ffmpeg-min
+          WMP_STRICT_TIMING: "1"
+        run: |
+          export DYLD_FALLBACK_LIBRARY_PATH="$FFMPEG_DIR/lib"
+          cargo test -p wmp-media --locked --test strict_timing -- --test-threads=1
 
   # Windows builds with Rust's x86_64-pc-windows-gnu target, in MSYS2 (preinstalled on the runner):
   # FFmpeg is built there with MinGW-w64 by scripts/setup-toolchain.sh, and its import libraries
@@ -239,5 +259,14 @@ jobs:
       - name: Clippy and tests
         run: |
           export PATH="/mingw64/bin:/c/wmp-toolchain/ffmpeg-min/bin:$PATH"
-          cargo clippy --workspace --all-targets --locked -- -D warnings
-          cargo test --workspace --locked
+          cargo clippy --workspace --all-targets --features wmp-disc-helper/test-engines --locked -- -D warnings
+          cargo test --workspace --features wmp-disc-helper/test-engines --locked
+      # The few tests that need the system's clock, strictly (a 5 s clip ends within 5.3 s, at 2x within 2.7 s),
+      # run last, one at a time, with nothing else of ours running. The rest of the suite is muted and exact on a
+      # clock the tests move; these are skipped there without WMP_STRICT_TIMING.
+      - name: Strict timing, one test at a time
+        env:
+          WMP_STRICT_TIMING: "1"
+        run: |
+          export PATH="/mingw64/bin:/c/wmp-toolchain/ffmpeg-min/bin:$PATH"
+          cargo test -p wmp-media --locked --test strict_timing -- --test-threads=1

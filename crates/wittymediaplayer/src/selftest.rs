@@ -3,7 +3,7 @@
 //! It is what the release workflow runs on a clean machine against the installed package: the program starts, the
 //! FFmpeg libraries beside it load, a clip is decoded and its sound moves the clock. No window opens and no audio
 //! device is touched: the sound goes to the null sink, so nothing is ever heard. It also refuses an FFmpeg built
-//! with non-free parts.
+//! with non-free parts, and a package whose disc reader doesn't start and answer.
 //!
 //! ```text
 //! wittymediaplayer --self-test <clip> [--frames N] [--timeout SECONDS] [--hardware]
@@ -97,6 +97,11 @@ pub fn run(args: &[String]) -> i32 {
     let config = build_info::configuration();
     if let Some(why) = configuration_problem(&config) {
         println!("self-test: FAILED {why}");
+        return 1;
+    }
+    let reader = crate::work::program(wmp_engine::remote::PROGRAM);
+    if let Err(why) = wmp_engine::remote::check(&reader) {
+        println!("self-test: FAILED the disc reader: {why}");
         return 1;
     }
     let player = Player::new(NullSink::new());

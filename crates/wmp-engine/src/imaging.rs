@@ -20,7 +20,7 @@ mod run;
 mod space;
 
 pub(crate) use run::capitalize;
-pub use run::run_image_with;
+pub use run::{run_image_on, run_image_with};
 pub use space::free_space;
 
 /// One sector of a data disc.
@@ -358,6 +358,7 @@ fn read_chunk(
         match src.read_at(buf, at) {
             Ok(n) if n == buf.len() => return Ok(0),
             Ok(_) => break, // a short read with no error: count what is missing below
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Err(e.into()),
             Err(_) => {}
         }
     }
@@ -367,9 +368,14 @@ fn read_chunk(
             return Err(ImagingError::Cancelled);
         }
         let off = at + (i * SECTOR) as u64;
-        if !matches!(src.read_at(s, off), Ok(n) if n == s.len()) {
-            s.fill(0);
-            bad += 1;
+        match src.read_at(s, off) {
+            Ok(n) if n == s.len() => {}
+            // The drive is gone: the rest of the disc is not bad sectors.
+            Err(e) if e.kind() == io::ErrorKind::BrokenPipe => return Err(e.into()),
+            _ => {
+                s.fill(0);
+                bad += 1;
+            }
         }
     }
     Ok(bad)

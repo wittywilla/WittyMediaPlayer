@@ -1,132 +1,102 @@
-//! The table of contents a drive reports.
+//! A disc's table of contents as the drive helper gives it.
+
+use witty_disc_drive::Toc as DiscToc;
 
 use super::Toc;
 use super::{CdError, Info, LEAD_IN, Track, info_of_toc};
 
-/// The unreadable stretch between a disc's music and a data session after it.
-pub const SESSION_GAP: i64 = 11400;
-
-/// Reads the table of contents a drive reports: 4 bytes of header, then 8 for each track and the lead-out. The
-/// control nibble is the low one.
-pub fn parse_toc(b: &[u8]) -> Result<Info, CdError> {
-    if b.len() < 4 {
-        return Err(CdError::NoRead);
-    }
-    let (first, last) = (i32::from(b[2]), i32::from(b[3]));
-    struct Entry {
-        number: i32,
-        lba: i64,
-        data: bool,
-        pre: bool,
-    }
-    let mut es: Vec<Entry> = Vec::new();
-    let mut i = 4;
-    while i + 8 <= b.len() && (es.len() as i32) <= last - first + 1 {
-        let control = b[i + 1] & 0x0f;
-        let lba = i64::from(b[i + 5]) * 60 * 75 + i64::from(b[i + 6]) * 75 + i64::from(b[i + 7])
-            - LEAD_IN;
-        es.push(Entry {
-            number: i32::from(b[i + 2]),
-            lba,
-            data: control & 4 != 0,
-            pre: control & 1 != 0,
-        });
-        i += 8;
-    }
-    if es.len() < 2 || es[es.len() - 1].number != 0xAA {
-        return Err(CdError::NoRead);
-    }
+/// The disc's description from the helper's table of contents, with its CD-TEXT names.
+pub(super) fn info_of_disc(disc: &DiscToc) -> Result<Info, CdError> {
     let mut info = Info::new();
     info.drive = true;
-    for w in es.windows(2) {
-        let (e, next) = (&w[0], &w[1]);
-        let mut end = next.lba;
-        if !e.data && next.data && next.number != 0xAA {
-            end -= SESSION_GAP; // music, then a data session: the gap can't be read
-        }
-        if end <= e.lba {
+    let text = |track: u8, field: &str| {
+        disc.text
+            .iter()
+            .find(|t| t.track == track && t.field == field)
+            .map(|t| t.value.clone())
+            .unwrap_or_default()
+    };
+    info.title = text(0, "title");
+    info.performer = text(0, "performer");
+    for t in &disc.tracks {
+        if t.end <= t.start {
             return Err(CdError::NoRead);
         }
         info.tracks.push(Track {
-            number: e.number,
-            audio: !e.data,
-            pregap: e.lba,
-            start: e.lba,
-            end,
-            pre_emphasis: e.pre,
-            ..Track::default()
+            number: i32::from(t.number),
+            audio: t.audio,
+            pregap: t.start,
+            start: t.start,
+            end: t.end,
+            title: text(t.number, "title"),
+            performer: text(t.number, "performer"),
+            isrc: t.isrc.clone(),
+            pre_emphasis: t.pre_emphasis,
         });
     }
     let audio = info.audio_tracks();
     let (Some(f), Some(l)) = (audio.first(), audio.last()) else {
         return Err(CdError::Other("this disc has no audio tracks".into()));
     };
-    let toc = Toc {
+    let ids = Toc {
         first: i64::from(f.number),
         last: i64::from(l.number),
         lead_out: l.end + LEAD_IN,
         offsets: audio.iter().map(|a| a.start + LEAD_IN).collect(),
     };
-    info_of_toc(&mut info, &toc);
+    info_of_toc(&mut info, &ids);
     Ok(info)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use witty_disc_drive::{Text, Track as DiscTrack};
 
-    fn toc_entry(number: u8, control: u8, lba: i64) -> Vec<u8> {
-        let lba = lba + LEAD_IN;
-        vec![
-            0,
-            0x10 | control,
+    fn track(number: u8, start: i64, end: i64, audio: bool) -> DiscTrack {
+        DiscTrack {
             number,
-            0,
-            0,
-            (lba / 75 / 60) as u8,
-            (lba / 75 % 60) as u8,
-            (lba % 75) as u8,
-        ]
+            start,
+            end,
+            audio,
+            ..DiscTrack::default()
+        }
     }
 
     // Was: engine/internal/cdrip/toc_test.go:TestDriveTOC
     #[test]
-    fn drive_toc() {
-        let mut b = vec![0, 0, 1, 3];
-        b.extend(toc_entry(1, 0, 0));
-        b.extend(toc_entry(2, 1, 15000));
-        b.extend(toc_entry(3, 0, 30000));
-        b.extend(toc_entry(0xAA, 0, 45000));
-        let info = parse_toc(&b).unwrap();
-        let t = &info.tracks;
+    fn a_drives_contents_become_the_discs_description() {
+        let disc = DiscToc {
+            tracks: vec![track(1, 0, 48600, true), track(2, 60000, 90000, false)],
+            lead_out: 90000,
+            text: vec![
+                Text {
+                    track: 0,
+                    field: "title".into(),
+                    value: "Made Up".into(),
+                },
+                Text {
+                    track: 1,
+                    field: "performer".into(),
+                    value: "The Testers".into(),
+                },
+            ],
+            mcn: String::new(),
+        };
+        let info = info_of_disc(&disc).unwrap();
+        assert!(info.drive && !info.disc_id.is_empty() && !info.toc.is_empty());
+        assert_eq!(info.title, "Made Up");
+        assert_eq!(info.tracks[0].performer, "The Testers");
+        assert_eq!(info.audio_tracks().len(), 1);
+        assert!(!info.tracks[1].audio);
+        let data = DiscToc {
+            tracks: vec![track(1, 0, 9000, false)],
+            lead_out: 9000,
+            ..DiscToc::default()
+        };
         assert!(
-            t.len() == 3
-                && t[1].start == 15000
-                && t[1].end == 30000
-                && t[1].pre_emphasis
-                && t[0].audio
-                && !t[0].pre_emphasis,
-            "{t:?}"
+            info_of_disc(&data).is_err(),
+            "a data disc isn't an audio CD"
         );
-        assert!(!info.disc_id.is_empty() && !info.toc.is_empty());
-        // Music, then a data session: the gap between them isn't music, nor readable.
-        let mut b = vec![0, 0, 1, 2];
-        b.extend(toc_entry(1, 0, 0));
-        b.extend(toc_entry(2, 4, 60000));
-        b.extend(toc_entry(0xAA, 4, 90000));
-        let info = parse_toc(&b).unwrap();
-        let a = info.audio_tracks();
-        assert!(
-            a.len() == 1 && a[0].end == 60000 - SESSION_GAP,
-            "{:?}",
-            info.tracks
-        );
-        assert!(!info.tracks[1].audio, "track 2 is data");
-        // Nothing but data, and nonsense.
-        let mut b = vec![0, 0, 1, 1];
-        b.extend(toc_entry(1, 4, 0));
-        b.extend(toc_entry(0xAA, 4, 9000));
-        assert!(parse_toc(&b).is_err(), "a data disc isn't an audio CD");
-        assert!(matches!(parse_toc(&[1, 2]), Err(CdError::NoRead)));
     }
 }

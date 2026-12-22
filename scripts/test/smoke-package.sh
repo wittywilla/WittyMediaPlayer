@@ -27,22 +27,31 @@ say() { echo "smoke-package: $*" >&2; fail=1; }
 case "$OS" in
   linux)
     PROG="$ROOT/usr/bin/wittymediaplayer"
+    DRIVE_HELPER="$ROOT/usr/bin/bin/witty-cd-drive"
     LIBDIR="$ROOT/usr/lib"
     DOC="$ROOT/usr/share/doc/wittymediaplayer/licenses"
     ;;
   macos)
     PROG="$ROOT/Contents/MacOS/wittymediaplayer"
+    DRIVE_HELPER="$ROOT/Contents/Helpers/witty-cd-drive"
     LIBDIR="$ROOT/Contents/Frameworks"
     DOC="$ROOT/Contents/Resources/licenses"
     ;;
   windows)
     PROG="$ROOT/wittymediaplayer.exe"
+    DRIVE_HELPER="$ROOT/bin/witty-cd-drive.exe"
     LIBDIR="$ROOT"
     DOC="$ROOT/licenses"
     ;;
   *) echo "smoke-package: linux, macos or windows" >&2; exit 1 ;;
 esac
 [ -e "$PROG" ] || { echo "smoke-package: $PROG isn't there" >&2; exit 1; }
+# The drive helper is with the player's other programs. Off Windows it holds libcdio (GPL), so no store package has it.
+if [ "$PROFILE" = store ] && [ "$OS" != windows ]; then
+  [ ! -e "$DRIVE_HELPER" ] || say "the store profile must not ship witty-cd-drive"
+else
+  [ -e "$DRIVE_HELPER" ] || say "the drive helper is missing"
+fi
 
 # ---- What gets loaded comes from the package.
 case "$OS" in
@@ -51,7 +60,7 @@ case "$OS" in
     # desktop provides (an AppImage never carries libasound: it has to match the computer's sound
     # server). Everything else must be inside the package.
     allowed='^(ld-linux[^/]*|libc|libm|libdl|libpthread|librt|libgcc_s|libasound)\.so'
-    elfs=("$PROG" "$ROOT/usr/bin/bin/wittymediaplayer-updater")
+    elfs=("$PROG" "$ROOT"/usr/bin/bin/*)
     for f in "${elfs[@]}"; do
       name="${f#$ROOT/}"
       out="$(ldd "$f" 2>&1)" || { say "ldd can't read $name: $out"; continue; }
@@ -84,7 +93,7 @@ case "$OS" in
     done
     ;;
   macos)
-    machos=("$PROG" "$ROOT/Contents/Helpers/wittymediaplayer-updater")
+    machos=("$PROG" "$ROOT"/Contents/Helpers/*)
     for f in "$LIBDIR"/*.dylib; do [ -L "$f" ] || machos+=("$f"); done
     for f in "${machos[@]}"; do
       name="${f#$ROOT/}"
@@ -126,6 +135,14 @@ code=$?
 set -e
 cat "$log"
 [ "$code" = 0 ] && grep -q "^wittymediaplayer " "$log" || say "the program doesn't start (exit $code)"
+if [ -e "$DRIVE_HELPER" ]; then
+  set +e
+  run_clean "$DRIVE_HELPER" --version >"$log" 2>&1
+  code=$?
+  set -e
+  cat "$log"
+  [ "$code" = 0 ] && grep -q "^witty-cd-drive " "$log" || say "the drive helper doesn't start (exit $code)"
+fi
 set +e
 run_clean "$PROG" --self-test "$CLIP" --frames 10 --timeout 90 >"$log" 2>&1
 code=$?

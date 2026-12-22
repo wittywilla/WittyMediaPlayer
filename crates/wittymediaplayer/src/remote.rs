@@ -109,13 +109,14 @@ impl Player {
             settings,
             look,
             remote,
+            drives,
             ..
         } = self;
         let Some(remote) = remote else { return };
         remote.pages.remote = state;
         let inner = remote
             .pages
-            .scene(engine, settings, look, &space, None, text);
+            .scene(engine, settings, look, drives, &space, None, text);
         merge(scene, inner, panel.x, panel.y);
     }
 
@@ -142,6 +143,11 @@ impl Player {
             let words = keys::remote_unusable(key);
             return self.status(&words);
         };
+        // Eject opens the tray when what is open is in a drive; otherwise it stops.
+        if key == "eject" && self.eject_disc() {
+            self.pages.changed();
+            return;
+        }
         let on_cd = self.screen == Screen::Cd;
         match command {
             RemoteCommand::Key(k) => {
