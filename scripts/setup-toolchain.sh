@@ -17,8 +17,8 @@
 # ~/.wittymediaplayer-toolchain); delete that folder to remove it. It takes about ten minutes.
 set -euo pipefail
 
-FFMPEG_VERSION=8.1
-FFMPEG_SHA256=b072aed6871998cce9b36e7774033105ca29e33632be5b6347f3206898e0756a
+FFMPEG_VERSION=9.1
+FFMPEG_SHA256=1a4d394ae63d190a526cd052eb4415c156b5c5e2df37efab41a7de0b8fde2433
 ZLIB_VERSION=1.3.1
 ZLIB_SHA256=9a93b2b7dfdac77ceba5a558a580e74667dd6fede4585b91eefb60f03b72df23
 OGG_SHA256=0eb4b4b9420a0f51db142ba3f9c64b333f826532dc0f48c6410ae51f4799b664
@@ -142,7 +142,7 @@ chmod +x "$T/pkgconfig-shim/pkg-config"
 # Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring MinGW's C++ and
 # thread DLLs.
 BUILT_WITH="$BUILT_WITH|no-gfxcapture"
-if [ ! -f "$P/bin/avcodec-62.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
+if [ ! -f "$P/bin/avcodec-63.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
   tar -xJf "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"

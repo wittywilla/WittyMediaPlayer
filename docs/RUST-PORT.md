@@ -97,7 +97,7 @@ Each was made without waiting, as the owner asks; each can change.
     of a 6-channel test output while an in-process 5.1 clip plays (distinct tone per channel; a downmix to 2; a stereo
     clip leaves the other four silent). Not yet tried: a real 5.1 or 7.1 device.
 
-- **One FFmpeg: 8.1.** The release scripts and CI build FFmpeg 8.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 8.1 with a plain message, rather than the code carrying version checks.
+- **One FFmpeg: 9.1.** The release scripts and CI build FFmpeg 9.1, and the player targets that line only (no backwards compatibility). wmp-media's build script reads the FFmpeg headers it builds against and refuses anything older than 9.1 with a plain message, rather than the code carrying version checks.
 
 ## Windows handoff
 

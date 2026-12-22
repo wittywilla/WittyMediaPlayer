@@ -17,14 +17,14 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain}"
-FFMPEG_VERSION=8.1
+FFMPEG_VERSION=9.1
 FF="$T/ffmpeg-min"
 OUT="$HERE/.build"
 TARGET=x86_64-pc-windows-gnu
 VERSION="$(bash "$HERE/scripts/version.sh")"
 PKG="$OUT/WittyMediaPlayer-$VERSION-windows-amd64"
 
-[ -f "$FF/bin/avcodec-62.dll" ] || { echo "Run scripts/setup-toolchain.sh first." >&2; exit 1; }
+[ -f "$FF/bin/avcodec-63.dll" ] || { echo "Run scripts/setup-toolchain.sh first." >&2; exit 1; }
 export PATH="/mingw64/bin:$FF/bin:$PATH"
 export FFMPEG_DIR="$(cygpath -m "$FF")"
 export LIBCLANG_PATH="$(cygpath -m /mingw64/bin)"
@@ -45,7 +45,7 @@ cp "$REL/wittymediaplayer-uninstall.exe" "$PKG/Uninstall WittyMediaPlayer.exe"
 cp "$REL/wittymediaplayer-updater.exe" "$REL/wmp-disc-helper.exe" "$PKG/bin/"
 bash "$HERE/scripts/build-cd-drive.sh" "$PKG/bin" "$TARGET"
 strip --strip-unneeded "$PKG/wittymediaplayer.exe" "$PKG/Uninstall WittyMediaPlayer.exe" "$PKG"/bin/*.exe 2>/dev/null || true
-for lib in avcodec-62 avformat-62 avutil-60 swresample-6 swscale-9 avfilter-11; do cp "$FF/bin/$lib.dll" "$PKG/"; done
+for lib in avcodec-63 avformat-63 avutil-61 swresample-7 swscale-10 avfilter-12; do cp "$FF/bin/$lib.dll" "$PKG/"; done
 
 # Any MinGW runtime library a program or FFmpeg DLL imports (libwinpthread, libgcc, ...) comes
 # along; Windows' own libraries aren't in /mingw64/bin, so they never match.

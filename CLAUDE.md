@@ -18,7 +18,7 @@ CMake or Go in it, and CI's "rust-only" job fails if one comes back. [DESIGN.md]
 ## Build and test
 
 ```bash
-export FFMPEG_DIR=/opt/homebrew/opt/ffmpeg     # the folder with include/ and lib/ of FFmpeg 8's dev libraries
+export FFMPEG_DIR=/opt/homebrew/opt/ffmpeg     # the folder with include/ and lib/ of FFmpeg 9.1's dev libraries
 export CARGO_TARGET_DIR=<a folder on the dev volume>
 cargo test -p wmp-core                          # one crate; or: bash scripts/test.sh for the workspace
 cargo clippy --workspace --all-targets -- -D warnings
