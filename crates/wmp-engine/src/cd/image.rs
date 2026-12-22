@@ -7,7 +7,7 @@ use std::sync::Arc;
 use witty_disc_image::Disc;
 use witty_disc_image::fs::StdFs;
 
-use super::{CdError, CdSource, Info, ReadResult, SECTOR_BYTES, Track, info_of_toc};
+use super::{CdError, CdSource, Info, ReadResult, SECTOR_BYTES, Track, info_of_toc, ripsum};
 
 struct ImageSource {
     disc: Disc,
@@ -37,6 +37,16 @@ pub(super) fn open_image(path: &Path) -> Result<Box<dyn CdSource>, CdError> {
             pre_emphasis: t.pre_emphasis,
         })
         .collect();
+    // A disc's own table of contents has no pregaps: a track goes on to the next one's start, and so does a copy of it,
+    // or what lies between them would be lost.
+    for i in 1..info.tracks.len() {
+        let next = info.tracks[i].clone();
+        let t = &mut info.tracks[i - 1];
+        if t.audio && next.audio && t.end == next.pregap {
+            t.end = next.start;
+        }
+    }
+    info.hidden = disc.hidden_track;
     info.warnings = disc.warnings.iter().map(|w| w.message.clone()).collect();
     if disc.audio_tracks().is_empty() {
         return Err(CdError::Other("this image has no audio tracks".into()));
@@ -52,6 +62,10 @@ impl CdSource for ImageSource {
 
     fn exact(&self) -> bool {
         true
+    }
+
+    fn rip_toc(&self) -> Option<ripsum::RipToc> {
+        self.disc.rip_toc()
     }
 
     /// What isn't audio, or lies off the disc, is silence.

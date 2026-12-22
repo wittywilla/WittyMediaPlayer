@@ -18,14 +18,19 @@ pub(super) fn info_of_disc(disc: &DiscToc) -> Result<Info, CdError> {
     };
     info.title = text(0, "title");
     info.performer = text(0, "performer");
-    for t in &disc.tracks {
+    for (i, t) in disc.tracks.iter().enumerate() {
         if t.end <= t.start {
             return Err(CdError::NoRead);
         }
         info.tracks.push(Track {
             number: i32::from(t.number),
             audio: t.audio,
-            pregap: t.start,
+            // A drive tells no pregaps, but all that lies before track 1 is its own.
+            pregap: if i == 0 && t.audio {
+                0.min(t.start)
+            } else {
+                t.start
+            },
             start: t.start,
             end: t.end,
             title: text(t.number, "title"),
@@ -89,6 +94,7 @@ mod tests {
         assert_eq!(info.tracks[0].performer, "The Testers");
         assert_eq!(info.audio_tracks().len(), 1);
         assert!(!info.tracks[1].audio);
+        assert_eq!((info.tracks[0].pregap, info.tracks[1].pregap), (0, 60000));
         let data = DiscToc {
             tracks: vec![track(1, 0, 9000, false)],
             lead_out: 9000,

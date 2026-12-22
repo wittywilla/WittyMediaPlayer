@@ -25,6 +25,7 @@ pub use drive::open_drive;
 pub use drive::open_drive_silently_failing;
 pub use run::run_cd_image_with;
 pub use witty_disc_image::Toc;
+pub use witty_disc_image::ripsum;
 
 use discid::Crc32;
 
@@ -165,6 +166,9 @@ pub struct Info {
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub date: String,
     pub tracks: Vec<Track>,
+    /// There is sound between the start of the disc and track 1, which most players pass over.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub hidden: bool,
     /// For looking the disc up: only these numbers ever leave the computer.
     #[serde(default, skip_serializing_if = "String::is_empty")]
     pub disc_id: String,
@@ -189,6 +193,57 @@ impl Info {
     pub fn audio_tracks(&self) -> Vec<&Track> {
         self.tracks.iter().filter(|t| t.audio).collect()
     }
+
+    /// The sound before track 1 as a track of its own, on a disc that hides some there: number 0.
+    pub fn hidden_track(&self) -> Option<Track> {
+        let f = self.tracks.iter().find(|t| t.audio)?;
+        (self.hidden && f.pregap < f.start).then(|| Track {
+            number: 0,
+            audio: true,
+            pregap: f.pregap,
+            start: f.pregap,
+            end: f.start,
+            title: "Hidden track".into(),
+            pre_emphasis: f.pre_emphasis,
+            ..Track::default()
+        })
+    }
+
+    /// An audio track by its number; 0 is the hidden one.
+    pub fn audio_track(&self, number: i32) -> Option<Track> {
+        if number == 0 {
+            return self.hidden_track();
+        }
+        let mut all = self.tracks.iter();
+        all.find(|t| t.number == number && t.audio).cloned()
+    }
+}
+
+/// How much is listened to, at how many places, to find sound before track 1, and the least there has to be of it.
+/// The image reader goes by the same.
+const LISTEN: i64 = 10;
+const PLACES: i64 = 8;
+const HIDDEN_LEAST: i64 = 75;
+
+/// Whether there is sound before a drive's first track. A little of it is read at a few places: silence there is no
+/// hidden track, and neither is what won't read.
+fn sound_before(src: &mut dyn CdSource) -> bool {
+    let info = src.info();
+    let Some((from, to)) = info.audio_tracks().first().map(|t| (t.pregap, t.start)) else {
+        return false;
+    };
+    if to - from < HIDDEN_LEAST {
+        return false;
+    }
+    let mut buf = vec![0u8; LISTEN as usize * SECTOR_BYTES];
+    (0..PLACES).any(|i| {
+        let at = from + (i * 2 + 1) * (to - from) / (PLACES * 2);
+        let n = (to - at).min(LISTEN) as usize * SECTOR_BYTES;
+        let read = src.read_sectors(at, &mut buf[..n]).bytes;
+        buf[..read]
+            .chunks_exact(2)
+            .any(|s| !(-256..=256).contains(&i16::from_le_bytes([s[0], s[1]])))
+    })
 }
 
 /// Fills in the IDs a lookup uses.
@@ -225,6 +280,20 @@ pub trait CdSource: Send {
     fn read_sectors(&mut self, lba: i64, p: &mut [u8]) -> ReadResult;
     /// Reads can't vary: an image needs no second pass.
     fn exact(&self) -> bool;
+    /// Asks for reads the drive helper checks against each other as it goes, which is slower. Nothing to an image.
+    fn set_verified(&mut self, _on: bool) {}
+    /// The table of contents as the databases of other people's copies know it.
+    fn rip_toc(&self) -> Option<ripsum::RipToc> {
+        let info = self.info();
+        let tracks = info.tracks.iter();
+        ripsum::RipToc::new(
+            tracks
+                .map(|t| (i64::from(t.number), t.start, t.audio))
+                .collect(),
+            info.audio_tracks().last()?.end,
+            info.tracks.last()?.end,
+        )
+    }
 }
 
 /// Opens a drive (`D:`, `/dev/sr0`) or an image.
@@ -416,12 +485,67 @@ impl Reader<'_> {
     }
 }
 
-/// Reads one track and hands its samples to `out` in order. With `secure` it reads everything twice, delivering on
-/// the second pass only what agrees with the first; where they differ, it reads until two reads match, emptying the
+/// How much of what lies on each side of a track [`edges`] reads.
+const EDGE_SECTORS: usize = 2;
+
+/// The audio just before a track and just after it, where the disc's sound goes on: what a format with another sample
+/// rate needs for the copies to join without a seam. Empty where the sound starts or ends, or won't read.
+pub fn edges(
+    src: &mut dyn CdSource,
+    t: &Track,
+    offset: i32,
+    cancel: &AtomicBool,
+) -> Result<(Vec<u8>, Vec<u8>), CdError> {
+    let info = src.info();
+    let n = EDGE_SECTORS as i64;
+    let holds = |from: i64| {
+        let whole = |a: i64, b: i64| a <= from && from + n <= b;
+        let tracks = info.tracks.iter().filter(|t| t.audio);
+        info.hidden_track()
+            .iter()
+            .chain(tracks)
+            .any(|t| whole(t.start, t.end))
+    };
+    let wanted = [t.start - n, t.end].map(|at| holds(at).then_some(at));
+    let mut r = Reader {
+        src,
+        cancel,
+        offset: i64::from(offset),
+        report: Report::default(),
+        tmp: Vec::new(),
+    };
+    let mut side = |at: Option<i64>| -> Result<Vec<u8>, CdError> {
+        let Some(at) = at else {
+            return Ok(Vec::new());
+        };
+        let mut p = vec![0u8; EDGE_SECTORS * SECTOR_BYTES];
+        let bad = r.read(at, EDGE_SECTORS, &mut p)?;
+        Ok(if bad == 0 { p } else { Vec::new() })
+    };
+    Ok((side(wanted[0])?, side(wanted[1])?))
+}
+
+/// Reads one track and hands its samples to `out` in order: every one from its start to its end, so that copies of
+/// tracks that follow each other join exactly. With `secure` it reads everything twice, the second time with reads the
+/// drive helper verifies, delivering only what agrees with the first; where they differ, it reads until two reads match, emptying the
 /// drive's cache before each so that every read comes from the disc. A stretch that never reads the same twice is
 /// silence in the copy, and counted. Nothing is held on disk, and a chunk of memory is all it needs however long the
 /// track is.
 pub fn rip_track(
+    src: &mut dyn CdSource,
+    t: &Track,
+    opt: Options,
+    cancel: &AtomicBool,
+    progress: Option<&mut dyn FnMut(usize, usize)>,
+    out: &mut dyn FnMut(&[u8]) -> io::Result<()>,
+) -> Result<Report, CdError> {
+    let done = read_track(src, t, opt, cancel, progress, out);
+    // Whatever is read next, the disc playing say, is read the quick way again.
+    src.set_verified(false);
+    done
+}
+
+fn read_track(
     src: &mut dyn CdSource,
     t: &Track,
     opt: Options,
@@ -470,6 +594,7 @@ pub fn rip_track(
     if secure {
         // A track shorter than the drive's cache would otherwise have its second pass read from it.
         r.flush_cache(t.start, total)?;
+        r.src.set_verified(true);
     }
     let mut crc = Crc32::new();
     // `first` is only filled in for a secure read, so the chunks are counted rather than zipped with it.
@@ -679,13 +804,13 @@ pub struct Layout {
     pub last: i64,
 }
 
-/// The stretch of a disc that plays: from the first audio track's start to the last one's end, gaps included as
-/// they are on the disc.
+/// The stretch of a disc that plays: from the first audio track's start (or the hidden one's) to the last one's end,
+/// gaps included as they are on the disc.
 pub fn stream_layout(info: &Info) -> Layout {
     let audio = info.audio_tracks();
     match (audio.first(), audio.last()) {
         (Some(f), Some(l)) => Layout {
-            first: f.start,
+            first: info.hidden_track().map_or(f.start, |h| h.start),
             last: l.end,
         },
         _ => Layout::default(),
@@ -1098,6 +1223,66 @@ mod tests {
         let err = r.unwrap_err();
         assert_eq!(err, CdError::NoRead);
         assert!(err.to_string().contains("can't be read normally"), "{err}");
+    }
+
+    // The sound before track 1 is track 0: played, and copied from the disc's first sample to track 1's.
+    #[test]
+    fn sound_before_track_one_is_a_track() {
+        let mut f = disc(300);
+        f.inf.tracks[0].start = 100;
+        assert!(sound_before(&mut f));
+        assert!(f.inf.audio_track(0).is_none(), "nobody has said so yet");
+        assert_eq!(stream_layout(&f.inf).first, 100);
+        f.inf.hidden = true;
+        let t = f.inf.audio_track(0).unwrap();
+        assert_eq!((t.number, t.start, t.end), (0, 0, 100));
+        assert_eq!(stream_layout(&f.inf).first, 0);
+        let mut got = Vec::new();
+        let go = AtomicBool::new(false);
+        rip_track(&mut f, &t, BURST, &go, None, &mut |p| {
+            got.extend_from_slice(p);
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!(got, f.pcm[..100 * SECTOR_BYTES]);
+        // Silence, or the few sectors most discs start with, is no track.
+        f.pcm[..100 * SECTOR_BYTES].fill(0);
+        assert!(!sound_before(&mut f));
+        f.inf.tracks[0].start = 32;
+        assert!(!sound_before(&mut f));
+    }
+
+    // Tracks that follow each other are copied without a sample lost or doubled, and each copy can be told what lies
+    // on either side of it.
+    #[test]
+    fn copies_join_exactly() {
+        let dir = tempfile::tempdir().unwrap();
+        let pcm = tone(900);
+        std::fs::write(dir.path().join("d.bin"), &pcm).unwrap();
+        let cue = "FILE \"d.bin\" BINARY\n  TRACK 01 AUDIO\n    INDEX 01 00:00:00\n  TRACK 02 AUDIO\n    INDEX 00 00:05:00\n    INDEX 01 00:07:00\n";
+        let path = dir.path().join("d.cue");
+        std::fs::write(&path, cue).unwrap();
+        let mut src = open(&path.to_string_lossy()).unwrap();
+        let tracks = src.info().tracks.clone();
+        assert_eq!(
+            tracks[0].end, 525,
+            "the pregap goes with the track before it"
+        );
+        let go = AtomicBool::new(false);
+        let mut got = Vec::new();
+        for t in &tracks {
+            rip_track(src.as_mut(), t, BURST, &go, None, &mut |p| {
+                got.extend_from_slice(p);
+                Ok(())
+            })
+            .unwrap();
+        }
+        assert_eq!(got, pcm);
+        let at = |a: usize, b: usize| pcm[a * SECTOR_BYTES..b * SECTOR_BYTES].to_vec();
+        let one = edges(src.as_mut(), &tracks[0], 0, &go).unwrap();
+        assert_eq!(one, (Vec::new(), at(525, 527)));
+        let two = edges(src.as_mut(), &tracks[1], 0, &go).unwrap();
+        assert_eq!(two, (at(523, 525), Vec::new()));
     }
 
     // Was: engine/internal/cdrip/cdrip_test.go:TestStopWorks
