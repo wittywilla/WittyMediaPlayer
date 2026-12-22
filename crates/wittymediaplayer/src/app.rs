@@ -25,7 +25,7 @@ use wmp_core::menus::{self, Command as Menu, Cycle, MenuState};
 use wmp_core::options::DELAY_STEP;
 use wmp_core::settings::{Place, Settings, WindowGeometry};
 use wmp_core::theme::Themes;
-use wmp_core::trouble::Trouble;
+use wmp_core::trouble::{Trouble, said};
 use wmp_core::words::{self, tr};
 use wmp_engine::drives::Drive;
 use wmp_engine::helper::Engine;
@@ -696,7 +696,7 @@ impl Player {
             None => {}
         }
         match answer {
-            Err(why) => self.wont_open(path, &why.code, &why.message),
+            Err(why) => self.wont_open(path, &why.code, &said(&why.code, &why.message)),
             Ok(reply) => match reply.json["kind"].as_str().unwrap_or_default() {
                 "file" => self.play_file(path),
                 "audiocd" => self.open_cd(path, &reply.json["cd"]),

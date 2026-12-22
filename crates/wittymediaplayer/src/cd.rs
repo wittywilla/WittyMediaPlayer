@@ -1014,7 +1014,7 @@ impl Player {
             let style = self
                 .viz
                 .as_ref()
-                .map_or_else(String::new, |v| v.controls().current_name().to_string());
+                .map_or_else(String::new, |v| tr_any(v.controls().current_name()));
             chrome::cd_visuals(&ui, scene, &style, self.viz_paints());
         }
         let look = wmp_core::cd::look_name(self.settings.cd.classic);

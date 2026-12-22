@@ -18,7 +18,7 @@ use wmp_core::words::tr;
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum Guarded {
     /// The call panicked; this is what it said.
-    #[error("the disc engine failed: {0}")]
+    #[error("{}", say!("the disc engine failed: {why}", why = _0))]
     Panicked(String),
     /// The call ran past its limit.
     #[error("the disc engine took too long")]

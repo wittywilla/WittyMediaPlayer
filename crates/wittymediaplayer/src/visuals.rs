@@ -5,7 +5,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 use wmp_core::say;
-use wmp_core::words::tr;
+use wmp_core::words::{tr, tr_any};
 
 use serde_json::{Value, json};
 use witty_paint::{Handles, View, Views};
@@ -15,6 +15,15 @@ use wmp_visual::cpu::Style;
 use wmp_visual::{ControlKey, FnSource, Settings as Chosen, Visualizer};
 
 use crate::app::Player;
+
+/// The simple styles' names, for the translators; the effects' own are read from their files.
+#[cfg(test)]
+const STYLES: [&str; 4] = [
+    wmp_core::later!("Bars"),
+    wmp_core::later!("Scope"),
+    wmp_core::later!("Rings"),
+    wmp_core::later!("Plasma"),
+];
 
 /// The slot the effects' texture goes in.
 pub const SLOT: &str = "visuals";
@@ -270,9 +279,9 @@ impl Player {
             });
             viz.settings_changed();
         }
-        let name = viz.controls().current_name();
+        let name = tr_any(viz.controls().current_name());
         let words = match key {
-            VisualizerKey::PreviousEffect | VisualizerKey::NextEffect => name.to_string(),
+            VisualizerKey::PreviousEffect | VisualizerKey::NextEffect => name,
             VisualizerKey::Random if viz.settings().random => tr("Effects in random order").into(),
             VisualizerKey::Random => tr("Effects in order").into(),
             VisualizerKey::Favourite if viz.controls().is_favourite() => {
@@ -312,5 +321,16 @@ impl Player {
             viz.controls_mut().set_calm(i32::from(on));
             viz.settings_changed();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_simple_style_can_be_translated() {
+        let names: Vec<_> = wmp_visual::cpu::Style::ALL.iter().map(|s| s.name()).collect();
+        assert_eq!(names, STYLES);
     }
 }

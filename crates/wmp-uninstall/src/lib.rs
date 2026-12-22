@@ -21,7 +21,9 @@ mod system_other;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod system_windows;
+pub mod texts;
 pub mod windows;
+pub mod words;
 #[cfg(windows)]
 #[allow(unsafe_code)]
 mod worker_windows;

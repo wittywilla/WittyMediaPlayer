@@ -177,6 +177,35 @@ impl Trouble {
     }
 }
 
+/// What a disc library or the drive helper said, for the viewer. Their own words are English and say the most; in
+/// another language it is ours for the code they gave with them.
+pub fn said(code: &str, words: &str) -> String {
+    let ours = match code {
+        "protected" | "encrypted" => {
+            later!("This disc is protected. The player only opens discs without protection.")
+        }
+        "no-media" | "noMedia" | "no-disc" => later!("There is no disc in the drive."),
+        "no-drive" => later!("The drive isn't there any more."),
+        "not-video" | "notVideo" => later!("This disc has no video the player can open."),
+        "audio-cd" | "audioCD" => later!("This is an audio CD."),
+        "not-audio" => later!("This disc isn't an audio CD."),
+        "no-raw-access" => {
+            later!("The player isn't allowed to read this drive. Another program may be using it.")
+        }
+        "unreadable" | "no-read" => {
+            later!("The disc can't be read there. It may be dirty, scratched or damaged.")
+        }
+        "missing" | "nothing-to-do" => later!("The disc doesn't have that, or doesn't allow it now."),
+        "busy" => later!("The drive is busy. Try again in a moment."),
+        "timeout" => later!("The drive took too long to answer."),
+        "bad-page" | "bad-request" | "not-open" | "too-big" | "unsupported" => {
+            later!("The disc can't do that.")
+        }
+        _ => return crate::words::tr_any(words),
+    };
+    crate::words::tr_or(words, Some(ours))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -192,5 +221,11 @@ mod tests {
         assert_eq!(Trouble::of("anything"), Trouble::Other);
         assert_eq!(Trouble::of_refusal("no-media"), Trouble::NoDisc);
         assert_eq!(Trouble::of_refusal(""), Trouble::Other);
+    }
+
+    #[test]
+    fn a_library_keeps_its_own_words_where_nothing_is_translated() {
+        assert_eq!(said("missing", "No such title."), "No such title.");
+        assert_eq!(said("something new", "Odd."), "Odd.");
     }
 }

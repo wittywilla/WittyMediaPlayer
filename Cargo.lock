@@ -6286,6 +6286,7 @@ version = "0.10.0-alpha"
 dependencies = [
  "regex",
  "roxmltree",
+ "rspolib",
  "tempfile",
  "windows-sys 0.101.0",
  "winreg 0.56.0",

@@ -16,6 +16,9 @@ dirs = "6"
 rspolib = "0.1"
 sys-locale = "0.3"
 
+[build-dependencies]
+rspolib = "0.1"
+
 [dev-dependencies]
 tempfile.workspace = true
 # The same naga wgpu 29 uses, to check every WGSL shader at test time.

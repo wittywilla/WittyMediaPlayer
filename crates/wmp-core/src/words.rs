@@ -1,16 +1,65 @@
 //! The player's own words in the language somebody chose, the way WittyMediaClient has them: the English is in the
 //! program and is the key, so words nobody translated yet are shown in English and nothing is ever blank. A language is
-//! one file, `words/<tag>.po`, named in [`FILES`], which any translation tool opens; `words/player.pot` is what a new one
-//! starts from.
+//! one file, `words/<tag>.po`, which any translation tool opens and which is in the player as soon as it is in that
+//! folder; `words/player.pot` is what a new one starts from. A file in the folder `words` beside the settings is used too,
+//! before the player's own of that language, so a translator sees their work without building anything
+//! (`docs/TRANSLATING.md`).
 //!
 //! Names of files, what a disc says and what people wrote are never looked up.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::fmt::Display;
+use std::path::Path;
 use std::sync::{LazyLock, PoisonError, RwLock};
 
-/// The catalogues there are: the language's tag, its name in itself, and its file. English needs none.
-const FILES: &[(&str, &str, &str)] = &[];
+/// The catalogues in the player: the language's tag, its name in itself, and its file. English needs none.
+const FILES: &[(&str, &str, &str)] = include!(concat!(env!("OUT_DIR"), "/languages.rs"));
+
+/// The text whose translation is the language's name: the list of languages shows it. `build.rs` has it too.
+const NAME: &str = "The name of this language, in the language itself";
+/// The longest file a translator may put beside the settings.
+const MOST: u64 = 4 << 20;
+
+type Language = (&'static str, &'static str, &'static str);
+
+/// The languages there are: the translator's own files before the player's.
+static LANGUAGES: LazyLock<Vec<Language>> = LazyLock::new(|| {
+    let mut all = beside(&crate::theme::settings_dir().join("words"));
+    for file in FILES {
+        if !all.iter().any(|(tag, ..)| tag.eq_ignore_ascii_case(file.0)) {
+            all.push(*file);
+        }
+    }
+    all.sort_by_key(|(tag, ..)| *tag);
+    all
+});
+
+/// A translator's files: every `<tag>.po` of the folder.
+fn beside(folder: &Path) -> Vec<Language> {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return Vec::new();
+    };
+    let mut all = Vec::new();
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let Some(tag) = path.file_stem().and_then(|tag| tag.to_str()) else {
+            continue;
+        };
+        if path.extension().is_none_or(|e| e != "po")
+            || first(tag) == "en"
+            || std::fs::metadata(&path).is_ok_and(|m| m.len() > MOST)
+        {
+            continue;
+        }
+        let Ok(text) = std::fs::read_to_string(&path) else {
+            log::warn!("{} can't be read as words", path.display());
+            continue;
+        };
+        // Kept as long as the player runs, as its own are.
+        let (tag, text): (&str, &str) = (tag.to_owned().leak(), text.leak());
+        all.push((tag, read(text).get(NAME).copied().unwrap_or(tag), text));
+    }
+    all
+}
 
 /// The languages that are read from the right.
 const FROM_THE_RIGHT: &[&str] = &["ar", "ckb", "dv", "fa", "he", "ps", "sd", "ug", "ur", "yi"];
@@ -26,7 +75,7 @@ static WORN: LazyLock<RwLock<Option<Spoken>>> = LazyLock::new(|| RwLock::new(Non
 
 /// The languages the player's words can be had in, as a tag and a name.
 pub fn languages() -> impl Iterator<Item = (&'static str, &'static str)> {
-    std::iter::once(("en", "English")).chain(FILES.iter().map(|(tag, name, _)| (*tag, *name)))
+    std::iter::once(("en", "English")).chain(LANGUAGES.iter().map(|(tag, name, _)| (*tag, *name)))
 }
 
 fn first(tag: &str) -> String {
@@ -54,6 +103,10 @@ fn read(file: &str) -> Words {
             .filter(|entry| !entry.fuzzy() && !entry.obsolete)
             .filter_map(|entry| {
                 let words = entry.msgstr.filter(|words| !words.is_empty())?;
+                if places(&words) != places(&entry.msgid) {
+                    log::warn!("a translation has other places than its text: {:?}", entry.msgid);
+                    return None;
+                }
                 Some((entry.msgid, &*words.leak()))
             })
             .collect(),
@@ -64,10 +117,21 @@ fn read(file: &str) -> Words {
     }
 }
 
+/// The places in words, `{name}`, that are filled in: a translation has to have the same ones.
+fn places(words: &str) -> BTreeSet<&str> {
+    words
+        .split('{')
+        .skip(1)
+        .filter_map(|rest| rest.split_once('}'))
+        .map(|(name, _)| name)
+        .filter(|name| !name.is_empty() && name.chars().all(|c| c.is_ascii_lowercase() || c == '_'))
+        .collect()
+}
+
 /// Speaks this language from now on: a tag, or `None` for the system's.
 pub fn speak(chosen: Option<&str>) {
     let tag = settled(chosen);
-    let spoken = FILES
+    let spoken = LANGUAGES
         .iter()
         .find(|(known, ..)| *known == tag)
         .map(|(.., file)| Spoken {
@@ -100,6 +164,14 @@ pub fn tr(english: &'static str) -> &'static str {
 /// The same for words that came from another part of the player: a translation if there is one, else as they are.
 pub fn tr_any(words: &str) -> String {
     found(words).map_or_else(|| words.to_owned(), str::to_owned)
+}
+
+/// Words from another part of the player that may have no translation, and the player's own `instead`, which may: the
+/// first that has one, else the words as they came, which say more than ours.
+pub fn tr_or(words: &str, instead: Option<&'static str>) -> String {
+    found(words)
+        .or_else(|| found(instead?))
+        .map_or_else(|| words.to_owned(), str::to_owned)
 }
 
 /// Words with places in them, `{name}`, each filled with what is given for it. A place that isn't given stays as it is.
@@ -152,9 +224,6 @@ macro_rules! later {
 
 #[cfg(test)]
 mod tests {
-    use std::collections::BTreeSet;
-    use std::path::Path;
-
     use super::*;
 
     /// A literal of the source as the program has it, and what follows it.
@@ -183,7 +252,7 @@ mod tests {
     }
 
     /// Every text of the player that is looked up: what the source gives to `tr`, `say!` and `later!`, what its errors
-    /// say as they are, and the names of the themes.
+    /// say as they are, and the names of the themes and of the visualizer's effects.
     fn looked_up(folder: &Path, found: &mut BTreeSet<String>) {
         for entry in std::fs::read_dir(folder).unwrap() {
             let path = entry.unwrap().path();
@@ -224,7 +293,7 @@ mod tests {
     fn the_template_has_every_text() {
         let here = Path::new(env!("CARGO_MANIFEST_DIR"));
         let mut found = BTreeSet::new();
-        for part in ["wittymediaplayer", "wmp-core", "wmp-engine", "wmp-media"] {
+        for part in ["wittymediaplayer", "wmp-core", "wmp-engine", "wmp-media", "wmp-uninstall"] {
             looked_up(&here.join("..").join(part).join("src"), &mut found);
         }
         for entry in std::fs::read_dir(here.join("themes")).unwrap() {
@@ -232,6 +301,15 @@ mod tests {
             let theme: serde_json::Value = serde_json::from_str(&text).unwrap();
             found.extend(theme["name"].as_str().map(str::to_owned));
         }
+        for entry in std::fs::read_dir(here.join("../wmp-visual/effects")).unwrap() {
+            let path = entry.unwrap().path();
+            if path.extension().is_some_and(|e| e == "glsl") {
+                let text = std::fs::read_to_string(path).unwrap();
+                let (_, name) = text.split_once("\"name\":").unwrap();
+                found.insert(literal(name).unwrap().0);
+            }
+        }
+        found.insert(NAME.to_owned());
         let mut wanted = String::from(
             "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n",
         );
@@ -260,6 +338,32 @@ mod tests {
         assert_eq!(settled(Some("en-GB")), "en");
         assert_eq!(settled(Some("no such language")), "en");
         assert_eq!(tr("Never translated"), "Never translated");
+        assert_eq!(tr_or("As it came", Some("Ours")), "As it came");
+    }
+
+    #[test]
+    fn a_translation_that_lost_a_place_is_left_out() {
+        let file = "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\n\
+            msgid \"Title {n} of {of}\"\nmsgstr \"{of}, titel {n}\"\n\n\
+            msgid \"{n} files\"\nmsgstr \"{antal} filer\"\n";
+        let words = read(file);
+        assert_eq!(words.get("Title {n} of {of}"), Some(&"{of}, titel {n}"));
+        assert!(!words.contains_key("{n} files"));
+    }
+
+    #[test]
+    fn a_translators_own_file_is_a_language() {
+        let dir = tempfile::tempdir().unwrap();
+        assert!(beside(dir.path()).is_empty());
+        let file = format!(
+            "msgid \"\"\nmsgstr \"\"\n\"Content-Type: text/plain; charset=UTF-8\\n\"\n\nmsgid \"{NAME}\"\nmsgstr \"Dansk\"\n"
+        );
+        std::fs::write(dir.path().join("da.po"), file).unwrap();
+        std::fs::write(dir.path().join("en.po"), "").unwrap();
+        std::fs::write(dir.path().join("notes.txt"), "").unwrap();
+        let all = beside(dir.path());
+        assert_eq!(all.len(), 1);
+        assert_eq!((all[0].0, all[0].1), ("da", "Dansk"));
     }
 
     #[test]

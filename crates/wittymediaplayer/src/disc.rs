@@ -22,7 +22,7 @@ use wmp_core::disc_memory::{self, DiscPick};
 use wmp_core::extent_reader::StopHandle;
 use wmp_core::keys::Direction;
 use wmp_core::menus::{self, Command as Menu, DiscState, DiscTitle, Track, TrackState};
-use wmp_core::trouble::Trouble;
+use wmp_core::trouble::{Trouble, said};
 use wmp_core::words::tr_any;
 use wmp_engine::disc::session::{
     self, Action, BdjPoll, Info, Media, Menu as MenuView, Presentation, SubEvent, TitleView,
@@ -568,7 +568,7 @@ impl Player {
             self.status(&words);
         }
         if let Some(note) = notes.first() {
-            self.show_notice(note);
+            self.show_notice(&tr_any(note));
         } else if feature_ok && low && !usable {
             self.show_notice(&menus::say::not_sure_which(unit));
         }
@@ -614,9 +614,9 @@ impl Player {
                 .disc
                 .as_ref()
                 .map_or_else(String::new, |d| d.path.clone());
-            self.show_trouble(Trouble::of_refusal(&why.code), &path, &why.message);
+            self.show_trouble(Trouble::of_refusal(&why.code), &path, &said(&why.code, &why.message));
         } else {
-            self.show_notice(&tr_any(&why.message));
+            self.show_notice(&said(&why.code, &why.message));
         }
     }
 
