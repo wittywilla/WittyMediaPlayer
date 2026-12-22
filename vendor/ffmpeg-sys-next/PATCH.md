@@ -31,6 +31,9 @@ static FFmpeg from `FFMPEG_DIR` (iOS and tvOS) also links what its own `lib/pkgc
 There FFmpeg's own libraries are linked `static:-bundle`, so a static library of an app (for relinking under the
 LGPL) doesn't carry FFmpeg inside it.
 
+Fourth change: the Vulkan stub (`hwcontext_stubs/vulkan/vulkan.h`) checks that `VkPhysicalDeviceFeatures2` is 240
+bytes, which is only so with 64-bit pointers; 32-bit Android's is 228, and the check knows both.
+
 ## The patch
 
 Unified diff against upstream 9.1.1:
