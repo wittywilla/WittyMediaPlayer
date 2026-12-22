@@ -102,6 +102,8 @@ fi
 # (libva-drm needs nothing from the computer but the kernel). The VA *drivers* (iHD, i965, radeonsi, nouveau) are
 # part of the system's graphics stack and are never shipped: libva looks for them in the standard system folders
 # below, or where LIBVA_DRIVERS_PATH says. No X11, GLX or Wayland backend, which would load more of the system.
+# What FFmpeg is built with: the lists both the parts below read.
+. "$HERE/scripts/ffmpeg-components.sh"
 VAAPI_CONFIGURE=""
 if [ "$OS" = Linux ]; then
   case "$ARCH" in
@@ -140,7 +142,6 @@ fi
 # FFmpeg: only what a player needs, no network code, no libbluray, no libdvdread; LGPL (no
 # --enable-nonfree ever, and no --enable-gpl in the store profile: see ffmpeg-components.sh); shared libraries, so anyone can replace them. Hardware
 # decoding: VideoToolbox on macOS, VA-API on Linux (libva built above, shipped in the package).
-. "$HERE/scripts/ffmpeg-components.sh"
 if [ -z "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null)" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   untar "ffmpeg-$FFMPEG_VERSION" "ffmpeg-$FFMPEG_VERSION.tar.xz"
