@@ -5,6 +5,7 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 
 ## 0.10.0-alpha (not released)
 
+- **Newer parts inside:** FFmpeg 9.1, Java 25 for Blu-ray menus (21 on Windows on Arm), and the newest zlib, LAME, Opus and Ogg.
 - **Settings are whole:** Playback, Picture, Sound, Subtitles, Discs, Keys, Look, File types and Updates, each set back with one button, all of them saved to a file and used from one on another computer. That file holds no history and no folders.
 - **Files go on from where they were left**, and the start page says where that was. A disc's place is in the Disc menu. What was opened can be cleared, one at a time or all, or never remembered.
 - **A queue**, kept until it is emptied: several files or a folder dropped or opened play one after another, with repeat and mixing. Next and Previous go through a file's chapters and then the queue.

@@ -32,12 +32,14 @@ use wmp_visual::Visualizer;
 
 use crate::cd::CdScreen;
 use crate::chrome::{
-    self, APP_MENU_CLOSE, APP_MESSAGE_OK, APP_OPEN_CANCEL, BarView, CONTROLS_H, MENU_H, Ui,
+    self, APP_MENU_CLOSE, APP_MESSAGE_OK, APP_OPEN_CANCEL, BarView, CONTROLS_H, MENU_H, Part, Ui,
+    Zoom,
 };
 use crate::desktop::Desktop;
 use crate::disc::Disc;
 use crate::letters::Letters;
 use crate::look::Look;
+use crate::moving::Held;
 use crate::pages::{Command, Pages, page_of};
 use crate::playback::Playback;
 use crate::remote::Remote;
@@ -151,7 +153,7 @@ pub struct Player {
     pub(crate) work: Work,
     pub(crate) updater: Option<PathBuf>,
     pub(crate) checking: bool,
-    viewport: Option<Viewport>,
+    pub(crate) viewport: Option<Viewport>,
     menu_open: Option<usize>,
     /// The optical drives as last listed: what the menu, the start page and the image dialog show.
     pub(crate) drives: Vec<Drive>,
@@ -216,6 +218,11 @@ pub struct Player {
     pub(crate) link: Option<String>,
     /// The picture was pressed then: a second press soon after is full screen.
     picture_pressed: Option<Instant>,
+    /// The small window is being moved or made larger, and whether it has its picture's shape yet.
+    pub(crate) held: Option<Held>,
+    pub(crate) small_fits: bool,
+    /// The window is laid out for a language read from the right.
+    pub(crate) rtl: bool,
 }
 
 impl Player {
@@ -335,6 +342,9 @@ impl Player {
             sliders: [None, None],
             link: None,
             picture_pressed: None,
+            held: None,
+            small_fits: false,
+            rtl: false,
         };
         player.pb.hardware = player.settings.choices.hardware;
         player.apply_delays();
@@ -445,6 +455,20 @@ impl Player {
         c
     }
 
+    /// How much larger a part of the window is drawn, by the viewer's text size and the room there is.
+    pub(crate) fn zoom(&self, part: Part) -> f32 {
+        let size = self.viewport.map_or((1000.0, 700.0), |v| v.size);
+        chrome::zoom_of(part, self.comfort().text_scale, size)
+    }
+
+    pub(crate) fn bar_zoom(&self) -> f32 {
+        self.zoom(if self.small {
+            Part::SmallBar
+        } else {
+            Part::Bars
+        })
+    }
+
     /// The colours of the window's own screens.
     pub(crate) fn scene_theme(&self) -> witty_scene::Theme {
         self.contrasted(self.look.scene.clone())
@@ -467,7 +491,7 @@ impl Player {
             insets: witty_scene::Insets::default(),
             letters: 0,
             text_scale: c.text_scale,
-            right_to_left: false,
+            right_to_left: self.rtl,
             reduce_motion: c.reduce_motion,
             high_contrast: c.high_contrast,
             bold_text: c.bold_text,
@@ -1571,12 +1595,26 @@ impl Player {
         }
     }
 
+    /// The picture was pressed. Two presses are full screen, and back.
+    fn picture_press(&mut self) {
+        self.touch_controls();
+        let now = Instant::now();
+        let twice = self
+            .picture_pressed
+            .replace(now)
+            .is_some_and(|before| now - before < TWICE);
+        if twice && !self.covered() && !self.disc_in_menu() && !self.disc_java_on() {
+            self.picture_pressed = None;
+            self.set_fullscreen(!self.fullscreen);
+        }
+    }
+
     // ---------------------------------------------------------------- drawing
 
     fn space(&self, viewport: &Viewport) -> Space {
         let mut insets = viewport.insets;
         if self.menu_bar_shown() {
-            insets.top += MENU_H;
+            insets.top += MENU_H * self.bar_zoom();
         }
         Space {
             insets,
@@ -1585,8 +1623,13 @@ impl Player {
     }
 
     fn area(&self, size: (f32, f32), controls: bool) -> Rect {
-        let top = if self.menu_bar_shown() { MENU_H } else { 0.0 };
-        let bottom = if controls { CONTROLS_H } else { 0.0 };
+        let zoom = self.bar_zoom();
+        let top = if self.menu_bar_shown() {
+            MENU_H * zoom
+        } else {
+            0.0
+        };
+        let bottom = if controls { CONTROLS_H * zoom } else { 0.0 };
         Rect::new(0.0, top, size.0, (size.1 - top - bottom).max(0.0))
     }
 
@@ -1606,6 +1649,8 @@ impl Player {
             theme: &theme,
             finish: &finish,
             text,
+            rtl: self.rtl,
+            zoom: 1.0,
         };
 
         let (picture, whole) = if visual {
@@ -1724,9 +1769,13 @@ impl Player {
             && *until > Instant::now()
         {
             let words = words.clone();
+            let around = Zoom::begin(&mut scene, self.bar_zoom());
+            let area = around.inside(area);
             chrome::notice(&mut ui, &mut scene, &words, area);
+            around.end(&mut scene);
         }
         if controls {
+            let around = Zoom::begin(&mut scene, self.bar_zoom());
             let pictures = &mut self.pictures;
             let duration = self.pb.duration();
             let view = BarView {
@@ -1742,11 +1791,17 @@ impl Player {
             let mut icons = |icon, colour| iconpic::ensure(pictures, icon, 48, colour);
             if self.small {
                 chrome::small_bar(&mut ui, &mut scene, &view, &mut icons);
+                for corner in self.corners(scene.size) {
+                    let white = witty_scene::Fill::Solid(Rgba([255, 255, 255, 200]));
+                    let paint = chrome::box_paint(white, 1.5, None);
+                    chrome::nobody(&mut scene, corner, None, paint);
+                }
             } else {
                 chrome::control_bar(&mut ui, &mut scene, &view, &mut icons);
             }
             self.disc_hover_scene(&mut ui, &mut scene);
             self.time_scene(&mut ui, &mut scene);
+            around.end(&mut scene);
         }
         if scene.default_focus.is_none() {
             scene.default_focus = Some(NodeId::of("ctl:play-pause"));
@@ -1768,9 +1823,13 @@ impl Player {
                 theme: &theme,
                 finish: &finish,
                 text,
+                rtl: self.rtl,
+                zoom: 1.0,
             };
             let top = self.space(viewport).insets.top;
-            let scene = credits.scene(&mut ui, viewport, top, before);
+            let mut viewport = *viewport;
+            viewport.comfort = self.comfort();
+            let scene = credits.scene(&mut ui, &viewport, top, before);
             self.credits = Some(credits);
             return scene;
         }
@@ -1824,10 +1883,13 @@ impl Player {
         self.remote_overlay(scene, text);
         let theme = self.scene_theme();
         let finish = self.look.finish();
+        let bars = Zoom::begin(scene, self.bar_zoom());
         let mut ui = Ui {
             theme: &theme,
             finish: &finish,
             text,
+            rtl: self.rtl,
+            zoom: self.bar_zoom(),
         };
         let menus = menus::menu_bar(&self.menu_state());
         if self.menu_bar_shown() {
@@ -1840,6 +1902,9 @@ impl Player {
                 chrome::dropdown(&mut ui, scene, &menus[i], i, titles[i], before);
             }
         }
+        bars.end(scene);
+        ui.zoom = self.zoom(Part::Dialog);
+        let dialogs = Zoom::begin(scene, ui.zoom);
         self.dialog_scene(&mut ui, scene);
         self.letters_scene(&mut ui, scene);
         if let Some(message) = &self.message {
@@ -1860,6 +1925,7 @@ impl Player {
         if let Some(words) = self.drop_words() {
             chrome::drop_here(&mut ui, scene, words);
         }
+        dialogs.end(scene);
     }
 
     /// The scene at a size, for a test.
@@ -1891,7 +1957,9 @@ impl App for Player {
         self.overlay(&mut scene, before, text);
         let shown = match self.screen {
             Screen::Visualizer => Some(viewport.size),
-            Screen::Cd if self.cd_visuals_on() => Some((viewport.size.0, chrome::VISUALS_H)),
+            Screen::Cd if self.cd_visuals_on() => {
+                Some((viewport.size.0, chrome::VISUALS_H * self.bar_zoom()))
+            }
             _ => None,
         };
         if let Some((w, h)) = shown {
@@ -1934,16 +2002,7 @@ impl App for Player {
         if id != NodeId::of(PICTURE) {
             return false;
         }
-        self.touch_controls();
-        let now = Instant::now();
-        let twice = self
-            .picture_pressed
-            .replace(now)
-            .is_some_and(|before| now - before < TWICE);
-        if twice && !self.covered() && !self.disc_in_menu() && !self.disc_java_on() {
-            self.picture_pressed = None;
-            self.set_fullscreen(!self.fullscreen);
-        }
+        self.picture_press();
         self.flush(ask);
         true
     }
@@ -1954,13 +2013,22 @@ impl App for Player {
         self.on_top_apply();
     }
 
-    /// The time line and the volume are held on to and moved.
+    /// The time line and the volume are held on to and moved, and so is the small window, by its picture.
     fn grabs(&self, scene: &Scene, id: NodeId) -> bool {
-        !self.covered() && self.letters.is_none() && self.slider_at(scene, id).is_some()
+        !self.covered()
+            && self.letters.is_none()
+            && (self.slider_at(scene, id).is_some()
+                || (self.small && id == NodeId::of(PICTURE) && self.desktop.place().is_some()))
     }
 
-    fn grabbed(&mut self, id: NodeId, x: f32, _y: f32, done: bool, ask: &mut Ask) {
+    fn grabbed(&mut self, id: NodeId, x: f32, y: f32, done: bool, ask: &mut Ask) {
         self.touch_controls();
+        if id == NodeId::of(PICTURE) {
+            if self.window_held(x, y, done) {
+                self.picture_press(); // it wasn't moved: that was a press
+            }
+            return self.flush(ask);
+        }
         let volume = id == NodeId::of(VOLUME)
             || (0..=10).any(|i| NodeId::of(&format!("volume-slice-{i}")) == id);
         self.slide(!volume, x, done, ask);
@@ -2345,6 +2413,7 @@ impl App for Player {
         }
         changed |= self.time_pictures();
         self.on_top_apply();
+        self.small_fit();
         let now = Instant::now();
         if self.disc_wake(now) {
             changed = true;

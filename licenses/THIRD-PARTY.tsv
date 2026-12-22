@@ -19,6 +19,6 @@ FreeBSD base system (sysroot only)	14.5-RELEASE	BSD-2-Clause	https://www.freebsd
 Apple SDKs (sysroot only)	Xcode	Apple SDK terms	https://developer.apple.com/xcode/	cross-sysroot	aarch64-apple-ios aarch64-apple-tvos (VideoToolbox and zlib are the system's)
 libva	2.24.1	MIT	https://github.com/intel/libva	bundled-libs	libva.so* libva-drm.so*
 libdrm	2.4.134	MIT	https://dri.freedesktop.org/libdrm/	bundled-static	-
-OpenJDK	21.0.13.1+2	GPL-2.0-only WITH Classpath-exception-2.0	https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.13.1%2B2/OpenJDK21U-jdk-sources_21.0.13.1_2.tar.gz	java-runtime	java
+OpenJDK	25.0.5.1+2	GPL-2.0-only WITH Classpath-exception-2.0	https://github.com/adoptium/temurin25-binaries/releases/download/jdk-25.0.5.1%2B2/OpenJDK25U-jdk-sources_25.0.5.1_2.tar.gz	java-runtime	java
 OpenJDK (Eclipse Temurin), Windows on Arm	21.0.12.1+1	GPL-2.0-only WITH Classpath-exception-2.0	https://github.com/adoptium/temurin21-binaries/releases/download/jdk-21.0.12.1%2B1/OpenJDK21U-jdk-sources_21.0.12.1_1.tar.gz	java-runtime	java
 IBM Plex Sans	1.3.6	OFL-1.1	https://github.com/IBM/plex/tree/%40ibm/plex-sans%401.3.6/packages/plex-sans	java-runtime	IBMPlexSans-*.ttf

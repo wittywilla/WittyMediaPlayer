@@ -60,18 +60,15 @@ unpack() { # <archive> <new folder>
   esac
 }
 
-# The unpacked JDK of a system: sets JDK to the folder that has jmods/ in it.
-jdk() { # <system>
+# A download of the lock file, unpacked once: sets DIR.
+unpacked() { # <name>
   fetch "$1"
-  to="$CACHE/jdk-$1-$(printf '%.12s' "$WANT")"
-  if [ ! -d "$to" ]; then
-    rm -rf "$to.new.$$"
-    unpack "$FILE" "$to.new.$$"
-    mv "$to.new.$$" "$to"
+  DIR="$CACHE/jdk-$1-$(printf '%.12s' "$WANT")"
+  if [ ! -d "$DIR" ]; then
+    rm -rf "$DIR.new.$$"
+    unpack "$FILE" "$DIR.new.$$"
+    mv "$DIR.new.$$" "$DIR"
   fi
-  found="$(find "$to" -maxdepth 5 -name java.base.jmod | head -n 1)"
-  [ -n "$found" ] || die "${URL##*/} has no jmods folder"
-  JDK="$(dirname "$(dirname "$found")")"
 }
 
 if [ "${1:-}" = sources ] && [ $# = 4 ]; then
@@ -104,14 +101,26 @@ case "$(uname -m) ${PROCESSOR_ARCHITEW6432:-${PROCESSOR_ARCHITECTURE:-}}" in
   *) host="$host-x64" ;;
 esac
 
-jdk "$host"; TOOL="$JDK/bin/jlink"
-jdk "$TARGET"
+# On Arm Windows the x64 JDK runs too, and is the line every system but that one is on.
+[ "$host" != windows-arm64 ] || [ "$TARGET" = windows-arm64 ] || host=windows-x64
+# jlink takes only the modules of its own line.
+locked "$host"; have="${VERSION%%.*}"; locked "$TARGET"; want="${VERSION%%.*}"
+[ "$have" = "$want" ] || [ "$host" = "$TARGET" ] || host="jlink$want-$host"
+unpacked "$host"
+TOOL="$(find "$DIR" -maxdepth 5 -type f \( -name jlink -o -name jlink.exe \) | head -n 1)"
+[ -n "$TOOL" ] || die "${URL##*/} has no jlink"
+# From 25 on Temurin's modules are a download of their own; before, they are in the JDK.
+name="$TARGET"; if grep -q "^jmods-$TARGET " "$LOCK"; then name="jmods-$TARGET"; fi
+unpacked "$name"
+found="$(find "$DIR" -maxdepth 5 -name java.base.jmod | head -n 1)"
+[ -n "$found" ] || die "${URL##*/} has no java.base.jmod"
+JMODS="$(dirname "$found")"
 WORK="$CACHE/work.$$"
 rm -rf "$WORK"
 trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK"
 echo "java-runtime: linking Java $VERSION for $TARGET" >&2
-"$TOOL" --module-path "$(native "$JDK/jmods")" --add-modules "$MODULES" --output "$(native "$WORK/linked")" \
+"$TOOL" --module-path "$(native "$JMODS")" --add-modules "$MODULES" --output "$(native "$WORK/linked")" \
   --strip-java-debug-attributes --no-header-files --no-man-pages --compress=zip-6
 
 # Packages hold no links, and jlink makes the licences' copies links: they become files here.
@@ -156,7 +165,7 @@ fi
 cat > "$WORK/java/NOTICE.txt" <<'N'
 The Java runtime that a Blu-ray's Java (BD-J) menus run on. scripts/java-runtime.sh makes it, with jlink, from the
 OpenJDK build that scripts/java-runtime.lock names (Eclipse Temurin). The source of that build is in the same
-release: https://github.com/adoptium/temurin21-binaries/releases
+release, from https://adoptium.net
 
 OpenJDK: GNU General Public License, version 2, with the Classpath Exception. The licence, the exception and the
 notices of the libraries in it are in legal/.

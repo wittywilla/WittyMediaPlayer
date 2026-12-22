@@ -208,6 +208,75 @@ fn tone(path: &Path, seconds: f64) {
     std::fs::write(path, out).unwrap();
 }
 
+/// A silent film without packing: grey pictures, 64 by 36, five a second, as an AVI file.
+fn film(path: &Path, seconds: u32) {
+    const RATE: u32 = 5;
+    let (w, h, frames) = (64u32, 36u32, seconds * RATE);
+    let size = w * h * 3;
+    fn chunk(id: &[u8; 4], body: &[u8]) -> Vec<u8> {
+        let mut out = id.to_vec();
+        out.extend((body.len() as u32).to_le_bytes());
+        out.extend_from_slice(body);
+        out
+    }
+    let words = |all: &[u32]| {
+        all.iter()
+            .flat_map(|n| n.to_le_bytes())
+            .collect::<Vec<u8>>()
+    };
+    let list = |kind: &[u8; 4], parts: &[Vec<u8>]| {
+        let mut body = kind.to_vec();
+        parts.iter().for_each(|p| body.extend_from_slice(p));
+        chunk(b"LIST", &body)
+    };
+    let head = words(&[
+        1_000_000 / RATE,
+        size * RATE,
+        0,
+        0x10,
+        frames,
+        0,
+        1,
+        size,
+        w,
+        h,
+        0,
+        0,
+        0,
+        0,
+    ]);
+    let mut stream = b"vids\0\0\0\0".to_vec();
+    stream.extend(words(&[
+        0,
+        0,
+        0,
+        1,
+        RATE,
+        0,
+        frames,
+        size,
+        u32::MAX,
+        0,
+        0,
+        h << 16 | w,
+    ]));
+    // One plane of 24 bits.
+    let format = words(&[40, w, h, 24 << 16 | 1, 0, size, 0, 0, 0, 0]);
+    let mut pictures = Vec::new();
+    let mut index = Vec::new();
+    for i in 0..frames {
+        index.extend_from_slice(b"00db");
+        index.extend(words(&[0x10, 4 + i * (size + 8), size]));
+        pictures.push(chunk(b"00db", &vec![(i % 200) as u8; size as usize]));
+    }
+    let mut body = b"AVI ".to_vec();
+    let stream = list(b"strl", &[chunk(b"strh", &stream), chunk(b"strf", &format)]);
+    body.extend(list(b"hdrl", &[chunk(b"avih", &head), stream]));
+    body.extend(list(b"movi", &pictures));
+    body.extend(chunk(b"idx1", &index));
+    std::fs::write(path, chunk(b"RIFF", &body)).unwrap();
+}
+
 /// A tone with a subtitle file beside it.
 pub(crate) fn clip(dir: &Path, seconds: f64) -> String {
     let path: PathBuf = dir.join("tone.wav");
@@ -2123,4 +2192,54 @@ fn the_time_line_is_held_and_moved() {
     assert!(find(&w.scene(), "0:24").is_some(), "the time is shown");
     w.player.grabbed(id, x, bar.y, true, &mut ask);
     assert!(w.settle(5000, |p| p.playback().position() > 20.0));
+}
+
+#[test]
+fn a_subtitle_file_is_added_to_the_film_that_plays() {
+    let mut w = rig();
+    let path = w.dir.path().join("quiet.avi");
+    film(&path, 30);
+    w.open(&path.display().to_string());
+    assert!(
+        w.settle(10_000, |p| p.playback().aspect().is_some()),
+        "it has a picture"
+    );
+    assert!(w.player.playback().subtitle_tracks().is_empty());
+    // One that has nothing to read is said, and changes nothing.
+    let empty = w.dir.path().join("empty.srt");
+    std::fs::write(&empty, "").unwrap();
+    assert!(w.event(Event::FilesDropped(vec![empty])));
+    assert!(w.settle(5000, |p| p.shown_message().is_some()));
+    let said = w.player.shown_message().unwrap().body.clone();
+    assert!(said.contains("empty.srt"), "{said}");
+    assert!(w.key(Key::Escape));
+    assert!(w.player.playback().subtitle_tracks().is_empty());
+    // A real one is on at once, and its words are drawn.
+    let lines = w.dir.path().join("other name.srt");
+    std::fs::write(&lines, "1\n00:00:00,000 --> 00:00:30,000\nGood evening\n").unwrap();
+    assert!(w.event(Event::FilesDropped(vec![lines])));
+    assert!(w.settle(5000, |p| !p.playback().cues(false).is_empty()));
+    assert_eq!(w.player.shown_notice(), "Subtitles: other name.srt");
+    assert!(w.player.playback().current_subtitle().1, "it is the file's");
+    let picture = w.scene().node(NodeId::of("video")).unwrap().rect;
+    let place = |w: &mut Rig| {
+        let scene = w.scene();
+        find(&scene, "Good evening").expect("the words").rect
+    };
+    let low = place(&mut w);
+    assert!(low.y > picture.y + picture.h / 2.0, "at the foot");
+    // The look is followed at once.
+    set(&mut w, "subtitles.place", "top".into());
+    set(&mut w, "subtitles.size", "200".into());
+    let top = place(&mut w);
+    assert!(top.bottom() < picture.y + picture.h / 2.0, "at the top");
+    assert!(top.h > low.h * 1.5, "larger: {} and {}", low.h, top.h);
+    // Those of a film that no longer plays aren't put on the next one.
+    let late = w.player.playback().path.clone();
+    w.player.go_home();
+    w.play(30.0);
+    let before = w.player.playback().subtitle_tracks().len();
+    let file = wmp_core::subtitles::read_file(&w.dir.path().join("other name.srt"));
+    w.player.subtitles_read(late, "other name.srt", file);
+    assert_eq!(w.player.playback().subtitle_tracks().len(), before);
 }

@@ -272,7 +272,7 @@ Public License v3.0 or later (AGPL-3.0.txt).
 Source: https://github.com/wittywilla, at the commits named in Cargo.lock
 
 
-OPENJDK 21.0.13.1+2
+OPENJDK 25.0.5.1+2
 The Java runtime that Blu-rays' Java (BD-J) menus run on, in java (Windows), usr/lib/wittymediaplayer/java (Linux) or
 Contents/Resources/java (macOS): a program of its own, which the player starts.
 Copyright (c) Oracle and/or its affiliates and the OpenJDK contributors. Built by Eclipse Temurin
@@ -280,12 +280,12 @@ Copyright (c) Oracle and/or its affiliates and the OpenJDK contributors. Built b
 Licensed under the GNU General Public License version 2 only, with the Classpath Exception and the
 OpenJDK Assembly Exception (GPL-2.0.txt). The libraries inside it (FreeType, HarfBuzz, Little CMS,
 libpng, giflib, the JPEG library, zlib, ICU and others) have their notices in its legal folder.
-Source: https://github.com/adoptium/temurin21-binaries/releases (the source of this very build goes
+Source: https://github.com/adoptium/temurin25-binaries/releases (the source of this very build goes
 with each release, in source/, with scripts/java-runtime.sh, which shows how the runtime is made).
 
 
 OPENJDK (ECLIPSE TEMURIN), WINDOWS ON ARM 21.0.12.1+1
-The same Java runtime in a package for Windows on Arm, whose newest build is this one: a program of its own, in java,
+The same Java runtime in a package for Windows on Arm, one long-term version older, the newest built for it: a program of its own, in java,
 which the player starts.
 Copyright (c) Oracle and/or its affiliates and the OpenJDK contributors. Built by Eclipse Temurin
 (https://adoptium.net), and cut down with jlink to the modules the menus need.
