@@ -38,10 +38,8 @@ pub(crate) const MUI_CACHE_KEY: &str =
     r"Software\Classes\Local Settings\Software\Microsoft\Windows\Shell\MuiCache";
 pub const EXE_NAME: &str = "WittyMediaPlayer.exe";
 
-/// What the installer can offer to open, by the type it registers. Each must be something the
-/// player's File, Open takes, and a test holds this list, the `.wxs` and the window together.
-/// `.bin` is left out on purpose: it's a CD image only sometimes, and a name many programs use
-/// for many things.
+/// What the installer can offer to open, by the type it registers: what the player's File, Open
+/// takes, and a test holds this list, the `.wxs` and the window together.
 pub const FILE_TYPES: &[(&str, &[&str])] = &[
     (
         "WittyMediaPlayer.Video",
@@ -53,14 +51,22 @@ pub const FILE_TYPES: &[(&str, &[&str])] = &[
     (
         "WittyMediaPlayer.Music",
         &[
-            ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".ac3",
-            ".dts",
+            ".mp3", ".m4a", ".aac", ".flac", ".wav", ".ogg", ".oga", ".opus", ".wma", ".aiff",
+            ".ape", ".wv", ".ac3", ".dts",
         ],
     ),
     (
         "WittyMediaPlayer.Disc",
-        &[".iso", ".img", ".cue", ".toc", ".ccd", ".nrg", ".chd"],
+        &[
+            ".iso", ".img", ".udf", ".cue", ".bin", ".mds", ".toc", ".ccd", ".nrg", ".chd",
+        ],
     ),
+];
+
+/// "Play with WittyMediaPlayer" on folders and drives: our own key under each, beside the system's verbs.
+pub(crate) const FOLDER_VERBS: &[&str] = &[
+    r"Software\Classes\Directory\shell\WittyMediaPlayer",
+    r"Software\Classes\Drive\shell\WittyMediaPlayer",
 ];
 
 /// The extensions of one type, when it's one of ours.
@@ -103,6 +109,9 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
                 admin,
             );
         }
+        for key in FOLDER_VERBS {
+            add_key(e, pl, "folder menu entry", hive, key, Group::Program, admin);
+        }
         add_key(e, pl, "settings", hive, QT_NATIVE_KEY, Group::Data, admin);
         if e.sys.reg_value(hive, REGISTERED_APPS, APP_NAME).is_some() {
             let (s1, s2) = (e.sys.clone(), e.sys.clone());
@@ -141,6 +150,10 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
                     APPLICATIONS,
                     APP_PATHS_PARENT,
                     UNINSTALL_PARENT,
+                    r"Software\Classes\Directory\shell",
+                    r"Software\Classes\Directory",
+                    r"Software\Classes\Drive\shell",
+                    r"Software\Classes\Drive",
                 ]);
             }
             for key in keys {

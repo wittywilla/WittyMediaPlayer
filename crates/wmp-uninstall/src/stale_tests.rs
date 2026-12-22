@@ -80,7 +80,12 @@ fn the_player_writes_only_where_the_uninstaller_looks() {
             "imported themes moved"
         );
     }
-    for want in ["settings.json", "settings.json.tmp", "themes"] {
+    let helper = root.join("crates/wmp-engine/src/remote.rs");
+    assert!(
+        read(&helper).contains(r#"data_dir.join("bdj")"#),
+        "Java menus write somewhere else now"
+    );
+    for want in ["settings.json", "settings.json.tmp", "themes", "bdj"] {
         assert!(
             SETTINGS_ENTRIES.iter().any(|(n, _)| *n == want),
             "{want} is off the list"
@@ -278,30 +283,26 @@ fn file_types_agree() {
             "{prog_id}: the installer and the uninstaller differ"
         );
     }
-    let window = root.join("src/ui/mainwindow.cpp");
-    if !window.exists() {
-        return; // the Qt window is gone
-    }
-    let text = read(&window);
-    let m = Regex::new(r"Media and disc images \(([^)]*)\)")
+    let dialogs = read(&root.join("crates/wittymediaplayer/src/dialogs.rs"));
+    let list = Regex::new(r"(?s)const MEDIA: &\[&str\] = &\[(.*?)\];")
         .unwrap()
-        .captures(&text)
+        .captures(&dialogs)
         .expect("File, Open's list isn't where it was");
-    let opens: BTreeSet<&str> = m[1]
-        .split_whitespace()
-        .map(|f| f.trim_start_matches('*'))
+    let opens: BTreeSet<String> = Regex::new(r#""(\w+)""#)
+        .unwrap()
+        .captures_iter(&list[1])
+        .map(|m| format!(".{}", &m[1]))
         .collect();
     let offered: BTreeSet<&str> = all_exts().into_iter().collect();
     for ext in &offered {
         assert!(
-            opens.contains(ext),
+            opens.contains(*ext),
             "the installer offers {ext}, which File, Open doesn't take"
         );
     }
     for ext in &opens {
-        // .bin: see FILE_TYPES
         assert!(
-            offered.contains(ext) || *ext == ".bin",
+            offered.contains(ext.as_str()),
             "File, Open takes {ext}, and the installer doesn't offer it"
         );
     }

@@ -8,12 +8,13 @@ use crate::plan::{Group, Plan, empty_folder_item, file_item};
 use crate::windows::APP_NAME;
 
 /// Everything the player creates in `%APPDATA%\WittyMediaPlayer`: its settings file, the copy
-/// written while saving, and the themes a person imported. Only what's on these lists is removed.
+/// written while saving, the themes a person imported, and the folder Blu-ray Java menus write in. Only what's on these lists is removed.
 /// A test reads the player's source and fails if it starts writing somewhere new.
 pub const SETTINGS_ENTRIES: &[(&str, &str)] = &[
     ("settings.json", "settings"),
     ("settings.json.tmp", "settings"),
     ("themes", "themes you imported"),
+    ("bdj", "what Blu-ray menus written in Java saved"),
 ];
 
 /// What may be left in `%LOCALAPPDATA%\WittyMediaPlayer` by an older player, which downloaded
@@ -24,14 +25,14 @@ pub const LOCAL_ENTRIES: &[(&str, &str)] =
 /// Where an older version's automated check kept its settings, in the temp folder: leftover data.
 pub const SCRIPT_SETTINGS_FOLDER: &str = "wittymediaplayer-script-settings";
 
-/// Adds what's ours in one account's folders.
-pub(crate) fn plan_user_folders(pl: &mut Plan, local_app: &str, roaming: &str, admin: bool) {
-    plan_known(pl, &join(&[roaming, APP_NAME]), SETTINGS_ENTRIES, admin);
-    plan_known(pl, &join(&[local_app, APP_NAME]), LOCAL_ENTRIES, admin);
+/// Adds what's ours in the folders of the person who asked.
+pub(crate) fn plan_user_folders(pl: &mut Plan, local_app: &str, roaming: &str) {
+    plan_known(pl, &join(&[roaming, APP_NAME]), SETTINGS_ENTRIES);
+    plan_known(pl, &join(&[local_app, APP_NAME]), LOCAL_ENTRIES);
 }
 
 /// Adds the known names in a folder of ours, and reports anything else in it as left.
-fn plan_known(pl: &mut Plan, dir: &str, known: &[(&str, &str)], admin: bool) {
+fn plan_known(pl: &mut Plan, dir: &str, known: &[(&str, &str)]) {
     let Ok(entries) = paths::read_dir_sorted(dir) else {
         return;
     };
@@ -41,11 +42,11 @@ fn plan_known(pl: &mut Plan, dir: &str, known: &[(&str, &str)], admin: bool) {
     for (name, _) in entries {
         let p = join(&[dir, &name]);
         match lookup(known, &name) {
-            Some(w) => pl.add(file_item(w, &p, Group::Data, admin)),
+            Some(w) => pl.add(file_item(w, &p, Group::Data, false)),
             None => pl.keep(&p, "it wasn't made by WittyMediaPlayer"),
         }
     }
-    pl.add(empty_folder_item(dir, Group::Data, admin));
+    pl.add(empty_folder_item(dir, Group::Data, false));
 }
 
 fn lookup<'a>(known: &[(&'a str, &'a str)], name: &str) -> Option<&'a str> {
