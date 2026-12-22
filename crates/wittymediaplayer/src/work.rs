@@ -23,6 +23,12 @@ pub enum Done {
     Rip(u64, RipNotice),
     /// One line of a CD image's progress.
     CdImage(u64, Value),
+    /// A subtitle file that was dropped on the video at `plays`: its lines, if it has any.
+    Subtitles {
+        plays: Option<String>,
+        name: String,
+        file: Option<Box<wmp_core::subtitles::SidecarTrack>>,
+    },
     /// The updater's answer to a lookup of the disc.
     Lookup(u64, Result<Value, String>),
     /// The updater's answer to a cover.

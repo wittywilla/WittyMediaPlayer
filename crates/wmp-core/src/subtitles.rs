@@ -285,29 +285,38 @@ pub fn find_sidecars(video: &Path) -> Vec<SidecarTrack> {
         let Some(language) = sidecar_language(&base, &name) else {
             continue;
         };
-        let path = dir.join(&name);
-        if std::fs::metadata(&path).map_or(true, |m| m.len() > MAX_SIDECAR_BYTES) {
-            continue;
-        }
-        let Ok(bytes) = std::fs::read(&path) else {
-            continue;
-        };
-        let ext = path
-            .extension()
-            .map(|e| e.to_string_lossy().into_owned())
-            .unwrap_or_default();
-        let cues = parse_by_extension(&ext, &bytes);
-        if cues.is_empty() {
-            continue;
-        }
-        out.push(SidecarTrack {
-            path,
-            language,
-            title: name,
-            cues,
-        });
+        out.extend(read_file(&dir.join(&name)).map(|track| SidecarTrack { language, ..track }));
     }
     out
+}
+
+/// A subtitle file by its name's ending.
+pub fn is_subtitle_file(path: &Path) -> bool {
+    path.extension().is_some_and(|e| {
+        ["srt", "ass", "ssa", "vtt"]
+            .iter()
+            .any(|known| e.eq_ignore_ascii_case(known))
+    })
+}
+
+/// A subtitle file, with no language. `None` when it can't be read, is too large or has no lines.
+pub fn read_file(path: &Path) -> Option<SidecarTrack> {
+    if std::fs::metadata(path).map_or(true, |m| m.len() > MAX_SIDECAR_BYTES) {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let ext = path.extension().unwrap_or_default().to_string_lossy();
+    let cues = parse_by_extension(&ext, &bytes);
+    (!cues.is_empty()).then(|| SidecarTrack {
+        path: path.to_path_buf(),
+        language: String::new(),
+        title: path
+            .file_name()
+            .unwrap_or_default()
+            .to_string_lossy()
+            .into_owned(),
+        cues,
+    })
 }
 
 // ------------------------------------------------------------------ language names

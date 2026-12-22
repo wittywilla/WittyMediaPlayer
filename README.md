@@ -22,7 +22,8 @@ It's a standalone Rust program, not a module: it needs no [WittyMediaServer](htt
 ## What it does
 
 - **Plays ordinary files:** MKV, MP4, AVI, MPEG, TS, WebM, WMV, MP3, AAC, FLAC, Ogg, WAV and more, with audio and
-  subtitle track choice. Subtitle files beside a video (`Movie.srt`, `Movie.en.srt`) are found by themselves.
+  subtitle track choice. Subtitle files beside a video (`Movie.srt`, `Movie.en.srt`) are found by themselves, and
+  others can be dropped on the video.
 - **Plays DVDs and Blu-rays with their real menus,** from a drive, `.iso` and `.img` images, or `VIDEO_TS` and `BDMV`
   folders: arrows, Enter and the mouse work the disc's own buttons, with title, chapter and angle controls, using the
   same engines as WittyMediaServer. Blu-ray menus that are Java programs run too: the Java for them comes with the player.
@@ -145,8 +146,8 @@ background, and the file named by `--report` appears when it has finished. `msie
 
 ## How to use it
 
-Open something with **File, Open file** or **Open disc folder**, from the list of drives on the start page, from a
-file's **Open with** menu, or from a command line:
+Open something with **File, Open file** or **Open disc folder**, by dropping it on the window, from the
+list of drives on the start page, from a file's **Open with** menu, or from a command line:
 
 ```bash
 WittyMediaPlayer.exe "C:\Movies\film.mkv"
