@@ -148,7 +148,8 @@ CC
     FLAGS=""
     OS=mingw32 ARCH=aarch64
     # Windows' own threads, so no winpthread DLL; the C runtime is the UCRT that is part of Windows 10 and later.
-    EXTRA_CONF=(--cross-prefix=aarch64-w64-mingw32- --enable-w32threads --disable-pthreads --enable-zlib
+    # Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring a C++ runtime.
+    EXTRA_CONF=(--cross-prefix=aarch64-w64-mingw32- --enable-w32threads --disable-pthreads --enable-zlib --disable-filter=gfxcapture
       --enable-d3d11va --enable-dxva2 --enable-hwaccel="$D3D11VA_HWACCELS")
     ;;
   *) say "No cross build for $TARGET: see the top of this script."; exit 1 ;;
