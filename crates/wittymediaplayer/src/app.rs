@@ -158,7 +158,10 @@ impl Player {
             note = Some("No sound device was found, so nothing will be heard.".to_string());
             NullSink::new()
         });
-        let engine = Engine::new(Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin()));
+        let mut config = Config::new(env!("CARGO_PKG_VERSION"), Engines::builtin());
+        // Discs are read in a program of their own, never here (see `wmp_engine::remote`).
+        config.helper = Some(crate::work::program(wmp_engine::remote::PROGRAM));
+        let engine = Engine::new(config);
         let mut player = Player::with(Parts {
             waker,
             audio,

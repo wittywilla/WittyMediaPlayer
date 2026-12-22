@@ -1257,9 +1257,8 @@ impl Player {
             && let Some(d) = self.disc.as_ref()
         {
             let (path, kind, drive, prefs) = (d.path.clone(), d.kind, d.drive, d.prefs.clone());
-            let engines = self.engine.engines().clone();
-            self.thumbs
-                .start_wanted(&engines, &path, kind, drive, &prefs);
+            let peeker = self.engine.peeker();
+            self.thumbs.start_wanted(peeker, &path, kind, drive, &prefs);
         }
         let Some(d) = self.disc.as_mut() else {
             return changed;

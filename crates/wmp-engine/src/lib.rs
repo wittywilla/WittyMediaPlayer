@@ -11,3 +11,4 @@ pub mod helper;
 pub mod imaging;
 pub mod modupdate;
 pub mod pages;
+pub mod remote;

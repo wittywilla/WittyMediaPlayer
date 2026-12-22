@@ -39,6 +39,10 @@ pub struct Limits {
     pub no_network: bool,
     /// Most processor time the child may use; `None` for no cap.
     pub cpu_seconds: Option<u64>,
+    /// How many processes there may be, the child with those it starts (Windows).
+    pub processes: u32,
+    /// Folders the child may write to. On Windows it may write nowhere else; elsewhere it writes as the viewer.
+    pub writable: Vec<std::path::PathBuf>,
 }
 
 /// How the child ended.

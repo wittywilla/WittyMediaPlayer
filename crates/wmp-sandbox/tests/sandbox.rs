@@ -17,6 +17,8 @@ fn limits(no_network: bool) -> Limits {
         memory_bytes: 256 * MB,
         no_network,
         cpu_seconds: None,
+        processes: 1,
+        writable: Vec::new(),
     }
 }
 
@@ -161,6 +163,8 @@ fn an_idle_child_uses_no_processor_time() {
 fn processor_time_cap_ends_a_spinning_child() {
     let l = Limits {
         cpu_seconds: Some(1),
+        processes: 1,
+        writable: Vec::new(),
         ..limits(true)
     };
     let started = Instant::now();

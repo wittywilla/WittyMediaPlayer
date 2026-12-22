@@ -1,0 +1,38 @@
+[package]
+name = "wmp-disc-helper"
+description = "Reads discs for WittyMediaPlayer in a process of its own, so a damaged disc can't take the window down."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+build = "build.rs"
+
+[dependencies]
+wmp-engine.workspace = true
+wmp-sandbox = { path = "../wmp-sandbox" }
+
+[build-dependencies]
+wmp-winres.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true
+tempfile.workspace = true
+wmp-engine = { workspace = true, features = ["testing"] }
+
+[features]
+# The same helper with engines that crash when asked to, for this crate's own tests.
+test-engines = ["wmp-engine/testing"]
+
+[[bin]]
+name = "wmp-disc-helper"
+path = "src/main.rs"
+
+[[bin]]
+name = "wmp-disc-helper-test"
+path = "src/test_engines.rs"
+required-features = ["test-engines"]
+
+[lints]
+workspace = true

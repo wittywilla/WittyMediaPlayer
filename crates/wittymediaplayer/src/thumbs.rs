@@ -7,8 +7,9 @@ use std::time::{Duration, Instant};
 
 use witty_shell::Waker;
 use wmp_core::extent_reader::{Extent, ExtentReader, ZEROS};
-use wmp_engine::disc::{Engines, Kind, Prefs, Start};
+use wmp_engine::disc::{Kind, Prefs};
 use wmp_engine::guard;
+use wmp_engine::helper::Peeker;
 use wmp_media::{MediaSource, NullSink, OpenOptions, Player};
 
 /// The widest a chapter's picture is made.
@@ -94,7 +95,7 @@ impl Thumbs {
     /// Starts the wanted chapter's picture when none is being made and it isn't kept. Returns whether one was started.
     pub fn start_wanted(
         &mut self,
-        engines: &Engines,
+        peeker: Peeker,
         path: &str,
         kind: Kind,
         drive: bool,
@@ -106,13 +107,13 @@ impl Thumbs {
         }
         self.busy = true;
         self.states.insert(key, State::Making);
-        let (engines, path, prefs) = (engines.clone(), path.to_string(), prefs.clone());
+        let (path, prefs) = (path.to_string(), prefs.clone());
         let (inbox, waker) = (self.inbox.clone(), self.waker.clone());
         let spawned = std::thread::Builder::new()
             .name("wmp-chapter-picture".into())
             .spawn(move || {
                 let made = guard::call(LIMIT + Duration::from_secs(20), move || {
-                    make(&engines, &path, kind, drive, prefs, key)
+                    make(&peeker, &path, kind, drive, &prefs, key)
                 })
                 .ok()
                 .flatten();
@@ -131,22 +132,14 @@ impl Thumbs {
 
 /// One frame of a chapter, on a session of its own.
 fn make(
-    engines: &Engines,
+    peeker: &Peeker,
     path: &str,
     kind: Kind,
     drive: bool,
-    prefs: Prefs,
-    (ttn, chapter): Key,
+    prefs: &Prefs,
+    key: Key,
 ) -> Option<Thumb> {
-    let mut session = engines.open(path, kind, drive, prefs).ok()?;
-    let presentation = {
-        let contract = session.contract();
-        let _ = contract.info();
-        let p = contract.start(&Start::Title { ttn, chapter });
-        let _ = contract.close();
-        p
-    };
-    let media = presentation.media?;
+    let media = peeker.media(path, kind, drive, prefs, key)?;
     if media.kind != "clip" || media.extents.is_empty() {
         return None;
     }

@@ -487,7 +487,7 @@ dependencies = [
  "regex",
  "rustc-hash 2.1.5",
  "shlex",
- "syn 3.0.10",
+ "syn 2.0.119",
 ]
 
 [[package]]
@@ -5323,6 +5323,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "witty-disc-wire"
+version = "0.5.0"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=3b0eb4c#3b0eb4cfbeb2110ae1ce6991fc2d6a7ede847354"
+dependencies = [
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "witty-dvd"
 version = "0.10.0"
 source = "git+https://github.com/wittywilla/WittyDVD?rev=a0afa8f#a0afa8f41fb25d0c44314d885c67197e3b54ef95"
@@ -5493,6 +5503,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "wmp-disc-helper"
+version = "0.10.0-alpha"
+dependencies = [
+ "serde_json",
+ "tempfile",
+ "wmp-engine",
+ "wmp-sandbox",
+ "wmp-winres",
+]
+
+[[package]]
 name = "wmp-engine"
 version = "0.10.0-alpha"
 dependencies = [
@@ -5509,8 +5530,10 @@ dependencies = [
  "witty-disc-fs",
  "witty-disc-image",
  "witty-disc-session",
+ "witty-disc-wire",
  "witty-dvd",
  "witty-screens 0.10.0-alpha (git+https://github.com/wittywilla/WittyModule?rev=3c0665c)",
+ "wmp-sandbox",
 ]
 
 [[package]]

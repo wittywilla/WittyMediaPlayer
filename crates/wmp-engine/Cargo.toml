@@ -24,6 +24,9 @@ witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "93f0a
 witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "a0afa8f" }
 witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
 witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+# remote: the disc helper, and what it is asked in
+witty-disc-wire = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c" }
+wmp-sandbox = { path = "../wmp-sandbox" }
 
 # drives, imaging, cd
 witty-disc-image = { git = "https://github.com/wittywilla/WittyDisc", rev = "3b0eb4c", features = ["audio"] }

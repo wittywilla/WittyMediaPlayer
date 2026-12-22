@@ -73,18 +73,25 @@ pub const UPDATER: &str = if cfg!(windows) {
     "wittymediaplayer-updater"
 };
 
-/// Where the updater is: in a `bin` folder beside the program (Windows, and Linux's `usr/bin/bin`), in the app's
-/// `Helpers` folder (macOS), or beside the program itself (a build). `None` when it isn't anywhere.
-pub fn find_updater() -> Option<PathBuf> {
-    let exe = std::env::current_exe().ok()?;
-    let dir = exe.parent()?;
+/// Where one of the player's other programs is: in a `bin` folder beside this one (Windows, and Linux's
+/// `usr/bin/bin`), in the app's `Helpers` folder (macOS), or beside this one (a build). Nowhere else is looked. When
+/// it is in none of them, where it should have been.
+pub fn program(name: &str) -> PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let dir = exe.parent().unwrap_or(Path::new("."));
     [
-        dir.join("bin").join(UPDATER),
-        dir.join("../Helpers").join(UPDATER),
-        dir.join(UPDATER),
+        dir.join("bin").join(name),
+        dir.join("../Helpers").join(name),
+        dir.join(name),
     ]
     .into_iter()
     .find(|p| p.is_file())
+    .unwrap_or_else(|| dir.join(name))
+}
+
+/// Where the updater is; `None` when it isn't there.
+pub fn find_updater() -> Option<PathBuf> {
+    Some(program(UPDATER)).filter(|p| p.is_file())
 }
 
 /// Runs the updater (or whatever stands in for it) with these arguments and reads the one line of JSON it answers
