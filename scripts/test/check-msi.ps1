@@ -132,7 +132,7 @@ if (-not $root) {
 } else {
   $dir = $root.Directory.FullName
   Write-Host "extracted to: $dir"
-  foreach ($f in "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe", "bin\witty-cd-drive.exe", "avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "avfilter-12.dll", "java\bin\java.exe", "java\legal\java.base\LICENSE", "LICENSE", "NOTICE", "README.md", "licenses\THIRD-PARTY.txt", "licenses\LGPL-3.0.txt", "licenses\GPL-3.0.txt", "licenses\GPL-2.0.txt", "licenses\AGPL-3.0.txt") {
+  foreach ($f in "Uninstall WittyMediaPlayer.exe", "package-files.txt", "bin\wittymediaplayer-updater.exe", "bin\wmp-disc-helper.exe", "bin\witty-cd-drive.exe", "avcodec-63.dll", "avformat-63.dll", "avutil-61.dll", "swresample-7.dll", "swscale-10.dll", "avfilter-12.dll", "java\bin\java.exe", "java\legal\java.base\LICENSE", "LICENSE", "NOTICE", "README.md", "licenses\SOURCE-OFFER.txt", "licenses\THIRD-PARTY.txt", "licenses\LGPL-3.0.txt", "licenses\GPL-3.0.txt", "licenses\GPL-2.0.txt", "licenses\AGPL-3.0.txt") {
     if (-not (Test-Path -LiteralPath (Join-Path $dir $f))) { Fail "$f is missing" }
   }
   $decrypt = Get-ChildItem -LiteralPath $target -Recurse -File | Where-Object { $_.Name -match 'dvdcss|aacs|bdplus' }
