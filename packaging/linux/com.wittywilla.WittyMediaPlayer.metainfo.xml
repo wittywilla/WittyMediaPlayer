@@ -25,8 +25,13 @@
   <content_rating type="oars-1.1"/>
   <provides>
     <binary>wittymediaplayer</binary>
+    <mediatype>video/x-matroska</mediatype>
+    <mediatype>video/mp4</mediatype>
+    <mediatype>audio/flac</mediatype>
+    <mediatype>audio/mpeg</mediatype>
+    <mediatype>application/x-cd-image</mediatype>
   </provides>
   <releases>
-    <release version="@VERSION@"/>
+    <release version="@VERSION@" date="@DATE@"/>
   </releases>
 </component>

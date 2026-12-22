@@ -1,7 +1,8 @@
-# A version tag builds the player for Windows (installer and portable zip), Linux (AppImage) and
-# macOS (app in a dmg), and publishes them with the libraries' source and a checksum list. Run by
-# hand (Actions, release, Run workflow), it builds and checks the same files and keeps them as
-# the run's artifacts, publishing nothing, even on a tag.
+# A version tag builds the player for Windows (installer and portable zip), Linux (AppImage, .deb,
+# .rpm and Flatpak, each for x86_64 and arm64) and macOS (a .dmg each for Apple silicon and Intel),
+# and puts them with the libraries' source and a checksum list on a DRAFT release: nothing is public
+# until the owner publishes it. Run by hand (Actions, release, Run workflow), it builds and checks
+# the same files and keeps them as the run's artifacts, making no release, even on a tag.
 # After each package is built, a clean-machine job on a fresh runner downloads only that package,
 # installs it the way a person does (nothing else: no Rust, no FFmpeg, no development packages),
 # and starts it with --self-test on a clip from the repository: scripts/test/smoke-package.sh.
@@ -87,8 +88,15 @@ jobs:
           include-hidden-files: true
 
   linux:
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    # The oldest systems offered that are still kept up: what's built there also runs on newer ones.
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 120
     permissions:
       contents: read
     steps:
@@ -108,26 +116,33 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends build-essential cmake ninja-build nasm pkg-config curl xz-utils \
             clang libclang-dev libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libx11-dev libxcursor-dev libxi-dev \
-            libxrandr-dev libxinerama-dev libxcb1-dev libgl1-mesa-dev libvulkan-dev
-      - name: FFmpeg
-        run: bash scripts/setup-toolchain-unix.sh
+            libxrandr-dev libxinerama-dev libxcb1-dev libgl1-mesa-dev libvulkan-dev flatpak flatpak-builder
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+      # FFmpeg, the programs, every package and the source archive their licences ask for.
       - name: Build
         run: bash scripts/build-linux.sh
-      - name: Pack the third-party source
-        run: |
-          # What the licences of FFmpeg, LAME and OpenJDK ask to go with the program (see licenses/THIRD-PARTY.txt).
-          tar -C .build/linux -czf ".build/linux/WittyMediaPlayer-$(bash scripts/version.sh)-linux-third-party-source.tar.gz" source
+        env:
+          WMP_FLATPAK: "1"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
           path: |
             .build/linux/WittyMediaPlayer-*.AppImage
+            .build/linux/WittyMediaPlayer-*.deb
+            .build/linux/WittyMediaPlayer-*.rpm
+            .build/linux/WittyMediaPlayer-*.flatpak
             .build/linux/WittyMediaPlayer-*-third-party-source.tar.gz
           if-no-files-found: error
           include-hidden-files: true
 
   macos:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-26 }
+          - { arch: x86_64, runner: macos-26-intel }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 90
     permissions:
       contents: read
@@ -145,16 +160,12 @@ jobs:
         run: rustup toolchain install
       - name: Build tools
         run: brew install cmake ninja nasm pkg-config xz
-      - name: FFmpeg
-        run: bash scripts/setup-toolchain-unix.sh
+      # Signed ad hoc: signing with a Developer ID and notarising are the owner's steps (scripts/build-macos.sh).
       - name: Build
         run: bash scripts/build-macos.sh
-      - name: Pack the third-party source
-        run: |
-          tar -C .build/macos -czf ".build/macos/WittyMediaPlayer-$(bash scripts/version.sh)-macos-third-party-source.tar.gz" source
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: release-macos
+          name: release-macos-${{ matrix.arch }}
           path: |
             .build/macos/WittyMediaPlayer-*.dmg
             .build/macos/WittyMediaPlayer-*-third-party-source.tar.gz
@@ -227,7 +238,13 @@ jobs:
 
   smoke-linux:
     needs: linux
-    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: amd64, runner: ubuntu-24.04 }
+          - { arch: arm64, runner: ubuntu-24.04-arm }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -240,7 +257,7 @@ jobs:
             tests/fixtures
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: release-linux
+          name: release-linux-${{ matrix.arch }}
           path: package
       - name: Unpack the AppImage (a runner has no FUSE, which an AppImage may want)
         run: |
@@ -264,10 +281,30 @@ jobs:
           out="$(APPIMAGE_EXTRACT_AND_RUN=1 "$(ls package/*.AppImage)" --self-test tests/fixtures/smoke.mkv)"
           echo "$out"
           grep -q "^self-test: ok " <<<"$out"
+      # The .deb and the .rpm, installed by the system's own package manager, which may only add what it has.
+      - name: Install the .deb and play the clip
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y ./package/*.deb
+          out="$(wittymediaplayer --self-test tests/fixtures/smoke.mkv)"
+          echo "$out"
+          grep -q "^self-test: ok " <<<"$out"
+      - name: Install the .rpm on Fedora and play the clip
+        run: |
+          docker run --rm -v "$PWD:/w:ro" -w /w fedora:45 sh -ec '
+            dnf install -y ./package/*.rpm
+            wittymediaplayer --self-test tests/fixtures/smoke.mkv | tee /tmp/out
+            grep -q "^self-test: ok " /tmp/out'
 
   smoke-macos:
     needs: macos
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: arm64, runner: macos-26 }
+          - { arch: x86_64, runner: macos-26-intel }
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: 20
     permissions:
       contents: read
@@ -280,7 +317,7 @@ jobs:
             tests/fixtures
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
         with:
-          name: release-macos
+          name: release-macos-${{ matrix.arch }}
           path: package
       - name: Open the disk image and copy the app out, as a person drags it to Applications
         run: |
@@ -300,10 +337,10 @@ jobs:
       - name: Start it and play the clip
         run: bash scripts/test/smoke-package.sh macos "$RUNNER_TEMP/Applications/WittyMediaPlayer.app" tests/fixtures/smoke.mkv
 
-  # Publishing runs no project code at all: it takes the files, lists their checksums and attaches them.
+  # Runs no project code at all: it takes the files, lists their checksums and puts them on a draft release.
   publish:
     needs: [windows, linux, macos, smoke-windows, smoke-linux, smoke-macos]
-    # Only a pushed tag publishes; a run by hand never does.
+    # Only a pushed tag makes a release; a run by hand never does.
     if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-latest
     permissions:
@@ -323,29 +360,7 @@ jobs:
       - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
         with:
           files: release/*
+          draft: true
           fail_on_unmatched_files: true
           prerelease: ${{ contains(github.ref_name, '-') }}
           generate_release_notes: true
-
-  # The website lists releases, but its own schedule can run an hour late, so a published
-  # release starts its build. That needs SITE_BUILD_TOKEN: a fine-grained token for wittywilla/WittyMediaServer.com
-  # only, with Actions read and write and nothing else (the server's docs/PUBLISHING.md, "The
-  # website, after a release"). Without it this only says so; a failure here never fails the release.
-  website:
-    needs: publish
-    if: github.event_name == 'push' && github.ref_type == 'tag'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    permissions: {}
-    steps:
-      - name: Rebuild wittymediaserver.com
-        env:
-          GH_TOKEN: ${{ secrets.SITE_BUILD_TOKEN }}
-        run: |
-          if [ -z "$GH_TOKEN" ]; then
-            echo "::notice::No SITE_BUILD_TOKEN: the website picks this up on its own schedule"
-            exit 0
-          fi
-          gh workflow run publish.yml -R wittywilla/WittyMediaServer.com --ref main \
-            && echo "Started the website's build" \
-            || echo "::warning::Couldn't start the website's build; it picks this up on its own schedule"
