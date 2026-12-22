@@ -18,7 +18,7 @@ Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
 Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
-List drives: {"text":{"title":"Disc drives"},"buttons":[]}
+Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
 Button drive-0-play: {"text":{"title":"Play"},"buttons":[]}
@@ -364,7 +364,7 @@ Stack open: {"text":{},"buttons":[]}
 Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
 Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
 Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
-List drives: {"text":{"title":"Disc drives"},"buttons":[]}
+Text drives: {"text":{"text":"Disc drives"},"buttons":[]}
 Stack drive-0-row: {"text":{},"buttons":[]}
 ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
 Button drive-0-play: {"text":{"title":"Play"},"buttons":[]}

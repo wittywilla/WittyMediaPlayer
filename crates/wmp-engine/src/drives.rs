@@ -121,21 +121,32 @@ pub fn is_audio_cd(path: &str) -> bool {
         .any(|d| d.audio && (d.path.eq_ignore_ascii_case(path) || d.name == path))
 }
 
-/// Opens a drive's tray. `path` is a [`Drive`]'s path or name.
-pub fn eject_with(helper: &Helper, path: &str) -> Result<(), DriveError> {
-    let drives = list_with(helper)?;
+/// The drive `path` names: by a [`Drive`]'s path or name, or by another name of its device (`/dev/cdrom`).
+pub fn find<'a>(drives: &'a [Drive], path: &str) -> Option<&'a Drive> {
     let wanted = if is_drive_root(path) {
         normalize_root(path)
     } else {
         path.to_string()
     };
-    let drive = drives
+    drives
         .iter()
         .find(|d| d.path.eq_ignore_ascii_case(&wanted) || d.name == wanted)
-        .ok_or_else(|| DriveError::Refused {
-            code: witty_disc_drive::codes::NO_DRIVE.into(),
-            message: "That isn't a disc drive.".into(),
-        })?;
+        .or_else(|| {
+            let device =
+                (!cfg!(windows) && is_drive_path(path)).then(|| mounts::device_name(path))?;
+            drives
+                .iter()
+                .find(|d| mounts::device_name(&d.name) == device)
+        })
+}
+
+/// Opens a drive's tray. `path` is a [`Drive`]'s path or name.
+pub fn eject_with(helper: &Helper, path: &str) -> Result<(), DriveError> {
+    let drives = list_with(helper)?;
+    let drive = find(&drives, path).ok_or_else(|| DriveError::Refused {
+        code: witty_disc_drive::codes::NO_DRIVE.into(),
+        message: "That isn't a disc drive.".into(),
+    })?;
     // The helper knows the drive by its letter's root or its device.
     helper.eject(if cfg!(windows) {
         &drive.path
@@ -154,11 +165,6 @@ pub struct RawDisc {
 }
 
 /// Opens the disc in a drive for reading sectors.
-pub fn open_raw(root: &str) -> Result<RawDisc, DriveError> {
-    open_raw_with(system(), root)
-}
-
-/// [`open_raw`] through a given helper.
 pub fn open_raw_with(helper: &Helper, root: &str) -> Result<RawDisc, DriveError> {
     let (size, id, held) = helper.open_data(root)?;
     Ok(RawDisc {

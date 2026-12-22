@@ -12,6 +12,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use witty_shell::Waker;
+use wmp_engine::drives::Drive;
 use wmp_media::RipNotice;
 
 /// What a job has to say.
@@ -32,6 +33,10 @@ pub enum Done {
     },
     /// One line of the disc image dialog's copy.
     Image(Value),
+    /// The optical drives, listed.
+    Drives(Vec<Drive>),
+    /// How opening a drive's tray went.
+    Ejected(Result<(), String>),
 }
 
 /// The inbox, and the way to wake the window.
@@ -55,6 +60,17 @@ impl Work {
             inbox.push(done);
         }
         self.waker.wake();
+    }
+
+    /// Does a job on a thread of its own and leaves what it has to say. `false` when no thread would start. The
+    /// thread is never waited for, so one stuck on a drive doesn't stop the program closing.
+    pub fn spawn(&self, name: &str, job: impl FnOnce() -> Done + Send + 'static) -> bool {
+        let work = self.clone();
+        std::thread::Builder::new()
+            .name(name.into())
+            .spawn(move || work.post(job()))
+            .map_err(|e| log::warn!("the {name} thread wouldn't start: {e}"))
+            .is_ok()
     }
 
     /// Everything left since last time.

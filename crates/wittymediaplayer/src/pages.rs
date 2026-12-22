@@ -11,6 +11,7 @@ use serde_json::Value;
 use witty_page::{Page, Space};
 use witty_scene::{Scene, TextMeasure};
 use wmp_core::settings::Settings;
+use wmp_engine::drives::Drive;
 use wmp_engine::helper::Engine;
 use wmp_engine::pages::{self, PAGE_START};
 
@@ -151,6 +152,14 @@ impl Default for Pages {
     }
 }
 
+/// Whether something opened lately has gone. A drive isn't looked at, as that waits on it: the window's list says.
+fn gone(path: &str, drives: &[Drive]) -> bool {
+    match drives.iter().find(|d| d.path == path) {
+        Some(drive) => !drive.media,
+        None => !wmp_engine::drives::is_drive_path(path) && !Path::new(path).exists(),
+    }
+}
+
 /// A page's id from the route an action navigates to: `/` is the start page, `/page/<id>` another.
 pub fn page_of(route: &str) -> Option<&str> {
     match route {
@@ -208,7 +217,7 @@ impl Pages {
     }
 
     /// What the window keeps, as the pages ask for it.
-    pub fn state(&self, settings: &Settings, look: &Look) -> pages::State {
+    pub fn state(&self, settings: &Settings, look: &Look, drives: &[Drive]) -> pages::State {
         let flat = look.flat;
         let themes = look
             .themes()
@@ -250,7 +259,7 @@ impl Pages {
                 .iter()
                 .map(|path| pages::Recent {
                     path: path.clone(),
-                    gone: !Path::new(path).exists(),
+                    gone: gone(path, drives),
                 })
                 .collect(),
             check_modules: settings.check_modules,
@@ -283,6 +292,7 @@ impl Pages {
         engine: &Engine,
         settings: &Settings,
         look: &Look,
+        drives: &[Drive],
         space: &Space,
         text: &mut dyn TextMeasure,
     ) {
@@ -294,7 +304,8 @@ impl Pages {
             page: self.current.clone(),
             width: space.size.0 as i64,
             height: space.size.1 as i64,
-            state: self.state(settings, look),
+            state: self.state(settings, look, drives),
+            drives: drives.iter().map(pages::Drive::from).collect(),
             ..Default::default()
         };
         let made = serde_json::to_value(&request)
@@ -308,7 +319,7 @@ impl Pages {
                 if self.current != PAGE_START {
                     self.back();
                     self.notice = format!("That page isn't available: {why}");
-                    return self.refresh(engine, settings, look, space, text);
+                    return self.refresh(engine, settings, look, drives, space, text);
                 }
                 return;
             }
@@ -327,16 +338,18 @@ impl Pages {
     }
 
     /// The page as a scene (empty before it could be made).
+    #[allow(clippy::too_many_arguments)]
     pub fn scene(
         &mut self,
         engine: &Engine,
         settings: &Settings,
         look: &Look,
+        drives: &[Drive],
         space: &Space,
         before: Option<&Scene>,
         text: &mut dyn TextMeasure,
     ) -> Scene {
-        self.refresh(engine, settings, look, space, text);
+        self.refresh(engine, settings, look, drives, space, text);
         let Some(page) = &mut self.page else {
             return Scene::new("WittyMediaPlayer", space.size, &look.scene);
         };

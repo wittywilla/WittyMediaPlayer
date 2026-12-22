@@ -20,7 +20,7 @@ mod run;
 mod space;
 
 pub(crate) use run::capitalize;
-pub use run::run_image_with;
+pub use run::{run_image_on, run_image_with};
 pub use space::free_space;
 
 /// One sector of a data disc.

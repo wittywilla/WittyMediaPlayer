@@ -93,8 +93,7 @@ server's rules (variables and fonts only). Aero's gloss and glass and the Satell
 ## Other platforms
 
 Windows (MSI and ZIP), Linux (AppImage) and macOS (a .app in a .dmg) are built by CI. Places a port still needs work:
-raw whole-disc reads and the drive's copyright query outside Windows (`wmp-engine/src/drives/other.rs`), and each
-platform's hardware decoder. The Windows checks still to run are in the handoff list in
+each platform's hardware decoder. The Windows checks still to run are in the handoff list in
 [docs/RUST-PORT.md](docs/RUST-PORT.md).
 
 ## Known limits

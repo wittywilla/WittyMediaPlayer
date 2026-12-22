@@ -94,8 +94,7 @@ pub struct Request {
     /// Filled in by the engine, not the window.
     #[serde(skip)]
     pub modules: Vec<Module>,
-    /// Filled in by the engine, not the window.
-    #[serde(skip)]
+    /// The optical drives the window last listed.
     pub drives: Vec<Drive>,
 }
 
