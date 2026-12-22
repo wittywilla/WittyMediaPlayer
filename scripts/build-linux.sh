@@ -145,7 +145,8 @@ cp -a "$APP/usr/share" "$STAGE/usr/"
 bash "$HERE/scripts/check-package-tree.sh" "$STAGE/opt/wittymediaplayer" "$STAGE/usr/share"
 
 # The oldest C library they run with: the newest one anything in them asks for.
-GLIBC="$(find "$STAGE/opt" -type f -exec readelf -V {} + 2>/dev/null | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)"
+# (readelf fails on the files that aren't programs, which is no matter.)
+GLIBC="$({ find "$STAGE/opt" -type f -exec readelf -V {} + 2>/dev/null || true; } | grep -o 'GLIBC_[0-9][0-9.]*' | sed 's/GLIBC_//' | sort -uV | tail -n 1)"
 [ -n "$GLIBC" ] || { echo "Couldn't tell which C library the programs need." >&2; exit 1; }
 CONF="$OUT/nfpm.yaml"
 sed "s/@VERSION@/$VERSION/; s/@ARCH@/$ARCH/; s/@GLIBC@/$GLIBC/g" "$HERE/packaging/linux/nfpm.yaml.in" > "$CONF"
