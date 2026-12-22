@@ -33,6 +33,3 @@ workspace = true
 # framework); the LGPL's relinking is kept by shipping the app's object files (docs/LICENSES.md).
 [target.'cfg(any(target_os = "ios", target_os = "tvos"))'.dependencies]
 ffmpeg-next = { version = "9.1", default-features = false, features = ["static"] }
-
-[target.'cfg(windows)'.dependencies]
-winreg = "0.55"

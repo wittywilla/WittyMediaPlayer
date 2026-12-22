@@ -231,7 +231,7 @@ dependencies = [
  "objc2-foundation 0.3.2",
  "parking_lot",
  "percent-encoding",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
  "wl-clipboard-rs",
  "x11rb 0.13.2",
 ]
@@ -1330,7 +1330,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e35d6e78f4cebb90e51d543db8fe41528851d6deeef6ef21ebd4bfdc1e784776"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -2430,9 +2430,9 @@ dependencies = [
 
 [[package]]
 name = "libc"
-version = "0.2.191"
+version = "0.2.192"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "65cd87c9a6d60536580b316ad985726104730a5151c99845f2490428ef91240a"
+checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libloading"
@@ -3430,7 +3430,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "54a351c59c9045dfd196da7bc84279dbe6d891c2fc0bb19b988de169dd60f1c9"
 dependencies = [
  "libc",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4096,7 +4096,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -4263,13 +4263,13 @@ dependencies = [
 
 [[package]]
 name = "sha1"
-version = "0.10.7"
+version = "0.11.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a978451301f4db1d02937a4ab3ccce137717b81826e79b7d49ffe3244a13c3b8"
+checksum = "aacc4cc499359472b4abe1bf11d0b12e688af9a805fa5e3016f9a386dc2d0214"
 dependencies = [
  "cfg-if",
- "cpufeatures 0.2.17",
- "digest 0.10.7",
+ "cpufeatures 0.3.2",
+ "digest 0.11.3",
 ]
 
 [[package]]
@@ -4652,7 +4652,7 @@ dependencies = [
  "getrandom 0.4.4",
  "once_cell",
  "rustix",
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -5612,7 +5612,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.52.0",
+ "windows-sys 0.59.0",
 ]
 
 [[package]]
@@ -6086,16 +6086,6 @@ dependencies = [
 
 [[package]]
 name = "winreg"
-version = "0.55.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb5a765337c50e9ec252c2069be9bf91c7df47afb103b642ba3a53bf8101be97"
-dependencies = [
- "cfg-if",
- "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "winreg"
 version = "0.56.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7d6f32a0ff4a9f6f01231eb2059cc85479330739333e0e58cadf03b6af2cca10"
@@ -6128,7 +6118,7 @@ dependencies = [
 [[package]]
 name = "witty-bluray"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyBluray?rev=c083716a082780018a785a2acb3b4af87357798d#c083716a082780018a785a2acb3b4af87357798d"
+source = "git+https://github.com/wittywilla/WittyBluray?rev=f001a8a0773ee2be61826ac58d77d8572bb13e23#f001a8a0773ee2be61826ac58d77d8572bb13e23"
 dependencies = [
  "fast_image_resize",
  "landlock",
@@ -6140,7 +6130,7 @@ dependencies = [
  "serde",
  "serde_json",
  "thiserror 2.0.21",
- "windows-sys 0.61.2",
+ "windows-sys 0.101.0",
  "witty-disc-fs",
  "witty-disc-session",
  "witty-isofs",
@@ -6150,7 +6140,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-check"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -6163,7 +6153,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-drive"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
 dependencies = [
  "serde",
  "serde_json",
@@ -6173,7 +6163,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-fs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
 dependencies = [
  "witty-isofs",
 ]
@@ -6181,10 +6171,10 @@ dependencies = [
 [[package]]
 name = "witty-disc-image"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
 dependencies = [
- "base64 0.22.1",
- "miniz_oxide 0.8.9",
+ "base64 0.23.1",
+ "miniz_oxide 0.9.1",
  "serde",
  "sha1",
  "witty-isofs",
@@ -6193,10 +6183,9 @@ dependencies = [
 [[package]]
 name = "witty-disc-session"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
 dependencies = [
  "serde",
- "serde_json",
  "thiserror 2.0.21",
  "witty-disc-fs",
 ]
@@ -6204,7 +6193,7 @@ dependencies = [
 [[package]]
 name = "witty-disc-wire"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
 dependencies = [
  "serde",
  "serde_json",
@@ -6214,7 +6203,7 @@ dependencies = [
 [[package]]
 name = "witty-dvd"
 version = "0.10.0"
-source = "git+https://github.com/wittywilla/WittyDVD?rev=8fb15b059a4f706344c42b1cb5e00e7e3e5040b2#8fb15b059a4f706344c42b1cb5e00e7e3e5040b2"
+source = "git+https://github.com/wittywilla/WittyDVD?rev=f5b69019c64eaea7a5e79cb1377ea324c1b5673f#f5b69019c64eaea7a5e79cb1377ea324c1b5673f"
 dependencies = [
  "fast_image_resize",
  "png",
@@ -6231,7 +6220,7 @@ dependencies = [
 [[package]]
 name = "witty-isofs"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyDisc?rev=30ae828cad85b9a95d18c8092d73341afb2090d5#30ae828cad85b9a95d18c8092d73341afb2090d5"
+source = "git+https://github.com/wittywilla/WittyDisc?rev=aa8f92149f08c660928efa00d0417ca0972fa239#aa8f92149f08c660928efa00d0417ca0972fa239"
 dependencies = [
  "serde",
  "thiserror 2.0.21",
@@ -6270,8 +6259,11 @@ dependencies = [
 [[package]]
 name = "witty-sandbox"
 version = "0.10.0-alpha"
-source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=34772969b8f5627f186ce9a20e5abcaf39593c90#34772969b8f5627f186ce9a20e5abcaf39593c90"
+source = "git+https://github.com/wittywilla/WittyMediaSDK?rev=da30594786a5db72084a95e7fcfddb57f7dcf952#da30594786a5db72084a95e7fcfddb57f7dcf952"
 dependencies = [
+ "landlock",
+ "libc",
+ "seccompiler",
  "tokio",
  "windows-sys 0.101.0",
 ]
@@ -6357,7 +6349,7 @@ dependencies = [
 [[package]]
 name = "wittycd-lookup"
 version = "0.5.0"
-source = "git+https://github.com/wittywilla/WittyCD?rev=d92443d71ac1b3ccc841ac8307aeff63e4583459#d92443d71ac1b3ccc841ac8307aeff63e4583459"
+source = "git+https://github.com/wittywilla/WittyCD?rev=00da2564220a32fc13efc8344ea4687608ec230f#00da2564220a32fc13efc8344ea4687608ec230f"
 dependencies = [
  "rustls",
  "serde",
@@ -6494,7 +6486,6 @@ dependencies = [
  "serde_json",
  "sysinfo",
  "tempfile",
- "winreg 0.55.0",
  "wmp-core",
 ]
 
@@ -6515,7 +6506,7 @@ dependencies = [
  "rspolib",
  "tempfile",
  "windows-sys 0.101.0",
- "winreg 0.56.0",
+ "winreg",
  "wmp-winres",
 ]
 
