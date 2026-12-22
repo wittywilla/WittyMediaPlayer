@@ -1,7 +1,7 @@
 name: ci
 on:
   push:
-    branches: [testing, nightly, alpha]
+    branches: [nightly, alpha]
   pull_request:
   workflow_dispatch:
 
