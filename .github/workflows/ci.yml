@@ -44,9 +44,8 @@ jobs:
           ref: alpha
           path: WittyMediaServer
           persist-credentials: false
-      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7
-        with:
-          go-version-file: WittyMediaServer/go.mod
+      - name: Rust, for the server's icon generator
+        run: rustup toolchain install
       - name: Themes and brand are in sync (--check)
         env:
           WITTY_SERVER: ${{ github.workspace }}/WittyMediaServer

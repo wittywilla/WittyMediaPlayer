@@ -35,7 +35,7 @@ foreach ($need in "wittymediaplayer.exe", "Uninstall WittyMediaPlayer.exe", "pac
 $work = Join-Path $OutDir (".msi-work-" + [Guid]::NewGuid())
 New-Item -ItemType Directory -Force $work | Out-Null
 try {
-  # The icon and the wizard's pictures, drawn by WittyMediaServer's genicon (scripts/sync-brand.sh).
+  # The icon and the wizard's pictures, drawn by WittyMediaServer's witty-icons (scripts/sync-brand.sh).
   Copy-Item (Join-Path $root "resources\WittyMediaPlayer.ico") $work
   Copy-Item (Join-Path $root "resources\windows\banner.bmp") $work
   Copy-Item (Join-Path $root "resources\windows\welcome.bmp") $work
