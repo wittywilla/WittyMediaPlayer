@@ -147,7 +147,8 @@ background, and the file named by `--report` appears when it has finished. `msie
 ## How to use it
 
 Open something with **File, Open file** or **Open disc folder**, by dropping it on the window, from the
-list of drives on the start page, from a file's **Open with** menu, or from a command line:
+list of drives on the start page, from a file's **Open with** menu, or from a command line. If the player is already
+running, it opens there:
 
 ```bash
 WittyMediaPlayer.exe "C:\Movies\film.mkv"

@@ -1,11 +1,12 @@
-//! Files and folders dropped on the window: one opens as **File, Open file** opens it, and a subtitle file goes with the
-//! video that plays.
+//! Files and folders dropped on the window, or opened with the player from the system: one opens as **File, Open file**
+//! opens it, and a subtitle file goes with the video that plays.
 
 use std::path::{Path, PathBuf};
 
 use wmp_core::subtitles;
 
 use crate::app::Player;
+use crate::sheets::Dialog;
 use crate::work::Done;
 
 impl Player {
@@ -38,6 +39,30 @@ impl Player {
         if paths.iter().filter(|p| !subtitle(p)).count() > 1 && self.shown_message().is_none() {
             self.show_notice("One thing plays at a time, so only the first was opened.");
         }
+    }
+
+    /// The system opened them with the player, as it started or since.
+    pub(crate) fn files_opened(&mut self, paths: &[PathBuf]) {
+        if matches!(&self.dialog, Some(Dialog::Image(image)) if image.running.is_some()) {
+            return self.show_message(
+                "",
+                "A disc is being copied to an image. Open this again when the copy has finished.",
+            );
+        }
+        // A question about what was open before goes with it.
+        if !self.cd_busy() {
+            self.dialog = None;
+            self.letters = None;
+        }
+        self.files_dropped(paths);
+    }
+
+    /// The command line named something that isn't there.
+    pub fn not_there(&mut self, name: &str) {
+        self.show_message(
+            "",
+            &format!("{name} can't be found. It may have been moved, or the disc taken out."),
+        );
     }
 
     fn drop_subtitles(&mut self, path: &Path) {

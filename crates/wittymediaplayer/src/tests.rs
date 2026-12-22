@@ -1136,6 +1136,28 @@ fn what_is_dropped_opens_and_a_dialog_refuses_it() {
     assert!(!w.event(Event::FilesOver(1)), "a question waits");
 }
 
+#[test]
+fn what_the_system_opens_wins_over_a_question() {
+    let mut w = rig();
+    let film = clip(w.dir.path(), 30.0);
+    assert!(w.event(Event::FilesOpened(vec![film.clone().into()])));
+    assert!(w.settle(10_000, |p| p.playback().has_media));
+    w.key(Key::Char('v'));
+    assert!(w.player.dialog_is_open());
+    // Again while it runs, as another start of the player hands it over.
+    assert!(w.event(Event::FilesOpened(vec![film.into()])));
+    assert!(!w.player.dialog_is_open());
+    assert!(w.settle(10_000, |p| p.playback().has_media));
+}
+
+#[test]
+fn a_file_that_is_not_there_is_said() {
+    let mut w = rig();
+    w.player.not_there("gone.mkv");
+    let said = w.player.shown_message().expect("a message");
+    assert!(said.body.starts_with("gone.mkv can't be found."));
+}
+
 /// Gives the focus to a node, as the shell does when the viewer moves to it.
 fn focus(w: &mut Rig, key: &str) -> NodeId {
     let id = NodeId::of(key);

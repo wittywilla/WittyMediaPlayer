@@ -10,8 +10,6 @@ mod credits;
 mod dialogs;
 mod disc;
 mod drops;
-#[cfg(target_os = "macos")]
-mod finder;
 mod iconpic;
 mod keys;
 mod letters;
@@ -34,16 +32,28 @@ mod disc_tests;
 mod tests;
 
 fn main() {
-    let args: Vec<String> = std::env::args().skip(1).collect();
+    let args: Vec<String> = std::env::args_os()
+        .skip(1)
+        .map(|arg| arg.to_string_lossy().into_owned())
+        .collect();
     if let Some(code) = cli::run(&args) {
         std::process::exit(code);
     }
-    let path = args.into_iter().next();
+    let files = witty_shell::arguments();
+    if handed_over(&files) {
+        return;
+    }
+    // What was named and isn't there. The shell gives the window what is.
+    let missing = args
+        .into_iter()
+        .find(|arg| files.is_empty() && !arg.starts_with('-'));
     let options = app::window_options(&wmp_core::settings::Settings::load_default());
     let ran = witty_shell::run("WittyMediaPlayer", options, move |waker| {
-        #[cfg(target_os = "macos")]
-        finder::listen(waker.clone());
-        Box::new(app::Player::new(waker, path))
+        let mut player = app::Player::new(waker);
+        if let Some(name) = missing {
+            player.not_there(&name);
+        }
+        Box::new(player)
     });
     // The drive helper goes with the player.
     wmp_engine::drives::shutdown();
@@ -51,4 +61,21 @@ fn main() {
         eprintln!("WittyMediaPlayer couldn't open its window: {why}");
         std::process::exit(1);
     }
+}
+
+/// Whether the player runs already and opens these in its window. macOS sees to that itself.
+#[cfg(any(windows, target_os = "linux"))]
+fn handed_over(files: &[std::path::PathBuf]) -> bool {
+    let folder = wmp_core::theme::settings_dir();
+    if let Err(why) = std::fs::create_dir_all(&folder) {
+        log::warn!("the settings folder can't be made: {why}");
+        return false;
+    }
+    let files: Vec<String> = files.iter().map(|f| witty_shell::address(f)).collect();
+    witty_shell::handed_over(&folder, &files, witty_shell::opened)
+}
+
+#[cfg(not(any(windows, target_os = "linux")))]
+fn handed_over(_files: &[std::path::PathBuf]) -> bool {
+    false
 }

@@ -11,8 +11,8 @@ use std::io::{self, Write};
 /// What the arguments ask for: `None` opens the window.
 pub fn run(args: &[String]) -> Option<i32> {
     let first = args.first()?.as_str();
-    if !first.starts_with("--") {
-        return None; // A file or a disc to open in the window.
+    if !first.starts_with("--") || first == "--" {
+        return None; // A file or a disc to open in the window; after `--`, its name may start with a dash.
     }
     let code = match (first, args.len()) {
         ("--version", 1) => {
@@ -50,6 +50,11 @@ mod tests {
     fn the_programs_own_flags() {
         assert_eq!(run(&args(&[])), None, "no arguments opens the window");
         assert_eq!(run(&args(&["film.mkv"])), None, "a path opens the window");
+        assert_eq!(
+            run(&args(&["--", "-film.mkv"])),
+            None,
+            "so does one after --"
+        );
         assert_eq!(run(&args(&["--version"])), Some(0));
         for old in [
             "--drives",

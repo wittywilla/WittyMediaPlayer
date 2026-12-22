@@ -61,7 +61,8 @@ Each was made without waiting, as the owner asks; each can change.
    entirely while it is hidden.
 8. **Network code lives only in `wittymediaplayer-updater`** (`ureq` with rustls): GitHub for module updates,
    MusicBrainz and the Cover Art Archive for CD names. The window starts it when a button says so. Tests check that
-   no other crate has network crates or `std::net`.
+   no other crate has network crates or `std::net`. A second start of the player gives its files to the first over a
+   socket or pipe on this computer (`witty_shell::handed_over`).
 9. **Packages for Windows (MSI and portable ZIP), Linux (AppImage) and, new, macOS (a .app in a .dmg)** are built in CI.
 10. **`ffmpeg-sys-next` is vendored** (`vendor/ffmpeg-sys-next`, `[patch.crates-io]`) with bindgen restricted to FFmpeg's own API.
     *Why:* unrestricted, it generates clang's AMX types on windows-gnu, which Rust rejects, and upstream has no hook. Drop it when upstream restricts bindgen; `PATCH.md` has the diff.
