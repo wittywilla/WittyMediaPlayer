@@ -73,7 +73,7 @@ impl Player {
                     url,
                 });
                 let words = format!(
-                    "WittyMediaPlayer {latest} is ready. The Disc modules page says where to get it."
+                    "WittyMediaPlayer {latest} is ready. Settings, Updates opens its page."
                 );
                 if asked {
                     self.status(&words);

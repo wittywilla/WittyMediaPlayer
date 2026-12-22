@@ -59,6 +59,24 @@ pub enum Command {
     ToggleVisualizer,
     ShowLook,
     ShowRemote,
+    /// Files that go at the end of the queue.
+    AddToQueue,
+    ShowQueue,
+    ShowDetails,
+    /// Times the usual speed.
+    Speed(f64),
+    /// The sound comes this many milliseconds later; `None` is as the file has it.
+    SoundBy(Option<i64>),
+    SubtitlesBy(Option<i64>),
+    AddSubtitles,
+    SubtitleLook,
+    KeepPicture,
+    /// One of [`crate::options::SHAPES`].
+    Shape(String),
+    SmallWindow,
+    ToggleOnTop,
+    /// On with a disc from where it was left.
+    DiscGoOn,
     ShowShortcuts,
     ShowAbout,
 }
@@ -497,6 +515,67 @@ pub struct MenuState {
     pub obey_locks: bool,
     pub forced_captions: bool,
     pub visualizer_showing: bool,
+    /// The file that plays, when one does.
+    pub file: Option<FileState>,
+    /// Something plays that has a picture, a file's or a disc's.
+    pub picture: bool,
+    /// Next and Previous have somewhere to go: a file's chapters, or the queue.
+    pub steps: bool,
+    /// Seconds the arrows go; 0 is the usual 10.
+    pub step: i64,
+    pub shape: String,
+    pub small: bool,
+    pub on_top: bool,
+    /// Where the disc was left: its title, and the seconds into it.
+    pub disc_left: Option<(i32, f64)>,
+}
+
+/// A file that plays, as the menus need it.
+#[derive(Clone, Debug, PartialEq, Default)]
+pub struct FileState {
+    pub speed: f64,
+    /// Where each chapter starts, and its title.
+    pub chapters: Vec<(f64, String)>,
+    /// Milliseconds.
+    pub sound_delay: i64,
+    pub subtitle_delay: i64,
+}
+
+/// The speeds the menu offers.
+pub const SPEEDS: &[f64] = &[0.5, 0.75, 1.0, 1.25, 1.5, 1.75, 2.0];
+
+/// "1.25 times".
+pub fn speed_text(speed: f64) -> String {
+    if (speed - 1.0).abs() < 1e-6 {
+        "Usual speed".into()
+    } else {
+        format!("{} times", (speed * 100.0).round() / 100.0)
+    }
+}
+
+/// A chapter in words: its number, its title and its time.
+pub fn chapter_text(i: usize, title: &str, at: f64) -> String {
+    if title.is_empty() {
+        format!("Chapter {}, {}", i + 1, format_time(at))
+    } else {
+        format!("{}. {title}, {}", i + 1, format_time(at))
+    }
+}
+
+/// "150 ms later", "50 ms earlier".
+pub fn delay_text(ms: i64) -> String {
+    match ms {
+        0 => "as the file has it".into(),
+        1.. => format!("{ms} ms later"),
+        _ => format!("{} ms earlier", -ms),
+    }
+}
+
+fn when(enabled: bool, e: Entry) -> Entry {
+    match e {
+        Entry::Item(i) => Entry::Item(MenuItem { enabled, ..i }),
+        e => e,
+    }
 }
 
 fn file_name_of(path: &str) -> &str {
@@ -553,7 +632,8 @@ pub fn file_menu(s: &MenuState) -> Menu {
         enabled: true,
         entries: vec![
             with_key("&Open file…", "Ctrl+O", Command::OpenFile),
-            with_key("Open disc &folder…", "Ctrl+Shift+O", Command::OpenFolder),
+            with_key("Open &folder…", "Ctrl+Shift+O", Command::OpenFolder),
+            plain("&Add to the queue…", Command::AddToQueue),
             Entry::Submenu(Submenu {
                 label: "Play from &drive".into(),
                 enabled: true,
@@ -576,28 +656,67 @@ pub fn file_menu(s: &MenuState) -> Menu {
     }
 }
 
-/// Playback. Chapters are a disc's, as on the control bar.
+/// Playback. Next and Previous are for a disc, a file with chapters and the queue, as on the control bar.
 pub fn playback_menu(s: &MenuState) -> Menu {
     let disc = s.disc.is_some();
     let chapter = |label: &str, key: &str, c: Command| {
         Entry::Item(MenuItem {
-            enabled: disc,
+            enabled: disc || s.steps,
             shortcut: Some(key.into()),
             ..item(label, c)
         })
     };
+    let step = if s.step == 0 { 10 } else { s.step };
+    let file = s.file.as_ref();
+    let speeds = SPEEDS
+        .iter()
+        .map(|x| {
+            let on = file.is_some_and(|f| (f.speed - x).abs() < 1e-6);
+            when(
+                file.is_some(),
+                checkable(&speed_text(*x), on, Command::Speed(*x)),
+            )
+        })
+        .collect();
+    let chapters: Vec<Entry> = file
+        .iter()
+        .flat_map(|f| f.chapters.iter().enumerate())
+        .map(|(i, (at, title))| plain(&chapter_text(i, title, *at), Command::PlayChapter(i)))
+        .collect();
     Menu {
         title: "&Playback".into(),
         enabled: true,
         entries: vec![
             with_key("Play or pause", "Space", Command::TogglePlay),
-            with_key("Back 10 seconds", "Left", Command::SeekBack),
-            with_key("Forward 10 seconds", "Right", Command::SeekForward),
-            chapter("Previous chapter", "P", Command::PreviousChapter),
-            chapter("Next chapter", "N", Command::NextChapter),
+            with_key(&format!("Back {step} seconds"), "Left", Command::SeekBack),
+            with_key(
+                &format!("Forward {step} seconds"),
+                "Right",
+                Command::SeekForward,
+            ),
+            chapter("Previous", "P", Command::PreviousChapter),
+            chapter("Next", "N", Command::NextChapter),
             Entry::Separator,
             with_key("Volume up", "Up", Command::VolumeUp),
             with_key("Volume down", "Down", Command::VolumeDown),
+            Entry::Separator,
+            with_key("Queue…", "U", Command::ShowQueue),
+            when(
+                s.file.is_some() || disc,
+                with_key("Details…", "I", Command::ShowDetails),
+            ),
+            Entry::Submenu(Submenu {
+                label: "Chapters".into(),
+                enabled: !chapters.is_empty(),
+                visible: !chapters.is_empty(),
+                entries: chapters,
+            }),
+            Entry::Submenu(Submenu {
+                label: "Speed ([ and ])".into(),
+                enabled: s.file.is_some(),
+                visible: true,
+                entries: speeds,
+            }),
         ],
     }
 }
@@ -615,6 +734,33 @@ pub fn view_menu(s: &MenuState) -> Menu {
             }),
             plain("&Look…", Command::ShowLook),
             with_key("&WittyRemote", "Ctrl+R", Command::ShowRemote),
+            Entry::Separator,
+            when(
+                s.picture,
+                with_key("Keep this picture", "C", Command::KeepPicture),
+            ),
+            Entry::Item(MenuItem {
+                enabled: s.picture || s.small,
+                checked: Some(s.small),
+                shortcut: Some("B".into()),
+                ..item("Small window", Command::SmallWindow)
+            }),
+            Entry::Item(MenuItem {
+                checked: Some(s.on_top),
+                shortcut: Some("O".into()),
+                ..item("Keep over other windows", Command::ToggleOnTop)
+            }),
+            Entry::Submenu(Submenu {
+                label: "Picture shape (Z)".into(),
+                enabled: true,
+                visible: true,
+                entries: crate::options::SHAPES
+                    .iter()
+                    .map(|(id, words)| {
+                        checkable(words, s.shape == *id, Command::Shape(id.to_string()))
+                    })
+                    .collect(),
+            }),
         ],
     }
 }
@@ -676,6 +822,10 @@ pub fn disc_menu(s: &MenuState) -> Menu {
             ..item(&main_label, Command::PlayMainFeature)
         }),
     ];
+    if let Some((title, at)) = s.disc_left.filter(|_| on) {
+        let words = format!("Go on from {} of title {title}", format_time(at));
+        entries.insert(0, plain(&words, Command::DiscGoOn));
+    }
     // Only a guided disc has a reason to give: the entry is dropped from the list otherwise.
     if guided {
         entries.push(plain(why_label, Command::WhyThis));
@@ -850,9 +1000,34 @@ pub fn disc_menu(s: &MenuState) -> Menu {
     }
 }
 
+/// What the Audio and Subtitles menus have under a file's tracks.
+fn file_extras(t: &mut TrackMenus, f: &FileState, picture: bool) {
+    if picture {
+        t.audio.entries.extend([
+            Entry::Separator,
+            Entry::Note(format!("Sound: {}", delay_text(f.sound_delay))),
+            plain("Sound earlier", Command::SoundBy(Some(-50))),
+            plain("Sound later", Command::SoundBy(Some(50))),
+            plain("Sound as the file has it", Command::SoundBy(None)),
+        ]);
+    }
+    t.subtitles.entries.extend([
+        Entry::Separator,
+        plain("Add a subtitle file…", Command::AddSubtitles),
+        Entry::Note(format!("Subtitles: {}", delay_text(f.subtitle_delay))),
+        with_key("Subtitles earlier", "G", Command::SubtitlesBy(Some(-50))),
+        with_key("Subtitles later", "H", Command::SubtitlesBy(Some(50))),
+        plain("Subtitles as the file has them", Command::SubtitlesBy(None)),
+        plain("How subtitles look…", Command::SubtitleLook),
+    ]);
+}
+
 /// The whole menu bar, in order.
 pub fn menu_bar(s: &MenuState) -> Vec<Menu> {
-    let t = track_menus(&s.tracks);
+    let mut t = track_menus(&s.tracks);
+    if let Some(f) = &s.file {
+        file_extras(&mut t, f, s.picture);
+    }
     vec![
         file_menu(s),
         playback_menu(s),
@@ -914,6 +1089,8 @@ pub struct ControlBarModel {
     position: f64,
     duration: f64,
     chapters: Vec<f64>,
+    /// Next and Previous have somewhere to go in the queue.
+    queued: bool,
 }
 
 impl Default for ControlBarModel {
@@ -933,6 +1110,7 @@ impl Default for ControlBarModel {
             position: 0.0,
             duration: 0.0,
             chapters: Vec::new(),
+            queued: false,
         };
         m.set_disc_mode(false);
         m.set_has_media(false);
@@ -956,6 +1134,10 @@ impl ControlBarModel {
 
     pub fn set_chapters(&mut self, chapters: Vec<f64>) {
         self.chapters = chapters;
+    }
+
+    pub fn set_queued(&mut self, queued: bool) {
+        self.queued = queued;
     }
 
     pub fn set_volume(&mut self, percent: i32, muted: bool) {
@@ -987,6 +1169,7 @@ impl ControlBarModel {
             self.duration = 0.0;
             self.position = 0.0;
             self.chapters.clear();
+            self.queued = false;
         }
     }
 
@@ -1033,7 +1216,7 @@ impl ControlBarModel {
             visible,
             checked,
         };
-        let chapters = self.has_media && self.disc;
+        let chapters = self.has_media && (self.disc || self.queued || !self.chapters.is_empty());
         let cd = self.cd;
         let (prev, prev_tip, next, next_tip) = if cd {
             (
@@ -1041,6 +1224,13 @@ impl ControlBarModel {
                 "Previous track (P)",
                 "Next track",
                 "Next track (N)",
+            )
+        } else if self.queued && self.chapters.is_empty() && !self.disc {
+            (
+                "Previous in the queue",
+                "Previous in the queue (P)",
+                "Next in the queue",
+                "Next in the queue (N)",
             )
         } else {
             (
@@ -1191,6 +1381,10 @@ pub mod say {
     pub const DISC_TAKEN_OUT: &str = "The disc was taken out of the drive.";
     pub const HELPER_STOPPED: &str =
         "WittyMediaPlayer's disc helper stopped unexpectedly. This disc may be damaged.";
+    pub const NO_ADDRESSES: &str = "WittyMediaPlayer opens files and discs on this computer. It never plays from an \
+                                    address on a network.";
+    pub const EMPTY_FOLDER: &str =
+        "This folder isn't a DVD or Blu-ray, and there is no video or audio in it.";
     pub const VISUALIZER_FOR_MUSIC: &str = "The visualizer is for music: open an audio file first.";
 
     pub fn paused(now_paused: bool) -> &'static str {
@@ -1309,12 +1503,14 @@ pub mod say {
 // ------------------------------------------------------------------ help text
 
 /// The Keyboard shortcuts box.
-pub const SHORTCUTS_TEXT: &str = "Space or K: play or pause\nLeft and Right: back and forward 10 seconds\nUp and Down: volume\n\
-F: full screen, Esc: leave it\nA: next audio track\nS: next subtitle track\nN and P: next and previous chapter\n\
-Number keys: go to a chapter\nV: visualizer, for music. While it's full screen: Left and Right change the effect, R random, S favourite, + and - strength\n\n\
+pub const SHORTCUTS_TEXT: &str = "Space or K: play or pause\nLeft and Right: back and forward\nUp and Down: volume\n\
+F: full screen, Esc: leave it\nA: next audio track\nS: next subtitle track\nN and P: next and previous chapter, or file of the queue\n\
+Number keys: a chapter of a disc, or a tenth of the way per number in a file; 0 is the start\n\
+[ and ]: slower and faster, \\: usual speed\nG and H: subtitles earlier and later\nZ: picture shape\nC: keep this picture\n\
+B: small window\nO: keep over other windows\nU: queue\nI: details\nV: visualizer, for music. While it's full screen: Left and Right change the effect, R random, S favourite, + and - strength\n\n\
 On a disc:\nArrow keys and Enter: choose in the disc's menu\nM: disc menu\nT: title menu\n\n\
 On a controller:\nLeft button: the controls and the menus\nTop button: disc menu, next subtitles, or letters to type\nShoulder buttons: chapter or track\n\
-Triggers: back and forward 10 seconds\nStart: play or pause\nRight stick: full screen";
+Triggers: back and forward\nStart: play or pause\nRight stick: full screen\n\nThe letters can be changed: Settings, Keys.";
 
 pub const SHORTCUTS_TITLE: &str = "Keyboard shortcuts";
 
@@ -1928,7 +2124,14 @@ mod tests {
             disc: Some(DiscState::default()),
             ..MenuState::default()
         });
-        assert!(p.items().iter().all(|i| i.enabled));
+        assert!(p.items()[..8].iter().all(|i| i.enabled));
+        assert!(
+            p.items()
+                .iter()
+                .filter(|i| matches!(i.command, Command::Speed(_)))
+                .all(|i| !i.enabled),
+            "a disc has its own time"
+        );
         assert_eq!(p.items()[0].shortcut.as_deref(), Some("Space"));
         let v = view_menu(&MenuState {
             visualizer_showing: true,
@@ -1949,6 +2152,62 @@ mod tests {
                 "Help"
             ]
         );
+    }
+
+    #[test]
+    fn a_file_has_its_chapters_speed_and_timing_in_the_menus() {
+        let s = MenuState {
+            file: Some(FileState {
+                speed: 1.5,
+                chapters: vec![(0.0, "Start".into()), (90.0, String::new())],
+                sound_delay: -100,
+                subtitle_delay: 0,
+            }),
+            picture: true,
+            steps: true,
+            step: 30,
+            shape: "fill".into(),
+            disc_left: Some((3, 60.0)),
+            ..MenuState::default()
+        };
+        let p = playback_menu(&s);
+        assert!(p.items().iter().all(|i| i.enabled));
+        assert!(labels(&p).contains(&"Forward 30 seconds".to_string()));
+        assert_eq!(
+            labels_of(&p.submenu("Chapters").unwrap().entries),
+            ["1. Start, 0:00", "Chapter 2, 1:30"]
+        );
+        let ticked = |m: &Menu| -> Vec<Command> {
+            m.items()
+                .into_iter()
+                .filter(|i| i.checked == Some(true))
+                .map(|i| i.command.clone())
+                .collect()
+        };
+        assert_eq!(ticked(&p), [Command::Speed(1.5)]);
+        assert_eq!(ticked(&view_menu(&s)), [Command::Shape("fill".into())]);
+        let bar = menu_bar(&s);
+        assert!(labels(&bar[2]).contains(&"Sound: 100 ms earlier".to_string()));
+        assert!(
+            bar[3]
+                .items()
+                .iter()
+                .any(|i| i.command == Command::AddSubtitles)
+        );
+        assert!(
+            !bar[4]
+                .items()
+                .iter()
+                .any(|i| i.command == Command::DiscGoOn),
+            "no disc is open"
+        );
+        let mut bar = ControlBarModel::new();
+        bar.set_has_media(true);
+        bar.set_queued(true);
+        assert_eq!(bar.button(ControlId::Next).name, "Next in the queue");
+        assert!(bar.button(ControlId::Next).enabled);
+        bar.set_chapters(vec![0.0, 90.0]);
+        assert_eq!(bar.button(ControlId::Next).name, "Next chapter");
     }
 
     #[test]

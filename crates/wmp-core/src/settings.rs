@@ -7,11 +7,17 @@ use std::path::{Path, PathBuf};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use crate::options::{self, Choices};
+use crate::queue::Queue;
 use crate::theme::settings_dir;
 
 pub const FILE_NAME: &str = "settings.json";
 /// How many files the Recent menu keeps.
 pub const MAX_RECENT: usize = 8;
+/// How many places are kept.
+pub const MAX_PLACES: usize = 200;
+/// Something shorter than this starts over: there is no place in it to keep.
+const SHORTEST: f64 = 120.0;
 
 /// Where the window was.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -39,6 +45,27 @@ pub struct DiscFilmEntry {
     /// Seconds since 1970, to know which are oldest.
     #[serde(default)]
     pub when: i64,
+}
+
+/// Where pictures of a film are kept until the viewer chooses another folder.
+pub fn pictures_folder() -> PathBuf {
+    dirs::picture_dir()
+        .or_else(dirs::home_dir)
+        .unwrap_or_default()
+        .join("WittyMediaPlayer")
+}
+
+/// Where something was left.
+#[derive(Clone, Debug, PartialEq, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Place {
+    /// A file's path, or a disc's fingerprint after `disc:`.
+    pub of: String,
+    /// The disc's title; 0 for a file.
+    pub title: i32,
+    /// In seconds.
+    pub at: f64,
+    pub length: f64,
 }
 
 /// The CD screen's choices.
@@ -105,6 +132,11 @@ pub struct Settings {
     pub subtitle_language: String,
     pub disc_film: BTreeMap<String, DiscFilmEntry>,
     pub cd: CdSettings,
+    /// What the settings pages change.
+    pub choices: Choices,
+    pub queue: Queue,
+    /// Where things were left, the newest first.
+    pub places: Vec<Place>,
     /// Keys other parts of the player keep (the visualizer's, say), which survive a load and a save.
     #[serde(flatten)]
     pub extra: BTreeMap<String, Value>,
@@ -130,6 +162,9 @@ impl Default for Settings {
             subtitle_language: String::new(),
             disc_film: BTreeMap::new(),
             cd: CdSettings::default(),
+            choices: Choices::default(),
+            queue: Queue::default(),
+            places: Vec::new(),
             extra: BTreeMap::new(),
         }
     }
@@ -155,6 +190,9 @@ impl Settings {
         };
         s.volume = s.volume.clamp(0, 100);
         s.recent.truncate(MAX_RECENT);
+        s.places.truncate(MAX_PLACES);
+        s.queue.tidy();
+        options::tidy(&mut s);
         s
     }
 
@@ -167,7 +205,16 @@ impl Settings {
         if let Some(dir) = path.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let text = serde_json::to_string_pretty(self).map_err(std::io::Error::other)?;
+        // The queue names what was opened too, so it is written only when that may be remembered.
+        let text = if self.choices.remember {
+            serde_json::to_string_pretty(self)
+        } else {
+            serde_json::to_string_pretty(&Self {
+                queue: Default::default(),
+                ..self.clone()
+            })
+        }
+        .map_err(std::io::Error::other)?;
         let tmp = path.with_extension("json.tmp");
         std::fs::write(&tmp, text)?;
         std::fs::rename(&tmp, path)
@@ -177,15 +224,53 @@ impl Settings {
         self.save(&Settings::default_path())
     }
 
-    /// Puts a path at the top of the Recent list, once, keeping the newest eight.
+    /// Puts a path at the top of the Recent list, once, keeping the newest eight. Nothing is kept when the viewer
+    /// wants nothing remembered.
     pub fn remember_recent(&mut self, path: &str) {
+        if !self.choices.remember {
+            return;
+        }
         self.recent.retain(|p| p != path);
         self.recent.insert(0, path.to_string());
         self.recent.truncate(MAX_RECENT);
     }
 
-    pub fn clear_recent(&mut self) {
+    /// Takes one out of the Recent list, and its place with it.
+    pub fn forget(&mut self, path: &str) {
+        self.recent.retain(|p| p != path);
+        self.places.retain(|p| p.of != path);
+    }
+
+    /// Forgets everything that was opened: the list, the places, and the folders the dialogs start in.
+    pub fn clear_history(&mut self) {
         self.recent.clear();
+        self.places.clear();
+        self.last_dir.clear();
+        self.image_dir.clear();
+    }
+
+    /// Keeps where something was left. At its very start or in its last twentieth there is nothing to go on from, so
+    /// the place it had goes. Whether anything changed.
+    pub fn keep_place(&mut self, place: Place) -> bool {
+        let had = self.places.len();
+        let same = self.places.first() == Some(&place);
+        self.places.retain(|p| p.of != place.of);
+        let worth = self.choices.remember
+            && !place.of.is_empty()
+            && place.length >= SHORTEST
+            && place.at >= 10.0
+            && place.at < place.length * 0.95;
+        if worth {
+            self.places.insert(0, place);
+            self.places.truncate(MAX_PLACES);
+            return !same;
+        }
+        had != self.places.len()
+    }
+
+    /// Where something was left.
+    pub fn place(&self, of: &str) -> Option<&Place> {
+        self.places.iter().find(|p| p.of == of)
     }
 
     /// The notice about flashing light was read and accepted: it is asked once for the whole player, before any
@@ -286,7 +371,7 @@ mod tests {
         assert_eq!(s.recent.len(), 8);
         assert_eq!(s.recent[0], "/f5");
         assert_eq!(s.recent.iter().filter(|p| *p == "/f5").count(), 1);
-        s.clear_recent();
+        s.clear_history();
         assert!(s.recent.is_empty());
     }
 
@@ -303,5 +388,89 @@ mod tests {
             s.extra["visualizer"]["effect"], "bars",
             "what else the visualizer keeps stays"
         );
+    }
+
+    fn left(of: &str, at: f64) -> Place {
+        Place {
+            of: of.into(),
+            title: 0,
+            at,
+            length: 3600.0,
+        }
+    }
+
+    #[test]
+    fn a_place_is_kept_until_the_end_is_near() {
+        let mut s = Settings::default();
+        assert!(s.keep_place(left("/a.mkv", 600.0)));
+        assert!(!s.keep_place(left("/a.mkv", 600.0)), "nothing new");
+        assert!(s.keep_place(left("/b.mkv", 60.0)));
+        assert!(s.keep_place(left("/a.mkv", 700.0)));
+        assert_eq!(s.places.len(), 2);
+        assert_eq!(s.place("/a.mkv").unwrap().at, 700.0);
+        assert!(s.keep_place(left("/a.mkv", 3500.0)), "seen to the end");
+        assert!(s.place("/a.mkv").is_none());
+        assert!(!s.keep_place(left("/c.mkv", 3.0)), "hardly begun");
+        let short = Place {
+            length: 60.0,
+            ..left("/song.flac", 30.0)
+        };
+        assert!(!s.keep_place(short));
+        for i in 0..MAX_PLACES + 9 {
+            s.keep_place(left(&format!("/{i}"), 600.0));
+        }
+        assert_eq!(s.places.len(), MAX_PLACES);
+    }
+
+    #[test]
+    #[allow(clippy::field_reassign_with_default)]
+    fn the_history_goes_whole_and_the_settings_and_the_queue_stay() {
+        let mut s = Settings::default();
+        s.volume = 40;
+        s.last_dir = "/films".into();
+        s.image_dir = "/images".into();
+        s.queue.add(["/q.mkv".to_string()]);
+        for path in ["/a.mkv", "/b.mkv"] {
+            s.remember_recent(path);
+            s.keep_place(left(path, 600.0));
+        }
+        s.forget("/a.mkv");
+        assert_eq!(s.recent, ["/b.mkv"]);
+        assert!(s.place("/a.mkv").is_none() && s.place("/b.mkv").is_some());
+        s.clear_history();
+        let mut want = Settings::default();
+        want.volume = 40;
+        want.queue = s.queue.clone();
+        assert_eq!(s, want);
+        let text = serde_json::to_string(&s).unwrap();
+        assert!(!text.contains("/films") && !text.contains("/b.mkv"));
+    }
+
+    #[test]
+    fn nothing_is_remembered_when_the_viewer_wants_that() {
+        let mut s = Settings::default();
+        s.keep_place(left("/a.mkv", 600.0));
+        s.choices.remember = false;
+        s.remember_recent("/b.mkv");
+        s.keep_place(left("/b.mkv", 600.0));
+        assert!(s.recent.is_empty());
+        assert!(s.place("/b.mkv").is_none());
+    }
+
+    #[test]
+    fn a_file_with_impossible_choices_loads_with_the_usual_ones() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(FILE_NAME);
+        std::fs::write(
+            &path,
+            r#"{"choices":{"shape":"round","step":7,"text_size":4000,"keys":{"play":"5","mute":"x"}},
+                "queue":{"items":["/a.mkv"],"at":9}}"#,
+        )
+        .unwrap();
+        let s = Settings::load(&path);
+        assert_eq!((s.choices.shape.as_str(), s.choices.step), ("auto", 10));
+        assert_eq!(s.choices.text_size, 100);
+        assert_eq!(s.choices.keys.len(), 1, "a digit can't be a key's");
+        assert_eq!(s.queue.at, None);
     }
 }

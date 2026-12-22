@@ -94,7 +94,7 @@ impl Player {
             (height - 80.0).clamp(200.0, 640.0),
         );
         let space = self.space_of((panel.w, panel.h));
-        let theme = self.look.scene.clone();
+        let theme = self.scene_theme();
         let finish = self.look.finish();
         {
             let ui = Ui {
