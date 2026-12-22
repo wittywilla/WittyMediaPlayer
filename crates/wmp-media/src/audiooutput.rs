@@ -135,6 +135,8 @@ struct Ring {
     /// picture's.
     music: VecDeque<i16>,
     music_generation: u64,
+    /// A short sound over everything, such as a disc's button makes. Stereo, as the music is.
+    chime: VecDeque<i16>,
     /// Frames of silence given to the device since it last had something to play.
     quiet: u64,
     /// The device is, or is about to be, paused: there has been nothing to play for [`REST_AFTER`].
@@ -144,8 +146,13 @@ struct Ring {
 }
 
 impl Ring {
+    /// There is sound beside the main stream.
+    fn beside(&self) -> bool {
+        !(self.music.is_empty() && self.chime.is_empty())
+    }
+
     fn has_something(&self) -> bool {
-        !self.paused && !(self.samples.is_empty() && self.music.is_empty())
+        !self.paused && (self.beside() || !self.samples.is_empty())
     }
 
     fn rest(&mut self, resting: bool) {
@@ -216,7 +223,7 @@ impl Shared {
         }
         {
             let r = lock(&self.ring);
-            if r.paused || (r.samples.is_empty() && r.music.is_empty()) {
+            if !r.has_something() {
                 return;
             }
         }
@@ -238,13 +245,19 @@ impl Shared {
         }
     }
 
-    /// Adds what the music has queued (stereo) into the first two channels of `out`, clipping rather than wrapping.
+    /// Adds what the music and a short sound have queued.
     fn mix_music(&self, r: &mut Ring, out: &mut [i16], vol: f32) {
+        self.mix(&mut r.music, out, vol);
+        self.mix(&mut r.chime, out, vol);
+    }
+
+    /// Adds queued stereo into the first two channels of `out`, clipping rather than wrapping.
+    fn mix(&self, queued: &mut VecDeque<i16>, out: &mut [i16], vol: f32) {
         let ch = self.channels;
-        let frames = (out.len() / ch).min(r.music.len() / MUSIC_CHANNELS);
+        let frames = (out.len() / ch).min(queued.len() / MUSIC_CHANNELS);
         for frame in out.chunks_exact_mut(ch).take(frames) {
             for slot in frame.iter_mut().take(MUSIC_CHANNELS) {
-                let m = r.music.pop_front().unwrap_or(0);
+                let m = queued.pop_front().unwrap_or(0);
                 *slot = (i32::from(*slot) + (f32::from(m) * vol) as i32)
                     .clamp(i32::from(i16::MIN), i32::from(i16::MAX)) as i16;
             }
@@ -258,7 +271,7 @@ impl Shared {
         if r.has_something() {
             r.quiet = 0;
         }
-        if !r.paused && r.samples.is_empty() && !r.music.is_empty() {
+        if !r.paused && r.samples.is_empty() && r.beside() {
             // Only the music: the picture's clock has nothing to follow.
             out.fill(0);
             let vol = f32::from_bits(self.volume.load(Ordering::Relaxed));
@@ -382,6 +395,7 @@ impl AudioOutput {
                 idle: true,
                 music: VecDeque::new(),
                 music_generation: 0,
+                chime: VecDeque::new(),
                 quiet: 0,
                 resting: false,
                 device_thread: None,
@@ -466,9 +480,7 @@ impl AudioOutput {
                         // position read as the sound ran out would leave both waiting for each other.
                         let mut clock = lock(&shared.null_clock);
                         let mut r = lock(&shared.ring);
-                        if (!r.paused && !(r.samples.is_empty() && r.music.is_empty()))
-                            || shared.stopped.load(Ordering::Acquire)
-                        {
+                        if r.has_something() || shared.stopped.load(Ordering::Acquire) {
                             if clock.is_none() {
                                 *clock = Some((shared.clock.now(), 0));
                             }
@@ -589,6 +601,17 @@ impl AudioOutput {
         drop(r);
         self.shared.null_begin();
         true
+    }
+
+    /// Plays a short sound (stereo, at this output's rate) over what plays. It takes the place of one still sounding.
+    pub fn chime(&self, stereo: &[i16]) {
+        let mut r = lock(&self.shared.ring);
+        r.chime.clear();
+        r.chime.extend(stereo);
+        r.stir();
+        drop(r);
+        self.shared.data.notify_all();
+        self.shared.null_begin();
     }
 
     /// Drops the music queued and refuses what older music still writes.
@@ -824,6 +847,20 @@ mod music_tests {
         out.clear_music(2);
         assert!(!out.write_music(&[1; 2], 1, &stop));
         assert_eq!(out.music_queued_sec(), 0.0);
+    }
+
+    #[test]
+    fn a_short_sound_is_heard_over_what_plays_and_a_new_one_takes_its_place() {
+        let out = NullSink::manual(2);
+        let stop = AtomicBool::new(false);
+        out.clear(1);
+        out.clear_music(1);
+        out.chime(&[7; 4]);
+        out.chime(&[50; 4]);
+        assert!(out.write_music(&[100; 4], 1, &stop));
+        assert_eq!(pulled(&out, 4), vec![150; 4]);
+        assert!(out.write(&[1000; 4], 5.0, 1, &stop));
+        assert_eq!(pulled(&out, 4), vec![1000; 4], "it sounds once");
     }
 
     #[test]

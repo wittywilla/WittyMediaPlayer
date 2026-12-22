@@ -779,6 +779,9 @@ msgstr ""
 msgid "Green"
 msgstr ""
 
+msgid "Half pictures"
+msgstr ""
+
 msgid "Hebrew"
 msgstr ""
 
@@ -1527,6 +1530,9 @@ msgid "Put it in the queue"
 msgstr ""
 
 msgid "Put the disc in with its printed side up, and close the drive."
+msgstr ""
+
+msgid "Put together"
 msgstr ""
 
 msgid "Quality"

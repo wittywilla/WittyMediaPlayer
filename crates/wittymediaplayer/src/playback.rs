@@ -38,6 +38,8 @@ pub struct DiscStream {
     pub segments: Vec<TimeSegment>,
     /// The DVD's colour table for its picture subtitles, 0xRRGGBB.
     pub palette: Vec<u32>,
+    /// The disc says its video is made of half pictures.
+    pub deinterlace: bool,
 }
 
 pub struct Playback {
@@ -239,6 +241,7 @@ impl Playback {
         let opts = OpenOptions {
             timeline: Timeline::new(disc.segments),
             sub_palette: disc.palette,
+            deinterlace: disc.deinterlace,
             ..self.options(start_sec)
         };
         // A disc has its own time.
@@ -297,6 +300,15 @@ impl Playback {
             looping,
         );
         self.music = Some((music, token.to_string()));
+    }
+
+    /// A short sound over what plays, from the bytes of its file.
+    pub fn short_sound(&self, wav: Vec<u8>) -> Arc<[i16]> {
+        wmp_media::short_sound(&self.audio, wav).into()
+    }
+
+    pub fn chime(&self, sound: &[i16]) {
+        self.audio.chime(sound);
     }
 
     pub fn stop_music(&mut self) {
@@ -712,6 +724,7 @@ mod tests {
             DiscStream {
                 segments,
                 palette: Vec::new(),
+                deinterlace: false,
             },
         );
         assert!(pb.has_media && !pb.ended);

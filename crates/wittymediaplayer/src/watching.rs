@@ -668,6 +668,14 @@ impl Player {
                     (tr("Light"), range.to_string()),
                     (tr("Decoded"), how),
                     (
+                        tr("Half pictures"),
+                        if stats.deinterlacing {
+                            tr("Put together").to_string()
+                        } else {
+                            String::new()
+                        },
+                    ),
+                    (
                         tr("Pictures left out"),
                         say!(
                             "{frames_dropped} of {frames_decoded}",

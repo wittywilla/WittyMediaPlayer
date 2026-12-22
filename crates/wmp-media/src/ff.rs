@@ -756,3 +756,10 @@ mod tests {
         assert_eq!(hw_decoder_name(Id::FFV1), None);
     }
 }
+
+/// Marks a picture as made of two half pictures, for a test.
+#[cfg(test)]
+pub fn mark_halves(f: &mut frame::Video) {
+    // SAFETY: the frame is live and only a flag of it is set.
+    unsafe { (*f.as_mut_ptr()).flags |= AV_FRAME_FLAG_INTERLACED }
+}

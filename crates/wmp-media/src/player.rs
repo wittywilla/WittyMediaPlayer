@@ -76,6 +76,9 @@ pub struct OpenOptions {
     pub timeline: Timeline,
     /// A DVD's colour table for its picture subtitles (16 colours as 0xRRGGBB), empty to use the stream's own.
     pub sub_palette: Vec<u32>,
+    /// Pictures made of two half pictures (old television, many DVDs) are put together without combs. Only those marked
+    /// as such are touched.
+    pub deinterlace: bool,
     /// For tests: what the hardware attempt is made to do. Leave at the default.
     #[doc(hidden)]
     pub hw_test: HwTest,
@@ -100,6 +103,7 @@ impl Default for OpenOptions {
             start_sec: 0.0,
             timeline: Timeline::default(),
             sub_palette: Vec::new(),
+            deinterlace: true,
             hw_test: HwTest::default(),
         }
     }
@@ -318,6 +322,8 @@ pub struct PlayerStats {
     pub hw_decode: bool,
     /// Why hardware decoding was asked for but not used ("" when it was used, or not asked for).
     pub hw_note: String,
+    /// Half pictures are being put together.
+    pub deinterlacing: bool,
     pub video_codec: String,
     pub audio_codec: String,
 }
@@ -1949,6 +1955,10 @@ struct Presenter {
         format::Pixel,
     )>,
     out: frame::Video,
+    /// Puts half pictures together, once there was one.
+    fields: Option<Fields>,
+    /// This FFmpeg can't do that for this video.
+    no_fields: bool,
     spare: Option<Arc<VideoFrame>>,
     /// The stream's sample shape, for frames that don't carry one.
     stream_sar: Option<(u32, u32)>,
@@ -2035,7 +2045,51 @@ impl Presenter {
                 }
             }
         }
-        self.show(f, t);
+        self.show_whole(f, t);
+    }
+
+    /// Shows a picture, put together from its halves when it is made of them.
+    fn show_whole(&mut self, f: frame::Video, t: f64) {
+        if self.no_fields || !(f.is_interlaced() || self.fields.is_some()) {
+            return self.show(f, t);
+        }
+        let f = if ff::is_hw_frame(&f) {
+            let Some(own) = ff::hw_download(&f) else {
+                self.hw_download_failed = true;
+                return;
+            };
+            own
+        } else {
+            f
+        };
+        if !self.fields.as_ref().is_some_and(|w| w.fits(&f)) {
+            self.fields = Fields::new(&f, self.tb);
+            self.no_fields = self.fields.is_none();
+            lock(&self.sh.info).stats.deinterlacing = self.fields.is_some();
+        }
+        let ready = match self.fields.as_mut() {
+            Some(fields) => fields.push(f),
+            None => return self.show(f, t),
+        };
+        self.show_all(ready);
+    }
+
+    fn show_all(&mut self, ready: Vec<frame::Video>) {
+        for f in ready {
+            if self.sh.stop.load(Ordering::Acquire) || self.stale() {
+                return;
+            }
+            let t = self.frame_time(&f);
+            self.show(f, t);
+        }
+    }
+
+    /// The end of the video: the picture that waited for the one after it.
+    fn finish(&mut self) {
+        if let Some(mut fields) = self.fields.take() {
+            let ready = fields.finish();
+            self.show_all(ready);
+        }
     }
 
     fn show(&mut self, f: frame::Video, t: f64) {
@@ -2231,6 +2285,87 @@ impl Presenter {
                 .or(self.stream_sar)
                 .unwrap_or((1, 1)),
         })
+    }
+}
+
+/// Half pictures put together: FFmpeg's `bwdif`, which looks at the pictures before and after and leaves alone what
+/// isn't marked as made of halves.
+struct Fields {
+    graph: filter::Graph,
+    of: (format::Pixel, u32, u32),
+}
+
+impl Fields {
+    /// `None` when this FFmpeg can't do it for this kind of picture.
+    fn new(f: &frame::Video, tb: Rational) -> Option<Fields> {
+        let of = (f.format(), f.width(), f.height());
+        let shape = sar_of(f.aspect_ratio()).unwrap_or((1, 1));
+        let args = format!(
+            "video_size={}x{}:pix_fmt={}:time_base={}/{}:pixel_aspect={}/{}:colorspace={}:range={}",
+            of.1,
+            of.2,
+            ffm::ffi::AVPixelFormat::from(of.0) as i32,
+            tb.numerator(),
+            tb.denominator(),
+            shape.0,
+            shape.1,
+            ffm::ffi::AVColorSpace::from(f.color_space()) as i32,
+            ffm::ffi::AVColorRange::from(f.color_range()) as i32,
+        );
+        // The filter reads planes; pictures as hardware gives them are laid out so first.
+        let planes = match of.0 {
+            format::Pixel::NV12 | format::Pixel::NV21 => "format=yuv420p,",
+            format::Pixel::P010LE | format::Pixel::P010BE => "format=yuv420p10le,",
+            _ => "",
+        };
+        let spec = format!("{planes}bwdif=mode=send_frame:parity=auto:deint=interlaced");
+        let mut graph = filter::Graph::new();
+        graph
+            .add(&filter::find("buffer")?, "in", &args)
+            .and_then(|_| {
+                let sink = filter::find("buffersink").ok_or(ffm::Error::FilterNotFound)?;
+                graph.add(&sink, "out", "")
+            })
+            .map(drop)
+            .and_then(|()| graph.output("in", 0)?.input("out", 0)?.parse(&spec))
+            .and_then(|()| graph.validate())
+            .map_err(|e| log::warn!("half pictures stay as they are: {e}"))
+            .ok()?;
+        Some(Fields { graph, of })
+    }
+
+    fn fits(&self, f: &frame::Video) -> bool {
+        self.of == (f.format(), f.width(), f.height())
+    }
+
+    /// Takes a picture, and gives those that are ready: it is one behind.
+    fn push(&mut self, mut f: frame::Video) -> Vec<frame::Video> {
+        let at = f.timestamp();
+        f.set_pts(at);
+        if let Some(mut c) = self.graph.get("in")
+            && let Err(e) = c.source().add(&f)
+        {
+            log::debug!("a picture couldn't be put together: {e}");
+        }
+        self.ready()
+    }
+
+    fn finish(&mut self) -> Vec<frame::Video> {
+        if let Some(mut c) = self.graph.get("in") {
+            let _ = c.source().flush();
+        }
+        self.ready()
+    }
+
+    fn ready(&mut self) -> Vec<frame::Video> {
+        let mut out = Vec::new();
+        if let Some(mut c) = self.graph.get("out") {
+            let mut f = frame::Video::empty();
+            while c.sink().frame(&mut f).is_ok() {
+                out.push(std::mem::replace(&mut f, frame::Video::empty()));
+            }
+        }
+        out
     }
 }
 
@@ -2472,6 +2607,8 @@ fn video_loop(
         start_us,
         scaler: None,
         out: frame::Video::empty(),
+        fields: None,
+        no_fields: !sh.opts.deinterlace,
         spare: None,
         stream_sar,
         convert_secs: 0.003,
@@ -2487,6 +2624,7 @@ fn video_loop(
         match item {
             Item::Flush(place) => {
                 dec.flush();
+                p.fields = None;
                 p.place = place;
                 p.last_shown = -1.0;
                 p.replay_after = -1.0;
@@ -2503,6 +2641,7 @@ fn video_loop(
                     None,
                     watch.as_ref().is_some_and(|w| !w.simulated),
                 );
+                p.finish();
                 dec.flush();
                 if sh.if_still(p.place.generation, |_| {
                     sh.video_done.store(true, Ordering::Release);
@@ -3753,6 +3892,35 @@ mod stall_tests {
 mod format_tests {
     use super::*;
     use ffm::color::{Primaries as P, TransferCharacteristic as T};
+
+    /// A picture whose odd rows are of another moment than its even ones: a comb.
+    fn comb(n: i64) -> frame::Video {
+        let mut f = frame::Video::new(format::Pixel::YUV420P, 64, 64);
+        let stride = f.stride(0);
+        for (y, row) in f.data_mut(0).chunks_exact_mut(stride).enumerate() {
+            row.fill(if y % 2 == 0 { 40 } else { 200 });
+        }
+        for plane in [1, 2] {
+            f.data_mut(plane).fill(128);
+        }
+        f.set_pts(Some(n));
+        ff::mark_halves(&mut f);
+        f
+    }
+
+    #[test]
+    fn half_pictures_are_put_together_and_none_is_lost() {
+        crate::init();
+        let mut fields = Fields::new(&comb(0), Rational(1, 25)).expect("bwdif is in FFmpeg");
+        let mut out = Vec::new();
+        for n in 0..5 {
+            assert!(fields.fits(&comb(n)));
+            out.extend(fields.push(comb(n)));
+        }
+        out.extend(fields.finish());
+        assert_eq!(out.len(), 5);
+        assert!(out.iter().all(|f| f.format() == format::Pixel::YUV420P));
+    }
 
     #[test]
     fn hdr_tags_map_to_hdr() {

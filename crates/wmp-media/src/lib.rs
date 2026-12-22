@@ -34,7 +34,7 @@ pub use encoder::{
     AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
 };
 pub use loudness::{Level, Loudness};
-pub use music::Music;
+pub use music::{Music, short_sound};
 pub use tags::{Tags, read_cover, read_tags};
 
 /// Whether this computer has a hardware video decoding device that starts (for tests and the about box).
