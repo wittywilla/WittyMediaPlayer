@@ -248,7 +248,7 @@ packaged program's `--self-test` starts the packaged one.
 
 The Linux FFmpeg is built with `--enable-vaapi` and the VA-API hwaccels (`VAAPI_HWACCELS` in `scripts/ffmpeg-components.sh`: H.263, H.264, HEVC, MPEG-2,
 MPEG-4, VC-1, VP8, VP9, WMV3, AV1, VVC). `scripts/setup-toolchain-unix.sh` builds libva 2.24.1 itself (pinned, checksummed, MIT; shared, no X11, GLX or
-Wayland backend) with libdrm 2.4.134 built static inside libva-drm (Meson 1.12.1 only builds it), so the AppImage carries `libva.so.2` and `libva-drm.so.2`
+Wayland backend) with libdrm 2.4.134 built static inside libva-drm (Meson 1.13.1 only builds it), so the AppImage carries `libva.so.2` and `libva-drm.so.2`
 in `usr/lib` and needs nothing from the computer but the kernel's DRM interface. The VA *drivers* (iHD, i965, radeonsi, nouveau) stay the system's, like
 the GPU drivers: libva's built-in driver path is `/usr/lib/<multiarch>/dri:/usr/lib64/dri:/usr/lib/dri`, and `LIBVA_DRIVERS_PATH` still overrides it.
 With no GPU or no driver `av_hwdevice_ctx_create` fails and `wmp-media` plays in software, with `hw_note` saying why.
