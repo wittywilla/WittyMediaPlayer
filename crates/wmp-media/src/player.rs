@@ -311,9 +311,22 @@ impl Signal {
     }
 }
 
+/// No stretch of playback.
+const NO_PLACE: u64 = u64::MAX;
+
+/// A stretch of playback between two seeks. It travels in the queues with the packets, so a thread always knows
+/// which stretch its work belongs to, and what is left over from before a seek can't touch the clock after it.
+#[derive(Clone, Copy)]
+struct Place {
+    generation: u64,
+    /// Decode forward to here without showing anything (below 0: show from the start).
+    until: f64,
+}
+
 enum Item {
     Packet(codec::packet::Packet),
-    Flush,
+    /// What follows is from another place.
+    Flush(Place),
     Eof,
     /// A new audio decoder for the audio thread (another track).
     Swap(Box<AudioDec>),
@@ -390,11 +403,21 @@ impl PacketQueue {
 }
 
 struct Wall {
+    /// The stretch of playback this clock is for (see [`Place`]).
+    generation: u64,
     base: f64,
     at: Instant,
     paused: bool,
     /// Media seconds per second of real time.
     speed: f64,
+}
+
+impl Wall {
+    /// The clock goes on from `t`.
+    fn start(&mut self, t: f64) {
+        self.base = t;
+        self.at = Instant::now();
+    }
 }
 
 #[derive(Default)]
@@ -474,14 +497,13 @@ struct Shared {
     audio_done: AtomicBool,
     ended_sent: AtomicBool,
     got_frame: AtomicBool,
-    drop_video_until: AtomicF64,
-    drop_audio_until: AtomicF64,
     position: AtomicF64,
     /// The stream's first timestamp in seconds.
     first_sec: AtomicF64,
     duration: AtomicF64,
-    audio_started: AtomicBool,
-    audio_gen: AtomicU64,
+    /// The stretch of playback whose sound has begun.
+    audio_started: AtomicU64,
+    /// The stretch of playback being played (see [`Place`]); it only changes with the wall clock locked.
     seek_gen: AtomicU64,
     v_index: AtomicI32,
     a_index: AtomicI32,
@@ -529,9 +551,17 @@ impl Shared {
 
     // ---- the wall clock, when there is no sound to follow
     fn set_wall(&self, t: f64) {
+        lock(&self.wall).start(t);
+    }
+    /// Does `f` to what playback shows of itself (the clock, the position, what is over), unless a seek has gone
+    /// elsewhere since `generation`: then it does nothing, and says so. A seek can't come in between.
+    fn if_still(&self, generation: u64, f: impl FnOnce(&mut Wall)) -> bool {
         let mut w = lock(&self.wall);
-        w.base = t;
-        w.at = Instant::now();
+        if w.generation != generation {
+            return false;
+        }
+        f(&mut w);
+        true
     }
     fn pause_wall(&self, on: bool) {
         let mut w = lock(&self.wall);
@@ -564,7 +594,7 @@ impl Shared {
     fn clock(&self) -> f64 {
         if self.a_index.load(Ordering::Acquire) >= 0
             && !self.audio_done.load(Ordering::Acquire)
-            && self.audio_started.load(Ordering::Acquire)
+            && self.audio_started.load(Ordering::Acquire) == self.seek_gen.load(Ordering::Acquire)
         {
             let a = self.audio.position_sec();
             if a >= 0.0 {
@@ -642,26 +672,31 @@ impl Shared {
     fn flush_all(&self, target: f64) {
         self.vq.clear();
         self.aq.clear();
-        let generation = self.seek_gen.fetch_add(1, Ordering::AcqRel) + 1;
-        self.audio_gen.store(generation, Ordering::Release);
+        let generation = {
+            let mut w = lock(&self.wall);
+            let generation = self.seek_gen.fetch_add(1, Ordering::AcqRel) + 1;
+            w.generation = generation;
+            w.start(target);
+            w.paused = self.paused.load(Ordering::Acquire);
+            self.video_done
+                .store(self.v_index.load(Ordering::Acquire) < 0, Ordering::Release);
+            self.audio_done
+                .store(self.a_index.load(Ordering::Acquire) < 0, Ordering::Release);
+            self.ended_sent.store(false, Ordering::Release);
+            self.eof.store(false, Ordering::Release);
+            generation
+        };
         self.audio.clear(generation);
-        self.audio_started.store(false, Ordering::Release);
-        self.drop_video_until.store(target);
-        self.drop_audio_until.store(target);
-        self.video_done
-            .store(self.v_index.load(Ordering::Acquire) < 0, Ordering::Release);
-        self.audio_done
-            .store(self.a_index.load(Ordering::Acquire) < 0, Ordering::Release);
-        self.ended_sent.store(false, Ordering::Release);
-        self.eof.store(false, Ordering::Release);
-        self.set_wall(target);
-        self.pause_wall(self.paused.load(Ordering::Acquire));
+        let place = Place {
+            generation,
+            until: target,
+        };
         self.demuxed_to.store(target.max(0.0));
         if self.v_index.load(Ordering::Acquire) >= 0 {
-            self.vq.push(Item::Flush);
+            self.vq.push(Item::Flush(place));
         }
         if self.a_index.load(Ordering::Acquire) >= 0 {
-            self.aq.push(Item::Flush);
+            self.aq.push(Item::Flush(place));
         }
         lock(&self.cues).clear();
         // A video thread sleeping for its frame's time must look again.
@@ -1345,6 +1380,11 @@ impl Demux {
         } else {
             sh.set_wall(-1.0);
         }
+        // No seek has been carried out yet: only this thread does.
+        let place = Place {
+            generation: sh.seek_gen.load(Ordering::Acquire),
+            until: -1.0,
+        };
         let mut children = Vec::new();
         if let Some((v, tb)) = vdec {
             let s = sh.clone();
@@ -1352,7 +1392,7 @@ impl Demux {
             children.push(
                 std::thread::Builder::new()
                     .name("wmp-video".into())
-                    .spawn(move || video_loop(s, v, tb, start_us, hw_watch)),
+                    .spawn(move || video_loop(s, v, tb, start_us, place, hw_watch)),
             );
         }
         {
@@ -1361,7 +1401,7 @@ impl Demux {
             children.push(
                 std::thread::Builder::new()
                     .name("wmp-audio".into())
-                    .spawn(move || audio_loop(s, adec, start_us)),
+                    .spawn(move || audio_loop(s, adec, start_us, place)),
             );
         }
 
@@ -1488,7 +1528,8 @@ struct Presenter {
     was_late: bool,
     /// The seek this thread has caught up with: the last flush it took from its queue. A frame decoded while a
     /// newer seek is on its way comes from before that seek and is never shown, nor moves the clock.
-    seen_gen: u64,
+    /// The stretch of playback the packets now belong to, and how far it is still decoding forward.
+    place: Place,
     /// The next picture is the first after a seek: the position has moved, so the window should look.
     after_seek: bool,
     /// The time of the picture last shown (-1 for none yet).
@@ -1501,7 +1542,7 @@ struct Presenter {
 
 impl Presenter {
     fn stale(&self) -> bool {
-        self.sh.seek_gen.load(Ordering::Acquire) != self.seen_gen
+        self.sh.seek_gen.load(Ordering::Acquire) != self.place.generation
     }
 
     fn frame_time(&self, f: &frame::Video) -> f64 {
@@ -1529,14 +1570,19 @@ impl Presenter {
             }
             self.replay_after = -1.0;
         }
-        let target = sh.drop_video_until.load();
+        let target = self.place.until;
         if target >= 0.0 {
             if t >= 0.0 && t < target - 0.02 {
                 return; // decoding forward to the place asked for
             }
-            sh.drop_video_until.store(-1.0);
-            sh.set_wall(if t >= 0.0 { t } else { target });
-            sh.pause_wall(sh.paused.load(Ordering::Acquire));
+            self.place.until = -1.0;
+            let paused = sh.paused.load(Ordering::Acquire);
+            if !sh.if_still(self.place.generation, |w| {
+                w.start(if t >= 0.0 { t } else { target });
+                w.paused = paused;
+            }) {
+                return;
+            }
             self.after_seek = true;
         }
         // Behind: drop what can be dropped, before any conversion, and ask the decoder to skip work.
@@ -1574,12 +1620,12 @@ impl Presenter {
                     break;
                 }
                 sh.wait_while_paused();
-                if sh.drop_video_until.load() >= 0.0 {
+                if self.stale() {
                     break;
                 }
                 let now = sh.clock();
                 if now < 0.0 {
-                    sh.set_wall(t);
+                    sh.if_still(self.place.generation, |w| w.start(t));
                     break;
                 }
                 let speed = sh.speed.load();
@@ -1605,12 +1651,17 @@ impl Presenter {
         if sh.stop.load(Ordering::Acquire) || self.stale() {
             return;
         }
-        if t >= 0.0 {
-            sh.position.store(t);
-            self.last_shown = t;
-        }
         let new = Arc::new(vf);
-        let old = lock(&sh.out.frame).replace(new);
+        let mut old = None;
+        if !sh.if_still(self.place.generation, |_| {
+            if t >= 0.0 {
+                sh.position.store(t);
+            }
+            old = lock(&sh.out.frame).replace(new);
+        }) {
+            return;
+        }
+        self.last_shown = t.max(self.last_shown);
         self.spare = old;
         sh.frames_shown.fetch_add(1, Ordering::Relaxed);
         sh.out.emit(Event::Frame);
@@ -1972,6 +2023,7 @@ fn video_loop(
     mut dec: ffm::decoder::Video,
     tb: Rational,
     start_us: i64,
+    first: Place,
     mut watch: Option<HwWatch>,
 ) {
     let mut p = Presenter {
@@ -1983,7 +2035,7 @@ fn video_loop(
         spare: None,
         convert_secs: 0.003,
         was_late: false,
-        seen_gen: sh.seek_gen.load(Ordering::Acquire),
+        place: first,
         after_seek: false,
         last_shown: -1.0,
         replay_after: -1.0,
@@ -1992,9 +2044,11 @@ fn video_loop(
     while let Some(item) = sh.vq.pop(&sh.stop) {
         sh.wait_while_paused();
         match item {
-            Item::Flush => {
+            Item::Flush(place) => {
                 dec.flush();
-                p.seen_gen = sh.seek_gen.load(Ordering::Acquire);
+                p.place = place;
+                p.last_shown = -1.0;
+                p.replay_after = -1.0;
                 if let Some(w) = watch.as_mut() {
                     w.flushed();
                 }
@@ -2009,8 +2063,11 @@ fn video_loop(
                     watch.as_ref().is_some_and(|w| !w.simulated),
                 );
                 dec.flush();
-                sh.video_done.store(true, Ordering::Release);
-                sh.check_ended();
+                if sh.if_still(p.place.generation, |_| {
+                    sh.video_done.store(true, Ordering::Release);
+                }) {
+                    sh.check_ended();
+                }
             }
             Item::Packet(pkt) => {
                 let Some(w) = watch.as_mut() else {
@@ -2195,7 +2252,7 @@ impl Tempo {
     }
 }
 
-fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
+fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64, mut place: Place) {
     let out_rate = sh.audio.sample_rate();
     let mut cur = first;
     let mut swr: Option<Resampler> = None;
@@ -2207,7 +2264,8 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
     while let Some(item) = sh.aq.pop(&sh.stop) {
         sh.wait_while_paused();
         match item {
-            Item::Flush => {
+            Item::Flush(p) => {
+                place = p;
                 if let Some(c) = cur.as_mut() {
                     c.dec.flush();
                 }
@@ -2229,7 +2287,7 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     c.dec.flush();
                 }
                 // Let what's queued play out before calling it done.
-                let generation = sh.audio_gen.load(Ordering::Acquire);
+                let generation = place.generation;
                 if let Some(mut g) = tempo.take() {
                     slowed.clear();
                     g.finish(&mut slowed);
@@ -2239,20 +2297,22 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     }
                 }
                 sh.audio.wait_drained(generation, &sh.stop);
-                if sh.audio_gen.load(Ordering::Acquire) == generation
-                    && !sh.stop.load(Ordering::Acquire)
-                {
-                    let last = sh.audio.position_sec();
+                if sh.stop.load(Ordering::Acquire) {
+                    continue;
+                }
+                let last = sh.audio.position_sec();
+                if sh.if_still(generation, |w| {
                     if last >= 0.0 {
-                        sh.set_wall(last);
+                        w.start(last);
                     }
                     sh.audio_done.store(true, Ordering::Release);
+                }) {
                     sh.check_ended();
                 }
             }
             Item::Packet(pkt) => {
                 let Some(c) = cur.as_mut() else { continue };
-                let generation = sh.audio_gen.load(Ordering::Acquire);
+                let generation = place.generation;
                 if c.dec.send_packet(&pkt).is_err() {
                     continue;
                 }
@@ -2271,12 +2331,11 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                         next_pts = t + dur;
                     }
                     // Decoding forward to the place asked for.
-                    let target = sh.drop_audio_until.load();
-                    if target >= 0.0 {
-                        if t >= 0.0 && t + dur < target {
+                    if place.until >= 0.0 {
+                        if t >= 0.0 && t + dur < place.until {
                             continue;
                         }
-                        sh.drop_audio_until.store(-1.0);
+                        place.until = -1.0;
                     }
                     // A layout the decoder left unsaid is the usual one for that many channels.
                     if f.channel_layout().is_empty() {
@@ -2316,7 +2375,7 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, start_us: i64) {
                     let bytes = &out.data(0)[..out.samples() * rs.width * 2];
                     samples.clear();
                     crate::layout::widen(bytes, rs.width, sh.audio.channels(), &mut samples);
-                    sh.audio_started.store(true, Ordering::Release);
+                    sh.audio_started.store(generation, Ordering::Release);
                     let speed = sh.speed.load();
                     if (speed - 1.0).abs() > 1e-3 {
                         // No filter for this speed (an FFmpeg without atempo): the sound stays at normal speed.
@@ -2556,17 +2615,15 @@ impl Player {
             audio_done: AtomicBool::new(false),
             ended_sent: AtomicBool::new(false),
             got_frame: AtomicBool::new(false),
-            drop_video_until: AtomicF64::new(-1.0),
-            drop_audio_until: AtomicF64::new(-1.0),
             position: AtomicF64::new(0.0),
             first_sec: AtomicF64::new(0.0),
             duration: AtomicF64::new(0.0),
-            audio_started: AtomicBool::new(false),
-            audio_gen: AtomicU64::new(generation),
+            audio_started: AtomicU64::new(NO_PLACE),
             seek_gen: AtomicU64::new(generation),
             v_index: AtomicI32::new(-1),
             a_index: AtomicI32::new(-1),
             wall: Mutex::new(Wall {
+                generation,
                 base: -1.0,
                 at: Instant::now(),
                 paused,
