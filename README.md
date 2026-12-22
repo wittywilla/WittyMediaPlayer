@@ -254,7 +254,7 @@ read the ordinary way gets a plain message: there's no way around copy protectio
 
 **The look and the visuals:** the box at the top right switches between the Classic look and your app theme. The
 visuals are off until you turn them on, and the first time you're told about flashing light and can choose calm mode, which is in Settings too.
-Bars, Scope, Rings and Plasma run on the processor, anywhere; after them come WittyVisualizer's seventeen,
+Bars, Scope, Rings and Plasma run on the processor, anywhere; after them come WittyVisualizer's eighteen,
 drawn by your graphics card. The effect, favourites and strength you choose are kept. Everything goes through a flash limiter that no style can get around.
 
 ## Building and testing
