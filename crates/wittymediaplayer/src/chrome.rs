@@ -58,6 +58,19 @@ pub struct Ui<'a> {
     pub zoom: f32,
 }
 
+impl Ui<'_> {
+    /// The same, drawing in another theme's colours.
+    fn with<'b>(&'b mut self, theme: &'b Theme) -> Ui<'b> {
+        Ui {
+            theme,
+            finish: self.finish,
+            text: &mut *self.text,
+            rtl: self.rtl,
+            zoom: self.zoom,
+        }
+    }
+}
+
 /// The narrowest and lowest window the bars fit in, and a dialog: larger text makes them larger up to that.
 const BARS_NEED: (f32, f32) = (620.0, 300.0);
 const SMALL_NEED: (f32, f32) = (300.0, 130.0);
@@ -225,59 +238,85 @@ pub(crate) fn box_paint(fill: Fill, radius: f32, border: Option<(f32, Rgba)>) ->
     }
 }
 
-/// The colour of a bar: the theme's card, with its gloss when the theme has one and the viewer hasn't chosen Flat.
-fn bar_fill(ui: &Ui<'_>) -> Fill {
-    fill_of_bars(ui.theme, ui.finish)
+/// How well a bar's words have to read against it at its worst place. Its quieter words are mixed from these, and those
+/// still pass the 4.5 that reading asks for.
+const READS: f64 = 5.6;
+
+/// How well one colour reads on another, both solid.
+fn reads(a: Rgba, b: Rgba) -> f64 {
+    use wmp_core::color::{Rgba as Colour, contrast_ratio};
+    let of = |c: Rgba| Colour::new(c.0[0], c.0[1], c.0[2], 255);
+    contrast_ratio(of(a), of(b))
 }
 
-fn fill_of_bars(theme: &Theme, finish: &Finish) -> Fill {
-    let card = theme.card;
-    match finish.gloss_gradient() {
-        Some(g) => {
-            let c = |c: wmp_core::color::Rgba| Rgba([c.r, c.g, c.b, 255]);
-            Fill::Vertical(c(g.top), c(g.foot))
-        }
-        None if finish.any() => {
+/// A colour with this much of another over it, solid.
+fn mixed(under: Rgba, over: Rgba, much: f32) -> Rgba {
+    let part = |i: usize| {
+        let (u, o) = (f32::from(under.0[i]), f32::from(over.0[i]));
+        (u + (o - u) * much.clamp(0.0, 1.0)).round() as u8
+    };
+    Rgba([part(0), part(1), part(2), 255])
+}
+
+/// The bars' colours: the top and the foot, and the theme what stands on them is drawn in. A bar is the theme's card, or
+/// its gloss when the theme has one and the viewer hasn't chosen Flat. The theme's words are made for its card: on gloss
+/// they turn white or black when they would be hard to read, and the gloss gives way a little where even that isn't
+/// enough. Nothing shows through a bar.
+fn bars(theme: &Theme, finish: &Finish) -> ([Rgba; 2], Theme) {
+    let whole = |c: Rgba| mixed(theme.background, c, f32::from(c.0[3]) / 255.0);
+    let card = whole(theme.card);
+    let mut on = theme.clone();
+    let Some(g) = finish.gloss_gradient() else {
+        let mut top = card;
+        if finish.any() {
             let [r, g, b, a] = card.0;
             let up = lighter(wmp_core::color::Rgba::new(r, g, b, a), 118);
-            Fill::Vertical(Rgba([up.r, up.g, up.b, a]), card)
+            top = Rgba([up.r, up.g, up.b, 255]);
         }
-        None => solid(card),
+        return ([top, card], on);
+    };
+    let c = |c: wmp_core::color::Rgba| Rgba([c.r, c.g, c.b, 255]);
+    let mut ends = [c(g.top), c(g.foot)];
+    let worst = |words: Rgba, ends: [Rgba; 2]| reads(words, ends[0]).min(reads(words, ends[1]));
+    if worst(whole(theme.text), ends) >= READS && worst(whole(theme.text_secondary), ends) >= 4.5 {
+        return (ends, on);
+    }
+    let (white, black) = (Rgba([255; 4]), Rgba([0, 0, 0, 255]));
+    let (words, away) = if worst(white, ends) >= worst(black, ends) {
+        (white, black)
+    } else {
+        (black, white)
+    };
+    for end in &mut ends {
+        let was = *end;
+        let mut step = 0.0;
+        while reads(words, *end) < READS && step < 1.0 {
+            step += 0.02;
+            *end = mixed(was, away, step);
+        }
+    }
+    on.text = words;
+    on.text_secondary = mixed(mixed(ends[0], ends[1], 0.5), words, 0.85);
+    on.border = words.with_opacity(0.4);
+    (ends, on)
+}
+
+fn bar_fill(ends: [Rgba; 2]) -> Fill {
+    if ends[0] == ends[1] {
+        solid(ends[0])
+    } else {
+        Fill::Vertical(ends[0], ends[1])
     }
 }
 
 /// The window's title bar: whether the system is to draw it dark, and its colour, its words' and the window's edge. It
-/// goes on from the top of the menu bar under it, and is never see-through. A Mac writes the title in its own white or
-/// black, so it is told the one that reads better.
+/// goes on from the top of the menu bar under it. A Mac writes the title in its own white or black, so it is told the
+/// one that reads better.
 pub fn title_bar(theme: &Theme, finish: &Finish) -> (bool, [Rgba; 3]) {
-    use wmp_core::color::{Rgba as Colour, contrast_ratio};
-    let behind = theme.background.0;
-    let whole = |c: Rgba| {
-        let part = |i: usize| {
-            let (over, under, a) = (u32::from(c.0[i]), u32::from(behind[i]), u32::from(c.0[3]));
-            u8::try_from((over * a + under * (255 - a) + 127) / 255).unwrap_or(255)
-        };
-        Rgba([part(0), part(1), part(2), 255])
-    };
-    let ground = whole(match fill_of_bars(theme, finish) {
-        Fill::Solid(c) | Fill::Vertical(c, _) | Fill::Horizontal(c, _) => c,
-    });
-    let on = |c: Rgba| {
-        let of = |c: Rgba| Colour::new(c.0[0], c.0[1], c.0[2], 255);
-        contrast_ratio(of(ground), of(c))
-    };
-    let (white, black) = (Rgba([255; 4]), Rgba([0, 0, 0, 255]));
-    let dark = on(white) >= on(black);
-    // The theme's words, unless they are hard to read on a glossy bar.
-    let words = Some(whole(theme.text)).filter(|c| on(*c) >= 4.5);
-    (
-        dark,
-        [
-            ground,
-            words.unwrap_or(if dark { white } else { black }),
-            whole(theme.border),
-        ],
-    )
+    let ([ground, _], on) = bars(theme, finish);
+    let dark = reads(ground, Rgba([255; 4])) >= reads(ground, Rgba([0, 0, 0, 255]));
+    let whole = |c: Rgba| mixed(ground, c, f32::from(c.0[3]) / 255.0);
+    (dark, [ground, whole(on.text), whole(on.border)])
 }
 
 /// Text style at a size.
@@ -387,7 +426,9 @@ pub fn menu_bar(
 ) -> Vec<Title> {
     let from = from_here(scene);
     let bar = Rect::new(0.0, 0.0, width, MENU_H);
-    let fill = bar_fill(ui);
+    let (ends, on) = bars(ui.theme, ui.finish);
+    let ui = &mut ui.with(&on);
+    let fill = bar_fill(ends);
     nobody(scene, bar, None, box_paint(fill, 0.0, None));
     nobody(
         scene,
@@ -864,8 +905,13 @@ pub fn control_bar(
     let (width, height) = scene.size;
     let top = height - CONTROLS_H;
     let strip = Rect::new(0.0, top, width, CONTROLS_H);
-    let fill = bar_fill(ui);
-    nobody(scene, strip, None, box_paint(fill, 0.0, None));
+    let (ends, mut on) = bars(ui.theme, ui.finish);
+    if on.text != ui.theme.text {
+        // On gloss the accent is lost too: it is much the same colour.
+        on.accent = on.text;
+    }
+    let ui = &mut ui.with(&on);
+    nobody(scene, strip, None, box_paint(bar_fill(ends), 0.0, None));
     nobody(
         scene,
         Rect::new(0.0, top, width, 1.0),
@@ -1284,7 +1330,8 @@ pub fn now_playing(
     let from = from_here(scene);
     let top = height - CONTROLS_H - NOW_H;
     let strip = Rect::new(0.0, top, width, NOW_H);
-    nobody(scene, strip, None, box_paint(bar_fill(ui), 0.0, None));
+    let (ends, on) = bars(ui.theme, ui.finish);
+    nobody(scene, strip, None, box_paint(bar_fill(ends), 0.0, None));
     nobody(
         scene,
         Rect::new(0.0, top, width, 1.0),
@@ -1393,7 +1440,7 @@ pub fn now_playing(
         None,
         Rect::new(pic.right() + 12.0, top + 12.0, words_w, 26.0),
         &np.title,
-        style(TEXT + 3.0, ui.theme.text).bold(),
+        style(TEXT + 3.0, on.text).bold(),
     );
     line(
         ui,
@@ -1401,7 +1448,7 @@ pub fn now_playing(
         None,
         Rect::new(pic.right() + 12.0, top + 40.0, words_w, 22.0),
         &np.artist,
-        style(TEXT, ui.theme.text_secondary),
+        style(TEXT, on.text_secondary),
     );
     nobody(
         scene,
@@ -2434,5 +2481,24 @@ mod tests {
             assert_eq!(control_of(control_name(id)), Some(id));
         }
         assert_eq!(control_of("nothing"), None);
+    }
+
+    #[test]
+    fn what_stands_on_a_bar_reads_in_every_theme() {
+        for id in wmp_core::theme::Themes::ids() {
+            for flat in [false, true] {
+                let none = std::env::temp_dir().join("wmp-no-such-themes");
+                let look = crate::look::Look::load(wmp_core::theme::Themes::new(none), id, flat);
+                let (ends, on) = bars(&look.scene, &look.finish());
+                for end in ends {
+                    assert_eq!(end.0[3], 255, "{id}: nothing shows through");
+                    for words in [on.text, on.text_secondary] {
+                        let words = mixed(end, words, f32::from(words.0[3]) / 255.0);
+                        let r = reads(end, words);
+                        assert!(r >= 4.5, "{id}, flat {flat}: {r:.1}");
+                    }
+                }
+            }
+        }
     }
 }
