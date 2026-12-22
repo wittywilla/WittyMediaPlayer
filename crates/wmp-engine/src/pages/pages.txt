@@ -2321,6 +2321,6 @@ Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
 KeyLegend dock-keys: {"text":{},"buttons":[]}
 focus from "dock-why": ["dock-why", "dock-disc"]
 == 58 disc at 1100
-error: pages: no disc is open
+error: no disc is open
 == 59 nope at 1100
-error: pages: "nope" is not a page of this player
+error: the player has no page "nope"

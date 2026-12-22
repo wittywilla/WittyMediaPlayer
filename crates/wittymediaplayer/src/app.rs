@@ -2114,7 +2114,8 @@ fn settings_field(scene: &mut Scene, words: &str) {
 /// Puts nodes later in the order focus goes in.
 fn after(nodes: &mut [witty_scene::Node], by: u32) {
     for focus in nodes.iter_mut().filter_map(|n| n.focus.as_mut()) {
-        focus.order += by;
+        // Some pages number a node so high that adding would run over: it stays last then.
+        focus.order = focus.order.saturating_add(by);
     }
 }
 

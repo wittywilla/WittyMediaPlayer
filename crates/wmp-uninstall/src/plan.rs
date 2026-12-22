@@ -19,6 +19,9 @@ use std::collections::HashSet;
 use std::fmt::{self, Write as _};
 use std::rc::Rc;
 
+use crate::texts;
+use crate::words::{any, tr};
+
 use crate::paths::{self, clean};
 
 /// What a person is deciding about.
@@ -114,21 +117,27 @@ impl UninstallResult {
     pub fn report(&self) -> String {
         let mut b = String::new();
         if !self.removed.is_empty() {
-            b.push_str("Removed:\n");
+            let _ = writeln!(b, "{}", tr(texts::REMOVED_LIST));
             for it in &self.removed {
-                let _ = writeln!(b, "  {}: {}", it.kind, it.name);
+                let _ = writeln!(b, "  {}: {}", any(&it.kind), it.name);
             }
         }
         if !self.failed.is_empty() {
-            b.push_str("\nCouldn't be removed:\n");
+            let _ = writeln!(b, "\n{}", tr(texts::FAILED_LIST));
             for f in &self.failed {
-                let _ = writeln!(b, "  {}: {} ({})", f.item.kind, f.item.name, f.error);
+                let _ = writeln!(
+                    b,
+                    "  {}: {} ({})",
+                    any(&f.item.kind),
+                    f.item.name,
+                    any(&f.error)
+                );
             }
         }
         if !self.kept.is_empty() {
-            b.push_str("\nLeft in place:\n");
+            let _ = writeln!(b, "\n{}", tr(texts::KEPT_LIST));
             for k in &self.kept {
-                let _ = writeln!(b, "  {}: {}", k.name, k.reason);
+                let _ = writeln!(b, "  {}: {}", k.name, any(&k.reason));
             }
         }
         b
@@ -148,47 +157,46 @@ impl UninstallResult {
                 shortcuts += 1;
             } else if it.name.starts_with("HKCU")
                 || it.name.starts_with("HKLM")
-                || it.name.contains("registry entries")
+                || it.kind == crate::registry::NOTED
             {
                 registry += 1;
             } else {
-                lines.push(format!("  {}: {}", it.kind, it.name));
+                lines.push(format!("  {}: {}", any(&it.kind), it.name));
             }
         }
         if shortcuts > 0 {
-            lines.push(format!("  {}", count(shortcuts, "shortcut")));
+            lines.push(match shortcuts {
+                1 => format!("  {}", tr(texts::ONE_SHORTCUT)),
+                n => format!("  {}", tr(texts::SHORTCUTS).replace("{n}", &n.to_string())),
+            });
         }
         if registry > 0 {
-            lines.push(
-                "  its entries in the registry, and the file types it was set to open".into(),
-            );
+            lines.push(format!("  {}", tr(texts::REGISTRY)));
         }
         if !lines.is_empty() {
-            b.push_str("Removed:\n");
+            let _ = writeln!(b, "{}", tr(texts::REMOVED_LIST));
             b.push_str(&lines.join("\n"));
             b.push('\n');
         }
         if !self.failed.is_empty() {
-            b.push_str("\nCouldn't be removed:\n");
+            let _ = writeln!(b, "\n{}", tr(texts::FAILED_LIST));
             for f in &self.failed {
-                let _ = writeln!(b, "  {}: {} ({})", f.item.kind, f.item.name, f.error);
+                let _ = writeln!(
+                    b,
+                    "  {}: {} ({})",
+                    any(&f.item.kind),
+                    f.item.name,
+                    any(&f.error)
+                );
             }
         }
         if !self.kept.is_empty() {
-            b.push_str("\nLeft in place:\n");
+            let _ = writeln!(b, "\n{}", tr(texts::KEPT_LIST));
             for k in &self.kept {
-                let _ = writeln!(b, "  {}: {}", k.name, k.reason);
+                let _ = writeln!(b, "  {}: {}", k.name, any(&k.reason));
             }
         }
         b
-    }
-}
-
-fn count(n: usize, what: &str) -> String {
-    if n == 1 {
-        format!("1 {what}")
-    } else {
-        format!("{n} {what}s")
     }
 }
 
@@ -336,7 +344,7 @@ pub fn execute(pl: &Plan, o: Options) -> UninstallResult {
             if it.step != Step::EmptyFolders {
                 r.kept.push(Note {
                     name: it.name.clone(),
-                    reason: "you chose to keep it".into(),
+                    reason: texts::YOURS.into(),
                 });
             }
             continue;

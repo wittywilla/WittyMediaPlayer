@@ -49,7 +49,11 @@ pub(super) fn open_image(path: &Path) -> Result<Box<dyn CdSource>, CdError> {
         }
     }
     info.hidden = disc.hidden_track;
-    info.warnings = disc.warnings.iter().map(|w| w.message.clone()).collect();
+    info.warnings = disc
+        .warnings
+        .iter()
+        .map(|w| wmp_core::trouble::warned(&w.code, &w.message))
+        .collect();
     info_of_toc(&mut info, &disc.toc());
     Ok(Box::new(ImageSource { disc, info }))
 }

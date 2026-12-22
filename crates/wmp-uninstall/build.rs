@@ -44,7 +44,10 @@ fn languages() {
                 .iter()
                 .find(|entry| entry.msgid == *text && !entry.fuzzy() && !entry.obsolete)
                 .and_then(|entry| entry.msgstr.clone())
-                .filter(|said| said.contains("{size}") == text.contains("{size}"))
+                .filter(|said| {
+                    let same = |place: &&str| said.contains(*place) == text.contains(*place);
+                    texts::PLACES.iter().all(same)
+                })
                 .unwrap_or_default();
             write!(code, "{said:?}, ").unwrap();
         }

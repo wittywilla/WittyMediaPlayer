@@ -89,6 +89,9 @@ msgstr ""
 msgid "1 minute"
 msgstr ""
 
+msgid "1 shortcut"
+msgstr ""
+
 msgid "1 song"
 msgstr ""
 
@@ -515,6 +518,9 @@ msgstr ""
 msgid "Couldn't add the cover."
 msgstr ""
 
+msgid "Couldn't be removed:"
+msgstr ""
+
 msgid "Couldn't convert the audio for this format."
 msgstr ""
 
@@ -597,6 +603,9 @@ msgid "Decoded"
 msgstr ""
 
 msgid "Decoy {unit}s left out of the menus"
+msgstr ""
+
+msgid "Default apps entry"
 msgstr ""
 
 msgid "Delete"
@@ -998,6 +1007,9 @@ msgstr ""
 msgid "Ink Drift"
 msgstr ""
 
+msgid "Installed apps entry"
+msgstr ""
+
 msgid "It didn't match the disc when opened, so check it before relying on it."
 msgstr ""
 
@@ -1092,6 +1104,9 @@ msgid "Left and Right"
 msgstr ""
 
 msgid "Left button"
+msgstr ""
+
+msgid "Left in place:"
 msgstr ""
 
 msgid "Length"
@@ -1481,6 +1496,12 @@ msgstr ""
 msgid "Open them with this player by themselves"
 msgstr ""
 
+msgid "Open with entry"
+msgstr ""
+
+msgid "Open with file types"
+msgstr ""
+
 msgid "Open-source credits"
 msgstr ""
 
@@ -1754,6 +1775,9 @@ msgstr ""
 msgid "Remove {name}"
 msgstr ""
 
+msgid "Removed:"
+msgstr ""
+
 msgid "Repeat"
 msgstr ""
 
@@ -1785,6 +1809,9 @@ msgid "Ripple Tank"
 msgstr ""
 
 msgid "Romanian"
+msgstr ""
+
+msgid "Run box entry"
 msgstr ""
 
 msgid "Russian"
@@ -1929,6 +1956,9 @@ msgid "Solid black"
 msgstr ""
 
 msgid "Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would."
+msgstr ""
+
+msgid "Some of this image's tracks made no sense and were left out."
 msgstr ""
 
 msgid "Some tracks couldn't be read. The rest were copied."
@@ -2570,6 +2600,9 @@ msgstr ""
 msgid "This disc's module is from before it reported how the disc reads. A newer one may be in Settings, Disc modules."
 msgstr ""
 
+msgid "This disc's own names are written in a way the player can't show yet."
+msgstr ""
+
 msgid "This file"
 msgstr ""
 
@@ -2604,6 +2637,12 @@ msgid "This folder isn't a DVD or Blu-ray, and there is no video or audio in it.
 msgstr ""
 
 msgid "This help"
+msgstr ""
+
+msgid "This image is shorter than it should be, so a track ends early."
+msgstr ""
+
+msgid "This image's list of contents is damaged, so something may be missing."
 msgstr ""
 
 msgid "This is an audio CD, which has no files to put in an image."
@@ -2930,6 +2969,12 @@ msgstr ""
 msgid "Window over the others"
 msgstr ""
 
+msgid "Windows Installer product"
+msgstr ""
+
+msgid "Windows Installer stopped with code {code}"
+msgstr ""
+
 msgid "Windows asks you to choose this yourself: in its settings, find WittyMediaPlayer and choose the kinds of file."
 msgstr ""
 
@@ -3023,6 +3068,12 @@ msgstr ""
 msgid "and {more} more"
 msgstr ""
 
+msgid "another installation was running, and didn't finish in time"
+msgstr ""
+
+msgid "anything running from"
+msgstr ""
+
 msgid "as the file has it"
 msgstr ""
 
@@ -3038,16 +3089,40 @@ msgstr ""
 msgid "disc"
 msgstr ""
 
+msgid "disc modules an older version downloaded"
+msgstr ""
+
+msgid "file type"
+msgstr ""
+
+msgid "folder"
+msgstr ""
+
+msgid "folder menu entry"
+msgstr ""
+
+msgid "it doesn't have WittyMediaPlayer's list of its files in it, so it was left alone"
+msgstr ""
+
 msgid "it has no build for this computer"
 msgstr ""
 
 msgid "it has no pipes"
 msgstr ""
 
+msgid "it is another person's settings"
+msgstr ""
+
+msgid "it wasn't made by WittyMediaPlayer"
+msgstr ""
+
 msgid "its checksum list is empty"
 msgstr ""
 
 msgid "its checksum list is unreadable"
+msgstr ""
+
+msgid "its entries in the registry, and the file types it was set to open"
 msgstr ""
 
 msgid "its files are incomplete"
@@ -3098,22 +3173,37 @@ msgstr ""
 msgid "outside the disc's data"
 msgstr ""
 
-msgid "pages: no disc is open"
-msgstr ""
-
 msgid "part {i} of the main feature"
 msgstr ""
 
 msgid "playlist"
 msgstr ""
 
+msgid "program files"
+msgstr ""
+
+msgid "registry key"
+msgstr ""
+
 msgid "seek before the start"
+msgstr ""
+
+msgid "settings"
+msgstr ""
+
+msgid "settings from an automated check"
+msgstr ""
+
+msgid "shortcut"
 msgstr ""
 
 msgid "that address isn't one releases come from"
 msgstr ""
 
 msgid "that file is bigger than it should be"
+msgstr ""
+
+msgid "that was cancelled"
 msgstr ""
 
 msgid "the copy was given up"
@@ -3176,7 +3266,16 @@ msgstr ""
 msgid "the image's name has to end in .iso or .img"
 msgstr ""
 
+msgid "the player has no page \"{page}\""
+msgstr ""
+
+msgid "the program's own registry key"
+msgstr ""
+
 msgid "the read was stopped"
+msgstr ""
+
+msgid "the remote's keys can't be read: {why}"
 msgstr ""
 
 msgid "the worker ended without an answer"
@@ -3195,6 +3294,9 @@ msgid "theme.json can't be read: {e}"
 msgstr ""
 
 msgid "theme.json says \"builtin\", which is only for the themes that come with the program. Delete that line."
+msgstr ""
+
+msgid "themes you imported"
 msgstr ""
 
 msgid "there are too many of that name"
@@ -3225,6 +3327,15 @@ msgid "track {number} has no audio"
 msgstr ""
 
 msgid "unknown call {other}"
+msgstr ""
+
+msgid "what Blu-ray menus written in Java saved"
+msgstr ""
+
+msgid "what Windows noted about it"
+msgstr ""
+
+msgid "you chose to keep it"
 msgstr ""
 
 msgid "{all} parts"
@@ -3287,6 +3398,9 @@ msgstr ""
 msgid "{name}, on show"
 msgstr ""
 
+msgid "{n} files were in use or locked, the first being {first}"
+msgstr ""
+
 msgid "{n} found"
 msgstr ""
 
@@ -3294,6 +3408,12 @@ msgid "{n} more after these"
 msgstr ""
 
 msgid "{n} more before these"
+msgstr ""
+
+msgid "{n} registry entries in HKCU"
+msgstr ""
+
+msgid "{n} shortcuts"
 msgstr ""
 
 msgid "{n} songs"
