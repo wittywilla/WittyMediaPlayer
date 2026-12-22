@@ -227,19 +227,57 @@ pub(crate) fn box_paint(fill: Fill, radius: f32, border: Option<(f32, Rgba)>) ->
 
 /// The colour of a bar: the theme's card, with its gloss when the theme has one and the viewer hasn't chosen Flat.
 fn bar_fill(ui: &Ui<'_>) -> Fill {
-    let card = ui.theme.card;
-    match ui.finish.gloss_gradient() {
+    fill_of_bars(ui.theme, ui.finish)
+}
+
+fn fill_of_bars(theme: &Theme, finish: &Finish) -> Fill {
+    let card = theme.card;
+    match finish.gloss_gradient() {
         Some(g) => {
             let c = |c: wmp_core::color::Rgba| Rgba([c.r, c.g, c.b, 255]);
             Fill::Vertical(c(g.top), c(g.foot))
         }
-        None if ui.finish.any() => {
+        None if finish.any() => {
             let [r, g, b, a] = card.0;
             let up = lighter(wmp_core::color::Rgba::new(r, g, b, a), 118);
             Fill::Vertical(Rgba([up.r, up.g, up.b, a]), card)
         }
         None => solid(card),
     }
+}
+
+/// The window's title bar: whether the system is to draw it dark, and its colour, its words' and the window's edge. It
+/// goes on from the top of the menu bar under it, and is never see-through. A Mac writes the title in its own white or
+/// black, so it is told the one that reads better.
+pub fn title_bar(theme: &Theme, finish: &Finish) -> (bool, [Rgba; 3]) {
+    use wmp_core::color::{Rgba as Colour, contrast_ratio};
+    let behind = theme.background.0;
+    let whole = |c: Rgba| {
+        let part = |i: usize| {
+            let (over, under, a) = (u32::from(c.0[i]), u32::from(behind[i]), u32::from(c.0[3]));
+            u8::try_from((over * a + under * (255 - a) + 127) / 255).unwrap_or(255)
+        };
+        Rgba([part(0), part(1), part(2), 255])
+    };
+    let ground = whole(match fill_of_bars(theme, finish) {
+        Fill::Solid(c) | Fill::Vertical(c, _) | Fill::Horizontal(c, _) => c,
+    });
+    let on = |c: Rgba| {
+        let of = |c: Rgba| Colour::new(c.0[0], c.0[1], c.0[2], 255);
+        contrast_ratio(of(ground), of(c))
+    };
+    let (white, black) = (Rgba([255; 4]), Rgba([0, 0, 0, 255]));
+    let dark = on(white) >= on(black);
+    // The theme's words, unless they are hard to read on a glossy bar.
+    let words = Some(whole(theme.text)).filter(|c| on(*c) >= 4.5);
+    (
+        dark,
+        [
+            ground,
+            words.unwrap_or(if dark { white } else { black }),
+            whole(theme.border),
+        ],
+    )
 }
 
 /// Text style at a size.
