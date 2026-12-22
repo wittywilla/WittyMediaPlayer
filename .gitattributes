@@ -1,3 +1,4 @@
 # Shaders are embedded in the program: the same bytes on every system, whatever Git does with line endings.
 *.glsl text eol=lf
 *.wgsl text eol=lf
+crates/wmp-engine/src/pages/pages.txt text eol=lf

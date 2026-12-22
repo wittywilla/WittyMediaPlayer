@@ -23,7 +23,7 @@ pub use drive::open_drive;
 #[cfg(feature = "testing")]
 #[doc(hidden)]
 pub use drive::open_drive_silently_failing;
-pub use run::{run_cd_image_with, run_cd_rip_with};
+pub use run::run_cd_image_with;
 pub use witty_disc_image::Toc;
 
 use discid::Crc32;

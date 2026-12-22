@@ -1343,28 +1343,6 @@ fn the_engines_runners_give_each_failure_a_code_and_a_sentence() {
         (line["event"].as_str(), line["verified"].as_bool()),
         (Some("done"), Some(true))
     );
-    // A copy asked for a track the disc doesn't have.
-    let mut said = Vec::new();
-    let args = [
-        cue.clone(),
-        "9".to_string(),
-        "burst".to_string(),
-        "0".to_string(),
-    ];
-    assert_eq!(disc_cd::run_cd_rip_with(&args, &go, &mut said), 1);
-    let line = last(&said);
-    assert_eq!(
-        (
-            line["track"].as_i64(),
-            line["code"].as_str(),
-            line["message"].as_str()
-        ),
-        (
-            Some(9),
-            Some("failed"),
-            Some("This disc has no audio track 9.")
-        )
-    );
 }
 
 // ---------------------------------------------------------------- looking a disc up

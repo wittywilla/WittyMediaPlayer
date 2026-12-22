@@ -265,21 +265,11 @@ Licensed under the MIT licence and BSD licences:
   OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
 
 
-WITTYCD, WITTYDVD, WITTYBLURAY, WITTYDISC, WITTYMODULE
-Built into wittymediaplayer-engine.exe and wittymediaplayer-updater.exe, with the player
-modules wittydvdplayer and wittyblurayplayer. Newer versions of those two can be installed
-from Settings, under the same licence.
+WITTYCD, WITTYDVD, WITTYBLURAY, WITTYDISC, WITTYMODULE, WITTYMEDIACLIENT
+Built into the player, its updater and its disc helper (wmp-disc-helper).
 Copyright (C) 2026 WittyWilla and contributors. Licensed under the GNU Affero General
 Public License v3.0 or later (AGPL-3.0.txt).
-Source: https://github.com/wittywilla
-
-
-
-THE GO STANDARD LIBRARY
-Built into wittymediaplayer-engine.exe, wittymediaplayer-updater.exe and Uninstall
-WittyMediaPlayer.exe.
-Copyright (c) 2009 The Go Authors. Licensed under a BSD-style licence:
-https://go.dev/LICENSE
+Source: https://github.com/wittywilla, at the commits named in Cargo.lock
 
 
 WHAT ISN'T HERE

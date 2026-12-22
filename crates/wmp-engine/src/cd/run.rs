@@ -1,14 +1,13 @@
-//! Copying a CD to an image and ripping its tracks, in the window's own process: functions over a writer that gets
-//! one line of JSON per report, and a flag the caller sets to stop.
+//! Copying a CD to an image, in the window's own process: a function over a writer that gets one line of JSON per
+//! report, and a flag the caller sets to stop.
 
-use std::cell::RefCell;
 use std::io::Write;
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use serde_json::{Value, json};
 
-use super::{CdError, Options, SECTOR_BYTES, open, rip_track, write_image};
+use super::{CdError, Options, open, write_image};
 use crate::imaging::capitalize;
 
 fn say(out: &mut dyn Write, v: Value) {
@@ -18,102 +17,6 @@ fn say(out: &mut dyn Write, v: Value) {
 
 fn sentence(e: &CdError) -> String {
     format!("{}.", capitalize(&e.to_string()))
-}
-
-fn code_of(e: &CdError) -> &'static str {
-    match e {
-        CdError::NoRead => "unreadable",
-        CdError::DiscGone => "gone",
-        CdError::NoAnswer => "failed",
-        CdError::Cancelled => "cancelled",
-        CdError::Other(_) => "failed",
-    }
-}
-
-/// Reads tracks and writes them to `stdout` for the window to encode: one line of JSON per report, and a line
-/// announcing each stretch of samples before its bytes. It never touches the disk. `args` are
-/// `<source> <tracks, comma-separated> <secure|burst> <offset in samples>`. Setting `cancel` stops it.
-/// Returns the exit code.
-pub fn run_cd_rip_with(args: &[String], cancel: &AtomicBool, stdout: &mut dyn Write) -> i32 {
-    let out = RefCell::new(stdout);
-    let fail = |track: i32, e: &CdError| {
-        say(
-            *out.borrow_mut(),
-            json!({"event": "error", "track": track, "code": code_of(e), "message": sentence(e)}),
-        );
-        1
-    };
-    let other = |msg: String| CdError::Other(msg);
-    if args.len() != 4 {
-        return fail(0, &other("that isn't how to ask for a copy".into()));
-    }
-    let mut src = match open(&args[0]) {
-        Ok(s) => s,
-        Err(e) => return fail(0, &e),
-    };
-    let info = src.info().clone();
-    let offset: i32 = args[3].trim().parse().unwrap_or(0);
-    if !(-5000..=5000).contains(&offset) {
-        return fail(
-            0,
-            &other("that drive offset isn't one any drive has".into()),
-        );
-    }
-    let opt = Options {
-        secure: args[2] == "secure",
-        offset,
-    };
-    let mut failed = false;
-    for s in args[1].split(',') {
-        let Ok(n) = s.trim().parse::<i32>() else {
-            return fail(0, &other(format!("{s:?} isn't a track")));
-        };
-        let Some(t) = info.tracks.iter().find(|t| t.number == n) else {
-            return fail(n, &other(format!("this disc has no audio track {n}")));
-        };
-        if !t.audio {
-            return fail(n, &other(format!("track {n} is a data track: not copied")));
-        }
-        say(
-            *out.borrow_mut(),
-            json!({"event": "track", "track": n, "bytes": t.sectors() * SECTOR_BYTES as i64}),
-        );
-        let mut last = -1i64;
-        let mut progress = |done: usize, total: usize| {
-            let pct = (done * 100 / total) as i64;
-            if pct != last {
-                last = pct;
-                say(
-                    *out.borrow_mut(),
-                    json!({"event": "progress", "track": n, "percent": pct}),
-                );
-            }
-        };
-        let mut pcm = |p: &[u8]| -> std::io::Result<()> {
-            let mut o = out.borrow_mut();
-            writeln!(
-                o,
-                "{}",
-                json!({"event": "pcm", "track": n, "bytes": p.len()})
-            )?;
-            o.write_all(p)?;
-            o.flush()
-        };
-        match rip_track(src.as_mut(), t, opt, cancel, Some(&mut progress), &mut pcm) {
-            Ok(rep) => say(
-                *out.borrow_mut(),
-                json!({"event": "done", "track": n, "report": rep, "quality": rep.quality()}),
-            ),
-            Err(CdError::NoRead) => {
-                // One bad track needn't cost the rest of the disc.
-                fail(n, &CdError::NoRead);
-                failed = true;
-            }
-            Err(e) => return fail(n, &e),
-        }
-    }
-    say(*out.borrow_mut(), json!({"event": "finished"}));
-    i32::from(failed)
 }
 
 /// Copies a disc to a `.cue` and `.bin`, and opens the result to check it. Setting `cancel` stops it.
@@ -172,8 +75,7 @@ pub fn run_cd_image_with(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::cd::Report;
-    use std::io::{BufRead, BufReader, Cursor, Read};
+    use crate::cd::SECTOR_BYTES;
     use std::path::PathBuf;
 
     /// Writes a two-track CD image of made-up samples.
@@ -184,10 +86,6 @@ mod tests {
         let path: PathBuf = dir.join("d.cue");
         std::fs::write(&path, cue).unwrap();
         (path.to_string_lossy().into_owned(), pcm)
-    }
-
-    fn args(a: &[&str]) -> Vec<String> {
-        a.iter().map(|s| s.to_string()).collect()
     }
 
     // Was: engine/cdmain_test.go:TestOpenSaysItsACD
@@ -209,78 +107,6 @@ mod tests {
         let bad = dir.path().join("x.cue");
         std::fs::write(&bad, "nonsense").unwrap();
         assert!(open(&bad.to_string_lossy()).is_err(), "that isn't a CD");
-    }
-
-    // Was: engine/cdmain_test.go:TestRipProtocol
-    #[test]
-    fn rip_protocol() {
-        let dir = tempfile::tempdir().unwrap();
-        let (cue, pcm) = make_cue(dir.path());
-        let mut out = Vec::new();
-        let code = run_cd_rip_with(
-            &args(&[&cue, "2,1", "secure", "0"]),
-            &AtomicBool::new(false),
-            &mut out,
-        );
-        assert_eq!(code, 0, "{}", String::from_utf8_lossy(&out));
-        let mut r = BufReader::new(Cursor::new(out));
-        let mut got: std::collections::HashMap<i64, Vec<u8>> = Default::default();
-        let (mut order, mut dones, mut finished) = (vec![], 0, false);
-        loop {
-            let mut line = String::new();
-            if r.read_line(&mut line).unwrap() == 0 {
-                break;
-            }
-            let ev: Value = serde_json::from_str(&line).unwrap_or_else(|e| panic!("{line:?}: {e}"));
-            let track = ev["track"].as_i64().unwrap_or(0);
-            match ev["event"].as_str().unwrap() {
-                "track" => order.push(track),
-                "pcm" => {
-                    let mut p = vec![0u8; ev["bytes"].as_u64().unwrap() as usize];
-                    r.read_exact(&mut p).unwrap();
-                    got.entry(track).or_default().extend(p);
-                }
-                "done" => {
-                    dones += 1;
-                    let rep: Report = serde_json::from_value(ev["report"].clone()).unwrap();
-                    assert!(!rep.crc.is_empty(), "no report: {line}");
-                }
-                "finished" => finished = true,
-                _ => {}
-            }
-        }
-        assert!(
-            order == [2, 1] && dones == 2 && finished,
-            "{order:?} {dones} {finished}"
-        );
-        assert!(
-            got[&1] == pcm[..150 * SECTOR_BYTES] && got[&2] == pcm[150 * SECTOR_BYTES..],
-            "the samples differ"
-        );
-    }
-
-    // Was: engine/cdmain_test.go:TestRipRefusals
-    #[test]
-    fn rip_refusals() {
-        let dir = tempfile::tempdir().unwrap();
-        let (cue, _) = make_cue(dir.path());
-        let gone = dir.path().join("gone.cue").to_string_lossy().into_owned();
-        let cases = [
-            args(&[&cue, "9", "secure", "0"]),
-            args(&[&cue, "x", "secure", "0"]),
-            args(&[&cue, "1", "secure", "99999"]),
-            args(&[&gone, "1", "secure", "0"]),
-            args(&["too few"]),
-        ];
-        for a in cases {
-            let mut out = Vec::new();
-            let code = run_cd_rip_with(&a, &AtomicBool::new(false), &mut out);
-            let text = String::from_utf8_lossy(&out);
-            assert!(
-                code != 0 && text.contains(r#""event":"error""#),
-                "{a:?}: {code} {text}"
-            );
-        }
     }
 
     // Was: engine/cdmain_test.go:TestImageCommand

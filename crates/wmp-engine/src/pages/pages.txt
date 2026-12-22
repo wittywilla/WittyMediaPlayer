@@ -1,0 +1,2052 @@
+== 0 start at 1100
+title: WittyMediaPlayer
+action open-file: {"type":"command","op":"app.openFile"}
+action open-folder: {"type":"command","op":"app.openFolder"}
+action drive-0-play: {"type":"command","item":"D:\\","op":"app.open","params":{"path":"D:\\"}}
+action drive-0-image: {"type":"command","item":"D:\\","op":"app.makeImage","params":{"path":"D:\\"}}
+action drive-1-play: {"type":"command","item":"E:\\","op":"app.open","params":{"path":"E:\\"}}
+action recent-0: {"type":"command","item":"C:\\Movies\\film.mkv","op":"app.open","params":{"path":"C:\\Movies\\film.mkv"}}
+action recent-2: {"type":"command","item":"plain.mkv","op":"app.open","params":{"path":"plain.mkv"}}
+action recent-clear: {"type":"command","op":"app.clearRecent"}
+action dock-settings: {"type":"navigate","to":"/page/settings"}
+action dock-look: {"type":"navigate","to":"/page/look"}
+Page page: {"text":{},"buttons":[]}
+Text brand: {"text":{"text":"WittyMediaPlayer"},"buttons":[]}
+Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Stack open: {"text":{},"buttons":[]}
+Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
+Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
+List drives: {"text":{"title":"Disc drives"},"buttons":[]}
+Stack drive-0-row: {"text":{},"buttons":[]}
+ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
+Button drive-0-play: {"text":{"title":"Play"},"buttons":[]}
+Button drive-0-image: {"text":{"title":"Make image"},"buttons":[]}
+Stack drive-1-row: {"text":{},"buttons":[]}
+ListItem drive-1: {"text":{"subtitle":"audio CD","title":"E:"},"buttons":[]}
+Button drive-1-play: {"text":{"title":"Open CD"},"buttons":[]}
+Stack drive-2-row: {"text":{},"buttons":[]}
+ListItem drive-2: {"text":{"subtitle":"no disc","title":"F:"},"buttons":[]}
+Button drive-2-play: {"text":{"title":"Play"},"buttons":[]}
+List recent: {"text":{"title":"Recent"},"buttons":[]}
+ListItem recent-0: {"text":{"subtitle":"C:/Movies","title":"film.mkv"},"buttons":[]}
+ListItem recent-1: {"text":{"subtitle":"/tmp","title":"gone.iso","trailing":"not found"},"buttons":[]}
+ListItem recent-2: {"text":{"title":"plain.mkv"},"buttons":[]}
+Button recent-clear: {"text":{"title":"Clear this list"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Settings","Look"]}
+Button dock-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button dock-look: {"text":{"title":"Look"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "open-file": ["open-file", "open-folder", "drive-0-play", "drive-0-image", "drive-1-play", "recent-0", "recent-2", "recent-clear", "dock-settings", "dock-look"]
+== 1 settings at 1100
+title: Settings
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action obey-locks: {"type":"command","op":"app.disc.locks","params":{"on":false}}
+action forced: {"type":"command","op":"app.disc.forced","params":{"on":true}}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+List disc-options: {"text":{"title":"Discs"},"buttons":[]}
+ListItem obey-locks: {"text":{"subtitle":"Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.","title":"Obey the disc's restrictions","trailing":"On"},"buttons":[]}
+ListItem forced: {"text":{"title":"Show forced captions when subtitles are off","trailing":"Off"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "obey-locks", "forced"]
+== 2 modules at 1100
+title: Disc modules
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action at-start: {"type":"command","op":"app.modules.atStart","params":{"on":false}}
+action check: {"type":"command","op":"app.modules.check"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Text modules-note: {"text":{"text":"WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."},"buttons":[]}
+List modules: {"text":{"title":"Built in"},"buttons":[]}
+ListItem mod-wittydvdplayer: {"text":{"subtitle":"built in. ok","title":"WittyDVD","trailing":"0.2.0"},"buttons":[]}
+ListItem mod-wittyblurayplayer: {"text":{"subtitle":"built in","title":"WittyBluray","trailing":"0.1.0"},"buttons":[]}
+List player-list: {"text":{"title":"Player"},"buttons":[]}
+ListItem player: {"text":{"subtitle":"Version 0.2.1 is ready. Get it from https://example.test/player","title":"WittyMediaPlayer","trailing":"0.2.0"},"buttons":[]}
+Notice modules-status: {"text":{"text":"Checked"},"buttons":[]}
+List updates: {"text":{"title":"Updates"},"buttons":[]}
+ListItem at-start: {"text":{"title":"Look when the player starts","trailing":"On"},"buttons":[]}
+Button check: {"text":{"title":"Look for updates now"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "at-start", "check"]
+== 3 look at 1100
+title: Look
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action theme-my: {"type":"command","item":"my","op":"app.theme.set"}
+action theme-default: {"type":"command","item":"default","op":"app.theme.set"}
+action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
+action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
+action remove-my: {"type":"command","item":"my","op":"app.theme.remove"}
+action import: {"type":"command","op":"app.theme.import"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Grid themes: {"text":{"title":"Themes"},"buttons":[]}
+Card theme-my: {"text":{"subtitle":"imported, light","title":"Mine"},"buttons":[]}
+Card theme-default: {"text":{"subtitle":"dark, in use","title":"Witty"},"buttons":[]}
+List finish: {"text":{"title":"Finish"},"buttons":[]}
+ListItem finish-theme: {"text":{"subtitle":"Gloss, glass or bevel where the theme asks for it","title":"The theme's own","trailing":"Selected"},"buttons":[]}
+ListItem finish-flat: {"text":{"subtitle":"No gloss, glass or bevel anywhere","title":"Flat"},"buttons":[]}
+List imported: {"text":{"title":"Imported themes"},"buttons":[]}
+ListItem remove-my: {"text":{"subtitle":"Takes this imported theme off this computer","title":"Remove Mine"},"buttons":[]}
+Stack tools: {"text":{},"buttons":[]}
+Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
+Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import"]
+== 4 cd at 1100
+title: Album
+action name-album: {"type":"command","item":"album","op":"app.cd.album"}
+action name-artist: {"type":"command","item":"artist","op":"app.cd.album"}
+action name-year: {"type":"command","item":"year","op":"app.cd.album"}
+action track-1: {"type":"command","item":"1","op":"app.cd.play"}
+action track-2: {"type":"command","item":"2","op":"app.cd.play"}
+action select-all: {"type":"command","op":"app.cd.all"}
+action select-none: {"type":"command","op":"app.cd.none"}
+action lookup: {"type":"command","op":"app.cd.lookup"}
+action format: {"type":"command","item":"MP3","op":"app.cd.format"}
+action quality: {"type":"command","item":"8","op":"app.cd.quality"}
+action folder: {"type":"command","op":"app.cd.folder"}
+action template: {"type":"command","op":"app.cd.template"}
+action secure: {"type":"command","op":"app.cd.secure","params":{"on":false}}
+action offset: {"type":"command","op":"app.cd.offset"}
+action copy: {"type":"command","op":"app.cd.copy"}
+action image: {"type":"command","op":"app.cd.image"}
+Page page: {"text":{},"buttons":[]}
+Text album: {"text":{"text":"Album"},"buttons":[]}
+Text album-sub: {"text":{"text":"Band · 3 tracks"},"buttons":[]}
+List names: {"text":{"title":"Names"},"buttons":[]}
+ListItem name-album: {"text":{"subtitle":"Album","title":"Album","trailing":"Change…"},"buttons":[]}
+ListItem name-artist: {"text":{"subtitle":"Band","title":"Artist","trailing":"Change…"},"buttons":[]}
+ListItem name-year: {"text":{"title":"Year","trailing":"Change…"},"buttons":[]}
+Notice status: {"text":{"text":"Reading"},"buttons":[]}
+TrackList tracks: {"text":{},"buttons":[]}
+Track track-1: {"text":{"duration":"3:00","title":"One"},"buttons":[]}
+Track track-2: {"text":{"duration":"3:20","title":"Track 2"},"buttons":[]}
+Track track-3: {"text":{"duration":"0:00","note":"Data track: not copied","title":"Track 3"},"buttons":[]}
+Stack select: {"text":{},"buttons":[]}
+Button select-all: {"text":{"title":"Tick all"},"buttons":[]}
+Button select-none: {"text":{"title":"Tick none"},"buttons":[]}
+Button lookup: {"text":{"title":"Look up names"},"buttons":[]}
+Text lookup-note: {"text":{"text":"found"},"buttons":[]}
+List options: {"text":{"title":"Copy"},"buttons":[]}
+ListItem format: {"text":{"title":"Format","trailing":"FLAC"},"buttons":[]}
+ListItem quality: {"text":{"title":"Quality","trailing":"5"},"buttons":[]}
+ListItem folder: {"text":{"subtitle":"/music","title":"Folder","trailing":"Choose…"},"buttons":[]}
+ListItem template: {"text":{"subtitle":"{artist}/{title}","title":"Names of files","trailing":"Change…"},"buttons":[]}
+ListItem secure: {"text":{"subtitle":"Each track is read twice, and again wherever the two disagree. A spot that never reads becomes silence, and the report says how much.","title":"Check every read twice","trailing":"On"},"buttons":[]}
+ListItem offset: {"text":{"subtitle":"Corrects a drive that reads a few samples early or late. Leave it at 0 unless you know your drive's figure.","title":"Drive offset","trailing":"6"},"buttons":[]}
+Stack do: {"text":{},"buttons":[]}
+Button copy: {"text":{"title":"Copy ticked tracks"},"buttons":[]}
+Button image: {"text":{"title":"Make image"},"buttons":[]}
+Button stop: {"text":{"title":"Stop copying"},"buttons":[]}
+Text report: {"text":{"text":"all fine"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "secure", "offset", "copy", "image"]
+== 5 disc at 1100
+title: FILM
+action feature: {"type":"command","item":"f","op":"app.disc.choose"}
+action make-main: {"type":"command","op":"app.disc.makeMain"}
+action forget-main: {"type":"command","op":"app.disc.forget"}
+action versions-0: {"type":"command","item":"v1","op":"app.disc.choose"}
+action episodes-0: {"type":"command","item":"all","op":"app.disc.choose"}
+action episodes-1: {"type":"command","item":"e1","op":"app.disc.choose"}
+action titles-0: {"type":"command","item":"o1","op":"app.disc.choose"}
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+Page page: {"text":{},"buttons":[]}
+Notice summary: {"text":{"text":"The main feature is title 3, 1:40:00. The disc engine is sure of it."},"buttons":[]}
+List main: {"text":{"title":"Main feature"},"buttons":[]}
+ListItem feature: {"text":{"subtitle":"main feature","title":"Title 3","trailing":"1:40:00"},"buttons":[]}
+ListItem make-main: {"text":{"title":"Play title 9 as the main feature from now on"},"buttons":[]}
+ListItem forget-main: {"text":{"subtitle":"The engine's pick plays again","title":"Forget your main feature for this disc"},"buttons":[]}
+List versions: {"text":{"title":"Versions"},"buttons":[]}
+ListItem versions-0: {"text":{"title":"Extended cut","trailing":"1:50:00"},"buttons":[]}
+List episodes: {"text":{"title":"Episodes"},"buttons":[]}
+ListItem episodes-0: {"text":{"title":"Play all"},"buttons":[]}
+ListItem episodes-1: {"text":{"subtitle":"from 0:43","title":"Episode 1","trailing":"21:40"},"buttons":[]}
+List titles: {"text":{"title":"More titles"},"buttons":[]}
+ListItem titles-0: {"text":{"subtitle":"trailer","title":"Trailer","trailing":"1:30"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","Disc health"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "feature": ["feature", "make-main", "forget-main", "versions-0", "episodes-0", "episodes-1", "titles-0", "dock-why", "dock-health"]
+== 6 why at 1100
+title: Why this title
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Text pick: {"text":{"text":"It is the longest title with chapters."},"buttons":[]}
+Notice sure: {"text":{"text":"high (93%).","title":"How sure"},"buttons":[]}
+Text length: {"text":{"text":"Length: 1:40:00, 12 chapters."},"buttons":[]}
+List reasons: {"text":{"title":"What the engine noticed"},"buttons":[]}
+ListItem reason-0: {"text":{"title":"Twelve chapters"},"buttons":[]}
+ListItem reason-1: {"text":{"title":"Longest by far"},"buttons":[]}
+Notice warn-0: {"text":{"text":"A warning"},"buttons":[]}
+Text never: {"text":{"text":"This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Disc health","This disc"]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-health": ["dock-health", "dock-disc"]
+== 7 diagnosis at 1100
+title: Disc health
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+List facts: {"text":{"title":"What the engine found"},"buttons":[]}
+ListItem decoys: {"text":{"subtitle":"Settings, More titles still lists them","title":"Decoy titles left out of the menus","trailing":"2"},"buttons":[]}
+ListItem hidden: {"text":{"subtitle":"Not offered because they are too short, repeated or past the disc's limits","title":"Hidden titles","trailing":"0"},"buttons":[]}
+ListItem repairs: {"text":{"title":"Places the disc's index disagreed with itself","trailing":"5"},"buttons":[]}
+ListItem padded: {"text":{"subtitle":"So far","title":"Sectors that couldn't be read and were taken as empty","trailing":"3"},"buttons":[]}
+ListItem retries: {"text":{"subtitle":"So far","title":"Reads that had to be tried again","trailing":"0"},"buttons":[]}
+List repairs-list: {"text":{"title":"The disc's tables disagreed in 5 places."},"buttons":[]}
+ListItem repair-0: {"text":{"title":"a"},"buttons":[]}
+ListItem repair-1: {"text":{"title":"b"},"buttons":[]}
+ListItem repair-2: {"text":{"title":"c"},"buttons":[]}
+ListItem repair-3: {"text":{"title":"d"},"buttons":[]}
+ListItem repair-more: {"text":{"title":"and 1 more"},"buttons":[]}
+Notice warn-0: {"text":{"text":"A warning"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","This disc"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-why": ["dock-why", "dock-disc"]
+== 8 remote at 1100
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-angle: {"type":"command","item":"angle","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For DVD. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 9 about at 1100
+title: About
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Text about-title: {"text":{"text":"WittyMediaPlayer 0.2.0"},"buttons":[]}
+Text about-what: {"text":{"text":"A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."},"buttons":[]}
+Text about-built: {"text":{"text":"Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."},"buttons":[]}
+Text about-cd: {"text":{"text":"If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer."},"buttons":[]}
+Text about-licence: {"text":{"text":"GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about"]
+== 10 start at 420
+title: WittyMediaPlayer
+action open-file: {"type":"command","op":"app.openFile"}
+action open-folder: {"type":"command","op":"app.openFolder"}
+action drive-0-play: {"type":"command","item":"D:\\","op":"app.open","params":{"path":"D:\\"}}
+action drive-0-image: {"type":"command","item":"D:\\","op":"app.makeImage","params":{"path":"D:\\"}}
+action drive-1-play: {"type":"command","item":"E:\\","op":"app.open","params":{"path":"E:\\"}}
+action recent-0: {"type":"command","item":"C:\\Movies\\film.mkv","op":"app.open","params":{"path":"C:\\Movies\\film.mkv"}}
+action recent-2: {"type":"command","item":"plain.mkv","op":"app.open","params":{"path":"plain.mkv"}}
+action recent-clear: {"type":"command","op":"app.clearRecent"}
+action dock-settings: {"type":"navigate","to":"/page/settings"}
+action dock-look: {"type":"navigate","to":"/page/look"}
+Page page: {"text":{},"buttons":[]}
+Text brand: {"text":{"text":"WittyMediaPlayer"},"buttons":[]}
+Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Stack open: {"text":{},"buttons":[]}
+Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
+Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
+List drives: {"text":{"title":"Disc drives"},"buttons":[]}
+Stack drive-0-row: {"text":{},"buttons":[]}
+ListItem drive-0: {"text":{"subtitle":"FILM","title":"D:"},"buttons":[]}
+Button drive-0-play: {"text":{"title":"Play"},"buttons":[]}
+Button drive-0-image: {"text":{"title":"Make image"},"buttons":[]}
+Stack drive-1-row: {"text":{},"buttons":[]}
+ListItem drive-1: {"text":{"subtitle":"audio CD","title":"E:"},"buttons":[]}
+Button drive-1-play: {"text":{"title":"Open CD"},"buttons":[]}
+Stack drive-2-row: {"text":{},"buttons":[]}
+ListItem drive-2: {"text":{"subtitle":"no disc","title":"F:"},"buttons":[]}
+Button drive-2-play: {"text":{"title":"Play"},"buttons":[]}
+List recent: {"text":{"title":"Recent"},"buttons":[]}
+ListItem recent-0: {"text":{"subtitle":"C:/Movies","title":"film.mkv"},"buttons":[]}
+ListItem recent-1: {"text":{"subtitle":"/tmp","title":"gone.iso","trailing":"not found"},"buttons":[]}
+ListItem recent-2: {"text":{"title":"plain.mkv"},"buttons":[]}
+Button recent-clear: {"text":{"title":"Clear this list"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Settings","Look"]}
+Button dock-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button dock-look: {"text":{"title":"Look"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "open-file": ["open-file", "open-folder", "drive-0-play", "drive-0-image", "drive-1-play", "recent-0", "recent-2", "recent-clear", "dock-settings", "dock-look"]
+== 11 settings at 420
+title: Settings
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action obey-locks: {"type":"command","op":"app.disc.locks","params":{"on":false}}
+action forced: {"type":"command","op":"app.disc.forced","params":{"on":true}}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+List disc-options: {"text":{"title":"Discs"},"buttons":[]}
+ListItem obey-locks: {"text":{"subtitle":"Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.","title":"Obey the disc's restrictions","trailing":"On"},"buttons":[]}
+ListItem forced: {"text":{"title":"Show forced captions when subtitles are off","trailing":"Off"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "obey-locks", "forced"]
+== 12 modules at 420
+title: Disc modules
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action at-start: {"type":"command","op":"app.modules.atStart","params":{"on":false}}
+action check: {"type":"command","op":"app.modules.check"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Text modules-note: {"text":{"text":"WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."},"buttons":[]}
+List modules: {"text":{"title":"Built in"},"buttons":[]}
+ListItem mod-wittydvdplayer: {"text":{"subtitle":"built in. ok","title":"WittyDVD","trailing":"0.2.0"},"buttons":[]}
+ListItem mod-wittyblurayplayer: {"text":{"subtitle":"built in","title":"WittyBluray","trailing":"0.1.0"},"buttons":[]}
+List player-list: {"text":{"title":"Player"},"buttons":[]}
+ListItem player: {"text":{"subtitle":"Version 0.2.1 is ready. Get it from https://example.test/player","title":"WittyMediaPlayer","trailing":"0.2.0"},"buttons":[]}
+Notice modules-status: {"text":{"text":"Checked"},"buttons":[]}
+List updates: {"text":{"title":"Updates"},"buttons":[]}
+ListItem at-start: {"text":{"title":"Look when the player starts","trailing":"On"},"buttons":[]}
+Button check: {"text":{"title":"Look for updates now"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "at-start", "check"]
+== 13 look at 420
+title: Look
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action theme-my: {"type":"command","item":"my","op":"app.theme.set"}
+action theme-default: {"type":"command","item":"default","op":"app.theme.set"}
+action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
+action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
+action remove-my: {"type":"command","item":"my","op":"app.theme.remove"}
+action import: {"type":"command","op":"app.theme.import"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Grid themes: {"text":{"title":"Themes"},"buttons":[]}
+Card theme-my: {"text":{"subtitle":"imported, light","title":"Mine"},"buttons":[]}
+Card theme-default: {"text":{"subtitle":"dark, in use","title":"Witty"},"buttons":[]}
+List finish: {"text":{"title":"Finish"},"buttons":[]}
+ListItem finish-theme: {"text":{"subtitle":"Gloss, glass or bevel where the theme asks for it","title":"The theme's own","trailing":"Selected"},"buttons":[]}
+ListItem finish-flat: {"text":{"subtitle":"No gloss, glass or bevel anywhere","title":"Flat"},"buttons":[]}
+List imported: {"text":{"title":"Imported themes"},"buttons":[]}
+ListItem remove-my: {"text":{"subtitle":"Takes this imported theme off this computer","title":"Remove Mine"},"buttons":[]}
+Stack tools: {"text":{},"buttons":[]}
+Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
+Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import"]
+== 14 cd at 420
+title: Album
+action name-album: {"type":"command","item":"album","op":"app.cd.album"}
+action name-artist: {"type":"command","item":"artist","op":"app.cd.album"}
+action name-year: {"type":"command","item":"year","op":"app.cd.album"}
+action track-1: {"type":"command","item":"1","op":"app.cd.play"}
+action track-2: {"type":"command","item":"2","op":"app.cd.play"}
+action select-all: {"type":"command","op":"app.cd.all"}
+action select-none: {"type":"command","op":"app.cd.none"}
+action lookup: {"type":"command","op":"app.cd.lookup"}
+action format: {"type":"command","item":"MP3","op":"app.cd.format"}
+action quality: {"type":"command","item":"8","op":"app.cd.quality"}
+action folder: {"type":"command","op":"app.cd.folder"}
+action template: {"type":"command","op":"app.cd.template"}
+action secure: {"type":"command","op":"app.cd.secure","params":{"on":false}}
+action offset: {"type":"command","op":"app.cd.offset"}
+action copy: {"type":"command","op":"app.cd.copy"}
+action image: {"type":"command","op":"app.cd.image"}
+Page page: {"text":{},"buttons":[]}
+Text album: {"text":{"text":"Album"},"buttons":[]}
+Text album-sub: {"text":{"text":"Band · 3 tracks"},"buttons":[]}
+List names: {"text":{"title":"Names"},"buttons":[]}
+ListItem name-album: {"text":{"subtitle":"Album","title":"Album","trailing":"Change…"},"buttons":[]}
+ListItem name-artist: {"text":{"subtitle":"Band","title":"Artist","trailing":"Change…"},"buttons":[]}
+ListItem name-year: {"text":{"title":"Year","trailing":"Change…"},"buttons":[]}
+Notice status: {"text":{"text":"Reading"},"buttons":[]}
+TrackList tracks: {"text":{},"buttons":[]}
+Track track-1: {"text":{"duration":"3:00","title":"One"},"buttons":[]}
+Track track-2: {"text":{"duration":"3:20","title":"Track 2"},"buttons":[]}
+Track track-3: {"text":{"duration":"0:00","note":"Data track: not copied","title":"Track 3"},"buttons":[]}
+Stack select: {"text":{},"buttons":[]}
+Button select-all: {"text":{"title":"Tick all"},"buttons":[]}
+Button select-none: {"text":{"title":"Tick none"},"buttons":[]}
+Button lookup: {"text":{"title":"Look up names"},"buttons":[]}
+Text lookup-note: {"text":{"text":"found"},"buttons":[]}
+List options: {"text":{"title":"Copy"},"buttons":[]}
+ListItem format: {"text":{"title":"Format","trailing":"FLAC"},"buttons":[]}
+ListItem quality: {"text":{"title":"Quality","trailing":"5"},"buttons":[]}
+ListItem folder: {"text":{"subtitle":"/music","title":"Folder","trailing":"Choose…"},"buttons":[]}
+ListItem template: {"text":{"subtitle":"{artist}/{title}","title":"Names of files","trailing":"Change…"},"buttons":[]}
+ListItem secure: {"text":{"subtitle":"Each track is read twice, and again wherever the two disagree. A spot that never reads becomes silence, and the report says how much.","title":"Check every read twice","trailing":"On"},"buttons":[]}
+ListItem offset: {"text":{"subtitle":"Corrects a drive that reads a few samples early or late. Leave it at 0 unless you know your drive's figure.","title":"Drive offset","trailing":"6"},"buttons":[]}
+Stack do: {"text":{},"buttons":[]}
+Button copy: {"text":{"title":"Copy ticked tracks"},"buttons":[]}
+Button image: {"text":{"title":"Make image"},"buttons":[]}
+Button stop: {"text":{"title":"Stop copying"},"buttons":[]}
+Text report: {"text":{"text":"all fine"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "secure", "offset", "copy", "image"]
+== 15 disc at 420
+title: FILM
+action feature: {"type":"command","item":"f","op":"app.disc.choose"}
+action make-main: {"type":"command","op":"app.disc.makeMain"}
+action forget-main: {"type":"command","op":"app.disc.forget"}
+action versions-0: {"type":"command","item":"v1","op":"app.disc.choose"}
+action episodes-0: {"type":"command","item":"all","op":"app.disc.choose"}
+action episodes-1: {"type":"command","item":"e1","op":"app.disc.choose"}
+action titles-0: {"type":"command","item":"o1","op":"app.disc.choose"}
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+Page page: {"text":{},"buttons":[]}
+Notice summary: {"text":{"text":"The main feature is title 3, 1:40:00. The disc engine is sure of it."},"buttons":[]}
+List main: {"text":{"title":"Main feature"},"buttons":[]}
+ListItem feature: {"text":{"subtitle":"main feature","title":"Title 3","trailing":"1:40:00"},"buttons":[]}
+ListItem make-main: {"text":{"title":"Play title 9 as the main feature from now on"},"buttons":[]}
+ListItem forget-main: {"text":{"subtitle":"The engine's pick plays again","title":"Forget your main feature for this disc"},"buttons":[]}
+List versions: {"text":{"title":"Versions"},"buttons":[]}
+ListItem versions-0: {"text":{"title":"Extended cut","trailing":"1:50:00"},"buttons":[]}
+List episodes: {"text":{"title":"Episodes"},"buttons":[]}
+ListItem episodes-0: {"text":{"title":"Play all"},"buttons":[]}
+ListItem episodes-1: {"text":{"subtitle":"from 0:43","title":"Episode 1","trailing":"21:40"},"buttons":[]}
+List titles: {"text":{"title":"More titles"},"buttons":[]}
+ListItem titles-0: {"text":{"subtitle":"trailer","title":"Trailer","trailing":"1:30"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","Disc health"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "feature": ["feature", "make-main", "forget-main", "versions-0", "episodes-0", "episodes-1", "titles-0", "dock-why", "dock-health"]
+== 16 why at 420
+title: Why this title
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Text pick: {"text":{"text":"It is the longest title with chapters."},"buttons":[]}
+Notice sure: {"text":{"text":"high (93%).","title":"How sure"},"buttons":[]}
+Text length: {"text":{"text":"Length: 1:40:00, 12 chapters."},"buttons":[]}
+List reasons: {"text":{"title":"What the engine noticed"},"buttons":[]}
+ListItem reason-0: {"text":{"title":"Twelve chapters"},"buttons":[]}
+ListItem reason-1: {"text":{"title":"Longest by far"},"buttons":[]}
+Notice warn-0: {"text":{"text":"A warning"},"buttons":[]}
+Text never: {"text":{"text":"This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Disc health","This disc"]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-health": ["dock-health", "dock-disc"]
+== 17 diagnosis at 420
+title: Disc health
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+List facts: {"text":{"title":"What the engine found"},"buttons":[]}
+ListItem decoys: {"text":{"subtitle":"Settings, More titles still lists them","title":"Decoy titles left out of the menus","trailing":"2"},"buttons":[]}
+ListItem hidden: {"text":{"subtitle":"Not offered because they are too short, repeated or past the disc's limits","title":"Hidden titles","trailing":"0"},"buttons":[]}
+ListItem repairs: {"text":{"title":"Places the disc's index disagreed with itself","trailing":"5"},"buttons":[]}
+ListItem padded: {"text":{"subtitle":"So far","title":"Sectors that couldn't be read and were taken as empty","trailing":"3"},"buttons":[]}
+ListItem retries: {"text":{"subtitle":"So far","title":"Reads that had to be tried again","trailing":"0"},"buttons":[]}
+List repairs-list: {"text":{"title":"The disc's tables disagreed in 5 places."},"buttons":[]}
+ListItem repair-0: {"text":{"title":"a"},"buttons":[]}
+ListItem repair-1: {"text":{"title":"b"},"buttons":[]}
+ListItem repair-2: {"text":{"title":"c"},"buttons":[]}
+ListItem repair-3: {"text":{"title":"d"},"buttons":[]}
+ListItem repair-more: {"text":{"title":"and 1 more"},"buttons":[]}
+Notice warn-0: {"text":{"text":"A warning"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","This disc"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-why": ["dock-why", "dock-disc"]
+== 18 remote at 420
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-angle: {"type":"command","item":"angle","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action more-keys: {"type":"command","op":"app.remote.page","params":{"page":1}}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For DVD. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Button more-keys: {"text":{"title":"Digits and colours"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "more-keys"]
+== 19 about at 420
+title: About
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Text about-title: {"text":{"text":"WittyMediaPlayer 0.2.0"},"buttons":[]}
+Text about-what: {"text":{"text":"A player for video, audio, DVDs and Blu-rays on your own computer, with real disc menus. No server, no account, no telemetry."},"buttons":[]}
+Text about-built: {"text":{"text":"Built in Rust on FFmpeg and WittyMediaClient's drawing, and on WittyDVD, WittyBluray, WittyCD, WittyDisc and WittyModule. Its pages and themes are WittyMediaServer's: server-driven UI, drawn here from the player's own data."},"buttons":[]}
+Text about-cd: {"text":{"text":"If you ask, CD names come from MusicBrainz and covers from the Cover Art Archive. Nothing else leaves this computer."},"buttons":[]}
+Text about-licence: {"text":{"text":"GNU GPL v3.0 or later. The disc libraries it is built from are under the GNU AGPL v3.0 or later."},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about"]
+== 20 start at 0
+title: WittyMediaPlayer
+action open-file: {"type":"command","op":"app.openFile"}
+action open-folder: {"type":"command","op":"app.openFolder"}
+action dock-settings: {"type":"navigate","to":"/page/settings"}
+action dock-look: {"type":"navigate","to":"/page/look"}
+Page page: {"text":{},"buttons":[]}
+Text brand: {"text":{"text":"WittyMediaPlayer"},"buttons":[]}
+Text tagline: {"text":{"text":"Video, audio, DVDs and Blu-rays, on this computer."},"buttons":[]}
+Stack open: {"text":{},"buttons":[]}
+Button open-file: {"text":{"title":"Open a file"},"buttons":[]}
+Button open-folder: {"text":{"title":"Open a disc folder"},"buttons":[]}
+Text drop: {"text":{"text":"Or drop a file, a disc image or a disc folder on this window."},"buttons":[]}
+List drives: {"text":{"title":"Disc drives"},"buttons":[]}
+ListItem no-drive: {"text":{"title":"No disc drive found"},"buttons":[]}
+List recent: {"text":{"title":"Recent"},"buttons":[]}
+ListItem recent-none: {"text":{"title":"Nothing opened yet"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Settings","Look"]}
+Button dock-settings: {"text":{"title":"Settings"},"buttons":[]}
+Button dock-look: {"text":{"title":"Look"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "open-file": ["open-file", "open-folder", "dock-settings", "dock-look"]
+== 21 look at 1100
+title: Look
+action theme-my: {"type":"command","item":"my","op":"app.theme.set"}
+action theme-default: {"type":"command","item":"default","op":"app.theme.set"}
+action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
+action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
+action remove-my: {"type":"command","item":"my","op":"app.theme.remove"}
+action import: {"type":"command","op":"app.theme.import"}
+action done: {"type":"command","op":"app.firstRun.done"}
+Page page: {"text":{},"buttons":[]}
+Text welcome: {"text":{"text":"Choose how WittyMediaPlayer looks"},"buttons":[]}
+Text welcome-note: {"text":{"text":"You can change this any time in Settings, Look. Every theme here is one WittyMediaServer ships, and you can bring your own."},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Notice theme-note: {"text":{"text":"Bad theme"},"buttons":[]}
+Grid themes: {"text":{"title":"Themes"},"buttons":[]}
+Card theme-my: {"text":{"subtitle":"imported, light","title":"Mine"},"buttons":[]}
+Card theme-default: {"text":{"subtitle":"dark, in use","title":"Witty"},"buttons":[]}
+List finish: {"text":{"title":"Finish"},"buttons":[]}
+ListItem finish-theme: {"text":{"subtitle":"Gloss, glass or bevel where the theme asks for it","title":"The theme's own"},"buttons":[]}
+ListItem finish-flat: {"text":{"subtitle":"No gloss, glass or bevel anywhere","title":"Flat","trailing":"Selected"},"buttons":[]}
+List imported: {"text":{"title":"Imported themes"},"buttons":[]}
+ListItem remove-my: {"text":{"subtitle":"Takes this imported theme off this computer","title":"Remove Mine"},"buttons":[]}
+Stack tools: {"text":{},"buttons":[]}
+Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
+Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
+Stack first-run: {"text":{},"buttons":[]}
+Button done: {"text":{"title":"Use this look"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "theme-my": ["theme-my", "theme-default", "finish-theme", "finish-flat", "remove-my", "import", "done"]
+== 22 look at 1100
+title: Look
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action finish-theme: {"type":"command","item":"theme","op":"app.finish.set"}
+action finish-flat: {"type":"command","item":"flat","op":"app.finish.set"}
+action import: {"type":"command","op":"app.theme.import"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Grid themes: {"text":{"title":"Themes"},"buttons":[]}
+List finish: {"text":{"title":"Finish"},"buttons":[]}
+ListItem finish-theme: {"text":{"subtitle":"Gloss, glass or bevel where the theme asks for it","title":"The theme's own","trailing":"Selected"},"buttons":[]}
+ListItem finish-flat: {"text":{"subtitle":"No gloss, glass or bevel anywhere","title":"Flat"},"buttons":[]}
+Stack tools: {"text":{},"buttons":[]}
+Button import: {"text":{"title":"Import a theme…"},"buttons":[]}
+Text import-note: {"text":{"text":"A ZIP with theme.json and theme.css, as WittyMediaServer reads: variables and fonts only. Anything else in the CSS is refused and the first rule is named."},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "finish-theme", "finish-flat", "import"]
+== 23 settings at 1100
+title: Settings
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action obey-locks: {"type":"command","op":"app.disc.locks","params":{"on":true}}
+action forced: {"type":"command","op":"app.disc.forced","params":{"on":true}}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+List disc-options: {"text":{"title":"Discs"},"buttons":[]}
+ListItem obey-locks: {"text":{"subtitle":"Some discs forbid skipping warnings or changing tracks at certain points, as a disc player would.","title":"Obey the disc's restrictions","trailing":"Off"},"buttons":[]}
+ListItem forced: {"text":{"title":"Show forced captions when subtitles are off","trailing":"Off"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "obey-locks", "forced"]
+== 24 modules at 1100
+title: Disc modules
+action nav-start: {"type":"navigate","to":"/"}
+action nav-settings: {"type":"navigate","to":"/page/settings"}
+action nav-modules: {"type":"navigate","to":"/page/modules"}
+action nav-look: {"type":"navigate","to":"/page/look"}
+action nav-about: {"type":"navigate","to":"/page/about"}
+action at-start: {"type":"command","op":"app.modules.atStart","params":{"on":false}}
+action check: {"type":"command","op":"app.modules.check"}
+Page page: {"text":{},"buttons":[]}
+Stack nav: {"text":{},"buttons":[]}
+Button nav-start: {"text":{"title":"Start"},"buttons":[]}
+Button nav-settings: {"text":{"title":"Playback"},"buttons":[]}
+Button nav-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+Button nav-look: {"text":{"title":"Look"},"buttons":[]}
+Button nav-about: {"text":{"title":"About"},"buttons":[]}
+Notice note: {"text":{"text":"A drive failed"},"buttons":[]}
+Text modules-note: {"text":{"text":"WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."},"buttons":[]}
+List modules: {"text":{"title":"Built in"},"buttons":[]}
+List player-list: {"text":{"title":"Player"},"buttons":[]}
+ListItem player: {"text":{"title":"WittyMediaPlayer","trailing":"0.2.0"},"buttons":[]}
+Notice modules-status: {"text":{"text":"Checked"},"buttons":[]}
+List updates: {"text":{"title":"Updates"},"buttons":[]}
+ListItem at-start: {"text":{"title":"Look when the player starts","trailing":"On"},"buttons":[]}
+Button check: {"text":{"title":"Look for updates now"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "nav-start": ["nav-start", "nav-settings", "nav-modules", "nav-look", "nav-about", "at-start", "check"]
+== 25 cd at 1100
+title: Audio CD
+Page page: {"text":{},"buttons":[]}
+Notice no-cd: {"text":{"text":"No audio CD is open. Put one in a drive and open it from the start page."},"buttons":[]}
+focus from "": []
+== 26 cd at 1100
+title: Audio CD
+action name-album: {"type":"command","item":"album","op":"app.cd.album"}
+action name-artist: {"type":"command","item":"artist","op":"app.cd.album"}
+action name-year: {"type":"command","item":"year","op":"app.cd.album"}
+action track-1: {"type":"command","item":"1","op":"app.cd.play"}
+action track-2: {"type":"command","item":"2","op":"app.cd.play"}
+action select-all: {"type":"command","op":"app.cd.all"}
+action select-none: {"type":"command","op":"app.cd.none"}
+action lookup: {"type":"command","op":"app.cd.lookup"}
+action format: {"type":"command","item":"FLAC","op":"app.cd.format"}
+action quality: {"type":"command","item":"8","op":"app.cd.quality"}
+action folder: {"type":"command","op":"app.cd.folder"}
+action template: {"type":"command","op":"app.cd.template"}
+action stop: {"type":"command","op":"app.cd.stop"}
+Page page: {"text":{},"buttons":[]}
+Text album: {"text":{"text":"Audio CD"},"buttons":[]}
+Text album-sub: {"text":{"text":"3 tracks"},"buttons":[]}
+List names: {"text":{"title":"Names"},"buttons":[]}
+ListItem name-album: {"text":{"title":"Album","trailing":"Change…"},"buttons":[]}
+ListItem name-artist: {"text":{"title":"Artist","trailing":"Change…"},"buttons":[]}
+ListItem name-year: {"text":{"title":"Year","trailing":"Change…"},"buttons":[]}
+Notice status: {"text":{"text":"Reading"},"buttons":[]}
+Text overall: {"text":{"text":"Copying: 33%"},"buttons":[]}
+TrackList tracks: {"text":{},"buttons":[]}
+Track track-1: {"text":{"duration":"3:00","title":"One"},"buttons":[]}
+Track track-2: {"text":{"duration":"3:20","subtitle":"Guest","title":"Track 2"},"buttons":[]}
+Track track-3: {"text":{"duration":"0:00","note":"Data track: not copied","title":"Track 3"},"buttons":[]}
+Stack select: {"text":{},"buttons":[]}
+Button select-all: {"text":{"title":"Tick all"},"buttons":[]}
+Button select-none: {"text":{"title":"Tick none"},"buttons":[]}
+Button lookup: {"text":{"title":"Look up names"},"buttons":[]}
+Text lookup-note: {"text":{"text":"found"},"buttons":[]}
+List options: {"text":{"title":"Copy"},"buttons":[]}
+ListItem format: {"text":{"title":"Format","trailing":"FLAC"},"buttons":[]}
+ListItem quality: {"text":{"title":"Quality","trailing":"5"},"buttons":[]}
+ListItem folder: {"text":{"subtitle":"/music","title":"Folder","trailing":"Choose…"},"buttons":[]}
+ListItem template: {"text":{"subtitle":"{artist}/{title}","title":"Names of files","trailing":"Change…"},"buttons":[]}
+Stack do: {"text":{},"buttons":[]}
+Button copy: {"text":{"title":"Copy ticked tracks"},"buttons":[]}
+Button image: {"text":{"title":"Make image"},"buttons":[]}
+Button stop: {"text":{"title":"Stop copying"},"buttons":[]}
+Text report: {"text":{"text":"all fine"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "name-album": ["name-album", "name-artist", "name-year", "track-1", "track-2", "track-3", "select-all", "select-none", "lookup", "format", "quality", "folder", "template", "stop"]
+== 27 remote at 1600
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-angle: {"type":"command","item":"angle","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For DVD. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 28 remote at 1600
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-angle: {"type":"command","item":"angle","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For DVD. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 29 remote at 1600
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+action key-red: {"type":"command","item":"red","op":"app.remote.key"}
+action key-green: {"type":"command","item":"green","op":"app.remote.key"}
+action key-yellow: {"type":"command","item":"yellow","op":"app.remote.key"}
+action key-blue: {"type":"command","item":"blue","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For Blu-ray. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-red", "key-green", "key-yellow", "key-blue"]
+== 30 remote at 1600
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-angle: {"type":"command","item":"angle","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+action key-red: {"type":"command","item":"red","op":"app.remote.key"}
+action key-green: {"type":"command","item":"green","op":"app.remote.key"}
+action key-yellow: {"type":"command","item":"yellow","op":"app.remote.key"}
+action key-blue: {"type":"command","item":"blue","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For Blu-ray. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-red", "key-green", "key-yellow", "key-blue"]
+== 31 remote at 1600
+title: Remote
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For a video file. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-return": ["key-return", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 32 remote at 1600
+title: Remote
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For a video file. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-return": ["key-return", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 33 remote at 1600
+title: Remote
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For Audio CD. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-return": ["key-return", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 34 remote at 1600
+title: Remote
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For Audio CD. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-return": ["key-return", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 35 remote at 1600
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-angle: {"type":"command","item":"angle","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+action key-red: {"type":"command","item":"red","op":"app.remote.key"}
+action key-green: {"type":"command","item":"green","op":"app.remote.key"}
+action key-yellow: {"type":"command","item":"yellow","op":"app.remote.key"}
+action key-blue: {"type":"command","item":"blue","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For weird. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-red", "key-green", "key-yellow", "key-blue"]
+== 36 remote at 1600
+title: Remote
+action key-topMenu: {"type":"command","item":"topMenu","op":"app.remote.key"}
+action key-menu: {"type":"command","item":"menu","op":"app.remote.key"}
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-angle: {"type":"command","item":"angle","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+action key-red: {"type":"command","item":"red","op":"app.remote.key"}
+action key-green: {"type":"command","item":"green","op":"app.remote.key"}
+action key-yellow: {"type":"command","item":"yellow","op":"app.remote.key"}
+action key-blue: {"type":"command","item":"blue","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For weird. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-topMenu": ["key-topMenu", "key-menu", "key-return", "key-angle", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "key-red", "key-green", "key-yellow", "key-blue"]
+== 37 remote at 1600
+title: Remote
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For a video file. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-return": ["key-return", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 38 remote at 1600
+title: Remote
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For a video file. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-return": ["key-return", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9"]
+== 39 remote at 420
+title: Remote
+action key-0: {"type":"command","item":"0","op":"app.remote.key"}
+action key-1: {"type":"command","item":"1","op":"app.remote.key"}
+action key-2: {"type":"command","item":"2","op":"app.remote.key"}
+action key-3: {"type":"command","item":"3","op":"app.remote.key"}
+action key-4: {"type":"command","item":"4","op":"app.remote.key"}
+action key-5: {"type":"command","item":"5","op":"app.remote.key"}
+action key-6: {"type":"command","item":"6","op":"app.remote.key"}
+action key-7: {"type":"command","item":"7","op":"app.remote.key"}
+action key-8: {"type":"command","item":"8","op":"app.remote.key"}
+action key-9: {"type":"command","item":"9","op":"app.remote.key"}
+action more-keys: {"type":"command","op":"app.remote.page","params":{"page":0}}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For DVD. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-digits: {"text":{},"buttons":[]}
+Button key-0: {"text":{"title":"0"},"buttons":[]}
+Button key-1: {"text":{"title":"1"},"buttons":[]}
+Button key-2: {"text":{"title":"2"},"buttons":[]}
+Button key-3: {"text":{"title":"3"},"buttons":[]}
+Button key-4: {"text":{"title":"4"},"buttons":[]}
+Button key-5: {"text":{"title":"5"},"buttons":[]}
+Button key-6: {"text":{"title":"6"},"buttons":[]}
+Button key-7: {"text":{"title":"7"},"buttons":[]}
+Button key-8: {"text":{"title":"8"},"buttons":[]}
+Button key-9: {"text":{"title":"9"},"buttons":[]}
+Stack keys-colours: {"text":{},"buttons":[]}
+Button key-red: {"text":{"title":"Red"},"buttons":[]}
+Button key-green: {"text":{"title":"Green"},"buttons":[]}
+Button key-yellow: {"text":{"title":"Yellow"},"buttons":[]}
+Button key-blue: {"text":{"title":"Blue"},"buttons":[]}
+Button more-keys: {"text":{"title":"Keys"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-0": ["key-0", "key-1", "key-2", "key-3", "key-4", "key-5", "key-6", "key-7", "key-8", "key-9", "more-keys"]
+== 40 remote at 700
+title: Remote
+action key-return: {"type":"command","item":"return","op":"app.remote.key"}
+action key-audio: {"type":"command","item":"audio","op":"app.remote.key"}
+action key-subtitle: {"type":"command","item":"subtitle","op":"app.remote.key"}
+action key-up: {"type":"command","item":"up","op":"app.remote.key"}
+action key-down: {"type":"command","item":"down","op":"app.remote.key"}
+action key-left: {"type":"command","item":"left","op":"app.remote.key"}
+action key-right: {"type":"command","item":"right","op":"app.remote.key"}
+action key-enter: {"type":"command","item":"enter","op":"app.remote.key"}
+action key-eject: {"type":"command","item":"eject","op":"app.remote.key"}
+action key-previous: {"type":"command","item":"previous","op":"app.remote.key"}
+action key-back: {"type":"command","item":"back","op":"app.remote.key"}
+action key-play: {"type":"command","item":"play","op":"app.remote.key"}
+action key-pause: {"type":"command","item":"pause","op":"app.remote.key"}
+action key-stop: {"type":"command","item":"stop","op":"app.remote.key"}
+action key-forward: {"type":"command","item":"forward","op":"app.remote.key"}
+action key-next: {"type":"command","item":"next","op":"app.remote.key"}
+action more-keys: {"type":"command","op":"app.remote.page","params":{"page":1}}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For a video file. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Stack keys-menus: {"text":{},"buttons":[]}
+Button key-topMenu: {"text":{"title":"TOP MENU"},"buttons":[]}
+Button key-menu: {"text":{"title":"MENU"},"buttons":[]}
+Button key-return: {"text":{"title":"RETURN"},"buttons":[]}
+Stack keys-options: {"text":{},"buttons":[]}
+Button key-angle: {"text":{"title":"ANGLE"},"buttons":[]}
+Button key-audio: {"text":{"title":"AUDIO"},"buttons":[]}
+Button key-subtitle: {"text":{"title":"SUBTITLE"},"buttons":[]}
+Stack keys-pad: {"text":{},"buttons":[]}
+Button key-up: {"text":{"title":"Up"},"buttons":[]}
+Button key-down: {"text":{"title":"Down"},"buttons":[]}
+Button key-left: {"text":{"title":"Left"},"buttons":[]}
+Button key-right: {"text":{"title":"Right"},"buttons":[]}
+Button key-enter: {"text":{"title":"ENTER"},"buttons":[]}
+Button key-eject: {"text":{"title":"Eject"},"buttons":[]}
+Stack keys-transport: {"text":{},"buttons":[]}
+Button key-previous: {"text":{"title":"Previous"},"buttons":[]}
+Button key-back: {"text":{"title":"Back 10"},"buttons":[]}
+Button key-play: {"text":{"title":"Play"},"buttons":[]}
+Button key-pause: {"text":{"title":"Pause"},"buttons":[]}
+Button key-stop: {"text":{"title":"Stop"},"buttons":[]}
+Button key-forward: {"text":{"title":"Forward 30"},"buttons":[]}
+Button key-next: {"text":{"title":"Next"},"buttons":[]}
+Button more-keys: {"text":{"title":"Digits and colours"},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "key-return": ["key-return", "key-audio", "key-subtitle", "key-up", "key-down", "key-left", "key-right", "key-enter", "key-eject", "key-previous", "key-back", "key-play", "key-pause", "key-stop", "key-forward", "key-next", "more-keys"]
+== 41 remote at 700
+title: Remote
+action more-keys: {"type":"command","op":"app.remote.page","params":{"page":-4}}
+Page page: {"text":{},"buttons":[]}
+Text remote-for: {"text":{"text":"For a video file. Keys it doesn't use stay where they are, dimmed."},"buttons":[]}
+Button more-keys: {"text":{},"buttons":[]}
+Dock dock: {"text":{},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "more-keys": ["more-keys"]
+== 42 disc at 1100
+title: FILM
+action dock-modules: {"type":"navigate","to":"/page/modules"}
+Page page: {"text":{},"buttons":[]}
+Notice no-guide: {"text":{"text":"This disc's module is from before it could say which title is the film. A newer one may be in Settings, Disc modules."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Disc modules"]}
+Button dock-modules: {"text":{"title":"Disc modules"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-modules": ["dock-modules"]
+== 43 why at 1100
+title: Why this title
+Page page: {"text":{},"buttons":[]}
+Notice old: {"text":{"text":"This disc's module is from before it could say why it picks a title. A newer one may be in Settings, Disc modules."},"buttons":[]}
+focus from "": []
+== 44 diagnosis at 1100
+title: Disc health
+Page page: {"text":{},"buttons":[]}
+Notice old: {"text":{"text":"This disc's module is from before it reported how the disc reads. A newer one may be in Settings, Disc modules."},"buttons":[]}
+focus from "": []
+== 45 disc at 1100
+title: This disc
+action feature: {"type":"command","item":"f","op":"app.disc.choose"}
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+Page page: {"text":{},"buttons":[]}
+Notice summary: {"text":{"text":"The main feature is playlist 00100, 1:41:24. The disc engine is fairly sure of it."},"buttons":[]}
+List main: {"text":{"title":"Main feature"},"buttons":[]}
+ListItem feature: {"text":{"title":"Playlist 00100","trailing":"1:41:24"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this playlist","Disc health"]}
+Button dock-why: {"text":{"title":"Why this playlist"},"buttons":[]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "feature": ["feature", "dock-why", "dock-health"]
+== 46 why at 1100
+title: Why this playlist
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Text pick: {"text":{"text":"Playlist 00100 was picked as the main feature."},"buttons":[]}
+Notice sure: {"text":{"text":"medium (70%).","title":"How sure"},"buttons":[]}
+Text length: {"text":{"text":"Length: 1:41:24, 11 chapters."},"buttons":[]}
+Notice warn-0: {"text":{"text":"w1"},"buttons":[]}
+Text never: {"text":{"text":"This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Disc health","This disc"]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-health": ["dock-health", "dock-disc"]
+== 47 diagnosis at 1100
+title: Disc health
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+List facts: {"text":{"title":"What the engine found"},"buttons":[]}
+ListItem decoys: {"text":{"subtitle":"Settings, More titles still lists them","title":"Decoy playlists left out of the menus","trailing":"1"},"buttons":[]}
+ListItem hidden: {"text":{"subtitle":"Not offered because they are too short, repeated or past the disc's limits","title":"Hidden playlists","trailing":"0"},"buttons":[]}
+ListItem repairs: {"text":{"title":"Places the disc's index disagreed with itself","trailing":"9"},"buttons":[]}
+ListItem padded: {"text":{"subtitle":"So far","title":"Sectors that couldn't be read and were taken as empty","trailing":"0"},"buttons":[]}
+ListItem retries: {"text":{"subtitle":"So far","title":"Reads that had to be tried again","trailing":"0"},"buttons":[]}
+List repairs-list: {"text":{"title":"The disc's playlists, clip information and stream files disagree in 9 places."},"buttons":[]}
+ListItem repair-0: {"text":{"title":"x"},"buttons":[]}
+ListItem repair-1: {"text":{"title":"y"},"buttons":[]}
+ListItem repair-2: {"text":{"title":"z"},"buttons":[]}
+ListItem repair-3: {"text":{"title":"w"},"buttons":[]}
+ListItem repair-more: {"text":{"title":"and 5 more"},"buttons":[]}
+Notice warn-0: {"text":{"text":"w1"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this playlist","This disc"]}
+Button dock-why: {"text":{"title":"Why this playlist"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-why": ["dock-why", "dock-disc"]
+== 48 disc at 1100
+title: This disc
+action feature: {"type":"command","item":"feature","op":"app.disc.choose"}
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+Page page: {"text":{},"buttons":[]}
+Notice summary: {"text":{"text":"The main feature is titles 7, 3, 9, 2, 2:00:00. The disc engine is sure of it."},"buttons":[]}
+List main: {"text":{"title":"Main feature"},"buttons":[]}
+ListItem feature: {"text":{"title":"Titles 7, 3, 9, 2","trailing":"2:00:00"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","Disc health"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "feature": ["feature", "dock-why", "dock-health"]
+== 49 why at 1100
+title: Why this title
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Text pick: {"text":{"text":"Title 7 is the main feature because the disc starts it by itself."},"buttons":[]}
+Notice sure: {"text":{"text":"high (99%).","title":"How sure"},"buttons":[]}
+Text length: {"text":{"text":"Length: 2:00:00, 30 chapters."},"buttons":[]}
+Text parts: {"text":{"text":"The disc cuts the film into 4 titles (7, 3, 9, 2). They play here as one film, in the disc's order."},"buttons":[]}
+List reasons: {"text":{"title":"What the engine noticed"},"buttons":[]}
+ListItem reason-0: {"text":{"title":"It plays first"},"buttons":[]}
+Notice warn-0: {"text":{"text":"The disc has 9 decoy titles."},"buttons":[]}
+Text never: {"text":{"text":"This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Disc health","This disc"]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-health": ["dock-health", "dock-disc"]
+== 50 diagnosis at 1100
+title: Disc health
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+List facts: {"text":{"title":"What the engine found"},"buttons":[]}
+ListItem decoys: {"text":{"subtitle":"Settings, More titles still lists them","title":"Decoy titles left out of the menus","trailing":"0"},"buttons":[]}
+ListItem hidden: {"text":{"subtitle":"Not offered because they are too short, repeated or past the disc's limits","title":"Hidden titles","trailing":"0"},"buttons":[]}
+ListItem repairs: {"text":{"title":"Places the disc's index disagreed with itself","trailing":"0"},"buttons":[]}
+ListItem padded: {"text":{"subtitle":"So far","title":"Sectors that couldn't be read and were taken as empty","trailing":"0"},"buttons":[]}
+ListItem retries: {"text":{"subtitle":"So far","title":"Reads that had to be tried again","trailing":"0"},"buttons":[]}
+Notice warn-0: {"text":{"text":"The disc has 9 decoy titles."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","This disc"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-why": ["dock-why", "dock-disc"]
+== 51 why at 1100
+title: Why this title
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Text pick: {"text":{"text":"x was picked as the main feature."},"buttons":[]}
+Notice sure: {"text":{"text":"low (0%).","title":"How sure"},"buttons":[]}
+Text length: {"text":{"text":"Length: 0:00."},"buttons":[]}
+Text parts: {"text":{"text":"The disc cuts the film into 2 titles (1, 2), and its own program plays them one after another."},"buttons":[]}
+Text never: {"text":{"text":"This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Disc health","This disc"]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-health": ["dock-health", "dock-disc"]
+== 52 disc at 1100
+title: This disc
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+Page page: {"text":{},"buttons":[]}
+Notice no-feature: {"text":{"text":"The disc engine found nothing on this disc that could be its main feature."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","Disc health"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-why": ["dock-why", "dock-health"]
+== 53 why at 1100
+title: Why this title
+Page page: {"text":{},"buttons":[]}
+Notice none: {"text":{"text":"The disc engine found nothing on this disc that could be its main feature."},"buttons":[]}
+focus from "": []
+== 54 diagnosis at 1100
+title: Disc health
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Notice fine: {"text":{"text":"Nothing needed mending, and every sector read so far was read."},"buttons":[]}
+List facts: {"text":{"title":"What the engine found"},"buttons":[]}
+ListItem decoys: {"text":{"subtitle":"Settings, More titles still lists them","title":"Decoy titles left out of the menus","trailing":"0"},"buttons":[]}
+ListItem hidden: {"text":{"subtitle":"Not offered because they are too short, repeated or past the disc's limits","title":"Hidden titles","trailing":"0"},"buttons":[]}
+ListItem repairs: {"text":{"title":"Places the disc's index disagreed with itself","trailing":"0"},"buttons":[]}
+ListItem padded: {"text":{"subtitle":"So far","title":"Sectors that couldn't be read and were taken as empty","trailing":"0"},"buttons":[]}
+ListItem retries: {"text":{"subtitle":"So far","title":"Reads that had to be tried again","trailing":"0"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","This disc"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-why": ["dock-why", "dock-disc"]
+== 55 disc at 1100
+title: This disc
+action feature: {"type":"command","item":"f","op":"app.disc.choose"}
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+Page page: {"text":{},"buttons":[]}
+Notice summary: {"text":{"text":"The main feature is Œuvre, 0:00. The disc engine isn't sure of it: see Why this title."},"buttons":[]}
+List main: {"text":{"title":"Main feature"},"buttons":[]}
+ListItem feature: {"text":{"title":"Œuvre"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","Disc health"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "feature": ["feature", "dock-why", "dock-health"]
+== 56 why at 1100
+title: Why this title
+action dock-health: {"type":"navigate","to":"/page/diagnosis"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Text pick: {"text":{"text":"Œuvre was picked as the main feature."},"buttons":[]}
+Notice sure: {"text":{"text":"low (100%).","title":"How sure"},"buttons":[]}
+Text length: {"text":{"text":"Length: 0:00, 1 chapter."},"buttons":[]}
+Text never: {"text":{"text":"This comes from reading the disc's index, never from unlocking anything: a copy-protected disc is refused."},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Disc health","This disc"]}
+Button dock-health: {"text":{"title":"Disc health"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-health": ["dock-health", "dock-disc"]
+== 57 diagnosis at 1100
+title: Disc health
+action dock-why: {"type":"navigate","to":"/page/why"}
+action dock-disc: {"type":"navigate","to":"/page/disc"}
+Page page: {"text":{},"buttons":[]}
+Notice fine: {"text":{"text":"Nothing needed mending, and every sector read so far was read."},"buttons":[]}
+List facts: {"text":{"title":"What the engine found"},"buttons":[]}
+ListItem decoys: {"text":{"subtitle":"Settings, More titles still lists them","title":"Decoy titles left out of the menus","trailing":"0"},"buttons":[]}
+ListItem hidden: {"text":{"subtitle":"Not offered because they are too short, repeated or past the disc's limits","title":"Hidden titles","trailing":"0"},"buttons":[]}
+ListItem repairs: {"text":{"title":"Places the disc's index disagreed with itself","trailing":"0"},"buttons":[]}
+ListItem padded: {"text":{"subtitle":"So far","title":"Sectors that couldn't be read and were taken as empty","trailing":"0"},"buttons":[]}
+ListItem retries: {"text":{"subtitle":"So far","title":"Reads that had to be tried again","trailing":"0"},"buttons":[]}
+Dock dock: {"text":{},"buttons":["Why this title","This disc"]}
+Button dock-why: {"text":{"title":"Why this title"},"buttons":[]}
+Button dock-disc: {"text":{"title":"This disc"},"buttons":[]}
+KeyLegend dock-keys: {"text":{},"buttons":[]}
+focus from "dock-why": ["dock-why", "dock-disc"]
+== 58 disc at 1100
+error: pages: no disc is open
+== 59 nope at 1100
+error: pages: "nope" is not a page of this player
