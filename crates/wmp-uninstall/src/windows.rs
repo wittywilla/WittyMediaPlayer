@@ -14,6 +14,8 @@ use crate::data::{SCRIPT_SETTINGS_FOLDER, plan_user_folders};
 use crate::paths::{self, clean, join};
 use crate::plan::{Env, Group, Plan, Step, file_item, new_item};
 use crate::registry::{SHELL_FOLDERS_KEY, UNINSTALL_KEY, plan_registry, program_folders};
+use crate::texts;
+use crate::words::tr;
 
 pub(crate) const APP_NAME: &str = "WittyMediaPlayer";
 
@@ -130,10 +132,9 @@ fn remove_listed(dir: &str, files: &[String]) -> Result<(), String> {
         return Err(e.to_string());
     }
     if let Some(first) = failed.first() {
-        return Err(format!(
-            "{} files were in use or locked, the first being {first}",
-            failed.len()
-        ));
+        return Err(tr(texts::LOCKED)
+            .replace("{n}", &failed.len().to_string())
+            .replace("{first}", first));
     }
     Ok(())
 }
@@ -339,7 +340,7 @@ fn run_msi(sys: &dyn crate::plan::System, msiexec: &str, code: &str) -> Result<(
                 return Err("another installation was running, and didn't finish in time".into());
             }
             "1602" => return Err("that was cancelled".into()),
-            other => return Err(format!("Windows Installer stopped with code {other}")),
+            other => return Err(tr(texts::INSTALLER).replace("{code}", other)),
         }
     }
 }

@@ -85,6 +85,9 @@ pub fn all_exts() -> Vec<&'static str> {
         .collect()
 }
 
+/// The kind of what [`find_windows_notes`] finds.
+pub(crate) const NOTED: &str = "what Windows noted about it";
+
 type Undo = Box<dyn Fn() -> Result<(), String>>;
 
 pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
@@ -171,9 +174,9 @@ pub(crate) fn plan_registry(e: &Env, pl: &mut Plan) {
     }
     let notes = find_windows_notes(e, &program_folders(e));
     if !notes.is_empty() {
-        let name = format!("{} registry entries in HKCU", notes.len());
+        let name = crate::words::tr(crate::texts::NOTES).replace("{n}", &notes.len().to_string());
         pl.add(new_item(
-            "what Windows noted about it",
+            NOTED,
             &name,
             Group::Program,
             false,

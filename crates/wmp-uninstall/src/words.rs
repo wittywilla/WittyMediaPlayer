@@ -31,6 +31,11 @@ fn pick(all: &[Language], wanted: &str) -> Option<Language> {
 
 /// One of [`crate::texts`] in the system's language, or in English.
 pub fn tr(english: &'static str) -> &'static str {
+    any(english)
+}
+
+/// The same for words out of the plan. What isn't one of ours, such as what Windows said, stays as it is.
+pub fn any(english: &str) -> &str {
     let at = crate::texts::ALL.iter().position(|text| *text == english);
     SPOKEN
         .and_then(|(_, texts)| texts.get(at?).copied())
@@ -49,5 +54,39 @@ mod tests {
         assert_eq!(pick(all, "pt-PT").unwrap().0, "pt-BR");
         assert!(pick(all, "en-US").is_none());
         assert!(pick(all, "").is_none());
+    }
+
+    #[test]
+    fn what_is_not_ours_stays_as_it_is() {
+        assert_eq!(
+            any("Access is denied. (os error 5)"),
+            "Access is denied. (os error 5)"
+        );
+        assert_eq!(any("shortcut"), "shortcut");
+    }
+
+    /// The list's kinds and reasons are written where the plan is made: each has to be among the texts.
+    #[test]
+    fn everything_in_the_list_can_be_translated() {
+        for source in [
+            include_str!("windows.rs"),
+            include_str!("registry.rs"),
+            include_str!("data.rs"),
+        ] {
+            for call in ["new_item(", "file_item(", "pl.keep("] {
+                for after in source.split(call).skip(1) {
+                    let args = after.split(");").next().unwrap();
+                    let words = args.split('"').nth(1).unwrap_or_default();
+                    let named = args.trim_start().starts_with('"') || call == "pl.keep(";
+                    if named && !words.is_empty() {
+                        assert!(crate::texts::ALL.contains(&words), "{words:?}");
+                    }
+                }
+            }
+        }
+        let folders = [crate::data::SETTINGS_ENTRIES, crate::data::LOCAL_ENTRIES];
+        for (_, words) in folders.into_iter().flatten() {
+            assert!(crate::texts::ALL.contains(words), "{words:?}");
+        }
     }
 }

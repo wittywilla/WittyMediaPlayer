@@ -234,6 +234,22 @@ pub fn said(code: &str, words: &str) -> String {
     crate::words::tr_or(words, Some(ours))
 }
 
+/// What the library for disc images noticed about one, in the same way.
+pub fn warned(code: &str, words: &str) -> String {
+    let ours = match code {
+        "truncated" => later!("This image is shorter than it should be, so a track ends early."),
+        "bad-tracks" => later!("Some of this image's tracks made no sense and were left out."),
+        "nrg-chain" => {
+            later!("This image's list of contents is damaged, so something may be missing.")
+        }
+        "cdtext-charset" => {
+            later!("This disc's own names are written in a way the player can't show yet.")
+        }
+        _ => return crate::words::tr_any(words),
+    };
+    crate::words::tr_or(words, Some(ours))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -257,5 +273,9 @@ mod tests {
     fn a_library_keeps_its_own_words_where_nothing_is_translated() {
         assert_eq!(said("missing", "No such title."), "No such title.");
         assert_eq!(said("something new", "Odd."), "Odd.");
+        assert_eq!(
+            warned("truncated", "Track 3 ends early."),
+            "Track 3 ends early."
+        );
     }
 }

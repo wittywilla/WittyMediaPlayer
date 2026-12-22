@@ -21,6 +21,7 @@ pub mod sdui;
 mod tests;
 
 use std::collections::BTreeMap;
+use wmp_core::say;
 use wmp_core::words::tr;
 
 use serde::{Deserialize, Serialize};
@@ -101,13 +102,13 @@ pub const ALL_PAGES: &[&str] = &[
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum PageError {
     /// The page isn't one of the player's.
-    #[error("pages: {0:?} is not a page of this player")]
+    #[error("{}", say!("the player has no page \"{page}\"", page = _0))]
     UnknownPage(String),
     /// A disc page was asked for with no disc open.
-    #[error("pages: no disc is open")]
+    #[error("{}", tr("no disc is open"))]
     NoDisc,
     /// The catalogue's remote table couldn't be read.
-    #[error("pages: the catalogue's remote table: {0}")]
+    #[error("{}", say!("the remote's keys can't be read: {why}", why = _0))]
     RemoteTable(String),
 }
 
