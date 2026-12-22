@@ -2137,7 +2137,7 @@ fn a_tracks_tick_box_ticks_it_and_f2_there_renames_it() {
         .nodes
         .iter()
         .find(|n| {
-            matches!(&n.action, Some(witty_scene::Action::Command { op, item })
+            matches!(&n.action, Some(witty_scene::Action::Command { op, item, .. })
                 if op == "app.cd.toggle" && item == "2")
         })
         .unwrap_or_else(|| panic!("track 2's tick box: {:?}", names(&scene)));

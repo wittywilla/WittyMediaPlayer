@@ -494,6 +494,11 @@ impl Engine {
         self.cfg.engines.set_java(place);
     }
 
+    /// The disc engines, for a copy, which asks one whether a disc is protected.
+    pub fn engines(&self) -> &Engines {
+        &self.cfg.engines
+    }
+
     /// What looks into the disc for a chapter's picture.
     pub fn peeker(&self) -> Peeker {
         Peeker {

@@ -15,6 +15,17 @@ use wmp_core::theme::{Finish, lighter};
 
 pub const MENU_H: f32 = 30.0;
 pub const CONTROLS_H: f32 = 84.0;
+/// One of the window's own commands, as a press on something drawn here asks for it.
+pub fn command(op: impl Into<String>, item: impl Into<String>) -> Action {
+    Action::Command {
+        op: op.into(),
+        item: item.into(),
+        section: String::new(),
+        params: String::new(),
+        confirm: String::new(),
+    }
+}
+
 /// The CD screen's now-playing strip, over the control bar.
 pub const NOW_H: f32 = 76.0;
 /// The CD screen's own visuals, over its now-playing strip.
@@ -221,10 +232,7 @@ pub fn menu_bar(
         line(ui, scene, None, rect, &name, style(TEXT, color).centered());
         let mut a = access(Role::Button, &name);
         a.expanded = Some(on);
-        let action = menu.enabled.then(|| Action::Command {
-            op: "menu".into(),
-            item: i.to_string(),
-        });
+        let action = menu.enabled.then(|| command("menu", i.to_string()));
         control(
             ui,
             scene,
@@ -523,10 +531,7 @@ pub fn dropdown(
                 if let Some(on) = checked {
                     a.value = Some(if *on { "on".into() } else { "off".into() });
                 }
-                let action = enabled.then(|| Action::Command {
-                    op: "menu-item".into(),
-                    item: path.clone(),
-                });
+                let action = enabled.then(|| command("menu-item", path.clone()));
                 control(
                     ui,
                     scene,
@@ -730,10 +735,7 @@ pub fn control_bar(
         track,
         None,
         a,
-        seekable.then(|| Action::Command {
-            op: "seek".into(),
-            item: "key".into(),
-        }),
+        seekable.then(|| command("seek", "key")),
         50,
         "controls",
         8.0,
@@ -749,10 +751,10 @@ pub fn control_bar(
                 None,
                 Paint::None,
             );
-            n.action = Some(Action::Command {
-                op: "seek".into(),
-                item: format!("{}", (i as f32 + 0.5) / SEEK_SLICES as f32),
-            });
+            n.action = Some(command(
+                "seek",
+                format!("{}", (i as f32 + 0.5) / SEEK_SLICES as f32),
+            ));
         }
     }
 
@@ -822,10 +824,9 @@ pub fn control_bar(
         } else if !button.enabled {
             a.value = Some("unavailable".into());
         }
-        let action = button.enabled.then(|| Action::Command {
-            op: "control".into(),
-            item: control_name(button.id).into(),
-        });
+        let action = button
+            .enabled
+            .then(|| command("control", control_name(button.id)));
         control(
             ui,
             scene,
@@ -889,10 +890,7 @@ pub fn control_bar(
             rect,
             None,
             a,
-            Some(Action::Command {
-                op: "volume".into(),
-                item: "key".into(),
-            }),
+            Some(command("volume", "key")),
             70,
             "controls",
             8.0,
@@ -906,10 +904,7 @@ pub fn control_bar(
                 Paint::None,
             );
             n.id = NodeId(0);
-            n.action = Some(Action::Command {
-                op: "volume".into(),
-                item: (i * 10).to_string(),
-            });
+            n.action = Some(command("volume", (i * 10).to_string()));
         }
     }
 }
@@ -1642,10 +1637,7 @@ pub fn sheet(ui: &mut Ui<'_>, scene: &mut Scene, sheet: &Sheet<'_>) {
             rect,
             None,
             a,
-            Some(Action::Command {
-                op: SHEET_PICK.into(),
-                item: i.to_string(),
-            }),
+            Some(command(SHEET_PICK, i.to_string())),
             order,
             "sheet",
             8.0,

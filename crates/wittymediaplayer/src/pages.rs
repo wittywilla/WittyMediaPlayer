@@ -5,7 +5,6 @@
 //! page code in the chosen theme, and turns what a press on it asks for into a [`Command`]. Every op in
 //! `wmp_engine::pages::ACTIONS` is read by [`Command::parse`], in one match, so nothing is silently dropped.
 
-use std::collections::BTreeMap;
 use std::path::Path;
 
 use serde_json::Value;
@@ -54,19 +53,10 @@ pub enum Command {
     },
 }
 
-/// The separator between an action's item and the parameters the page's document gave it.
-const PARAMS: char = '\u{1f}';
-
 impl Command {
-    /// What `op` with `item` (and the page's parameters) means. `None` for an op that isn't the player's.
-    pub fn parse(op: &str, item: &str) -> Option<Command> {
-        let (item, params) = match item.split_once(PARAMS) {
-            Some((item, json)) => (
-                item,
-                serde_json::from_str::<Value>(json).unwrap_or(Value::Null),
-            ),
-            None => (item, Value::Null),
-        };
+    /// What `op` with `item` and the page's parameters (a JSON object, or nothing) means. `None` for an op that isn't the player's.
+    pub fn parse(op: &str, item: &str, params: &str) -> Option<Command> {
+        let params: Value = serde_json::from_str(params).unwrap_or(Value::Null);
         let on = || params.get("on").and_then(Value::as_bool).unwrap_or(false);
         let item_s = item.to_string();
         let path = || {
@@ -123,8 +113,6 @@ pub struct Pages {
     trail: Vec<String>,
     /// Something changed since the document was made.
     dirty: bool,
-    /// The parameters the document's actions carry, by the node they belong to.
-    params: BTreeMap<u64, (String, String, Value)>,
     pub notice: String,
     pub theme_note: String,
     pub module_note: String,
@@ -149,7 +137,6 @@ impl Default for Pages {
             page: None,
             trail: Vec::new(),
             dirty: true,
-            params: BTreeMap::new(),
             notice: String::new(),
             theme_note: String::new(),
             module_note: String::new(),
@@ -326,8 +313,6 @@ impl Pages {
                 return;
             }
         };
-        self.params.clear();
-        collect_params(&json["root"], &mut self.params);
         let bytes = serde_json::to_vec(&json).unwrap_or_default();
         match witty_page::parse(&bytes) {
             Ok(document) => match &mut self.page {
@@ -356,19 +341,7 @@ impl Pages {
             return Scene::new("WittyMediaPlayer", space.size, &look.scene);
         };
         page.set_theme(&look.page, text);
-        let mut scene = page.scene(space, before, text);
-        // A page's actions carry parameters the scene's don't: put them in the item, where `Command::parse` reads them.
-        for node in &mut scene.nodes {
-            if let Some(Action::Command { op, item }) = &mut node.action
-                && let Some((want_op, want_item, params)) = self.params.get(&node.id.0)
-                && want_op == op
-                && want_item == item
-            {
-                item.push(PARAMS);
-                item.push_str(&params.to_string());
-            }
-        }
-        scene
+        page.scene(space, before, text)
     }
 
     /// The page, for the focus rules.
@@ -403,27 +376,6 @@ impl Pages {
     }
 }
 
-/// The parameters of every command in a document's JSON, by the scene id of the node they belong to.
-fn collect_params(node: &Value, out: &mut BTreeMap<u64, (String, String, Value)>) {
-    if let (Some(id), Some(action)) = (node["id"].as_str(), node.get("action"))
-        && action["type"] == "command"
-        && action["params"].as_object().is_some_and(|p| !p.is_empty())
-    {
-        let key = witty_scene::NodeId::of(id).0;
-        out.insert(
-            key,
-            (
-                action["op"].as_str().unwrap_or_default().to_string(),
-                action["item"].as_str().unwrap_or_default().to_string(),
-                action["params"].clone(),
-            ),
-        );
-    }
-    for child in node["children"].as_array().into_iter().flatten() {
-        collect_params(child, out);
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -433,11 +385,11 @@ mod tests {
     fn every_op_the_pages_carry_is_read() {
         for op in pages::ACTIONS {
             assert!(
-                Command::parse(op, "x").is_some(),
+                Command::parse(op, "x", "").is_some(),
                 "{op} isn't read by Command::parse"
             );
         }
-        assert_eq!(Command::parse("app.nothing", ""), None);
+        assert_eq!(Command::parse("app.nothing", "", ""), None);
     }
 
     #[test]
@@ -450,22 +402,22 @@ mod tests {
 
     #[test]
     fn parameters_come_with_the_item() {
-        let item = format!("{PARAMS}{}", json!({"on": true}));
+        let on = json!({"on": true}).to_string();
         assert_eq!(
-            Command::parse("app.modules.atStart", &item),
+            Command::parse("app.modules.atStart", "", &on),
             Some(Command::ModulesAtStart(true))
         );
         assert_eq!(
-            Command::parse("app.modules.atStart", ""),
+            Command::parse("app.modules.atStart", "", ""),
             Some(Command::ModulesAtStart(false))
         );
         assert_eq!(
-            Command::parse("app.finish.set", "flat"),
+            Command::parse("app.finish.set", "flat", ""),
             Some(Command::FinishSet { flat: true })
         );
-        let open = format!("/a/b.mkv{PARAMS}{}", json!({"path": "/a/b.mkv"}));
+        let open = json!({"path": "/a/b.mkv"}).to_string();
         assert_eq!(
-            Command::parse("app.open", &open),
+            Command::parse("app.open", "/a/b.mkv", &open),
             Some(Command::Open("/a/b.mkv".into()))
         );
     }
