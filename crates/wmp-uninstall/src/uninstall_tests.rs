@@ -429,7 +429,10 @@ fn folder_menu_entries_go_and_others_stay() {
     for verb in FOLDER_VERBS {
         assert!(!m.sys.reg_key_exists("HKCU", verb), "{verb} is left");
     }
-    assert!(m.sys.reg_key_exists("HKCU", other), "another program's went");
+    assert!(
+        m.sys.reg_key_exists("HKCU", other),
+        "another program's went"
+    );
 }
 
 // Was: uninstall_test.go:TestWindowsInstallerAnswers
