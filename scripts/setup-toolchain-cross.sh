@@ -168,7 +168,8 @@ CC
     command -v "$CC" >/dev/null || { say "$CC isn't on PATH (gcc-mingw-w64-x86-64-posix, mingw-w64-x86-64-dev)."; exit 1; }
     command -v nasm >/dev/null || { say "nasm isn't on PATH."; exit 1; }
     FLAGS=""
-    LDFLAGS_EXTRA="-static-libgcc"
+    # All static: the posix MinGW would otherwise leave FFmpeg needing libwinpthread-1.dll.
+    LDFLAGS_EXTRA="-static"
     OS=mingw32 ARCH=x86_64
     EXTRA_CONF=(--x86asmexe=nasm)
     # What cargo needs: the compiler for the C in the crates, the linker, and MinGW's headers for bindgen.
@@ -243,7 +244,7 @@ SHIM
   chmod +x "$PKG_CONFIG_FOR"
 fi
 
-CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}"
+CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}"
 LIB_MARK="$P/lib/libavcodec.a"
 [ "$SHARED" = 0 ] || LIB_MARK="$({ ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null || true; } | head -1)"
 if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$CROSS_BUILT_WITH" ]; then
