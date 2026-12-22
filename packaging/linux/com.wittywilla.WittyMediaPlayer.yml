@@ -3,8 +3,8 @@
 # The Flatpak. It holds the files scripts/build-linux.sh already built and checked (.build/linux/
 # flatpak-tree): WMP_FLATPAK=1 bash scripts/build-linux.sh makes the bundle.
 #
-# The permissions are only what playing files and reading drives take. There is no network: looking a
-# CD up and looking for updates don't work here (Flatpak does the updating).
+# The permissions are only what playing files, reading drives and looking up a CD's names take. Only
+# wittymediaplayer-updater has network code, and it runs when the person asks. Flatpak does the updating.
 app-id: com.wittywilla.WittyMediaPlayer
 runtime: org.freedesktop.Platform
 runtime-version: '26.08'
@@ -15,6 +15,8 @@ finish-args:
   - --socket=wayland
   - --socket=fallback-x11
   - --share=ipc
+  # A CD's names and cover, when the person asks for them.
+  - --share=network
   - --socket=pulseaudio
   # Optical drives (/dev/sr*), the graphics card and game controllers. Flatpak has nothing narrower
   # for a drive.
