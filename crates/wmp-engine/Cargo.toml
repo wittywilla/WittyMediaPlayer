@@ -22,7 +22,7 @@ sha2 = "0.10"
 base64 = "0.22"
 
 # disc, pages, helper
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "a30e8e40b2e6951e4d9ae9cb018216e81c4f33a8" }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "c083716a082780018a785a2acb3b4af87357798d" }
 witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "8fb15b059a4f706344c42b1cb5e00e7e3e5040b2" }
 witty-disc-fs = { git = "https://github.com/wittywilla/WittyDisc", rev = "30ae828cad85b9a95d18c8092d73341afb2090d5" }
 witty-disc-session = { git = "https://github.com/wittywilla/WittyDisc", rev = "30ae828cad85b9a95d18c8092d73341afb2090d5" }
