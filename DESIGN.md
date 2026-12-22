@@ -1,8 +1,6 @@
 # WittyMediaPlayer design note
 
-The decisions behind the player, and why. It is one Cargo workspace in Rust (`crates/`). The step-by-step record of how it
-was ported from Qt and Go, and each decision with its reason, is [docs/RUST-PORT.md](docs/RUST-PORT.md); this note is how
-the parts fit now.
+The decisions behind the player, and why. It is one Cargo workspace in Rust (`crates/`). This note is how the parts fit.
 
 ## Decisions
 
@@ -60,8 +58,7 @@ say whether it reads.
 
 The built-in WittyDVD, WittyBluray and WittyCD versions are shown on the Disc modules page. A newer engine arrives as a
 newer signed player release, found by **Look for updates now** (or the start-up check, off by default), which talks only
-to GitHub through `wittymediaplayer-updater`. There are no per-module downloads or rollbacks: see decision 3 in
-[docs/RUST-PORT.md](docs/RUST-PORT.md).
+to GitHub through `wittymediaplayer-updater`. There are no per-module downloads or rollbacks.
 
 ## Audio CDs
 
