@@ -18,7 +18,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-unix}"
-FFMPEG_VERSION=8.1
+FFMPEG_VERSION=9.1
 FF="$T/ffmpeg-min"
 OUT="$HERE/.build/macos"
 VERSION="$(bash "$HERE/scripts/version.sh")"
@@ -44,7 +44,7 @@ sed "s/@VERSION@/${VERSION%%-*}/; s/@BUILD@/$VERSION/" "$HERE/packaging/macos/In
 plutil -lint "$APP/Contents/Info.plist" >/dev/null
 
 # FFmpeg's libraries travel inside the bundle, found through @rpath.
-for lib in libavcodec.62 libavformat.62 libavutil.60 libswresample.6 libswscale.9 libavfilter.11; do
+for lib in libavcodec.63 libavformat.63 libavutil.61 libswresample.7 libswscale.10 libavfilter.12; do
   cp -L "$FF/lib/$lib.dylib" "$APP/Contents/Frameworks/"
 done
 chmod u+w "$APP"/Contents/Frameworks/*.dylib

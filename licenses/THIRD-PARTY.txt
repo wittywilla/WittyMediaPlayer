@@ -10,12 +10,12 @@ MIT, Apache-2.0, BSD, ISC, Zlib, MPL-2.0 or similar licences; the exact list and
 Cargo.lock in the source, and each crate's own licence travels in its source.
 
 
-FFMPEG 8.1
+FFMPEG 9.1
 avcodec, avfilter, avformat, avutil, swresample, swscale
 Copyright (C) the FFmpeg developers
 Licensed under the GNU Lesser General Public License version 3 or later (LGPL-3.0.txt,
 GPL-3.0.txt). This is an LGPL build: it has no GPL or non-free parts.
-Source: https://ffmpeg.org/releases/ffmpeg-8.1.tar.xz (a copy goes with each release, in
+Source: https://ffmpeg.org/releases/ffmpeg-9.1.tar.xz (a copy goes with each release, in
 source/, with how it was configured). The build changes how the libraries are linked on
 Windows, and nothing in them; scripts/setup-toolchain.sh shows it step by step.
 
@@ -42,9 +42,9 @@ scripts/build-cd-drive.sh, which shows how it is built; scripts/setup-toolchain-
 configure lines).
 
 
-ZLIB 1.3.1
+ZLIB 1.4
 Built into avcodec and avformat above.
-Copyright (C) 1995-2024 Jean-loup Gailly and Mark Adler
+Copyright (C) 1995-2026 Jean-loup Gailly and Mark Adler
 Licensed under the zlib licence:
 
   This software is provided 'as-is', without any express or implied warranty. In no
@@ -64,7 +64,7 @@ Licensed under the zlib licence:
   3. This notice may not be removed or altered from any source distribution.
 
 
-LAME 3.100
+LAME 4.1
 Built into avcodec above, for writing MP3 files.
 Copyright (C) the LAME developers. https://lame.sourceforge.io
 Licensed under the GNU Lesser General Public License version 2 or later, used here under
@@ -72,7 +72,7 @@ version 3 (LGPL-3.0.txt). Source: a copy goes with each release, in source/. To 
 rebuild avcodec with your own LAME, as scripts/setup-toolchain.sh does, and replace the DLL.
 
 
-OPUS 1.5.2
+OPUS 1.6.1
 Built into avcodec above, for writing Opus files.
 Copyright 2001-2023 Xiph.Org, Skype Limited, Octasic,
                     Jean-Marc Valin, Timothy B. Terriberry,
@@ -152,7 +152,7 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 
 
-LIBOGG 1.3.5
+LIBOGG 1.3.6
 Built into avcodec above, with libvorbis.
 Copyright (c) 2002, Xiph.org Foundation
 

@@ -216,10 +216,10 @@ mod tests {
             assert!(!credits.paragraphs_of(at).is_empty(), "{}", e.name);
             assert!(e.source.starts_with("https://"), "{}", e.name);
         }
-        for name in ["wgpu", "ffmpeg 8.1", "witty-shell", "rust standard library"] {
+        for name in ["wgpu", "ffmpeg 9.1", "witty-shell", "rust standard library"] {
             assert!(!credits.search(name).is_empty(), "{name}");
         }
-        let ffmpeg = credits.search("ffmpeg 8.1 native")[0];
+        let ffmpeg = credits.search("ffmpeg 9.1 native")[0];
         let text = credits.text_of(ffmpeg);
         assert!(text.contains("GNU LESSER GENERAL PUBLIC LICENSE"));
         assert!(text.contains("END OF TERMS AND CONDITIONS"));

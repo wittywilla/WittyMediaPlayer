@@ -19,7 +19,7 @@ set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-unix}"
-FFMPEG_VERSION=8.1
+FFMPEG_VERSION=9.1
 APP_ID=com.wittywilla.WittyMediaPlayer
 LOCK="$HERE/packaging/linux/tools.lock"
 
@@ -57,7 +57,7 @@ bash "$HERE/scripts/build-cd-drive.sh" "$APP/usr/bin/bin"
 strip --strip-unneeded "$APP/usr/bin/wittymediaplayer" "$APP"/usr/bin/bin/*
 install -m 0755 "$HERE/packaging/linux/AppRun" "$APP/AppRun"
 # FFmpeg: the libraries the window links to, at the versions it links to.
-for lib in libavcodec.so.62 libavformat.so.62 libavutil.so.60 libswresample.so.6 libswscale.so.9 libavfilter.so.11; do
+for lib in libavcodec.so.63 libavformat.so.63 libavutil.so.61 libswresample.so.7 libswscale.so.10 libavfilter.so.12; do
   cp -L "$FF/lib/$lib" "$APP/usr/lib/"
 done
 # VA-API (hardware decoding): libva and libva-drm, built by the toolchain script (MIT), never the computer's.

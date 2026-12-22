@@ -1,13 +1,13 @@
-//! Refuses to build against an FFmpeg older than 8.1, the one the player ships with.
+//! Refuses to build against an FFmpeg older than 9.1, the one the player ships with.
 //!
-//! The player targets one FFmpeg line (the release scripts build 8.1), so there are no
+//! The player targets one FFmpeg line (the release scripts build 9.1), so there are no
 //! version checks in the code. This says so plainly at build time instead of leaving an
 //! older FFmpeg to fail later with a missing symbol.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-const NEED: (u32, u32) = (8, 1);
+const NEED: (u32, u32) = (9, 1);
 
 fn main() {
     println!("cargo:rerun-if-env-changed=FFMPEG_DIR");
@@ -56,7 +56,7 @@ fn include_dir() -> Option<PathBuf> {
     (out.status.success() && p.join("libavutil").is_dir()).then_some(p)
 }
 
-/// The release from libavutil/ffversion.h ("8.1.2" or "n8.1.2"). A build from FFmpeg's
+/// The release from libavutil/ffversion.h ("9.1.1" or "n9.1.1"). A build from FFmpeg's
 /// development branch has no release number there; its libavutil major version decides.
 fn version(include: &Path) -> Option<(u32, u32)> {
     if let Ok(text) = std::fs::read_to_string(include.join("libavutil/ffversion.h"))
@@ -70,7 +70,7 @@ fn version(include: &Path) -> Option<(u32, u32)> {
             return Some((major, minor));
         }
     }
-    // libavutil 60 is FFmpeg 8; with no release number, anything at 60 or above passes.
+    // libavutil 61 is FFmpeg 9; with no release number, anything at 61 or above passes.
     let text = std::fs::read_to_string(include.join("libavutil/version.h")).ok()?;
     let major = text
         .lines()
@@ -78,7 +78,7 @@ fn version(include: &Path) -> Option<(u32, u32)> {
         .trim()
         .parse::<u32>()
         .ok()?;
-    Some(if major >= 60 {
+    Some(if major >= 61 {
         NEED
     } else {
         (major.saturating_sub(52), 0)

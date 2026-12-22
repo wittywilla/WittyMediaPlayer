@@ -20,7 +20,7 @@ Each was made without waiting, as the owner asks; each can change.
 
 ## Build facts
 
-- One FFmpeg: 8.1. The release scripts and CI build FFmpeg 8.1; `wmp-media`'s build script refuses anything older.
+- One FFmpeg: 9.1. The release scripts and CI build FFmpeg 9.1; `wmp-media`'s build script refuses anything older.
 - `scripts/setup-toolchain*.sh` builds the minimal FFmpeg (`--disable-network`, no libbluray, libdvdread or libdvdnav); `scripts/check-package*.sh` checks the package.
 - `ffmpeg-sys-next` is vendored (`vendor/ffmpeg-sys-next`, `[patch.crates-io]`); `PATCH.md` has the diff.
 - Windows: `bash scripts/setup-toolchain.sh` once, then `bash scripts/build-windows.sh`, in an MSYS2 MINGW64 shell.
