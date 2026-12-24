@@ -12,8 +12,13 @@
 pub mod audiooutput;
 pub mod cdstream;
 pub mod clock;
-#[cfg(feature = "device")]
+#[cfg(all(feature = "device", not(vega)))]
 mod device;
+#[cfg(all(feature = "device", vega))]
+#[path = "device_host.rs"]
+mod device;
+#[cfg(all(feature = "device", vega))]
+pub use device::{Pulls, set_speakers};
 pub mod encoder;
 mod ff;
 mod gapless;
@@ -22,6 +27,7 @@ pub mod loudness;
 pub mod music;
 pub mod picture;
 pub mod player;
+pub mod renderer;
 pub mod ripper;
 mod room;
 mod steady;
