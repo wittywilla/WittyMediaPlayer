@@ -629,6 +629,15 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
   grep -i "^License" "$LOGS/ffmpeg-configure.log" || true
 fi
 echo "$T/downloads/$(pin_file ffmpeg)" >>"$P/ffmpeg-sources.txt"
+# Apple has no libstdc++: a .pc file that names it breaks whoever links by pkg-config (ffmpeg-sys does).
+case "$OS" in
+  darwin|ios|tvos|visionos)
+    for pc in "$D"/lib/pkgconfig/*.pc "$P"/lib/pkgconfig/*.pc; do
+      [ -f "$pc" ] || continue
+      sed 's/-lstdc++/-lc++/g' "$pc" >"$pc.new" && mv "$pc.new" "$pc"
+    done
+    ;;
+esac
 # Static libraries are linked by the program that uses them: everything goes beside FFmpeg's, and link.txt says what.
 case "$OS" in
   ios|tvos|visionos)
