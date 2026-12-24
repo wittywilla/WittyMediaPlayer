@@ -92,7 +92,10 @@ fetch() {
   local name="$1" file url want out
   file="$(pin_file "$name")"; url="$(pin "$name" 5)"; want="$(pin "$name" 4)"; out="$T/downloads/$file"
   if [ ! -s "$out" ]; then
-    curl -fsSL --retry 5 --retry-all-errors -o "$out.part" "$url" || { echo "download failed: $url" >&2; exit 1; }
+    # Older curl (RHEL 8's) doesn't have --retry-all-errors.
+    local retry=(--retry 5)
+    ! curl --retry-all-errors --version >/dev/null 2>&1 || retry+=(--retry-all-errors)
+    curl -fsSL "${retry[@]}" -o "$out.part" "$url" || { echo "download failed: $url" >&2; exit 1; }
     mv "$out.part" "$out"
   fi
   [ "$(sum "$out")" = "$want" ] || { rm -f "$out"; echo "$file is not the file this script expects; stopping." >&2; exit 1; }
