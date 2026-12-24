@@ -130,7 +130,7 @@ fn shared<'a>(mut words: impl Iterator<Item = &'a str>) -> &'a str {
 
 /// Reads the songs of a folder: in the album's own order when they are all of one, else as the folder has them.
 fn read_album(folder: &Path) -> Vec<Read> {
-    let mut songs: Vec<Read> = kinds::media_in(folder)
+    let mut songs: Vec<Read> = kinds::media_in(folder, &wmp_media::plays)
         .into_iter()
         .filter(|p| kinds::is_audio(p))
         .take(MOST_SONGS)

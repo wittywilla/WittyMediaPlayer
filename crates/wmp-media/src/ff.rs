@@ -3,6 +3,7 @@
 #![allow(unsafe_code)]
 
 use ffmpeg_next::ffi::*;
+use ffmpeg_next::software::resampling;
 use ffmpeg_next::{Rational, codec, format, frame};
 use std::ffi::{CStr, c_int, c_void};
 use std::ptr;
@@ -808,6 +809,78 @@ pub fn stream_channels(st: &format::stream::Stream<'_>) -> u32 {
     }
 }
 
+/// The names of every demuxer this FFmpeg has, each entry as FFmpeg writes it (`mov,mp4,m4a,...`).
+pub fn demuxer_names() -> Vec<String> {
+    let mut at = ptr::null_mut();
+    let mut all = Vec::new();
+    loop {
+        // SAFETY: the walk starts from null and FFmpeg keeps its place in `at`; what it returns is static.
+        let d = unsafe { av_demuxer_iterate(&mut at) };
+        if d.is_null() {
+            return all;
+        }
+        // SAFETY: every demuxer has a name, a static C string.
+        all.push(unsafe { CStr::from_ptr((*d).name) }.to_string_lossy().into_owned());
+    }
+}
+
+/// What these first bytes of a file look like: the demuxer's names, its full name, and how sure FFmpeg is.
+pub fn probe(head: &[u8], path: &std::path::Path) -> Option<(String, String, i32)> {
+    let len = c_int::try_from(head.len()).ok()?;
+    // Probing reads a little past the end: the padding it asks for, all zero.
+    let mut data = head.to_vec();
+    data.resize(head.len() + AVPROBE_PADDING_SIZE as usize, 0);
+    let name = std::ffi::CString::new(path.file_name()?.to_string_lossy().as_bytes()).ok()?;
+    let mut score = 0;
+    let probe = AVProbeData {
+        filename: name.as_ptr(),
+        buf: data.as_mut_ptr(),
+        buf_size: len,
+        mime_type: ptr::null(),
+    };
+    // SAFETY: the name and the padded bytes outlive the call, which only reads them.
+    let d = unsafe { av_probe_input_format3(&probe, 1, &mut score) };
+    if d.is_null() {
+        return None;
+    }
+    let words = |p: *const std::ffi::c_char| {
+        if p.is_null() {
+            String::new()
+        } else {
+            // SAFETY: a demuxer's names are static C strings.
+            unsafe { CStr::from_ptr(p) }.to_string_lossy().into_owned()
+        }
+    };
+    // SAFETY: the demuxer is static.
+    let (short, long) = unsafe { (words((*d).name), words((*d).long_name)) };
+    let long = if long.is_empty() { short.clone() } else { long };
+    Some((short, long, score))
+}
+
+/// A stream's codec in words; its four-letter code when FFmpeg has no name for it.
+pub fn codec_words(params: &codec::Parameters) -> String {
+    // SAFETY: the parameters are live while borrowed; the descriptor and its strings are static.
+    unsafe {
+        let p = &*params.as_ptr();
+        let d = avcodec_descriptor_get(p.codec_id);
+        if !d.is_null() && !(*d).long_name.is_null() {
+            return CStr::from_ptr((*d).long_name).to_string_lossy().into_owned();
+        }
+        let code: String = p
+            .codec_tag
+            .to_le_bytes()
+            .iter()
+            .filter(|b| b.is_ascii_graphic())
+            .map(|b| char::from(*b))
+            .collect();
+        if code.is_empty() {
+            "?".into()
+        } else {
+            code
+        }
+    }
+}
+
 /// Whether reading the file itself failed (a drive taken out, a share gone), as opposed to its end.
 pub fn read_failed(input: &format::context::Input) -> bool {
     // SAFETY: the context is live, and its I/O context (null for a few formats) lives as long as it does.
@@ -1066,4 +1139,14 @@ mod tests {
 pub fn mark_halves(f: &mut frame::Video) {
     // SAFETY: the frame is live and only a flag of it is set.
     unsafe { (*f.as_mut_ptr()).flags |= AV_FRAME_FLAG_INTERLACED }
+}
+
+/// An empty frame with room for all that `input` becomes. The bindings would make one only as long as the input, and
+/// going up to a higher rate (44.1 to 48 kHz) the rest would pile up inside the resampler: the sound's time would run
+/// fast, and the end of each file would be lost.
+pub(crate) fn room_for(ctx: &resampling::Context, input: &frame::Audio) -> frame::Audio {
+    let (from, to) = (ctx.input(), ctx.output());
+    let fresh = (input.samples() as u64 * u64::from(to.rate)).div_ceil(u64::from(from.rate.max(1)));
+    let kept = ctx.delay().map_or(0, |d| d.output.max(0) as u64);
+    frame::Audio::new(to.format, (fresh + kept) as usize + 32, to.channel_layout)
 }

@@ -5,6 +5,7 @@
 //! Only frames that are shown are converted to RGBA; late ones are dropped before that. Nothing here can reach the
 //! network: FFmpeg is only allowed the `file` protocol plus our own byte source, and only media demuxers.
 
+use crate::formats::{self, media_formats};
 use crate::audiooutput::AudioOutput;
 use crate::eq::Equalizer;
 use crate::cdstream::{CdPcmSource, CdStream};
@@ -31,13 +32,10 @@ use std::sync::atomic::{
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
-use wmp_core::words::tr;
+use wmp_core::words::{filled, tr};
 
 mod rendered;
 
-/// Only what a media file is. Playlist and reference formats (which can point anywhere) aren't built into the
-/// release's FFmpeg at all, and this list is a second check on any other build.
-pub const MEDIA_FORMATS: &str = "matroska,webm,mov,mp4,m4a,3gp,3g2,mj2,avi,mpegts,mpegtsraw,mpeg,mpegvideo,asf,flv,ogg,wav,flac,mp3,aac,ac3,eac3,dts,dtshd,truehd,mlp,ape,wv,aiff,tta,caf,nut,rm,vc1,h264,hevc,m4v";
 /// Formats of subtitle files that sit beside a video.
 pub const SUBTITLE_FORMATS: &str = "srt,ass,webvtt";
 /// The only protocol FFmpeg may open by name. Custom byte sources need no protocol at all.
@@ -1114,7 +1112,7 @@ fn open_input(
                 log::debug!("open {}: {e}", path.display());
                 Err(match std::fs::metadata(&path) {
                     Ok(m) if m.len() == 0 => tr("This file is empty."),
-                    Ok(_) => tr("WittyMediaPlayer can't read this kind of file."),
+                    Ok(_) => return Err(formats::not_opened(&path)),
                     Err(_) => tr("This file can't be found."),
                 }
                 .to_string())
@@ -1140,7 +1138,7 @@ fn open_input(
             format::input_from_stream_with_interrupt(
                 io,
                 Some(&name),
-                Some(open_options(MEDIA_FORMATS, "none")),
+                Some(open_options(media_formats(), "none")),
                 interrupt,
             )
             .map(|i| (i, None, false))
@@ -1185,6 +1183,9 @@ fn open_video(
         || codec::Context::from_parameters(st.parameters())
             .ok()
             .is_some_and(|c| ff::worth_it(&ff::traits_of(&c)));
+    if let Some(v) = open_transparent(st) {
+        return Some((v, false, false));
+    }
     for use_hw in [true, false] {
         let (ctx, used) = open_decoder(st.parameters(), if use_hw { hw } else { None }, true)?;
         if used != use_hw && use_hw {
@@ -1204,6 +1205,23 @@ fn open_video(
         }
     }
     None
+}
+
+/// VP8 or VP9 with transparency: only libvpx reads its second picture, and only when asked for by name.
+fn open_transparent(st: &format::stream::Stream<'_>) -> Option<ffm::decoder::Video> {
+    if st.metadata().get("alpha_mode") != Some("1") {
+        return None;
+    }
+    let name = match st.parameters().id() {
+        codec::Id::VP8 => "libvpx",
+        codec::Id::VP9 => "libvpx-vp9",
+        _ => return None,
+    };
+    let codec = ffm::decoder::find_by_name(name)?;
+    let (ctx, _) = open_decoder(st.parameters(), None, true)?;
+    let mut dec = ctx.decoder();
+    dec.set_packet_time_base(st.time_base());
+    dec.open_as(codec).and_then(|o| o.video()).ok()
 }
 
 /// The sound decoder for a stream of the file that begins at `base` on the sound's time line.
@@ -1280,7 +1298,7 @@ pub(crate) fn open_file(
     format::input_with_interrupt_and_dictionary(
         path,
         interrupt,
-        open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS),
+        open_options(media_formats(), ALLOWED_PROTOCOLS),
     )
 }
 
@@ -1297,7 +1315,7 @@ fn open_steady(
     format::input_from_stream_with_interrupt(
         io,
         name.as_deref(),
-        Some(open_options(MEDIA_FORMATS, "none")),
+        Some(open_options(media_formats(), "none")),
         interrupt,
     )
 }
@@ -1643,13 +1661,36 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
             None => a_index = -1,
         }
     }
+    // What was there and couldn't be decoded is named.
+    let words = |wanted: bool, kind: media::Type| {
+        wanted
+            .then(|| input.streams().best(kind))
+            .flatten()
+            .map(|s| formats::codec_words(&s.parameters()))
+    };
+    let lost_video = words(need_video && v_index < 0 && !too_large, media::Type::Video);
+    let lost_audio = words(need_audio && a_index < 0, media::Type::Audio);
     if v_index < 0 && a_index < 0 {
-        return Err(if need_video || need_audio {
-            tr("This file uses a format WittyMediaPlayer can't decode.")
-        } else {
-            tr("This file has nothing to play.")
-        }
-        .to_string());
+        let none = || tr("none").to_string();
+        return Err(filled(
+            "WittyMediaPlayer can't decode this file. Container: {container}. Picture: {picture}. Sound: {sound}.",
+            &[
+                ("container", &formats::container(&input)),
+                ("picture", &lost_video.unwrap_or_else(none)),
+                ("sound", &lost_audio.unwrap_or_else(none)),
+            ],
+        ));
+    }
+    if let Some(codec) = lost_video {
+        notice = Some(filled(
+            "The picture ({codec}) can't be decoded, so there is only sound.",
+            &[("codec", &codec)],
+        ));
+    } else if let Some(codec) = lost_audio {
+        notice = Some(filled(
+            "The sound ({codec}) can't be decoded, so there is only the picture.",
+            &[("codec", &codec)],
+        ));
     }
     sh.duration.store(duration_of(&input));
     let start_us = ff::start_time_us(&input);
@@ -2678,8 +2719,15 @@ impl Presenter {
                     _ => Vec::new(),
                 };
                 copy_rows(&mut pixels, &self.out, 0, wu * 4, hu)?;
-                // Opaque, as the drawing side expects.
+                // Opaque, as the drawing side expects; a see-through video is laid over black first.
+                let see_through = fmt == format::Pixel::YUVA420P;
                 for px in pixels.chunks_exact_mut(4) {
+                    if see_through {
+                        let a = u16::from(px[3]);
+                        for c in &mut px[..3] {
+                            *c = (u16::from(*c) * a / 255) as u8;
+                        }
+                    }
                     px[3] = 255;
                 }
                 Pixels::Rgba(pixels)
@@ -2807,7 +2855,7 @@ enum Layout {
 fn layout_of(fmt: format::Pixel) -> Layout {
     use format::Pixel as P;
     match fmt {
-        P::NV12 | P::NV21 | P::YUV420P | P::YUVJ420P | P::YUVA420P => Layout::Nv12,
+        P::NV12 | P::NV21 | P::YUV420P | P::YUVJ420P => Layout::Nv12,
         P::P010LE
         | P::P010BE
         | P::YUV420P10LE
@@ -3627,7 +3675,7 @@ impl Sound {
         let Some(rs) = self.swr.as_mut() else {
             return true;
         };
-        let mut out = frame::Audio::empty();
+        let mut out = ff::room_for(&rs.ctx, f);
         if rs.ctx.run(f, &mut out).is_err() || out.samples() == 0 {
             return true;
         }
@@ -4785,13 +4833,13 @@ mod format_tests {
     #[test]
     fn layouts_follow_chroma_and_depth() {
         use format::Pixel as F;
-        for f in [F::YUV420P, F::YUVJ420P, F::NV12, F::NV21, F::YUVA420P] {
+        for f in [F::YUV420P, F::YUVJ420P, F::NV12, F::NV21] {
             assert_eq!(layout_of(f), Layout::Nv12, "{f:?}");
         }
         for f in [F::YUV420P10LE, F::P010LE, F::YUV420P12LE] {
             assert_eq!(layout_of(f), Layout::P010, "{f:?}");
         }
-        for f in [F::RGBA, F::BGRA, F::YUV444P, F::YUV422P, F::PAL8, F::GRAY8] {
+        for f in [F::YUVA420P, F::RGBA, F::BGRA, F::YUV444P, F::YUV422P, F::PAL8, F::GRAY8] {
             assert_eq!(layout_of(f), Layout::Rgba, "{f:?}");
         }
     }

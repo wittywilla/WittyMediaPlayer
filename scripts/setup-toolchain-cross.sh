@@ -111,9 +111,6 @@ case "$TARGET" in
 esac
 . "$HERE/scripts/ffmpeg-components.sh"
 # Windows' hardware decoders, as the desktop build (setup-toolchain.sh) has them.
-D3D11VA_HWACCELS="h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2"
-# The player tries Direct3D 12 after Direct3D 11. It needs headers with d3d12video.h.
-D3D12VA_HWACCELS="h264_d3d12va,hevc_d3d12va,vp9_d3d12va,av1_d3d12va"
 
 # What each target is built with: FFmpeg's names for the system and processor, the compiler, and what decodes on the
 # hardware.

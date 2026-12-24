@@ -407,3 +407,16 @@ fn a_song_that_was_next_and_is_not_any_more_is_not_played() {
     r.run(2.5);
     assert!(wait_until(|| r.ended() == 1));
 }
+
+#[test]
+fn the_time_of_sound_at_another_rate_does_not_run_fast() {
+    let dir = tempfile::tempdir().unwrap();
+    // 44.1 kHz into an output at 48 kHz.
+    let first = song(&dir, "1.wav", 4);
+    let r = Rig::new();
+    r.p.open(MediaSource::File(first));
+    assert!(wait_until(|| r.p.state().status == Status::Playing));
+    r.run(1.5);
+    let s = r.p.state();
+    assert!((s.position - 1.5).abs() < 0.05, "{}", s.position);
+}

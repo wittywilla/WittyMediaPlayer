@@ -21,6 +21,7 @@ mod device;
 pub use device::{Pulls, set_speakers};
 pub mod encoder;
 mod ff;
+pub mod formats;
 mod gapless;
 mod eq;
 mod layout;
@@ -44,6 +45,7 @@ pub use encoder::{
 };
 pub use eq::{EQ_BANDS, EQ_MAX_DB, EQ_PRESETS, Equalizer};
 pub use loudness::{Level, Loudness};
+pub use formats::plays;
 pub use music::{Music, short_sound};
 pub use tags::{Tags, read_cover, read_tags};
 

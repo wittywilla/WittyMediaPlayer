@@ -57,15 +57,83 @@ pub(crate) struct SteadyFile<A> {
     patience: Patience,
 }
 
+/// Whether a file's own headers say that all of it is here. False where they say nothing of it.
+fn says_it_is_whole(file: &mut File, len: u64) -> bool {
+    let mut head = [0u8; 42];
+    let mut read = |at: u64, into: &mut [u8]| {
+        file.seek(SeekFrom::Start(at))
+            .and_then(|_| file.read_exact(into))
+            .is_ok()
+    };
+    if !read(0, &mut head) {
+        return false;
+    }
+    let size = |b: &[u8], big: bool| {
+        let four = [b[0], b[1], b[2], b[3]];
+        u64::from(if big {
+            u32::from_be_bytes(four)
+        } else {
+            u32::from_le_bytes(four)
+        })
+    };
+    // Sizes of this and more are what a writer leaves until it knows better.
+    let ends_here = |end: u64| end == len || end + 1 == len;
+    match &head[..4] {
+        b"RIFF" => ends_here(size(&head[4..], false) + 8),
+        b"FORM" => ends_here(size(&head[4..], true) + 8),
+        // The count of samples is written when the last one has been.
+        b"fLaC" => head[21] & 0x0f != 0 || size(&head[22..], true) != 0,
+        // The last page says it is the last.
+        b"OggS" => {
+            let mut tail = vec![0; len.min(66_000) as usize];
+            read(len - tail.len() as u64, &mut tail)
+                && tail
+                    .windows(6)
+                    .rposition(|w| &w[..5] == b"OggS\0")
+                    .is_some_and(|at| tail[at + 5] & 4 != 0)
+        }
+        _ if &head[4..8] == b"ftyp" => {
+            // Every box ends where the next begins, the last at the end, with the index among them and no parts
+            // still being added.
+            let (mut at, mut index) = (0, false);
+            for _ in 0..64 {
+                let mut top = [0u8; 8];
+                if at == len {
+                    return index;
+                }
+                if !read(at, &mut top) || &top[4..] == b"moof" {
+                    return false;
+                }
+                index |= &top[4..] == b"moov";
+                let mut long = [0u8; 8];
+                let step = match size(&top, true) {
+                    1 if read(at + 8, &mut long) => u64::from_be_bytes(long),
+                    n => n,
+                };
+                if step < 8 || step > len - at {
+                    return false;
+                }
+                at += step;
+            }
+            false
+        }
+        _ => false,
+    }
+}
+
 impl<A: Around> SteadyFile<A> {
     pub fn open(path: PathBuf, around: A, patience: Patience) -> io::Result<SteadyFile<A>> {
-        let file = File::open(&path)?;
+        let mut file = File::open(&path)?;
         let data = file.metadata()?;
         let fresh = data
             .modified()
             .ok()
             .and_then(|t| t.elapsed().ok())
-            .is_some_and(|since| since < patience.quiet);
+            .is_some_and(|since| since < patience.quiet)
+            // A file only just written (a copied CD, a download) that holds all it says it does is finished:
+            // waiting at its end would put a pause between two songs.
+            && !says_it_is_whole(&mut file, data.len());
+        file.seek(SeekFrom::Start(0))?;
         Ok(SteadyFile {
             path,
             file: Some(file),
@@ -243,6 +311,23 @@ mod tests {
             Some(&Some(Wait::More)),
             "the window is told"
         );
+    }
+
+    #[test]
+    fn a_new_file_that_holds_all_it_says_is_not_waited_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("song.wav");
+        let mut wav = b"RIFF".to_vec();
+        wav.extend(40u32.to_le_bytes());
+        wav.resize(48, 0);
+        std::fs::write(&path, &wav).unwrap();
+        let mut file = SteadyFile::open(path.clone(), Told::default(), SHORT).unwrap();
+        assert!(!file.fresh);
+        assert_eq!(file.read(&mut [0; 64]).unwrap(), 48);
+        // The same, with more still to come.
+        wav[4] = 200;
+        std::fs::write(&path, &wav).unwrap();
+        assert!(SteadyFile::open(path, Told::default(), SHORT).unwrap().fresh);
     }
 
     #[test]

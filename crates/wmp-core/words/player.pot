@@ -188,6 +188,9 @@ msgstr ""
 msgid "Album…"
 msgstr ""
 
+msgid "All files"
+msgstr ""
+
 msgid "All the settings"
 msgstr ""
 
@@ -2621,9 +2624,6 @@ msgstr ""
 msgid "This file has no picture or sound that WittyMediaPlayer can play."
 msgstr ""
 
-msgid "This file has nothing to play."
-msgstr ""
-
 msgid "This file is empty."
 msgstr ""
 
@@ -2631,9 +2631,6 @@ msgid "This file is gone: was its drive or network share taken away?"
 msgstr ""
 
 msgid "This file is still being written: waiting for more of it."
-msgstr ""
-
-msgid "This file uses a format WittyMediaPlayer can't decode."
 msgstr ""
 
 msgid "This folder isn't a DVD or Blu-ray, and there is no video or audio in it."
@@ -2996,9 +2993,6 @@ msgstr ""
 msgid "WittyDVD, WittyBluray and WittyCD are built into this player, and a newer one of them comes with a newer player. Looking for updates is the only time this player uses the internet, and it talks only to GitHub."
 msgstr ""
 
-msgid "WittyMediaPlayer can't read this kind of file."
-msgstr ""
-
 msgid "WittyMediaPlayer couldn't start playing."
 msgstr ""
 
@@ -3162,6 +3156,9 @@ msgid "no thread to run on: {e}"
 msgstr ""
 
 msgid "no track of this image holds files"
+msgstr ""
+
+msgid "none"
 msgstr ""
 
 msgid "not found"

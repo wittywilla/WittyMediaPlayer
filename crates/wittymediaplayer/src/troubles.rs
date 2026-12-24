@@ -55,7 +55,10 @@ impl Player {
             kind: kind.id().into(),
             path: path.into(),
             // What only says the same again is left out.
-            detail: if matches!(kind, Trouble::Unreadable | Trouble::Other) {
+            detail: if matches!(
+                kind,
+                Trouble::Unsupported | Trouble::Unreadable | Trouble::Other
+            ) {
                 detail
             } else {
                 String::new()

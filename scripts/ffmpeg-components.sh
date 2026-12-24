@@ -30,6 +30,9 @@ VAAPI_HWACCELS="h263_vaapi,h264_vaapi,hevc_vaapi,mpeg2_vaapi,mpeg4_vaapi,vc1_vaa
 # is the computer's own. Only the codecs the player trusts it with (crates/wmp-media/src/ff.rs), none that would
 # need a shader compiler to build.
 VULKAN_HWACCELS="h264_vulkan,hevc_vulkan,vp9_vulkan,av1_vulkan"
+# Windows hardware decoding. The player tries Direct3D 12 after Direct3D 11 (it needs headers with d3d12video.h).
+D3D11VA_HWACCELS="h264_d3d11va,h264_d3d11va2,hevc_d3d11va,hevc_d3d11va2,vc1_d3d11va,vc1_d3d11va2,wmv3_d3d11va,wmv3_d3d11va2,mpeg2_d3d11va,mpeg2_d3d11va2,vp9_d3d11va,vp9_d3d11va2,av1_d3d11va,av1_d3d11va2"
+D3D12VA_HWACCELS="h264_d3d12va,hevc_d3d12va,vp9_d3d12va,av1_d3d12va"
 # Tests make their own media: CI's FFmpeg adds these encoders and muxers when
 # WMP_FFMPEG_TEST_CODECS=1. A release never sets it, so what ships stays as above.
 # libopenh264 (BSD, from the system: apt libopenh264-dev, brew openh264, MSYS2 mingw-w64-x86_64-openh264) makes the

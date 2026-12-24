@@ -39,7 +39,7 @@ impl Player {
         };
         let media: Vec<PathBuf> = paths
             .iter()
-            .filter(|p| kinds::is_media(p))
+            .filter(|p| kinds::is_media_or(p, &wmp_media::plays))
             .cloned()
             .collect();
         if media.len() > 1 {

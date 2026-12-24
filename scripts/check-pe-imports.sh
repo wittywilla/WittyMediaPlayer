@@ -28,7 +28,7 @@ carried() { # <file> <dll, in lower case>
   grep -qxF -e "./$2" -e "$dir/$2" -e "$up/$2" -e "$dir/server/$2" <<<"$CARRIED"
 }
 # What every Windows install has (lower case, without .dll), plus api-ms-win-core-*.
-ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 dwrite windowscodecs hid wtsapi32 uiautomationcore combase shcore propsys dcomp msimg32 iphlpapi mswsock mmdevapi winspool.drv powrprof dsound winhttp rpcrt4 pdh psapi "
+ALLOWED=" kernel32 kernelbase user32 gdi32 advapi32 shell32 ole32 oleaut32 ws2_32 bcrypt bcryptprimitives ntdll d3d11 d3d12 dxgi d3dcompiler_47 winmm uxtheme dwmapi imm32 version setupapi cfgmgr32 msvcrt userenv secur32 crypt32 shlwapi comdlg32 comctl32 opengl32 d2d1 dwrite windowscodecs hid wtsapi32 uiautomationcore combase shcore propsys dcomp msimg32 iphlpapi mswsock mmdevapi winspool.drv powrprof dsound winhttp rpcrt4 pdh psapi "
 while IFS= read -r f; do
   base="$(basename "$f")"
   for dll in $("$OBJDUMP" -p "$f" 2>/dev/null | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r'); do
