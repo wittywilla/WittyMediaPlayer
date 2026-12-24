@@ -19,7 +19,7 @@ LEFT_OUT = {
     "libbluray": "disc decryption or a loader for it: never", "libdvdread": "disc decryption or a loader for it: never",
     "libdvdnav": "disc decryption or a loader for it: never",
     "liblcevc_dec": "BSD-3-Clause-Clear, which states it grants no patent rights, with added terms",
-    "libplacebo": "needs a shader compiler and Vulkan; HDR is mapped with zimg and tonemap",
+    "libplacebo": "only in the server build on Linux; elsewhere HDR is mapped with zimg and tonemap",
     "libsnappy": "FFmpeg reads HAP itself (the library is only for making it)",
 }
 

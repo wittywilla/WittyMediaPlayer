@@ -19,8 +19,10 @@ ENC_NATIVE="aac ac3 ac3_fixed eac3 alac flac mp2 mp2fixed opus vorbis wmav1 wmav
 ENC="$(echo $ENC_NATIVE | tr ' ' ',')"",libmp3lame,libopus,libvorbis"
 MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
 PROTOCOLS="file,pipe"
-# The server's build alone: what live TV really uses (tuners, playlists and streams), and nothing more.
-SERVER_PROTOCOLS="file,pipe,http,https,tcp,tls,crypto,udp,rtp,rtmp,rtmps,libsrt"
+# The server's build alone: what live TV really uses (tuners, playlists and streams), and subfile, concat and concatf,
+# which join the parts of a disc's files for disc playback (the server writes those lists itself; FFmpeg's own
+# whitelists keep a playlist fetched from the network from reaching them). Nothing more.
+SERVER_PROTOCOLS="file,pipe,subfile,concat,concatf,http,https,tcp,tls,crypto,udp,rtp,rtmp,rtmps,libsrt"
 # macOS hardware decoding (VideoToolbox, which the system provides). Windows' D3D11VA and DXVA2 are in setup-toolchain.sh.
 VIDEOTOOLBOX_HWACCELS="h263_videotoolbox,h264_videotoolbox,hevc_videotoolbox,mpeg1_videotoolbox,mpeg2_videotoolbox,mpeg4_videotoolbox,prores_videotoolbox,vp9_videotoolbox,av1_videotoolbox"
 # Linux hardware decoding: VA-API. FFmpeg links libva and libva-drm (MIT), which the Linux toolchain builds itself

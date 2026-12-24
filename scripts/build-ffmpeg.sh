@@ -8,8 +8,10 @@
 #
 #   WMP_FFMPEG_KIND     player (default): shared libraries for the player and apps; no network code; only the
 #                       encoders copying CDs needs.
-#                       server: the ffmpeg and ffprobe programs, with every encoder and muxer, the live TV
-#                       protocols and the hardware encoders.
+#                       server: the ffmpeg and ffprobe programs, with every encoder and muxer, the live TV and
+#                       disc protocols and the hardware encoders; on Linux also libplacebo and the CUDA filters
+#                       (needs clang). For Linux packages, build it on glibc 2.28: build-ffmpeg-glibc228.sh.
+#   WMP_GLIBC_MAX       Linux server: stop if the programs or their libva need a newer glibc than this.
 #   WMP_FFMPEG_PROFILE  desktop (default, GPL parts allowed) or store (LGPL only). ffmpeg-components.sh guards it.
 #   WMP_TOOLCHAIN       where everything is built (default ~/.wittymediaplayer-toolchain-unix).
 #   WMP_FFMPEG_PREFIX   where FFmpeg is installed (default $WMP_TOOLCHAIN/ffmpeg-min or .../ffmpeg-server).
@@ -448,6 +450,22 @@ lib() {
 }
 
 LIB_FLAGS=()
+# Vulkan shaders compiled to SPIR-V, for libplacebo. No optimiser, so SPIRV-Tools isn't needed.
+lib_glslang() {
+  cm glslang "$SRC/glslang" -DENABLE_OPT=OFF -DENABLE_GLSLANG_BINARIES=OFF -DGLSLANG_TESTS=OFF -DBUILD_EXTERNAL=OFF
+}
+# Headers only, compiled into libplacebo, which unpacks its own copy; built here so that it is listed.
+lib_fast_float() { :; }
+# HDR tone mapping on the graphics chip. It gets Vulkan from FFmpeg (vk-proc-addr off), so nothing links to a loader.
+lib_libplacebo() {
+  local third="$SRC/libplacebo/3rdparty" part
+  # What its release archive leaves out (git submodules): the headers and registry, and what writes its sources.
+  for part in Vulkan-Headers fast_float jinja markupsafe; do unpack "$part" "$third/$part"; done
+  ms libplacebo -Dvulkan=enabled -Dvk-proc-addr=disabled -Dglslang=enabled -Dshaderc=disabled -Dlcms=enabled \
+    -Dopengl=disabled -Dd3d11=disabled -Ddovi=disabled -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled \
+    -Ddemos=false -Dtests=false
+}
+
 # Libraries a flag switches on in FFmpeg.
 want() { lib "$1" "$2"; LIB_FLAGS+=("$2"); }
 
@@ -512,8 +530,13 @@ if [ "$KIND" = server ]; then
   want mbedtls --enable-mbedtls
   want srt --enable-libsrt
   if [ "$OS" = linux ]; then
+    lib glslang -
+    lib fast_float -
+    want libplacebo --enable-libplacebo
     lib nv-codec-headers -
-    HW+=(--enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid)
+    # The CUDA filters are compiled by clang (not nvcc, which would make FFmpeg non-free).
+    command -v clang >/dev/null || { echo "clang is missing: the server's CUDA filters are compiled with it." >&2; exit 1; }
+    HW+=(--enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-cuda-llvm)
     if [ "$ARCH" = x86_64 ]; then
       lib amf-headers -; HW+=(--enable-amf)
       want libvpl --enable-libvpl
@@ -625,6 +648,13 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
     printf '%s' "$STAMP" >"$P/.built-with"
   )
   grep -i "^License" "$LOGS/ffmpeg-configure.log" || true
+fi
+if [ "$KIND" = server ] && [ "$OS" = linux ]; then
+  newest="$(cat "$P/bin/ffmpeg" "$P/bin/ffprobe" "$P"/bin/lib/* | grep -ao 'GLIBC_2\.[0-9.]*' | cut -d_ -f2 | sort -V | tail -1)"
+  echo "The programs need glibc $newest."
+  if [ -n "${WMP_GLIBC_MAX:-}" ] && [ "$(printf '%s\n%s\n' "$newest" "$WMP_GLIBC_MAX" | sort -V | tail -1)" != "$WMP_GLIBC_MAX" ]; then
+    echo "That is newer than $WMP_GLIBC_MAX: build on an older system." >&2; exit 1
+  fi
 fi
 echo "$T/downloads/$(pin_file ffmpeg)" >>"$P/ffmpeg-sources.txt"
 # Static libraries are linked by the program that uses them: everything goes beside FFmpeg's, and link.txt says what.
