@@ -22,6 +22,7 @@ pub use device::{Pulls, set_speakers};
 pub mod encoder;
 mod ff;
 mod gapless;
+mod eq;
 mod layout;
 pub mod loudness;
 pub mod music;
@@ -41,6 +42,7 @@ pub use clock::{Clock, ManualClock, SharedClock, SystemClock};
 pub use encoder::{
     AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
 };
+pub use eq::{EQ_BANDS, EQ_MAX_DB, EQ_PRESETS, Equalizer};
 pub use loudness::{Level, Loudness};
 pub use music::{Music, short_sound};
 pub use tags::{Tags, read_cover, read_tags};
@@ -52,8 +54,8 @@ pub fn hardware_decoding_available() -> bool {
 
 pub use player::{
     ByteSource, Bytes, Chapter, CoverArt, Event, Hdr, HwTest, MAX_SPEED, MIN_SPEED, Matrix,
-    MediaSource, OpenOptions, Pixels, Planes, Player, PlayerState, PlayerStats, Primaries, Status,
-    Transfer, VideoFrame,
+    MediaSource, OpenOptions, Pixels, Planes, Player, PlayerState, PlayerStats, Primaries,
+    SOUND_MAX_SPEED, Status, Transfer, VideoFrame,
 };
 pub use ripper::{
     CdRipper, PcmRipSource, RipEvent, RipJob, RipNotice, RipResult, RipSource, RipTrackJob,

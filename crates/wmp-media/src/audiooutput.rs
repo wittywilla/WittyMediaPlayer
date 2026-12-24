@@ -12,6 +12,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use crate::clock::{self, SharedClock};
+use crate::eq::{Chain, Equalizer};
 
 /// The most channels an output has.
 pub const MAX_CHANNELS: usize = 8;
@@ -143,6 +144,8 @@ struct Ring {
     resting: bool,
     /// Wakes the device's thread when `resting` changes. The null sink rests by itself.
     device_thread: Option<std::sync::mpsc::Sender<()>>,
+    /// The equaliser on the main stream.
+    eq: Option<Box<Chain>>,
 }
 
 impl Ring {
@@ -307,17 +310,21 @@ impl Shared {
             real.extend_from_slice(&b[..n - first]);
             self.tap.push(&real, ch);
         }
-        for (i, o) in out[..first].iter_mut().enumerate() {
-            *o = (a[i] as f32 * vol) as i16;
-        }
-        for (i, o) in out[first..n].iter_mut().enumerate() {
-            *o = (b[i] as f32 * vol) as i16;
-        }
+        out[..first].copy_from_slice(&a[..first]);
+        out[first..n].copy_from_slice(&b[..n - first]);
         out[n..].fill(0);
-        self.mix_music(&mut r, out, vol);
         if n < want {
             self.underruns.fetch_add(1, Ordering::Relaxed);
         }
+        match r.eq.as_mut() {
+            Some(eq) => eq.run(&mut out[..n], ch, vol),
+            None => {
+                for o in &mut out[..n] {
+                    *o = (f32::from(*o) * vol) as i16;
+                }
+            }
+        }
+        self.mix_music(&mut r, out, vol);
         r.samples.drain(..n);
         r.read += (n / ch) as u64;
         // The sound now at the speaker is a little behind what was just handed over.
@@ -399,6 +406,7 @@ impl AudioOutput {
                 quiet: 0,
                 resting: false,
                 device_thread: None,
+                eq: None,
             }),
             room: Condvar::new(),
             data: Condvar::new(),
@@ -676,6 +684,16 @@ impl AudioOutput {
         self.shared
             .volume
             .store((v.max(0.0) as f32).to_bits(), Ordering::Relaxed);
+    }
+
+    /// The equaliser on the main stream (not on the music beside it, nor a short sound).
+    pub(crate) fn set_equalizer(&self, eq: Option<Equalizer>) {
+        let chain = eq.map(|eq| Box::new(Chain::new(eq.sane(), self.shared.rate)));
+        lock(&self.shared.ring).eq = chain;
+    }
+
+    pub(crate) fn equalizer(&self) -> Option<Equalizer> {
+        lock(&self.shared.ring).eq.as_ref().map(|eq| eq.set)
     }
 
     /// Ends the output; every waiting write returns false.

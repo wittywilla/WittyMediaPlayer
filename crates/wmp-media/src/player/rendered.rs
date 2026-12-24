@@ -320,7 +320,7 @@ impl Pump {
                         }
                         *lock(&sh.rendered) = Now { film: Some(new.clone()), going: to };
                         // Read after the window's calls can reach it, so that none in between is lost.
-                        new.volume(sh.volume.load());
+                        new.volume(super::heard(sh.speed.load(), sh.volume.load()));
                         new.speed(sh.speed.load());
                         new.pause(sh.paused.load(Ordering::Acquire));
                         film = Some(new);
