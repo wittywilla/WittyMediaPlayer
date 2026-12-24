@@ -556,6 +556,8 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
     if [ "$KIND" = server ] && [ "$OS" = linux ]; then
       mkdir -p "$P/bin/lib"; cp -L "$P/lib/libva.so.2" "$P/lib/libva-drm.so.2" "$P/bin/lib/"
     fi
+    # Android: the libraries use the NDK's shared C++ library, which the app ships beside them.
+    if [ "$OS" = android ]; then cp "$SYSROOT/usr/lib/aarch64-linux-android/libc++_shared.so" "$P/lib/"; fi
     mkdir -p "$P/share/ffmpeg-config"
     cp config.h config_components.h "$P/share/ffmpeg-config/"
     cp configure "$P/share/ffmpeg-config/configure"
