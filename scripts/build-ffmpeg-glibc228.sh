@@ -33,7 +33,7 @@ fi
 # nasm, clang (the CUDA filters) and ninja come from the image's own distribution. With one user only (rootfs) dnf
 # can't finish every package clang suggests, so what counts is that the programs are there.
 INSIDE='set -eo pipefail
-# As root, tar would give the sources their archives' owners: ids this computer's user can't read or delete.
+# As root, tar would give the sources the owners named in each archive: ids the one who builds cannot read or delete.
 export TAR_OPTIONS=--no-same-owner
 . /opt/rh/gcc-toolset-14/enable
 export PATH=/opt/python/cp312-cp312/bin:$PATH
