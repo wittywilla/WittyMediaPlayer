@@ -14,6 +14,7 @@ Rust crates	Cargo.lock	various open-source licences	https://crates.io/	rust	-
 zlib	1.4	Zlib	https://zlib.net/	cross-static	aarch64-pc-windows (built into FFmpeg; the other cross systems use their own)
 mingw-w64 runtime (llvm-mingw)	20261215	ZPL-2.1 AND MIT	https://github.com/mstorsjo/llvm-mingw	cross-static	aarch64-pc-windows (start-up code in each DLL; C library is Windows' UCRT)
 LLVM compiler-rt builtins (llvm-mingw)	20261215	Apache-2.0 WITH LLVM-exception	https://github.com/mstorsjo/llvm-mingw	cross-static	aarch64-pc-windows
+Zig (compiler-rt builtins, C library glue)	0.17.1	MIT	https://github.com/ziglang/zig	cross-static	armv7-unknown-linux-gnueabihf (Vega, and its virtual device; zlib is built into these too)
 Android NDK (Clang, its compiler-rt builtins)	r29	Apache-2.0 WITH LLVM-exception	https://developer.android.com/ndk	cross-static	aarch64-linux-android armv7-linux-androideabi x86_64-linux-android (MediaCodec, zlib: the system's libmediandk and libz)
 FreeBSD base system (sysroot only)	14.5-RELEASE	BSD-2-Clause	https://www.freebsd.org/	cross-sysroot	x86_64-unknown-freebsd (nothing of it ships: the system's own libc and libz are used)
 Apple SDKs (sysroot only)	Xcode	Apple SDK terms	https://developer.apple.com/xcode/	cross-sysroot	aarch64-apple-ios aarch64-apple-tvos (VideoToolbox and zlib are the system's)

@@ -625,6 +625,94 @@ pub fn stream_size(st: &format::stream::Stream<'_>) -> (u32, u32) {
     }
 }
 
+/// What a renderer is told of a stream's picture.
+pub fn picture_of(st: &format::stream::Stream<'_>) -> crate::renderer::Picture {
+    use ffmpeg_next::color::{Primaries, TransferCharacteristic};
+    let id = st.parameters().id();
+    let rate = [st.avg_frame_rate(), st.rate()].map(|rate| seconds(1, rate));
+    let rate = rate.into_iter().find(|rate| *rate > 1.0 && *rate < 300.0).unwrap_or(0.0);
+    // SAFETY: the parameters belong to the stream and are valid while it is borrowed, with their extra data and side data
+    // of the lengths they give; the pixel format descriptor is static, or null for none. The mastering display's and the
+    // light level's side data are FFmpeg's own structs, which it makes with these sizes at least.
+    unsafe {
+        let p = &*st.parameters().as_ptr();
+        let format = av_pix_fmt_desc_get(std::mem::transmute::<c_int, AVPixelFormat>(p.format));
+        let (mut light, mut mastering) = ((0, 0), None);
+        for i in 0..p.nb_coded_side_data.max(0) as usize {
+            let side = &*p.coded_side_data.add(i);
+            if side.data.is_null() {
+                continue;
+            }
+            match side.type_ {
+                AVPacketSideDataType::AV_PKT_DATA_CONTENT_LIGHT_LEVEL if side.size >= 8 => {
+                    let level = side.data.cast::<u32>();
+                    light = (level.read_unaligned(), level.add(1).read_unaligned());
+                }
+                AVPacketSideDataType::AV_PKT_DATA_MASTERING_DISPLAY_METADATA if side.size >= 88 => {
+                    // Three primaries and the white point as x and y, the darkest and the brightest, all as fractions;
+                    // then whether each of the two kinds is there.
+                    let numbers = side.data.cast::<c_int>();
+                    let number = |at: usize| {
+                        let (top, under) = (numbers.add(at * 2).read_unaligned(), numbers.add(at * 2 + 1).read_unaligned());
+                        f64::from(top) / f64::from(under.max(1))
+                    };
+                    if numbers.add(20).read_unaligned() != 0 && numbers.add(21).read_unaligned() != 0 {
+                        mastering = Some(std::array::from_fn(number));
+                    }
+                }
+                _ => {}
+            }
+        }
+        let peak = match (light.0, mastering) {
+            (0, Some(of)) => Some(of[9] as f32),
+            (0, None) => None,
+            (peak, _) => Some(peak as f32),
+        };
+        let primaries = Primaries::from(p.color_primaries);
+        let hdr = crate::player::hdr_from_tags(TransferCharacteristic::from(p.color_trc), primaries, peak);
+        crate::renderer::Picture {
+            codec: id.name().to_string(),
+            profile: p.profile,
+            depth: if format.is_null() { 0 } else { (*format).comp[0].depth.max(0) as u32 },
+            width: p.width.max(0) as u32,
+            height: p.height.max(0) as u32,
+            rate,
+            config: extra(p.extradata, p.extradata_size),
+            form: crate::renderer::Form::AsStored,
+            hdr,
+            wide_colour: hdr.is_some() || primaries == Primaries::BT2020,
+            full_range: p.color_range == AVColorRange::AVCOL_RANGE_JPEG,
+            light,
+            mastering,
+        }
+    }
+}
+
+/// What a renderer is told of the sound a decoder is for.
+pub fn sound_of(dec: &ffmpeg_next::decoder::Audio) -> crate::renderer::Sound {
+    // SAFETY: plain fields of a live context, and its extra data of the length it gives.
+    let (profile, rate, channels, mut config) = unsafe {
+        let c = &*dec.as_ptr();
+        (c.profile, c.sample_rate, c.ch_layout.nb_channels, extra(c.extradata, c.extradata_size))
+    };
+    let (rate, channels) = (rate.max(0) as u32, channels.max(0) as u32);
+    let codec = dec.id().name().to_string();
+    if codec == "aac" && config.is_empty() {
+        config = crate::renderer::aac_config(profile, rate, channels).unwrap_or_default();
+    }
+    crate::renderer::Sound { codec, rate, channels, config }
+}
+
+/// # Safety
+/// `data` is null or has `size` bytes.
+unsafe fn extra(data: *const u8, size: c_int) -> Vec<u8> {
+    if data.is_null() || size <= 0 {
+        return Vec::new();
+    }
+    // SAFETY: the caller's promise.
+    unsafe { std::slice::from_raw_parts(data, size as usize) }.to_vec()
+}
+
 /// One piece of a decoded subtitle.
 pub enum SubRect {
     Text(String),
@@ -735,6 +823,7 @@ pub fn read_failed(input: &format::context::Input) -> bool {
 /// The player's mix (16-bit, FFmpeg's usual layout for its number of channels) for a device that takes another
 /// rate or has fewer speakers: FFmpeg's swresample, which folds with the centre and the surrounds 3 dB down, leaves
 /// the bass effects channel out, and scales the whole so it can't pass full scale.
+#[cfg_attr(vega, allow(dead_code, reason = "the speakers there take one form"))]
 pub struct Remix {
     ctx: *mut SwrContext,
     from: usize,
@@ -752,6 +841,7 @@ impl Drop for Remix {
     }
 }
 
+#[cfg_attr(vega, allow(dead_code))]
 impl Remix {
     pub fn new(from_rate: u32, from: usize, to_rate: u32, to: usize) -> Option<Remix> {
         let mut ctx: *mut SwrContext = ptr::null_mut();

@@ -72,7 +72,7 @@ the first one honest:
 So adding an encoder library to the build without adding its row (and its licence text) fails the build.
 
 Rows marked `cross-static` and `cross-sysroot` are for the builds `scripts/setup-toolchain-cross.sh` makes for other systems (iPhone, iPad,
-Apple TV, Android, FreeBSD, Windows on ARM): what each one links in, or only compiles against. The iPhone, iPad, Apple TV and Android
+Apple TV, Android, FreeBSD, Windows on ARM, Vega): what each one links in, or only compiles against. The iPhone, iPad, Apple TV, Android and Vega
 builds are always the store profile (LGPL only), whatever the environment says. iPhone, iPad and Apple TV link FFmpeg statically, so the
 apps built on them ship a relink kit (the app as a static library without FFmpeg, and how to link it again); `ffmpeg-sys-next` links
 FFmpeg `static:-bundle` there for that (vendor/ffmpeg-sys-next/PATCH.md).

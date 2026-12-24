@@ -353,13 +353,16 @@ impl Made {
 
     /// Whether a row of the list is in this target's package.
     fn ships(&self, name: &str, linked: &str, token: &str) -> bool {
+        // A Fire TV's Vega OS has desktop Linux's targets, and is told apart by `--cfg vega`.
+        let vega = std::env::var_os("CARGO_CFG_VEGA").is_some();
         let (windows, linux) = (
             self.target.contains("windows"),
-            self.target.contains("linux") && !self.target.contains("android"),
+            self.target.contains("linux") && !self.target.contains("android") && !vega,
         );
-        let desktop = !["android", "ios", "tvos"]
-            .iter()
-            .any(|os| self.target.contains(os));
+        let desktop = !vega
+            && !["android", "ios", "tvos"]
+                .iter()
+                .any(|os| self.target.contains(os));
         // The desktop systems there are packages for, which is what scripts/java-runtime.lock has a Java for.
         let packaged = windows || linux || self.target.contains("apple-darwin");
         match linked {
@@ -376,6 +379,7 @@ impl Made {
             }
             "java-runtime" => packaged && (linux || !token.contains(".ttf")),
             // What these cross systems have of their own is another row, or the system's.
+            "ffmpeg-static" if vega => name == "zlib",
             "ffmpeg-static" if name == "zlib" => !self.target.starts_with("aarch64-pc-windows"),
             "bundled-static" => linux,
             _ if token.contains(".dll") => windows,

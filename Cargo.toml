@@ -41,6 +41,8 @@ ffmpeg-sys-next = { path = "vendor/ffmpeg-sys-next" }
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"
+# Amazon's Vega OS, the Fire TVs that aren't Android; given by RUSTFLAGS.
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(vega)'] }
 
 [workspace.lints.clippy]
 all = "warn"
