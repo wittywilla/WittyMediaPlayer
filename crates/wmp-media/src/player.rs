@@ -809,6 +809,7 @@ struct Shared {
     volume: AtomicF64,
     /// What a [`Renderer`] shows of this.
     rendered: Mutex<rendered::Now>,
+    ticking: Mutex<Option<JoinHandle<()>>>,
 }
 
 impl Shared {
@@ -2333,8 +2334,8 @@ struct Presenter {
     last_shown: f64,
     /// While a new decoder catches up after the hardware one stopped: pictures up to this time were already shown.
     replay_after: f64,
-    /// A hardware picture couldn't be copied out of graphics memory.
-    hw_download_failed: bool,
+    /// A picture came that can't be drawn: it couldn't be copied out of graphics memory, or has no pixels here.
+    unusable: bool,
     /// The time of the picture decoded last (-1 for none).
     last_decoded: f64,
 }
@@ -2432,7 +2433,7 @@ impl Presenter {
         }
         let f = if ff::is_hw_frame(&f) {
             let Some(own) = ff::hw_download(&f) else {
-                self.hw_download_failed = true;
+                self.unusable = true;
                 return;
             };
             own
@@ -2513,6 +2514,7 @@ impl Presenter {
         }
         let started = Instant::now();
         let Some(vf) = self.convert(&f, t) else {
+            self.unusable = true;
             return;
         };
         self.convert_secs = self.convert_secs * 0.8 + started.elapsed().as_secs_f64() * 0.2;
@@ -2568,7 +2570,6 @@ impl Presenter {
         if ff::is_hw_frame(f) {
             downloaded = ff::hw_download(f);
             if downloaded.is_none() {
-                self.hw_download_failed = true;
                 return None;
             }
         }
@@ -2963,7 +2964,12 @@ struct Fed {
     soft: bool,
 }
 
-/// Gives the decoder a packet (none to just drain it) and shows what comes out.
+/// How often in a row, and how far apart, a decoder that works on its own time (the hardware ones) is asked again
+/// when it has no room for a packet, or has not said that it is drained.
+const BUSY_TRIES: u32 = 100;
+const BUSY_NAP: Duration = Duration::from_millis(5);
+
+/// Gives the decoder a packet (none to drain it, after the end was sent) and shows what comes out.
 fn feed(
     p: &mut Presenter,
     dec: &mut ffm::decoder::Video,
@@ -2971,38 +2977,65 @@ fn feed(
     expect_hw: bool,
 ) -> Fed {
     let mut out = Fed::default();
-    if let Some(pkt) = pkt {
-        // A bad packet: the next keyframe recovers.
-        match dec.send_packet(pkt) {
-            Ok(()) | Err(ffm::Error::Eof) => {}
-            Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => {}
-            Err(_) => out.errored = true,
-        }
-    }
+    let draining = pkt.is_none();
+    let mut waiting = pkt;
+    let mut idle = 0;
     loop {
-        if p.sh.stop.load(Ordering::Acquire) {
-            return out;
-        }
-        let mut f = frame::Video::empty();
-        match dec.receive_frame(&mut f) {
-            Ok(()) => {
-                if expect_hw && !ff::HW_FRAMES_IN_MEMORY && !ff::is_hw_frame(&f) {
-                    out.soft = true;
-                    return out;
-                }
-                out.frames += 1;
-                p.handle(dec, f);
-                if std::mem::take(&mut p.hw_download_failed) {
+        if let Some(pkt) = waiting {
+            match dec.send_packet(pkt) {
+                Ok(()) | Err(ffm::Error::Eof) => waiting = None,
+                // No room yet: the same packet goes in once pictures have come out.
+                Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => {}
+                // A bad packet: the next keyframe recovers.
+                Err(_) => {
                     out.errored = true;
+                    waiting = None;
                 }
             }
-            Err(ffm::Error::Eof) => return out,
-            Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => return out,
-            Err(_) => {
-                out.errored = true;
+        }
+        let mut got = false;
+        loop {
+            if p.sh.stop.load(Ordering::Acquire) {
                 return out;
             }
+            let mut f = frame::Video::empty();
+            match dec.receive_frame(&mut f) {
+                Ok(()) => {
+                    if expect_hw && !ff::HW_FRAMES_IN_MEMORY && !ff::is_hw_frame(&f) {
+                        out.soft = true;
+                        return out;
+                    }
+                    got = true;
+                    p.handle(dec, f);
+                    // A picture that can't be drawn is a failure, not a picture.
+                    if std::mem::take(&mut p.unusable) {
+                        out.errored = true;
+                    } else {
+                        out.frames += 1;
+                    }
+                }
+                Err(ffm::Error::Eof) => return out,
+                Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => break,
+                Err(_) => {
+                    out.errored = true;
+                    return out;
+                }
+            }
         }
+        if waiting.is_none() && !draining {
+            return out;
+        }
+        if got {
+            idle = 0;
+            continue;
+        }
+        idle += 1;
+        if idle > BUSY_TRIES || p.stale() {
+            // A decoder that never takes the packet has stopped working.
+            out.errored |= waiting.is_some() && !p.stale();
+            return out;
+        }
+        std::thread::sleep(BUSY_NAP);
     }
 }
 
@@ -3100,7 +3133,7 @@ fn video_loop(
         after_seek: false,
         last_shown: -1.0,
         replay_after: -1.0,
-        hw_download_failed: false,
+        unusable: false,
         last_decoded: -1.0,
     };
     // Decoding forward to a place a good way off: pictures nothing refers to are not decoded at all.
@@ -3129,12 +3162,26 @@ fn video_loop(
             Item::Swap(_) | Item::Join(_) => {}
             Item::Eof => {
                 let _ = dec.send_eof();
-                feed(
+                let fed = feed(
                     &mut p,
                     &mut dec,
                     None,
                     watch.as_ref().is_some_and(|w| !w.simulated),
                 );
+                // A hardware decoder that gave no picture at all, of a stream too short to have been given up on
+                // already: the software one decodes it instead.
+                if let Some(w) = watch.as_mut() {
+                    if !w.simulated
+                        && w.synced
+                        && w.frames + fed.frames == 0
+                        && !p.stale()
+                        && leave_hardware(&sh, &mut p, &mut dec, w, tb)
+                    {
+                        watch = None;
+                        let _ = dec.send_eof();
+                        feed(&mut p, &mut dec, None, false);
+                    }
+                }
                 p.finish();
                 dec.flush();
                 if sh.if_still(p.place.generation, |_| {
@@ -3793,6 +3840,34 @@ fn stream_position_of(s: &Shared) -> f64 {
 
 // ------------------------------------------------------------------ the player
 
+/// Sessions told to stop whose threads haven't ended yet, over all players.
+static ENDING: AtomicUsize = AtomicUsize::new(0);
+
+/// Has the process wait, when it leaves, for the threads of stopped sessions: decoders still being closed while the
+/// system libraries under them are taken down crash it. A player may be dropped on a thread nobody waits for.
+fn wait_at_exit() {
+    #[cfg(unix)]
+    {
+        extern "C" fn wait() {
+            // A source that won't answer gets a moment, not forever.
+            for _ in 0..200 {
+                if ENDING.load(Ordering::Acquire) == 0 {
+                    break;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        }
+        unsafe extern "C" {
+            fn atexit(f: extern "C" fn()) -> std::ffi::c_int;
+        }
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        // SAFETY: the function lives as long as the program, takes nothing and doesn't unwind.
+        ONCE.call_once(|| {
+            unsafe { atexit(wait) };
+        });
+    }
+}
+
 /// Plays one thing at a time. Methods take `&self`, so a window can share it behind an `Arc`.
 pub struct Player {
     audio: Arc<AudioOutput>,
@@ -3874,6 +3949,8 @@ impl Player {
         let handle = lock(&s.thread).take();
         if let Some(h) = handle {
             self.retiring.fetch_add(1, Ordering::AcqRel);
+            wait_at_exit();
+            ENDING.fetch_add(1, Ordering::AcqRel);
             let count = self.retiring.clone();
             let s2 = s.clone();
             std::thread::spawn(move || {
@@ -3882,7 +3959,14 @@ impl Player {
                     std::thread::sleep(Duration::from_millis(20));
                 }
                 let _ = h.join();
+                let tick = lock(&s2.ticking).take();
+                if let Some(tick) = tick {
+                    s2.wake_all();
+                    let _ = tick.join();
+                }
+                drop(s2);
                 count.fetch_sub(1, Ordering::AcqRel);
+                ENDING.fetch_sub(1, Ordering::AcqRel);
             });
         }
     }
@@ -3969,6 +4053,7 @@ impl Player {
             thread: Mutex::new(None),
             volume: AtomicF64::new(self.volume()),
             rendered: Mutex::default(),
+            ticking: Mutex::new(None),
         });
         // A clock moved by hand (a test's) wakes whatever sleeps on it; the system's has nothing to do here.
         let weak = Arc::downgrade(&sh);
@@ -3992,9 +4077,10 @@ impl Player {
             Err(_) => sh.fail(tr("WittyMediaPlayer couldn't start playing.")),
         }
         let s3 = sh.clone();
-        let _ = std::thread::Builder::new()
+        let tick = std::thread::Builder::new()
             .name("wmp-tick".into())
             .spawn(move || ticker(s3));
+        *lock(&sh.ticking) = tick.ok();
         *lock(&self.session) = Some(sh);
         self.out.bump();
     }
