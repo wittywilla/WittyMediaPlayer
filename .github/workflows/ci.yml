@@ -129,7 +129,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.WMP_TOOLCHAIN }}
-          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}-tests
+          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/build-ffmpeg.sh', 'scripts/ffmpeg-libs.sh', 'scripts/ffmpeg-components.sh') }}-tests
       - run: bash scripts/setup-toolchain-unix.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -181,7 +181,7 @@ jobs:
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ${{ env.WMP_TOOLCHAIN }}
-          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/ffmpeg-components.sh') }}-tests
+          key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/build-ffmpeg.sh', 'scripts/ffmpeg-libs.sh', 'scripts/ffmpeg-components.sh') }}-tests
       - run: bash scripts/setup-toolchain-unix.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:

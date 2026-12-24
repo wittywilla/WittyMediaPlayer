@@ -19,6 +19,8 @@ ENC_NATIVE="aac ac3 ac3_fixed eac3 alac flac mp2 mp2fixed opus vorbis wmav1 wmav
 ENC="$(echo $ENC_NATIVE | tr ' ' ',')"",libmp3lame,libopus,libvorbis"
 MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
 PROTOCOLS="file,pipe"
+# The server's build alone: what live TV really uses (tuners, playlists and streams), and nothing more.
+SERVER_PROTOCOLS="file,pipe,http,https,tcp,tls,crypto,udp,rtp,rtmp,rtmps,libsrt"
 # macOS hardware decoding (VideoToolbox, which the system provides). Windows' D3D11VA and DXVA2 are in setup-toolchain.sh.
 VIDEOTOOLBOX_HWACCELS="h263_videotoolbox,h264_videotoolbox,hevc_videotoolbox,mpeg1_videotoolbox,mpeg2_videotoolbox,mpeg4_videotoolbox,prores_videotoolbox,vp9_videotoolbox,av1_videotoolbox"
 # Linux hardware decoding: VA-API. FFmpeg links libva and libva-drm (MIT), which the Linux toolchain builds itself
@@ -41,9 +43,9 @@ fi
 
 # The licence profile. "desktop" (the default) is for the installers and the portable and AppImage
 # builds, which may carry GPL parts of FFmpeg: the player is GPL-3.0-or-later. "store" is for
-# app stores, whose terms don't take GPL: it stays LGPL-only. No GPL part is switched on yet:
-# PROFILE_FLAGS is where one goes, and the guard below keeps the store profile from ever
-# getting one. --enable-nonfree is never allowed, in any profile.
+# app stores, whose terms don't take GPL: it stays LGPL-only. build-ffmpeg.sh switches the GPL
+# parts on for desktop (davs2, zvbi, and the server's x264 and x265); the guard below keeps the
+# store profile from ever getting one. --enable-nonfree is never allowed, in any profile.
 WMP_FFMPEG_PROFILE="${WMP_FFMPEG_PROFILE:-desktop}"
 case "$WMP_FFMPEG_PROFILE" in
   desktop|store) ;;
@@ -55,8 +57,6 @@ FFMPEG_NONFREE_FLAGS="--enable-nonfree --enable-libfdk-aac --enable-libfdk_aac -
 FFMPEG_GPL_FLAGS="--enable-gpl --enable-libx264 --enable-libx265 --enable-libxvid --enable-libxavs --enable-libxavs2 --enable-libdavs2 --enable-libvidstab --enable-librubberband --enable-libzvbi --enable-libcdio --enable-frei0r --enable-postproc --enable-avisynth"
 # Libraries that decrypt discs: never, in any profile (nor libbluray or libdvdread, which load them).
 FFMPEG_DECRYPT_PATTERN='dvdcss|aacs|bdplus|libbluray|libdvdread|libdvdnav|libmmbd'
-# Libraries wanted later for styled subtitles, allowed in both profiles (credit them when they come):
-# libass (ISC), fribidi (LGPL-2.1+), harfbuzz (MIT). They are in neither list above.
 # <the flags configure is given>: stops the build on a flag the profile may not have.
 ffmpeg_guard_flags() {
   local f g
