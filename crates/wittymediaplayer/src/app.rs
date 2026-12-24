@@ -664,7 +664,7 @@ impl Player {
             let answer = engine.open(&at, &prefs);
             let folder = std::path::Path::new(&at);
             let files = (answer.is_err() && folder.is_dir() && !kinds::is_disc_folder(folder))
-                .then(|| kinds::media_in(folder));
+                .then(|| kinds::media_in(folder, &wmp_media::plays));
             Done::Opened(Box::new(Opened {
                 number,
                 engine,

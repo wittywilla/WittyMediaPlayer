@@ -20,12 +20,25 @@ fn start(dialog: FileDialog, dir: &str) -> FileDialog {
     }
 }
 
+/// The dialog with what it lists first, and then every file: an odd ending, or none, is opened by what is in it.
+/// macOS joins the lists into one and would grey out the rest, so there nothing is filtered.
+fn any_file(dialog: FileDialog, name: &str, listed: &[&str]) -> FileDialog {
+    if cfg!(target_os = "macos") {
+        return dialog;
+    }
+    dialog
+        .add_filter(name, listed)
+        .add_filter(tr("All files"), &["*"])
+}
+
 /// Open a file, or a disc image.
 pub fn open_file(last_dir: &str) -> Option<PathBuf> {
     start(
-        FileDialog::new()
-            .set_title(tr("Open a file"))
-            .add_filter(tr("Video, audio and disc images"), &media()),
+        any_file(
+            FileDialog::new().set_title(tr("Open a file")),
+            tr("Video, audio and disc images"),
+            &media(),
+        ),
         last_dir,
     )
     .pick_file()
@@ -34,12 +47,11 @@ pub fn open_file(last_dir: &str) -> Option<PathBuf> {
 /// Files for the queue.
 pub fn open_files(last_dir: &str) -> Vec<PathBuf> {
     start(
-        FileDialog::new()
-            .set_title(tr("Add to the queue"))
-            .add_filter(
-                tr("Video and audio"),
-                &[kinds::VIDEO, kinds::AUDIO].concat(),
-            ),
+        any_file(
+            FileDialog::new().set_title(tr("Add to the queue")),
+            tr("Video and audio"),
+            &[kinds::VIDEO, kinds::AUDIO].concat(),
+        ),
         last_dir,
     )
     .pick_files()

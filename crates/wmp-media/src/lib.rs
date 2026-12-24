@@ -21,6 +21,7 @@ mod device;
 pub use device::{Pulls, set_speakers};
 pub mod encoder;
 mod ff;
+pub mod formats;
 mod gapless;
 mod layout;
 pub mod loudness;
@@ -42,6 +43,7 @@ pub use encoder::{
     AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
 };
 pub use loudness::{Level, Loudness};
+pub use formats::plays;
 pub use music::{Music, short_sound};
 pub use tags::{Tags, read_cover, read_tags};
 

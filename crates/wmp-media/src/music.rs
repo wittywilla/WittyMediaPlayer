@@ -3,7 +3,8 @@
 //! it just plays, and starts over when it ends if asked.
 
 use crate::audiooutput::AudioOutput;
-use crate::player::{ALLOWED_PROTOCOLS, MEDIA_FORMATS, MediaSource, open_options};
+use crate::formats::media_formats;
+use crate::player::{ALLOWED_PROTOCOLS, MediaSource, open_options};
 use ffm::format::context::StreamIo;
 use ffm::software::resampling;
 use ffm::{ChannelLayout, codec, format, frame, media};
@@ -105,14 +106,14 @@ fn decode(
         MediaSource::File(path) => format::input_with_interrupt_and_dictionary(
             &path,
             interrupt,
-            open_options(MEDIA_FORMATS, ALLOWED_PROTOCOLS),
+            open_options(media_formats(), ALLOWED_PROTOCOLS),
         )
         .ok(),
         MediaSource::Stream { io, name } => StreamIo::from_read_seek(io).ok().and_then(|io| {
             format::input_from_stream_with_interrupt(
                 io,
                 Some(&name),
-                Some(open_options(MEDIA_FORMATS, "none")),
+                Some(open_options(media_formats(), "none")),
                 interrupt,
             )
             .ok()

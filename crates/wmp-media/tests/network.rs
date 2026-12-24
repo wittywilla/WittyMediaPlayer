@@ -3,7 +3,8 @@
 mod common;
 
 use wmp_media::build_info;
-use wmp_media::player::{ALLOWED_PROTOCOLS, MEDIA_FORMATS};
+use wmp_media::formats::media_formats;
+use wmp_media::player::ALLOWED_PROTOCOLS;
 
 /// Release builds use the minimal FFmpeg that scripts/setup-toolchain*.sh build, configured with
 /// `--disable-network` (and no playlist, reference or disc demuxers), and run this test with
@@ -48,7 +49,7 @@ fn ffmpeg_has_no_network() {
         "pls", "bluray", "dvd",
     ] {
         assert!(
-            !MEDIA_FORMATS.split(',').any(|f| f == banned),
+            !media_formats().split(',').any(|f| f == banned),
             "{banned} is an allowed demuxer"
         );
     }

@@ -60,6 +60,7 @@ android-ndk|30|Apache-2.0 WITH LLVM-exception (and the Android SDK licence)|7536
 "
 # Tools the build machine may lack. Nothing of them ships.
 FFMPEG_TOOL_PINS="
+llvm-mingw|20261215|Apache-2.0 WITH LLVM-exception, and ISC and MIT parts|7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be|https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz
 cmake|4.5.2|BSD-3-Clause|0a00a79ae6bf9f829d9b88a9b1a770db7a5d6fc188cc18cdec698916ec9c257a|https://github.com/Kitware/CMake/releases/download/v4.5.2/cmake-4.5.2-linux-x86_64.tar.gz
 ninja|1.13.2|Apache-2.0|5749cbc4e668273514150a80e387a957f933c6ed3f5f11e03fb30955e2bbead6|https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-linux.zip
 meson|1.13.1|Apache-2.0|5d9174368bcbd90902a8283311ac28f8d8a4aca7e0a01a8da4d547917add3cf2|https://github.com/mesonbuild/meson/releases/download/1.13.1/meson-1.13.1.tar.gz

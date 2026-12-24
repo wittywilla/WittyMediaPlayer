@@ -32,6 +32,8 @@ DOWNLOADS="${WMP_DOWNLOADS:-$T/downloads}"
 VERSION="$(bash "$HERE/scripts/version.sh")"
 PKG="$OUT/WittyMediaPlayer-$VERSION-windows-$ARCH"
 
+# For x64 with every library: WMP_FFMPEG_TARGET=x86_64-pc-windows-gnu bash scripts/build-ffmpeg.sh, on Linux; then
+# WMP_FFMPEG_DIR and WMP_DOWNLOADS say where that was put.
 [ -f "$FF/bin/avcodec-63.dll" ] || { echo "Run scripts/setup-toolchain.sh first." >&2; exit 1; }
 export PATH="$MSYS/bin:$FF/bin:$PATH"
 export FFMPEG_DIR="$(cygpath -m "$FF")"
@@ -82,14 +84,25 @@ printf 'This copy of WittyMediaPlayer %s is for %s.\r\n' "$VERSION" "$PROCESSOR"
 
 # LGPL: FFmpeg's source travels beside the binaries.
 mkdir -p "$OUT/source"
-cp "$DOWNLOADS/ffmpeg-$FFMPEG_VERSION.tar.xz" "$OUT/source/"
-cp "$DOWNLOADS"/lame-*.tar.gz "$DOWNLOADS"/opus-*.tar.gz "$DOWNLOADS"/libvorbis-*.tar.gz "$DOWNLOADS"/libogg-*.tar.gz "$DOWNLOADS"/zlib-*.tar.gz "$OUT/source/"
+if [ -f "$FF/ffmpeg-sources.txt" ]; then
+  # The one recipe (scripts/build-ffmpeg.sh) listed what it was built from, wherever that was.
+  sed 's|.*/||' "$FF/ffmpeg-sources.txt" | sort -u | while read -r a; do cp "$DOWNLOADS/$a" "$OUT/source/"; done
+else
+  cp "$DOWNLOADS/ffmpeg-$FFMPEG_VERSION.tar.xz" "$OUT/source/"
+  cp "$DOWNLOADS"/lame-*.tar.gz "$DOWNLOADS"/opus-*.tar.gz "$DOWNLOADS"/libvorbis-*.tar.gz "$DOWNLOADS"/libogg-*.tar.gz "$DOWNLOADS"/zlib-*.tar.gz "$OUT/source/"
+fi
 # GPL: so does the Java runtime's, with how it is made.
 sh "$HERE/scripts/java-runtime.sh" sources windows "$JARCH" "$OUT/source"
 cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
 CONFIGURED_BY=setup-toolchain.sh
 [ "$ARCH" = amd64 ] || CONFIGURED_BY=setup-toolchain-cross.sh
-{ cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/$CONFIGURED_BY"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
+if [ -f "$FF/ffmpeg-libs.tsv" ]; then
+  cp "$HERE/scripts/build-ffmpeg.sh" "$HERE/scripts/ffmpeg-libs.sh" "$OUT/source/"
+  cat "$HERE/scripts/ffmpeg-components.sh" "$HERE/scripts/build-ffmpeg.sh" > "$OUT/source/how-ffmpeg-was-configured.txt"
+  bash "$HERE/scripts/ffmpeg-credits.sh" "$FF" "$PKG/licenses/THIRD-PARTY.tsv"
+else
+  { cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/$CONFIGURED_BY"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
+fi
 
 # The list of what's in the package is how the uninstaller knows the folder is ours, and what in it
 # it may remove.
