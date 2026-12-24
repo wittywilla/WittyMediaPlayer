@@ -7,6 +7,7 @@
 
 use crate::formats::{self, media_formats};
 use crate::audiooutput::AudioOutput;
+use crate::eq::Equalizer;
 use crate::cdstream::{CdPcmSource, CdStream};
 use crate::clock::SharedClock;
 use crate::ff;
@@ -432,7 +433,14 @@ pub struct PlayerState {
 
 /// The slowest and fastest the player goes.
 pub const MIN_SPEED: f64 = 0.25;
-pub const MAX_SPEED: f64 = 4.0;
+pub const MAX_SPEED: f64 = 16.0;
+/// Above this speed speech is no use to anyone: the sound is silent, and fewer pictures are shown.
+pub const SOUND_MAX_SPEED: f64 = 4.0;
+
+/// The volume a [`Renderer`]'s own player gets at a speed.
+fn heard(speed: f64, volume: f64) -> f64 {
+    if speed > SOUND_MAX_SPEED { 0.0 } else { volume }
+}
 /// How often the state is looked at while playing (so at most four position changes a second reach the window).
 const TICK: Duration = Duration::from_millis(250);
 /// Nothing new for this long while playing is a stall.
@@ -2452,7 +2460,8 @@ impl Presenter {
                         self.was_late = true;
                     }
                     // Far behind for all that: only whole pictures until it has caught up.
-                    if late > 2.0 {
+                    let far = if sh.speed.load() > SOUND_MAX_SPEED { 0.5 } else { 2.0 };
+                    if late > far {
                         dec.skip_frame(ffm::codec::discard::Discard::NonKey);
                     }
                     return;
@@ -2513,6 +2522,17 @@ impl Presenter {
 
     fn show(&mut self, f: frame::Video, t: f64) {
         let sh = self.sh.clone();
+        // Very fast playing: a screen can't show them all, so those closer than a 60th of a second are passed by.
+        let fast = sh.speed.load();
+        if fast > SOUND_MAX_SPEED
+            && !self.after_seek
+            && !sh.paused.load(Ordering::Acquire)
+            && self.last_shown >= 0.0
+            && t > self.last_shown
+            && t - self.last_shown < fast / 60.0
+        {
+            return;
+        }
         // Pace it against the clock, which runs at the speed asked for.
         if t >= 0.0 {
             sh.pacing.store(true, Ordering::Release);
@@ -3495,6 +3515,8 @@ struct Sound {
     tempo: Option<Tempo>,
     /// The speed there was no filter for.
     no_tempo: Option<f64>,
+    /// The part of a silent frame not yet written, at speeds with no sound.
+    owed: f64,
     slowed: Vec<i16>,
     samples: Vec<i16>,
     /// Where the next sound of the file is, for sound that doesn't say.
@@ -3665,6 +3687,23 @@ impl Sound {
         self.sh.audio_started.store(generation, Ordering::Release);
         let at = base + t.max(0.0);
         let speed = self.sh.speed.load();
+        if speed > SOUND_MAX_SPEED {
+            // Silence as long as the sound would have been, so the clock runs at the speed.
+            self.tempo = None;
+            let channels = self.sh.audio.channels();
+            self.owed += (self.samples.len() / channels) as f64 / speed;
+            let frames = self.owed as usize;
+            self.owed -= frames as f64;
+            self.slowed.clear();
+            self.slowed.resize(frames * channels, 0);
+            return self.sh.audio.write_at_speed(
+                &self.slowed,
+                at,
+                speed,
+                generation,
+                &self.sh.stop,
+            );
+        }
         if (speed - 1.0).abs() > 1e-3 {
             // No filter for this speed (an FFmpeg without atempo): the sound stays at normal speed.
             let t = if t >= 0.0 { at } else { t };
@@ -3730,6 +3769,7 @@ fn audio_loop(sh: Arc<Shared>, first: Option<AudioDec>, place: Place) {
         swr: None,
         tempo: None,
         no_tempo: None,
+        owed: 0.0,
         slowed: Vec::new(),
         samples: Vec::new(),
         next_pts: -1.0,
@@ -4267,7 +4307,7 @@ impl Player {
         if let Some(s) = self.session() {
             s.volume.store(v);
             if let Some(film) = s.film() {
-                film.volume(v);
+                film.volume(heard(self.speed.load(), v));
             }
         }
         if before != v {
@@ -4280,7 +4320,8 @@ impl Player {
     }
 
     /// Plays at this many times normal speed, from [`MIN_SPEED`] to [`MAX_SPEED`] (anything else is moved to the
-    /// nearest). The sound keeps its pitch and the picture follows it. Takes effect at once, from where it is.
+    /// nearest). The sound keeps its pitch and the picture follows it. Above [`SOUND_MAX_SPEED`] there is no sound.
+    /// Takes effect at once, from where it is.
     pub fn set_speed(&self, speed: f64) {
         let speed = if speed.is_finite() {
             speed.clamp(MIN_SPEED, MAX_SPEED)
@@ -4296,6 +4337,7 @@ impl Player {
             s.set_wall_speed(speed);
             if let Some(film) = s.film() {
                 film.speed(speed);
+                film.volume(heard(speed, self.volume()));
             } else if s.opened.load(Ordering::Acquire) {
                 // What is already queued runs at the old speed: start again from here.
                 let here = self.stream_position();
@@ -4312,6 +4354,17 @@ impl Player {
 
     pub fn speed(&self) -> f64 {
         self.speed.load()
+    }
+
+    /// The equaliser on the film's sound, `None` for off (decibels beyond [`EQ_MAX_DB`](crate::EQ_MAX_DB) are held
+    /// to it). Heard at once and kept across files. It doesn't reach what a [`Renderer`]'s own player plays.
+    pub fn set_equalizer(&self, equalizer: Option<Equalizer>) {
+        self.audio.set_equalizer(equalizer);
+        self.out.bump();
+    }
+
+    pub fn equalizer(&self) -> Option<Equalizer> {
+        self.audio.equalizer()
     }
 
     /// Makes the sound come this many seconds later than the file says, or earlier when it is less than nothing. The

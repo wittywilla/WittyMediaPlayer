@@ -16,6 +16,8 @@ serde.workspace = true
 serde_json.workspace = true
 wmp-core.workspace = true
 log.workspace = true
+# The equaliser's filters.
+biquad = "0.6"
 # How much memory the computer has, to size what is read ahead.
 sysinfo = { version = "0.40.5", default-features = false, features = ["system"] }
 ffmpeg-next = { version = "9.1", default-features = false, features = ["codec", "format", "software-resampling", "software-scaling", "filter"] }
