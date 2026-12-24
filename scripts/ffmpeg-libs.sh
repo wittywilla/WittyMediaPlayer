@@ -11,7 +11,7 @@
 #   LCEVCdec               BSD-3-Clause-Clear: states that it grants no patent rights, with added terms.
 #   snappy, gsm, iLBC      FFmpeg reads HAP, GSM and iLBC itself (libsnappy is only for making HAP).
 #   speex, opencore-amr, theora, vvdec, openjpeg, lc3   FFmpeg reads these itself.
-#   libplacebo             needs a shader compiler and Vulkan; HDR is mapped with zimg and tonemap for now.
+#   shaderc                libplacebo's shader compiler is glslang alone (BSD, MIT and Apache-2.0).
 
 # name|version|licence|sha256|address
 FFMPEG_PINS="
@@ -56,6 +56,9 @@ libvpl|2023.4.0|MIT|978398c7bb1665a6ad7a1a15cc57dc0204608e56c88436e376b717320a9e
 libva|2.24.1|MIT|eec6050b52876f229bd35e9df17cd31a06785e18e6f7990c445b584628483d67|https://github.com/intel/libva/releases/download/2.24.1/libva-2.24.1.tar.bz2
 libdrm|2.4.134|MIT|ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95|https://dri.freedesktop.org/libdrm/libdrm-2.4.134.tar.xz
 Vulkan-Headers|1.4.369|Apache-2.0 OR MIT|a63c6efc6f611e46aa83d65947398d548a718d3a32075e7b2238a930b3a42ced|https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.369.tar.gz
+libplacebo|7.387.0|LGPL-2.1-or-later|3bf5d72786682c194387c33d563872f6bfe202a9816f9dde6535a31a9b2e0d74|https://code.videolan.org/videolan/libplacebo/-/archive/v7.387.0/libplacebo-v7.387.0.tar.gz
+glslang|16.7.0|BSD-3-Clause AND BSD-2-Clause AND MIT AND Apache-2.0 (its parser: GPL-3.0-or-later WITH Bison-exception-2.2)|68b6beb0d4575fdac61b0530a46a427993543124f751fd08954048b4bf6ec04e|https://github.com/KhronosGroup/glslang/archive/refs/tags/16.7.0.tar.gz
+fast_float|9.0.2|MIT OR Apache-2.0 OR BSL-1.0|9626c2e310e0ae2f96efb971ccfa612c92fe9a3a4b13620098bf95feaf9b25a6|https://github.com/fastfloat/fast_float/archive/refs/tags/v9.0.2.tar.gz
 android-ndk|30|Apache-2.0 WITH LLVM-exception (and the Android SDK licence)|753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2|https://dl.google.com/android/repository/android-ndk-r30-linux.zip
 "
 # Tools the build machine may lack. Nothing of them ships.
@@ -69,6 +72,8 @@ m4|1.4.21|GPL-3.0-or-later|f25c6ab51548a73a75558742fb031e0625d6485fe5f9155949d64
 autoconf|2.73|GPL-3.0-or-later|9fd672b1c8425fac2fa67fa0477b990987268b90ff36d5f016dae57be0d6b52e|https://ftp.gnu.org/gnu/autoconf/autoconf-2.73.tar.xz
 automake|1.20|GPL-2.0-or-later|f6f34dad4cbe395715762b0710f7c511e39bd5cf777e6b95818ccbecf7714248|https://ftp.gnu.org/gnu/automake/automake-1.20.tar.xz
 libtool|2.6.2|GPL-2.0-or-later|2ef1067c16c97db930fd740cc9bc3d3ba9a583804ae5ac42cc3e8719e49e191e|https://ftp.gnu.org/gnu/libtool/libtool-2.6.2.tar.xz
+jinja|3.1.6|BSD-3-Clause|2074b22a72caa65474902234b320d73463d6d4c223ee49f4b433495758356337|https://github.com/pallets/jinja/archive/refs/tags/3.1.6.tar.gz
+markupsafe|3.0.4|BSD-3-Clause|d10493b310df657ec6e719f2c3e49a2e9189bfe065e3ba4b9c339c586979d5bc|https://github.com/pallets/markupsafe/archive/refs/tags/3.0.4.tar.gz
 gperf|3.3|GPL-3.0-or-later|fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed9d8d9604ad8|https://ftp.gnu.org/gnu/gperf/gperf-3.3.tar.gz
 "
 
@@ -76,6 +81,6 @@ gperf|3.3|GPL-3.0-or-later|fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed
 pin() { printf '%s\n%s\n' "$FFMPEG_PINS" "$FFMPEG_TOOL_PINS" | awk -F'|' -v n="$1" -v f="$2" '$1 == n { print $f; exit }'; }
 pin_version() { pin "$1" 2; }
 pin_file() { local u; u="$(pin "$1" 5)"; case "$1" in
-  zvbi|libvpx|davs2|uavs3d|xevd|highway|brotli|libjxl|game-music-emu|codec2|zimg|srt|nv-codec-headers|libvpl|libaribcaption|Vulkan-Headers) echo "$1-$(pin_version "$1").tar.gz" ;;
+  zvbi|libvpx|davs2|uavs3d|xevd|highway|brotli|libjxl|game-music-emu|codec2|zimg|srt|nv-codec-headers|libvpl|libaribcaption|Vulkan-Headers|libplacebo|glslang|fast_float|jinja|markupsafe) echo "$1-$(pin_version "$1").tar.gz" ;;
   ninja) echo "ninja-$(pin_version ninja)-linux.zip" ;;
   *) basename "$u" ;; esac; }
