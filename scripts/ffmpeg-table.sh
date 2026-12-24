@@ -46,6 +46,8 @@ def reason(comp, on, deps, seen=()):
             continue
         if dep in LEFT_OUT:
             return f"{dep}: {LEFT_OUT[dep]}"
+        if dep == "lgpl_gpl":
+            return "FFmpeg builds it only with --enable-gpl, and this build is LGPL"
         if dep == "gpl":
             return "GPL, and this build is LGPL"
         if dep in deps and dep not in seen:
