@@ -44,7 +44,8 @@ ENV=(WMP_FFMPEG_KIND=server WMP_GLIBC_MAX=2.28 "WMP_FFMPEG_PROFILE=${WMP_FFMPEG_
 
 case "$ENGINE" in
   docker|podman)
-    args=(run --rm -v "$HERE:$HERE:ro" -v "$T:$T" -v "$P:$P")
+    # No SELinux labelling: the mounted folders stay as they are (where SELinux is on, the container couldn't read them).
+    args=(run --rm --security-opt label=disable -v "$HERE:$HERE:ro" -v "$T:$T" -v "$P:$P")
     for e in "${ENV[@]}"; do args+=(-e "$e"); done
     # Docker's root would leave root's files on this computer.
     after=""
