@@ -24,7 +24,7 @@ use ffm::software::{resampling, scaling};
 use ffm::{ChannelLayout, Dictionary, Rational, codec, format, frame, media};
 use ffmpeg_next as ffm;
 use std::collections::VecDeque;
-use std::io::{Read, Seek};
+use std::io::{Read, Seek, SeekFrom};
 use std::path::PathBuf;
 use std::sync::atomic::{
     AtomicBool, AtomicI32, AtomicI64, AtomicU8, AtomicU32, AtomicU64, AtomicUsize, Ordering,
@@ -1099,6 +1099,15 @@ pub(crate) fn open_options(formats: &str, protocols: &str) -> Dictionary<'static
     d
 }
 
+/// An MP4 in fragments that is still coming: its bytes start as an MP4's do, and it can't say how long it is (the
+/// server's HLS, one segment after the other). The source is left at its start.
+fn endless_mp4(io: &mut dyn ByteSource) -> bool {
+    let mut head = [0; 8];
+    let mp4 = io.read_exact(&mut head).is_ok() && matches!(&head[4..], b"ftyp" | b"styp" | b"moov");
+    let endless = mp4 && io.seek(SeekFrom::End(0)).is_err();
+    io.seek(SeekFrom::Start(0)).is_ok() && endless
+}
+
 fn open_input(
     sh: &Arc<Shared>,
     src: MediaSource,
@@ -1132,13 +1141,19 @@ fn open_input(
             .map(|i| (i, None, true))
             .map_err(|_| tr("This CD couldn't be read.").to_string())
         }
-        MediaSource::Stream { io, name } => {
+        MediaSource::Stream { mut io, name } => {
+            let mut options = open_options(media_formats(), "none");
+            // Such a film would be read to its last fragment before the first picture, and every segment of it asked
+            // for. Not for others: without that walk, a file with no list of its fragments has no length and no seeking.
+            if endless_mp4(&mut *io) {
+                options.set("fflags", "+ignidx");
+            }
             let io = StreamIo::from_read_seek(io)
                 .map_err(|_| tr("This part of the disc couldn't be read.").to_string())?;
             format::input_from_stream_with_interrupt(
                 io,
                 Some(&name),
-                Some(open_options(media_formats(), "none")),
+                Some(options),
                 interrupt,
             )
             .map(|i| (i, None, false))
