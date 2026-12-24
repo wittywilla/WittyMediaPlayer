@@ -113,8 +113,8 @@ LIST="package-files.txt"
 } > "$OUT/$LIST"
 mv "$OUT/$LIST" "$PKG/$LIST"
 
-# The Arm programs use the UCRT, which every Windows on Arm has.
-[ "$ARCH" != arm64 ] || export WMP_UCRT=1
+# The Arm programs, and FFmpeg as scripts/build-ffmpeg.sh makes it, use the UCRT, which Windows 10 and later has.
+if [ "$ARCH" = arm64 ] || [ -f "$FF/ffmpeg-libs.tsv" ]; then export WMP_UCRT=1; fi
 bash "$HERE/scripts/check-package.sh" "$PKG"
 
 rm -f "$PKG.zip"
