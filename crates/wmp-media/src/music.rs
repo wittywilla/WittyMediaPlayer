@@ -168,7 +168,7 @@ fn decode(
                 let Some((ctx, ..)) = swr.as_mut() else {
                     continue;
                 };
-                let mut out = frame::Audio::empty();
+                let mut out = crate::ff::room_for(ctx, &f);
                 if ctx.run(&f, &mut out).is_err() || out.samples() == 0 {
                     continue;
                 }

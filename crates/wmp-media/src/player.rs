@@ -3675,7 +3675,7 @@ impl Sound {
         let Some(rs) = self.swr.as_mut() else {
             return true;
         };
-        let mut out = frame::Audio::empty();
+        let mut out = ff::room_for(&rs.ctx, f);
         if rs.ctx.run(f, &mut out).is_err() || out.samples() == 0 {
             return true;
         }

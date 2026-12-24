@@ -164,7 +164,7 @@ impl Pump {
                     .map(|swr| (swr, like.0, like.1, like.2));
             }
             let Some((swr, ..)) = ears.swr.as_mut() else { continue };
-            let mut pcm = frame::Audio::empty();
+            let mut pcm = crate::ff::room_for(swr, &f);
             if swr.run(&f, &mut pcm).is_err() || pcm.samples() == 0 {
                 continue;
             }

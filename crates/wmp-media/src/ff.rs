@@ -3,6 +3,7 @@
 #![allow(unsafe_code)]
 
 use ffmpeg_next::ffi::*;
+use ffmpeg_next::software::resampling;
 use ffmpeg_next::{Rational, codec, format, frame};
 use std::ffi::{CStr, c_int, c_void};
 use std::ptr;
@@ -1138,4 +1139,14 @@ mod tests {
 pub fn mark_halves(f: &mut frame::Video) {
     // SAFETY: the frame is live and only a flag of it is set.
     unsafe { (*f.as_mut_ptr()).flags |= AV_FRAME_FLAG_INTERLACED }
+}
+
+/// An empty frame with room for all that `input` becomes. The bindings would make one only as long as the input, and
+/// going up to a higher rate (44.1 to 48 kHz) the rest would pile up inside the resampler: the sound's time would run
+/// fast, and the end of each file would be lost.
+pub(crate) fn room_for(ctx: &resampling::Context, input: &frame::Audio) -> frame::Audio {
+    let (from, to) = (ctx.input(), ctx.output());
+    let fresh = (input.samples() as u64 * u64::from(to.rate)).div_ceil(u64::from(from.rate.max(1)));
+    let kept = ctx.delay().map_or(0, |d| d.output.max(0) as u64);
+    frame::Audio::new(to.format, (fresh + kept) as usize + 32, to.channel_layout)
 }
