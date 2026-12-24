@@ -3782,7 +3782,7 @@ fn wait_at_exit() {
                 std::thread::sleep(Duration::from_millis(10));
             }
         }
-        extern "C" {
+        unsafe extern "C" {
             fn atexit(f: extern "C" fn()) -> std::ffi::c_int;
         }
         static ONCE: std::sync::Once = std::sync::Once::new();
