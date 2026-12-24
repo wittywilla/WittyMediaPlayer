@@ -14,6 +14,12 @@
 #   WMP_TOOLCHAIN       where everything is built (default ~/.wittymediaplayer-toolchain-unix).
 #   WMP_FFMPEG_PREFIX   where FFmpeg is installed (default $WMP_TOOLCHAIN/ffmpeg-min or .../ffmpeg-server).
 #   WMP_JOBS            compile jobs (default: every processor).
+#   WMP_FFMPEG_TARGET   empty: this computer. Or the player's kind, store profile (LGPL), for a phone or TV:
+#                       aarch64-linux-android (on Linux; Meta Quest uses it too), aarch64-apple-ios,
+#                       aarch64-apple-ios-sim, aarch64-apple-tvos, aarch64-apple-tvos-sim, aarch64-apple-visionos,
+#                       aarch64-apple-visionos-sim (on macOS, with Xcode).
+#                       FFmpeg is then in $WMP_TOOLCHAIN/<target>/ffmpeg-min: shared libraries for Android; static
+#                       ones for Apple, with what to link in link.txt there.
 #
 # Needs from the system: a C and C++ compiler, make, NASM (x86_64), curl, xz, python3, pkg-config, git (server).
 # CMake, Ninja, Meson, the autotools and gperf are used from the system, or fetched (pinned) where missing.
@@ -22,6 +28,12 @@
 set -euo pipefail
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+TARGET="${WMP_FFMPEG_TARGET:-}"
+# Phones and TVs are reached through stores, whatever the environment says.
+[ -z "$TARGET" ] || export WMP_FFMPEG_PROFILE=store
+ANDROID_API=26
+APPLE_MIN=16.0
+VISION_MIN=2.0
 # shellcheck source=ffmpeg-components.sh
 . "$HERE/scripts/ffmpeg-components.sh"
 # shellcheck source=ffmpeg-libs.sh
@@ -37,10 +49,27 @@ case "$(uname -m)" in
   *) echo "No build for $(uname -m): x86_64 and aarch64 only." >&2; exit 1 ;;
 esac
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-unix}"
+BUILD_OS="$OS" BUILD_ARCH="$ARCH"
+SUFFIX=""
+if [ -n "$TARGET" ]; then
+  [ "$KIND" = player ] || { echo "Phones and TVs get the player's kind only." >&2; exit 1; }
+  SUFFIX="-$TARGET"
+  WMP_FFMPEG_PREFIX="${WMP_FFMPEG_PREFIX:-$T/$TARGET/ffmpeg-min}"
+  case "$TARGET" in
+    aarch64-linux-android) OS=android ARCH=aarch64 ;;
+    aarch64-apple-ios) OS=ios ARCH=aarch64 SDK=iphoneos TRIPLE="arm64-apple-ios$APPLE_MIN" ;;
+    aarch64-apple-ios-sim) OS=ios ARCH=aarch64 SDK=iphonesimulator TRIPLE="arm64-apple-ios$APPLE_MIN-simulator" ;;
+    aarch64-apple-tvos) OS=tvos ARCH=aarch64 SDK=appletvos TRIPLE="arm64-apple-tvos$APPLE_MIN" ;;
+    aarch64-apple-tvos-sim) OS=tvos ARCH=aarch64 SDK=appletvsimulator TRIPLE="arm64-apple-tvos$APPLE_MIN-simulator" ;;
+    aarch64-apple-visionos) OS=visionos ARCH=aarch64 SDK=xros TRIPLE="arm64-apple-xros$VISION_MIN" APPLE_MIN="$VISION_MIN" ;;
+    aarch64-apple-visionos-sim) OS=visionos ARCH=aarch64 SDK=xrsimulator TRIPLE="arm64-apple-xros$VISION_MIN-simulator" APPLE_MIN="$VISION_MIN" ;;
+    *) echo "No build for $TARGET: see the top of this script." >&2; exit 1 ;;
+  esac
+fi
 if [ "$KIND" = player ]; then P="${WMP_FFMPEG_PREFIX:-$T/ffmpeg-min}"; else P="${WMP_FFMPEG_PREFIX:-$T/ffmpeg-server}"; fi
-D="$T/deps-$KIND-$PROFILE" # the static libraries: never shipped on their own
-SRC="$T/src-$KIND-$PROFILE"
-LOGS="$T/logs-$KIND-$PROFILE"
+D="$T/deps-$KIND-$PROFILE$SUFFIX" # the static libraries: never shipped on their own
+SRC="$T/src-$KIND-$PROFILE$SUFFIX"
+LOGS="$T/logs-$KIND-$PROFILE$SUFFIX"
 TOOLS="$T/tools"
 mkdir -p "$T/downloads" "$TOOLS/bin" "$D/lib/pkgconfig" "$D/include" "$P/lib" "$SRC" "$LOGS"
 JOBS="${WMP_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
@@ -96,11 +125,11 @@ tool_auto() { # <name> <program it installs> [force]
   ( cd "$s" && run "$1" ./configure --prefix="$TOOLS" && run "$1" make -j"$JOBS" && run "$1" make install )
 }
 if ! command -v cmake >/dev/null; then
-  [ "$OS-$ARCH" = linux-x86_64 ] || { echo "cmake is missing." >&2; exit 1; }
+  [ "$BUILD_OS-$BUILD_ARCH" = linux-x86_64 ] || { echo "cmake is missing." >&2; exit 1; }
   unpack cmake "$TOOLS/cmake"; ln -sf "$TOOLS/cmake/bin/cmake" "$TOOLS/bin/cmake"
 fi
 if ! command -v ninja >/dev/null; then
-  [ "$OS-$ARCH" = linux-x86_64 ] || { echo "ninja is missing." >&2; exit 1; }
+  [ "$BUILD_OS-$BUILD_ARCH" = linux-x86_64 ] || { echo "ninja is missing." >&2; exit 1; }
   unpack ninja "$TOOLS/ninja"; cp "$TOOLS/ninja/ninja" "$TOOLS/bin/ninja"; chmod +x "$TOOLS/bin/ninja"
 fi
 if ! command -v meson >/dev/null; then
@@ -121,35 +150,92 @@ tool_auto automake automake
 command -v libtoolize >/dev/null || command -v glibtoolize >/dev/null || tool_auto libtool libtoolize
 export ACLOCAL_PATH="$TOOLS/share/aclocal${ACLOCAL_PATH:+:$ACLOCAL_PATH}:/usr/share/aclocal:/opt/homebrew/share/aclocal"
 
+# ---- the target's compilers ---------------------------------------------------------------------------------------
+CM_CROSS=() AC_CROSS=() MESON_CROSS=()
+case "$OS" in
+  android)
+    if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "$ANDROID_NDK_HOME/toolchains" ]; then
+      [ "$BUILD_OS" = linux ] || { echo "Set ANDROID_NDK_HOME, or build for Android on Linux." >&2; exit 1; }
+      ANDROID_NDK_HOME="$T/android-ndk-$(pin_version android-ndk)"
+      [ -d "$ANDROID_NDK_HOME/toolchains" ] || { archive="$(fetch android-ndk)"; rm -rf "$ANDROID_NDK_HOME"; python3 -I "$HERE/scripts/unzip.py" "$archive" "$T"; mv "$T/android-ndk-r$(pin_version android-ndk)" "$ANDROID_NDK_HOME"; }
+    fi
+    BIN="$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)"
+    SYSROOT="$(dirname "$BIN")/sysroot"
+    CC="$BIN/aarch64-linux-android$ANDROID_API-clang" CXX="$BIN/aarch64-linux-android$ANDROID_API-clang++"
+    AR="$BIN/llvm-ar" RANLIB="$BIN/llvm-ranlib" NM="$BIN/llvm-nm" STRIP="$BIN/llvm-strip"
+    HOST=aarch64-linux-android MESON_SYSTEM=android
+    CM_CROSS=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a
+      -DANDROID_PLATFORM="android-$ANDROID_API" -DANDROID_STL=c++_static)
+    ;;
+  ios|tvos|visionos)
+    [ "$BUILD_OS" = darwin ] || { echo "$TARGET is built on macOS, with Xcode." >&2; exit 1; }
+    SYSROOT="$(xcrun --sdk "$SDK" --show-sdk-path)"
+    mkdir -p "$D/bin"
+    for c in cc:clang c++:clang++; do
+      printf '#!/bin/sh\nexec "%s" -target %s -isysroot "%s" "$@"\n' "$(xcrun --sdk "$SDK" -f "${c#*:}")" "$TRIPLE" "$SYSROOT" >"$D/bin/${c%:*}"
+      chmod +x "$D/bin/${c%:*}"
+    done
+    CC="$D/bin/cc" CXX="$D/bin/c++"
+    AR="$(xcrun --sdk "$SDK" -f ar)" RANLIB="$(xcrun --sdk "$SDK" -f ranlib)" NM="$(xcrun --sdk "$SDK" -f nm)" STRIP="$(xcrun --sdk "$SDK" -f strip)"
+    HOST=aarch64-apple-darwin MESON_SYSTEM=darwin
+    case "$OS" in ios) system=iOS ;; tvos) system=tvOS ;; *) system=visionOS ;; esac
+    CM_CROSS=(-DCMAKE_SYSTEM_NAME="$system" -DCMAKE_SYSTEM_PROCESSOR=arm64 -DCMAKE_OSX_SYSROOT="$SYSROOT"
+      -DCMAKE_OSX_ARCHITECTURES=arm64 -DCMAKE_OSX_DEPLOYMENT_TARGET="$APPLE_MIN" -DCMAKE_MACOSX_BUNDLE=OFF)
+    ;;
+esac
+if [ -n "$TARGET" ]; then
+  export CC CXX AR RANLIB NM STRIP
+  CM_CROSS+=(-DCMAKE_FIND_ROOT_PATH="$D" -DCMAKE_FIND_ROOT_PATH_MODE_PACKAGE=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_LIBRARY=BOTH -DCMAKE_FIND_ROOT_PATH_MODE_INCLUDE=BOTH)
+  AC_CROSS=(--host="$HOST")
+  {
+    printf "[binaries]\nc = '%s'\ncpp = '%s'\nar = '%s'\nstrip = '%s'\npkg-config = 'pkg-config'\n" "$CC" "$CXX" "$AR" "$STRIP"
+    printf "[properties]\npkg_config_libdir = '%s'\nneeds_exe_wrapper = true\n" "$D/lib/pkgconfig"
+    printf "[host_machine]\nsystem = '%s'\ncpu_family = 'aarch64'\ncpu = 'aarch64'\nendian = 'little'\n" "$MESON_SYSTEM"
+    case "$OS" in ios|tvos|visionos) printf "subsystem = '%s'\n" "$OS" ;; esac
+  } >"$D/meson-cross.ini"
+  MESON_CROSS=(--cross-file "$D/meson-cross.ini")
+  # The system has zlib; the libraries that ask pkg-config for it are told so.
+  printf 'Name: zlib\nDescription: the system zlib\nVersion: 1.3\nLibs: -lz\n' >"$D/lib/pkgconfig/zlib.pc"
+fi
+
 # ---- libraries --------------------------------------------------------------------------------------------------
 export PKG_CONFIG_LIBDIR="$D/lib/pkgconfig" PKG_CONFIG_PATH=
 BASE_CFLAGS="-O2 -fPIC"
 export CFLAGS="$BASE_CFLAGS" CXXFLAGS="$BASE_CFLAGS" CPPFLAGS="-I$D/include" LDFLAGS="-L$D/lib"
-export CMAKE_POLICY_VERSION_MINIMUM=3.5 CMAKE_BUILD_PARALLEL_LEVEL="$JOBS"
+export CMAKE_POLICY_VERSION_MINIMUM=3.5
+case "$OS" in linux) CXXLIB=-lstdc++ ;; android) CXXLIB="-lc++_static -lc++abi" ;; *) CXXLIB=-lc++ ;; esac
+export CMAKE_BUILD_PARALLEL_LEVEL="$JOBS"
 
 cm() { # <name> <source folder> <args...>
   local n="$1" s="$2"; shift 2
-  run "$n" cmake -S "$s" -B "$SRC/$n/_b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+  # For a phone or TV, CMake picks the compiler's flags itself, and builds any helper program of the build for this computer.
+  ( [ -z "$TARGET" ] || unset CC CXX AR RANLIB NM STRIP
+  run "$n" cmake ${CM_CROSS[@]+"${CM_CROSS[@]}"} -S "$s" -B "$SRC/$n/_b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
     -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$D" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_PREFIX_PATH="$D" "$@"
   run "$n" cmake --build "$SRC/$n/_b"
-  run "$n" cmake --install "$SRC/$n/_b"
+  run "$n" cmake --install "$SRC/$n/_b" )
 }
+# Meson takes the target from its cross file; the environment's compilers are for this computer's own programs.
+mesonsetup() { ( [ -z "$TARGET" ] || unset CC CXX AR RANLIB NM STRIP CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  n="$1"; shift; run "$n" meson setup ${MESON_CROSS[@]+"${MESON_CROSS[@]}"} "$@" ); }
 ms() { # <name> <args...>
   local n="$1"; shift
-  run "$n" meson setup "$SRC/$n/_b" "$SRC/$n" --prefix="$D" --libdir=lib --buildtype=release --default-library=static \
+  mesonsetup "$n" "$SRC/$n/_b" "$SRC/$n" --prefix="$D" --libdir=lib --buildtype=release --default-library=static \
     -Db_staticpic=true --wrap-mode=nodownload --pkg-config-path="$D/lib/pkgconfig" "$@"
   run "$n" meson compile -C "$SRC/$n/_b" -j "$JOBS"
   run "$n" meson install -C "$SRC/$n/_b"
 }
 ac() { # <name> <configure args...>: in the source folder
   local n="$1"; shift
-  ( cd "$SRC/$n" && run "$n" ./configure --prefix="$D" --libdir="$D/lib" --disable-shared --enable-static "$@" \
+  ( cd "$SRC/$n" && run "$n" ./configure --prefix="$D" --libdir="$D/lib" --disable-shared --enable-static ${AC_CROSS[@]+"${AC_CROSS[@]}"} "$@" \
       && run "$n" make -j"$JOBS" && run "$n" make install )
 }
 
 lib_zlib() { ( cd "$SRC/zlib" && run zlib ./configure --static --prefix="$D" && run zlib make -j"$JOBS" install ); }
 lib_bzip2() {
-  ( cd "$SRC/bzip2" && run bzip2 make -j"$JOBS" libbz2.a CFLAGS="$BASE_CFLAGS -D_FILE_OFFSET_BITS=64" \
+  local tools=()
+  [ -z "$TARGET" ] || tools=(CC="$CC" AR="$AR" RANLIB="$RANLIB")
+  ( cd "$SRC/bzip2" && run bzip2 make -j"$JOBS" libbz2.a CFLAGS="$BASE_CFLAGS -D_FILE_OFFSET_BITS=64" ${tools[@]+"${tools[@]}"} \
       && cp libbz2.a "$D/lib/" && cp bzlib.h "$D/include/" )
 }
 lib_xz() { cm xz "$SRC/xz" -DBUILD_TESTING=OFF -DXZ_NLS=OFF -DXZ_DOC=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF -DXZ_TOOL_LZMADEC=OFF -DXZ_TOOL_LZMAINFO=OFF -DXZ_TOOL_SCRIPTS=OFF; }
@@ -175,7 +261,11 @@ lib_fontconfig() {
 }
 lib_libass() {
   local extra=()
-  [ "$OS" != darwin ] || extra=(--disable-fontconfig)
+  case "$OS" in
+    darwin|ios|tvos|visionos) extra=(--disable-fontconfig) ;;
+    # Android has no list of its fonts to ask: the app hands libass a font folder, and files carry their own.
+    android) extra=(--disable-fontconfig --disable-require-system-font-provider) ;;
+  esac
   ac libass --with-pic --disable-libunibreak ${extra[@]+"${extra[@]}"}
 }
 # Teletext. Its translations are left out, so gettext isn't needed to prepare it: only iconv, which the C library
@@ -196,14 +286,19 @@ lib_dav1d() { ms dav1d -Denable_tools=false -Denable_tests=false -Denable_exampl
 lib_libvpx() {
   local target asm=()
   case "$OS-$ARCH" in
+    android-aarch64) target=arm64-android-gcc ;;
+    # libvpx knows iPhones only; its plain 64-bit ARM code, with our compiler's target, serves them and the TVs alike.
+    ios-aarch64|tvos-aarch64|visionos-aarch64) target=arm64-linux-gcc ;;
     linux-x86_64) target=x86_64-linux-gcc; asm=(--as=nasm) ;;
     linux-aarch64) target=arm64-linux-gcc ;;
     darwin-aarch64) target=arm64-darwin20-gcc ;;
     darwin-x86_64) target=x86_64-darwin20-gcc; asm=(--as=nasm) ;;
   esac
+  [ -z "$TARGET" ] || export LD="$CC"
   ( cd "$SRC/libvpx" && LDFLAGS= CPPFLAGS= run libvpx ./configure --prefix="$D" --target="$target" ${asm[@]+"${asm[@]}"} --enable-pic \
       --enable-static --disable-shared --disable-examples --disable-tools --disable-docs --disable-unit-tests \
       --enable-vp9-highbitdepth && run libvpx make -j"$JOBS" && run libvpx make install )
+  unset LD
 }
 lib_davs2() {
   # Its configure is from before Apple's ARM Macs: told what the machine is, and without its assembly there.
@@ -213,7 +308,11 @@ lib_davs2() {
         ${extra[@]+"${extra[@]}"} && run davs2 make -j"$JOBS" && run davs2 make install-lib-static )
 }
 # 10-bit: AVS3 broadcasts and films are 10-bit, and this build reads 8-bit too.
-lib_uavs3d() { cm uavs3d "$SRC/uavs3d" -DCOMPILE_10BIT=ON; }
+lib_uavs3d() {
+  # Only the library: its test program has no start on phones and TVs.
+  sed -i.orig '/uavs3dec/d' "$SRC/uavs3d/CMakeLists.txt"
+  cm uavs3d "$SRC/uavs3d" -DCOMPILE_10BIT=ON
+}
 lib_xevd() {
   # Its warnings are GCC's and made errors, which stops other compilers (and newer GCCs).
   sed -i.orig 's/-Werror//g' "$SRC/xevd/CMakeLists.txt"
@@ -242,6 +341,7 @@ lib_game_music_emu() {
     -DGME_BUILD_TESTING=OFF -DGME_BUILD_EXAMPLES=OFF -DENABLE_UBSAN=OFF
 }
 lib_codec2() { cm codec2 "$SRC/codec2" -DUNITTEST=OFF -DINSTALL_EXAMPLES=OFF; }
+lib_libiconv() { ac libiconv --with-pic --disable-nls; }
 lib_zimg() { ( cd "$SRC/zimg" && run zimg autoreconf -fi ) && ac zimg --with-pic; }
 lib_libogg() { cm libogg "$SRC/libogg" -DINSTALL_DOCS=OFF; }
 lib_libvorbis() { cm libvorbis "$SRC/libvorbis" -DOGG_ROOT="$D"; }
@@ -251,7 +351,11 @@ lib_x264() { ( cd "$SRC/x264" && LDFLAGS= CPPFLAGS= run x264 ./configure --prefi
 lib_x265() { cm x265 "$SRC/x265/source" -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON; }
 lib_SVT_AV1() { cm SVT-AV1 "$SRC/SVT-AV1" -DBUILD_APPS=OFF -DBUILD_TESTING=OFF; }
 lib_mbedtls() { cm mbedtls "$SRC/mbedtls" -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DUSE_SHARED_MBEDTLS_LIBRARY=OFF; }
-lib_srt() { cm srt "$SRC/srt" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_APPS=OFF -DUSE_ENCLIB=mbedtls; }
+lib_srt() {
+  cm srt "$SRC/srt" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_APPS=OFF -DUSE_ENCLIB=mbedtls
+  # Its pkg-config file names Mbed TLS's archives in an order a static link can't use.
+  sed -i.orig 's/^Libs\.private:.*/Libs.private: -lmbedtls -lmbedx509 -lmbedcrypto '"$CXXLIB"' -lm/' "$D/lib/pkgconfig/srt.pc"
+}
 lib_nv_codec_headers() { ( cd "$SRC/nv-codec-headers" && run nv-codec-headers make PREFIX="$D" install ); }
 lib_amf_headers() { rm -rf "$D/include/AMF"; cp -R "$SRC/amf-headers/AMF" "$D/include/AMF"; }
 lib_libvpl() { cm libvpl "$SRC/libvpl" -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF -DINSTALL_EXAMPLE_CODE=OFF; }
@@ -301,9 +405,11 @@ LIB_FLAGS=()
 # Libraries a flag switches on in FFmpeg.
 want() { lib "$1" "$2"; LIB_FLAGS+=("$2"); }
 
-want zlib --enable-zlib
+# Phones and TVs: the system's zlib.
+if [ -z "$TARGET" ]; then want zlib --enable-zlib; else LIB_FLAGS+=(--enable-zlib); fi
 want bzip2 --enable-bzlib
 want xz --enable-lzma
+[ "$OS" != android ] || lib libiconv -
 lib libxml2 --enable-libxml2; LIB_FLAGS+=(--enable-libxml2)
 want freetype --enable-libfreetype
 want fribidi --enable-libfribidi
@@ -327,10 +433,13 @@ want libopenmpt --enable-libopenmpt
 want game-music-emu --enable-libgme
 want codec2 --enable-libcodec2
 want zimg --enable-libzimg
-lib libogg -
-want libvorbis --enable-libvorbis
-want opus --enable-libopus
-want lame --enable-libmp3lame
+# Encoders for copying CDs: computers only.
+if [ -z "$TARGET" ]; then
+  lib libogg -
+  want libvorbis --enable-libvorbis
+  want opus --enable-libopus
+  want lame --enable-libmp3lame
+fi
 
 HW=()
 if [ "$OS" = linux ]; then
@@ -339,6 +448,8 @@ if [ "$OS" = linux ]; then
   lib libva -
   lib Vulkan-Headers -
   HW=(--enable-vaapi --enable-vulkan)
+elif [ "$OS" = android ]; then
+  HW=(--enable-jni --enable-mediacodec)
 else
   HW=(--enable-videotoolbox)
 fi
@@ -367,10 +478,8 @@ fi
 if [ "$OS" = linux ]; then
   mkdir -p "$D/cxx-static"
   ln -sf "$(c++ -print-file-name=libstdc++.a)" "$D/cxx-static/libstdc++.a"
-  CXXLIB=-lstdc++
 else
   mkdir -p "$D/cxx-static"
-  CXXLIB=-lc++
 fi
 
 PROFILE_FLAGS=()
@@ -380,10 +489,25 @@ CONF=(--prefix="$P" --enable-version3 --pkg-config-flags=--static
   --disable-autodetect --disable-doc --disable-debug
   --enable-iconv --enable-pthreads)
 [ "$ARCH" != x86_64 ] || CONF+=(--x86asmexe=nasm)
+EXTRA_LD=""
+if [ -n "$TARGET" ]; then
+  # Only FFmpeg's own encoders there (see the top).
+  ENC="$(echo $ENC_NATIVE | tr ' ' ',')"
+  MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
+  CONF+=(--enable-cross-compile --target-os="$([ "$OS" = android ] && echo android || echo darwin)" --arch="$ARCH"
+    --cc="$CC" --cxx="$CXX" --ar="$AR" --ranlib="$RANLIB" --nm="$NM -g" --strip="$STRIP" --sysroot="$SYSROOT"
+    --pkg-config=pkg-config --enable-pic)
+  # Pages of 16 KB, as Android 15 devices may have.
+  [ "$OS" != android ] || EXTRA_LD="-Wl,-z,max-page-size=16384"
+fi
 if [ "$KIND" = player ]; then
   HWACCELS="$VIDEOTOOLBOX_HWACCELS"
   [ "$OS" != linux ] || HWACCELS="$VAAPI_HWACCELS,$VULKAN_HWACCELS"
-  CONF+=(--enable-shared --disable-static --disable-network --disable-programs --disable-avdevice
+  LINK=(--enable-shared --disable-static)
+  case "$OS" in ios|tvos|visionos) LINK=(--enable-static --disable-shared) ;; esac
+  # Android decodes on the hardware through MediaCodec's decoders, which need no switching on.
+  [ "$OS" != android ] || HWACCELS=none
+  CONF+=("${LINK[@]}" --disable-network --disable-programs --disable-avdevice
     --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels
     --enable-encoder="$ENC" --enable-muxer="$MUX" --enable-protocol="$PROTOCOLS" --enable-hwaccel="$HWACCELS" $EXTRA_CONFIGURE)
 else
@@ -398,7 +522,7 @@ ffmpeg_guard_flags "${CONF[@]:1}"
 STAMP="$BUILT_WITH|$KIND|${CONF[*]}|$(tr '\n' ' ' <"$D/.built")"
 BUILT=0
 if [ "$KIND" = player ]; then
-  if [ -n "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null || true)" ]; then BUILT=1; fi
+  if [ -n "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib "$P"/lib/libavcodec.a 2>/dev/null || true)" ]; then BUILT=1; fi
 else
   [ ! -x "$P/bin/ffmpeg" ] || BUILT=1
 fi
@@ -410,7 +534,7 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
     cd "$SRC/ffmpeg"
     # Tests only (ffmpeg-components.sh): libopenh264 is the system's.
     if [ -n "$EXTRA_CONFIGURE" ]; then PKG_CONFIG_LIBDIR="$PKG_CONFIG_LIBDIR:$(env -u PKG_CONFIG_LIBDIR pkg-config --variable pc_path pkg-config)"; fi
-    ./configure "${CONF[@]}" --extra-cflags="-I$D/include" --extra-ldflags="-L$D/cxx-static -L$D/lib -L$P/lib" \
+    ./configure "${CONF[@]}" --extra-cflags="-I$D/include" --extra-ldflags="-L$D/cxx-static -L$D/lib -L$P/lib $EXTRA_LD" \
       --extra-libs="$CXXLIB -lm -lpthread" >"$LOGS/ffmpeg-configure.log" 2>&1 \
       || { tail -20 "$LOGS/ffmpeg-configure.log"; tail -40 ffbuild/config.log; exit 1; }
     ffmpeg_guard_configured
@@ -431,4 +555,13 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
   grep -i "^License" "$LOGS/ffmpeg-configure.log" || true
 fi
 echo "$T/downloads/$(pin_file ffmpeg)" >>"$P/ffmpeg-sources.txt"
+# Static libraries are linked by the program that uses them: everything goes beside FFmpeg's, and link.txt says what.
+case "$OS" in
+  ios|tvos|visionos)
+    cp "$D"/lib/*.a "$P/lib/"
+    libs="$(PKG_CONFIG_LIBDIR="$P/lib/pkgconfig:$D/lib/pkgconfig" pkg-config --static --libs libavfilter libavformat libavcodec libswscale libswresample libavutil)"
+    # The build folder's libraries are beside FFmpeg's now, and Apple's C++ library is libc++.
+    echo "-L$P/lib $libs -lc++ -liconv -lm" | sed -e "s|$D/lib|$P/lib|g" -e 's/-lstdc++/-lc++/g' >"$P/link.txt"
+    ;;
+esac
 echo "FFmpeg is in $P"

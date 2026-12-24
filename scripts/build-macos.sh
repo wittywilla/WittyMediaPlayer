@@ -91,10 +91,12 @@ if [ -d "$HERE/resources/themes" ]; then
 fi
 cp "$HERE/README.md" "$HERE/LICENSE" "$HERE/NOTICE" "$APP/Contents/Resources/"
 cp "$HERE/licenses/"* "$APP/Contents/Resources/licenses/"
+bash "$HERE/scripts/ffmpeg-credits.sh" "$FF" "$APP/Contents/Resources/licenses/THIRD-PARTY.tsv"
 
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
-cp "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" "$T/downloads"/lame-*.tar.gz "$T/downloads"/opus-*.tar.gz "$T/downloads"/libvorbis-*.tar.gz "$T/downloads"/libogg-*.tar.gz "$OUT/source/"
+sort -u "$FF/ffmpeg-sources.txt" | while read -r archive; do cp "$archive" "$OUT/source/"; done
+cp "$HERE/scripts/build-ffmpeg.sh" "$HERE/scripts/ffmpeg-libs.sh" "$OUT/source/"
 # GPL: what the drive helper holds travels beside it too (scripts/build-cd-drive.sh says how it is built).
 if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
   cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"
@@ -102,7 +104,7 @@ fi
 # GPL: so does the Java runtime's, with how it is made.
 sh "$HERE/scripts/java-runtime.sh" sources macos "$JAVA_ARCH" "$OUT/source"
 cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/source/"
-{ cat "$HERE/scripts/ffmpeg-components.sh"; sed -n '/\.\/configure/,/--extra-ldflags/p' "$HERE/scripts/setup-toolchain-unix.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
+{ cat "$HERE/scripts/ffmpeg-components.sh" "$HERE/scripts/build-ffmpeg.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 # Signed from the inside out. (Apple Silicon refuses to run an unsigned program at all.) The hardened
 # runtime goes with a real identity only: ad-hoc signatures have no team, so under it the app couldn't

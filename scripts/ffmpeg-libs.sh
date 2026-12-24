@@ -56,6 +56,7 @@ libvpl|2023.4.0|MIT|978398c7bb1665a6ad7a1a15cc57dc0204608e56c88436e376b717320a9e
 libva|2.24.1|MIT|eec6050b52876f229bd35e9df17cd31a06785e18e6f7990c445b584628483d67|https://github.com/intel/libva/releases/download/2.24.1/libva-2.24.1.tar.bz2
 libdrm|2.4.134|MIT|ac5e74d157830eb8bee44c6a6bf3ad49774ef0dd2a72bdad74a8f20308b52a95|https://dri.freedesktop.org/libdrm/libdrm-2.4.134.tar.xz
 Vulkan-Headers|1.4.369|Apache-2.0 OR MIT|a63c6efc6f611e46aa83d65947398d548a718d3a32075e7b2238a930b3a42ced|https://github.com/KhronosGroup/Vulkan-Headers/archive/refs/tags/v1.4.369.tar.gz
+android-ndk|30|Apache-2.0 WITH LLVM-exception (and the Android SDK licence)|753611f410d002cfcd3f3dc2ef49aad532089d3180b436c060a90bf0fcb64df2|https://dl.google.com/android/repository/android-ndk-r30-linux.zip
 "
 # Tools the build machine may lack. Nothing of them ships.
 FFMPEG_TOOL_PINS="
