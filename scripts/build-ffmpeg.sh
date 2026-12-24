@@ -166,6 +166,8 @@ case "$OS" in
     HOST=aarch64-linux-android MESON_SYSTEM=android
     CM_CROSS=(-DCMAKE_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" -DANDROID_ABI=arm64-v8a
       -DANDROID_PLATFORM="android-$ANDROID_API" -DANDROID_STL=c++_static)
+    # Threads are inside Android's C library; some libraries still ask for -lpthread.
+    mkdir -p "$D/lib"; [ -f "$D/lib/libpthread.a" ] || "$AR" crs "$D/lib/libpthread.a"
     ;;
   ios|tvos|visionos)
     [ "$BUILD_OS" = darwin ] || { echo "$TARGET is built on macOS, with Xcode." >&2; exit 1; }
@@ -315,7 +317,7 @@ lib_uavs3d() {
 }
 lib_xevd() {
   # Its warnings are GCC's and made errors, which stops other compilers (and newer GCCs).
-  sed -i.orig 's/-Werror//g' "$SRC/xevd/CMakeLists.txt"
+  sed -i.orig -e 's/-Werror//g' -e '/add_subdirectory(app)/d' "$SRC/xevd/CMakeLists.txt"
   cm xevd "$SRC/xevd" -DXEVD_APP_STATIC_BUILD=ON
   cp "$D/lib/xevd/libxevd.a" "$D/lib/"
   rm -f "$D"/lib/libxevd.so* "$D"/lib/libxevd*.dylib
@@ -349,7 +351,8 @@ lib_opus() { cm opus "$SRC/opus" -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=
 lib_lame() { ac lame --with-pic --disable-frontend --disable-decoder; }
 lib_x264() { ( cd "$SRC/x264" && LDFLAGS= CPPFLAGS= run x264 ./configure --prefix="$D" --libdir="$D/lib" --enable-static --enable-pic --disable-cli && run x264 make -j"$JOBS" && run x264 make install ); }
 lib_x265() { cm x265 "$SRC/x265/source" -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON; }
-lib_SVT_AV1() { cm SVT-AV1 "$SRC/SVT-AV1" -DBUILD_APPS=OFF -DBUILD_TESTING=OFF; }
+# Without its link-time optimisation, which makes linking FFmpeg take many minutes and ties it to one compiler.
+lib_SVT_AV1() { cm SVT-AV1 "$SRC/SVT-AV1" -DBUILD_APPS=OFF -DBUILD_TESTING=OFF -DSVT_AV1_LTO=OFF; }
 lib_mbedtls() { cm mbedtls "$SRC/mbedtls" -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DUSE_SHARED_MBEDTLS_LIBRARY=OFF; }
 lib_srt() {
   cm srt "$SRC/srt" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_APPS=OFF -DUSE_ENCLIB=mbedtls
@@ -530,6 +533,8 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
   echo "FFmpeg $(pin_version ffmpeg) ($KIND, $PROFILE)" >&2
   unpack ffmpeg
   : >"$LOGS/ffmpeg.log"
+  # Vision Pro has no OpenGL ES, which FFmpeg asks VideoToolbox for on every iPhone-like system.
+  python3 -I -c 'import sys; p = sys.argv[1]; s = open(p).read(); old = "#if TARGET_OS_IPHONE\n    CFDictionarySetValue(buffer_attributes, kCVPixelBufferOpenGLESCompatibilityKey"; assert old in s, p; open(p, "w").write(s.replace(old, "#if defined(TARGET_OS_VISION) && TARGET_OS_VISION\n#elif TARGET_OS_IPHONE\n    CFDictionarySetValue(buffer_attributes, kCVPixelBufferOpenGLESCompatibilityKey"))' "$SRC/ffmpeg/libavcodec/videotoolbox.c"
   (
     cd "$SRC/ffmpeg"
     # Tests only (ffmpeg-components.sh): libopenh264 is the system's.
@@ -547,6 +552,10 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
     } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
     run ffmpeg make -j"$JOBS"
     run ffmpeg make install
+    # The server's programs are one folder to take: bin/ffmpeg, bin/ffprobe and libva in bin/lib.
+    if [ "$KIND" = server ] && [ "$OS" = linux ]; then
+      mkdir -p "$P/bin/lib"; cp -L "$P/lib/libva.so.2" "$P/lib/libva-drm.so.2" "$P/bin/lib/"
+    fi
     mkdir -p "$P/share/ffmpeg-config"
     cp config.h config_components.h "$P/share/ffmpeg-config/"
     cp configure "$P/share/ffmpeg-config/configure"
