@@ -1,0 +1,434 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 WittyWilla and contributors
+# The one FFmpeg recipe, for every WittyMedia program: the libraries of scripts/ffmpeg-libs.sh, built static, and
+# FFmpeg with every decoder, demuxer, parser, bitstream filter and filter it has. Linux (x86_64, aarch64) and macOS.
+#
+#   bash scripts/build-ffmpeg.sh
+#
+#   WMP_FFMPEG_KIND     player (default): shared libraries for the player and apps; no network code; only the
+#                       encoders copying CDs needs.
+#                       server: the ffmpeg and ffprobe programs, with every encoder and muxer, the live TV
+#                       protocols and the hardware encoders.
+#   WMP_FFMPEG_PROFILE  desktop (default, GPL parts allowed) or store (LGPL only). ffmpeg-components.sh guards it.
+#   WMP_TOOLCHAIN       where everything is built (default ~/.wittymediaplayer-toolchain-unix).
+#   WMP_FFMPEG_PREFIX   where FFmpeg is installed (default $WMP_TOOLCHAIN/ffmpeg-min or .../ffmpeg-server).
+#   WMP_JOBS            compile jobs (default: every processor).
+#
+# Needs from the system: a C and C++ compiler, make, NASM (x86_64), curl, xz, python3, pkg-config, git (server).
+# CMake, Ninja, Meson, the autotools and gperf are used from the system, or fetched (pinned) where missing.
+# In the prefix afterwards: ffmpeg-libs.tsv (what went in, with licence and source), ffmpeg-sources.txt (the
+# source archives to publish beside a package) and share/ffmpeg-config (what configure settled on).
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+# shellcheck source=ffmpeg-components.sh
+. "$HERE/scripts/ffmpeg-components.sh"
+# shellcheck source=ffmpeg-libs.sh
+. "$HERE/scripts/ffmpeg-libs.sh"
+
+KIND="${WMP_FFMPEG_KIND:-player}"
+case "$KIND" in player|server) ;; *) echo "WMP_FFMPEG_KIND is player or server, not $KIND." >&2; exit 1 ;; esac
+PROFILE="$WMP_FFMPEG_PROFILE"
+case "$(uname -s)" in Linux) OS=linux ;; Darwin) OS=darwin ;; *) echo "This recipe builds on Linux and macOS." >&2; exit 1 ;; esac
+case "$(uname -m)" in
+  x86_64|amd64) ARCH=x86_64 ;;
+  aarch64|arm64) ARCH=aarch64 ;;
+  *) echo "No build for $(uname -m): x86_64 and aarch64 only." >&2; exit 1 ;;
+esac
+T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-unix}"
+if [ "$KIND" = player ]; then P="${WMP_FFMPEG_PREFIX:-$T/ffmpeg-min}"; else P="${WMP_FFMPEG_PREFIX:-$T/ffmpeg-server}"; fi
+D="$T/deps-$KIND-$PROFILE" # the static libraries: never shipped on their own
+SRC="$T/src-$KIND-$PROFILE"
+LOGS="$T/logs-$KIND-$PROFILE"
+TOOLS="$T/tools"
+mkdir -p "$T/downloads" "$TOOLS/bin" "$D/lib/pkgconfig" "$D/include" "$P/lib" "$SRC" "$LOGS"
+JOBS="${WMP_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
+export PATH="$TOOLS/bin:$PATH"
+
+for tool in cc c++ make curl xz python3 pkg-config; do
+  command -v "$tool" >/dev/null || { echo "$tool is missing: see the top of this script." >&2; exit 1; }
+done
+[ "$ARCH" != x86_64 ] || command -v nasm >/dev/null || { echo "nasm is missing." >&2; exit 1; }
+
+sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
+# <name>: downloads its pinned archive and checks it. Prints the path.
+fetch() {
+  local name="$1" file url want out
+  file="$(pin_file "$name")"; url="$(pin "$name" 5)"; want="$(pin "$name" 4)"; out="$T/downloads/$file"
+  if [ ! -s "$out" ]; then
+    curl -fsSL --retry 5 --retry-all-errors -o "$out.part" "$url" || { echo "download failed: $url" >&2; exit 1; }
+    mv "$out.part" "$out"
+  fi
+  [ "$(sum "$out")" = "$want" ] || { rm -f "$out"; echo "$file is not the file this script expects; stopping." >&2; exit 1; }
+  echo "$out"
+}
+# <name> [folder]: a fresh source tree of <name> in [folder] (default $SRC/<name>).
+unpack() {
+  local name="$1" dir="${2:-$SRC/$1}" archive
+  rm -rf "$dir"; mkdir -p "$dir"
+  if [[ "$(pin "$name" 4)" == git:* ]]; then
+    local commit; commit="$(pin "$name" 4)"; commit="${commit#git:}"
+    git init -q "$dir"
+    git -C "$dir" fetch -q --depth 1 "$(pin "$name" 5)" "$commit"
+    git -C "$dir" checkout -q FETCH_HEAD
+    [ "$(git -C "$dir" rev-parse HEAD)" = "$commit" ] || { echo "$name is not at the pinned commit." >&2; exit 1; }
+  else
+    archive="$(fetch "$name")"
+    case "$archive" in
+      *.zip) python3 -I -m zipfile -e "$archive" "$dir" ;;
+      *) tar -xf "$archive" -C "$dir" --strip-components=1 ;;
+    esac
+  fi
+}
+run() { # <log name> <command...>
+  local log="$LOGS/$1.log"; shift
+  "$@" >>"$log" 2>&1 || { echo "FAILED: $* (see $log)" >&2; tail -40 "$log" >&2; exit 1; }
+}
+
+[ "$OS" != darwin ] || export MACOSX_DEPLOYMENT_TARGET="${MACOSX_DEPLOYMENT_TARGET:-12.0}"
+
+# ---- build tools ------------------------------------------------------------------------------------------------
+tool_auto() { # <name> <program it installs> [force]
+  [ "${3:-}" = force ] || ! command -v "$2" >/dev/null || return 0
+  echo "tool: $1 $(pin_version "$1")" >&2
+  local s="$TOOLS/src/$1"; unpack "$1" "$s"; : >"$LOGS/$1.log"
+  ( cd "$s" && run "$1" ./configure --prefix="$TOOLS" && run "$1" make -j"$JOBS" && run "$1" make install )
+}
+if ! command -v cmake >/dev/null; then
+  [ "$OS-$ARCH" = linux-x86_64 ] || { echo "cmake is missing." >&2; exit 1; }
+  unpack cmake "$TOOLS/cmake"; ln -sf "$TOOLS/cmake/bin/cmake" "$TOOLS/bin/cmake"
+fi
+if ! command -v ninja >/dev/null; then
+  [ "$OS-$ARCH" = linux-x86_64 ] || { echo "ninja is missing." >&2; exit 1; }
+  unpack ninja "$TOOLS/ninja"; cp "$TOOLS/ninja/ninja" "$TOOLS/bin/ninja"; chmod +x "$TOOLS/bin/ninja"
+fi
+if ! command -v meson >/dev/null; then
+  # The newest Meson wants Python 3.10; macOS comes with 3.9.
+  MESON=meson; python3 -I -c 'import sys; sys.exit(sys.version_info < (3, 10))' || MESON=meson-py39
+  unpack "$MESON" "$TOOLS/meson"
+  printf '#!/bin/sh\nexec python3 "%s/meson/meson.py" "$@"\n' "$TOOLS" >"$TOOLS/bin/meson"; chmod +x "$TOOLS/bin/meson"
+fi
+tool_auto gperf gperf
+# macOS still ships GNU m4 1.4.6, too old for autoconf.
+case "$(m4 --version 2>/dev/null | head -1)" in
+  *" 1.4."1[6-9]|*" 1.4."[2-9][0-9]) ;;
+  *) [ -x "$TOOLS/bin/m4" ] || tool_auto m4 m4 force ;;
+esac
+tool_auto autoconf autoreconf
+tool_auto automake automake
+# Homebrew's libtool is glibtoolize.
+command -v libtoolize >/dev/null || command -v glibtoolize >/dev/null || tool_auto libtool libtoolize
+export ACLOCAL_PATH="$TOOLS/share/aclocal${ACLOCAL_PATH:+:$ACLOCAL_PATH}:/usr/share/aclocal:/opt/homebrew/share/aclocal"
+
+# ---- libraries --------------------------------------------------------------------------------------------------
+export PKG_CONFIG_LIBDIR="$D/lib/pkgconfig" PKG_CONFIG_PATH=
+BASE_CFLAGS="-O2 -fPIC"
+export CFLAGS="$BASE_CFLAGS" CXXFLAGS="$BASE_CFLAGS" CPPFLAGS="-I$D/include" LDFLAGS="-L$D/lib"
+export CMAKE_POLICY_VERSION_MINIMUM=3.5 CMAKE_BUILD_PARALLEL_LEVEL="$JOBS"
+
+cm() { # <name> <source folder> <args...>
+  local n="$1" s="$2"; shift 2
+  run "$n" cmake -S "$s" -B "$SRC/$n/_b" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$D" -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_PREFIX_PATH="$D" "$@"
+  run "$n" cmake --build "$SRC/$n/_b"
+  run "$n" cmake --install "$SRC/$n/_b"
+}
+ms() { # <name> <args...>
+  local n="$1"; shift
+  run "$n" meson setup "$SRC/$n/_b" "$SRC/$n" --prefix="$D" --libdir=lib --buildtype=release --default-library=static \
+    -Db_staticpic=true --wrap-mode=nodownload --pkg-config-path="$D/lib/pkgconfig" "$@"
+  run "$n" meson compile -C "$SRC/$n/_b" -j "$JOBS"
+  run "$n" meson install -C "$SRC/$n/_b"
+}
+ac() { # <name> <configure args...>: in the source folder
+  local n="$1"; shift
+  ( cd "$SRC/$n" && run "$n" ./configure --prefix="$D" --libdir="$D/lib" --disable-shared --enable-static "$@" \
+      && run "$n" make -j"$JOBS" && run "$n" make install )
+}
+
+lib_zlib() { ( cd "$SRC/zlib" && run zlib ./configure --static --prefix="$D" && run zlib make -j"$JOBS" install ); }
+lib_bzip2() {
+  ( cd "$SRC/bzip2" && run bzip2 make -j"$JOBS" libbz2.a CFLAGS="$BASE_CFLAGS -D_FILE_OFFSET_BITS=64" \
+      && cp libbz2.a "$D/lib/" && cp bzlib.h "$D/include/" )
+}
+lib_xz() { cm xz "$SRC/xz" -DBUILD_TESTING=OFF -DXZ_NLS=OFF -DXZ_DOC=OFF -DXZ_TOOL_XZ=OFF -DXZ_TOOL_XZDEC=OFF -DXZ_TOOL_LZMADEC=OFF -DXZ_TOOL_LZMAINFO=OFF -DXZ_TOOL_SCRIPTS=OFF; }
+lib_libxml2() { cm libxml2 "$SRC/libxml2" -DLIBXML2_WITH_PYTHON=OFF -DLIBXML2_WITH_TESTS=OFF -DLIBXML2_WITH_PROGRAMS=OFF -DLIBXML2_WITH_DOCS=OFF -DLIBXML2_WITH_ICONV=ON -DLIBXML2_WITH_ZLIB=OFF; }
+lib_freetype() {
+  cm freetype "$SRC/freetype" -DFT_DISABLE_HARFBUZZ=ON -DFT_DISABLE_PNG=ON -DFT_DISABLE_BROTLI=ON -DFT_REQUIRE_ZLIB=ON -DFT_REQUIRE_BZIP2=ON -DFT_DISABLE_HVF=ON
+}
+lib_fribidi() { ms fribidi -Ddocs=false -Dtests=false -Dbin=false; }
+lib_harfbuzz() {
+  ms harfbuzz -Dfreetype=enabled -Dglib=disabled -Dgobject=disabled -Dcairo=disabled -Dicu=disabled -Dchafa=disabled \
+    -Dtests=disabled -Ddocs=disabled -Dutilities=disabled -Dintrospection=disabled -Dpng=disabled -Dzlib=disabled
+}
+# The system's own /etc/fonts says where the fonts are.
+lib_fontconfig() {
+  # Installed aside first: what is under /etc (where the library looks at run time) must not be written here.
+  local n=fontconfig dest="$SRC/fontconfig/_dest"
+  run "$n" meson setup "$SRC/$n/_b" "$SRC/$n" --prefix="$D" --libdir=lib --buildtype=release --default-library=static \
+    -Db_staticpic=true --wrap-mode=nodownload --pkg-config-path="$D/lib/pkgconfig" -Ddoc=disabled -Dtests=disabled \
+    -Dtools=disabled -Dcache-build=disabled -Dnls=disabled -Dxml-backend=libxml2 --sysconfdir=/etc --localstatedir=/var
+  run "$n" meson compile -C "$SRC/$n/_b" -j "$JOBS"
+  run "$n" meson install -C "$SRC/$n/_b" --destdir "$dest"
+  cp -R "$dest$D/." "$D/"
+}
+lib_libass() {
+  local extra=()
+  [ "$OS" != darwin ] || extra=(--disable-fontconfig)
+  ac libass --with-pic --disable-libunibreak ${extra[@]+"${extra[@]}"}
+}
+# Teletext. Its translations are left out, so gettext isn't needed to prepare it: only iconv, which the C library
+# (or macOS) has.
+lib_zvbi() {
+  local libs=""
+  [ "$OS" != darwin ] || libs=-liconv
+  ( cd "$SRC/zvbi" \
+      && sed -i.orig -e '/^AM_GNU_GETTEXT/d' -e 's/^AM_ICONV_LINK.*/am_cv_func_iconv=yes; AC_DEFINE([HAVE_ICONV], [1], [iconv]) AC_DEFINE([ICONV_CONST], [], [iconv])/' configure.ac \
+      && sed -i.orig -e '/^[[:space:]]*po \\$/d' Makefile.am && sed -i.orig -e '/po\/Makefile\.in/d' configure.ac \
+      && AUTOPOINT=true run zvbi autoreconf -fi \
+      && LIBS="$libs" ac_cv_lib_png_png_destroy_write_struct=no run zvbi ./configure --prefix="$D" --libdir="$D/lib" --disable-shared --enable-static --with-pic \
+        --disable-dvb --disable-bktr --disable-v4l --disable-proxy --disable-nls --disable-tests --disable-examples --without-doxygen --without-x \
+      && run zvbi make -C src all && run zvbi make -C src install && cp zvbi-0.2.pc "$D/lib/pkgconfig/" )
+}
+lib_libaribcaption() { cm libaribcaption "$SRC/libaribcaption" -DARIBCC_BUILD_TESTS=OFF -DARIBCC_SHARED_LIBRARY=OFF; }
+lib_dav1d() { ms dav1d -Denable_tools=false -Denable_tests=false -Denable_examples=false; }
+lib_libvpx() {
+  local target asm=()
+  case "$OS-$ARCH" in
+    linux-x86_64) target=x86_64-linux-gcc; asm=(--as=nasm) ;;
+    linux-aarch64) target=arm64-linux-gcc ;;
+    darwin-aarch64) target=arm64-darwin20-gcc ;;
+    darwin-x86_64) target=x86_64-darwin20-gcc; asm=(--as=nasm) ;;
+  esac
+  ( cd "$SRC/libvpx" && LDFLAGS= CPPFLAGS= run libvpx ./configure --prefix="$D" --target="$target" ${asm[@]+"${asm[@]}"} --enable-pic \
+      --enable-static --disable-shared --disable-examples --disable-tools --disable-docs --disable-unit-tests \
+      --enable-vp9-highbitdepth && run libvpx make -j"$JOBS" && run libvpx make install )
+}
+lib_davs2() {
+  # Its configure is from before Apple's ARM Macs: told what the machine is, and without its assembly there.
+  local extra=()
+  [ "$OS-$ARCH" != darwin-aarch64 ] || extra=(--host=aarch64-apple-darwin --disable-asm)
+  ( cd "$SRC/davs2/build/linux" && LDFLAGS= CPPFLAGS= run davs2 ./configure --prefix="$D" --libdir="$D/lib" --enable-pic --disable-cli \
+        ${extra[@]+"${extra[@]}"} && run davs2 make -j"$JOBS" && run davs2 make install-lib-static )
+}
+# 10-bit: AVS3 broadcasts and films are 10-bit, and this build reads 8-bit too.
+lib_uavs3d() { cm uavs3d "$SRC/uavs3d" -DCOMPILE_10BIT=ON; }
+lib_xevd() {
+  # Its warnings are GCC's and made errors, which stops other compilers (and newer GCCs).
+  sed -i.orig 's/-Werror//g' "$SRC/xevd/CMakeLists.txt"
+  cm xevd "$SRC/xevd" -DXEVD_APP_STATIC_BUILD=ON
+  cp "$D/lib/xevd/libxevd.a" "$D/lib/"
+  rm -f "$D"/lib/libxevd.so* "$D"/lib/libxevd*.dylib
+}
+lib_highway() { cm highway "$SRC/highway" -DHWY_ENABLE_TESTS=OFF -DBUILD_TESTING=OFF -DHWY_ENABLE_EXAMPLES=OFF -DHWY_ENABLE_CONTRIB=OFF; }
+lib_brotli() { cm brotli "$SRC/brotli" -DBROTLI_DISABLE_TESTS=ON -DBROTLI_BUILD_TOOLS=OFF; }
+lib_lcms2() { ms lcms2 -Dutils=false -Dtests=disabled -Djpeg=disabled -Dtiff=disabled; }
+lib_libjxl() {
+  cm libjxl "$SRC/libjxl" -DBUILD_TESTING=OFF -DJPEGXL_ENABLE_TOOLS=OFF -DJPEGXL_ENABLE_DEVTOOLS=OFF -DJPEGXL_ENABLE_SKCMS=OFF \
+    -DJPEGXL_FORCE_SYSTEM_LCMS2=ON -DJPEGXL_FORCE_SYSTEM_HWY=ON -DJPEGXL_FORCE_SYSTEM_BROTLI=ON -DJPEGXL_ENABLE_SJPEG=OFF \
+    -DJPEGXL_ENABLE_OPENEXR=OFF -DJPEGXL_ENABLE_JPEGLI=OFF -DJPEGXL_ENABLE_MANPAGES=OFF -DJPEGXL_ENABLE_BENCHMARK=OFF \
+    -DJPEGXL_ENABLE_EXAMPLES=OFF -DJPEGXL_ENABLE_DOXYGEN=OFF -DJPEGXL_ENABLE_VIEWERS=OFF -DJPEGXL_ENABLE_JNI=OFF \
+    -DJPEGXL_BUNDLE_LIBPNG=OFF
+}
+lib_libopenmpt() {
+  ac libopenmpt --with-pic --disable-openmpt123 --disable-examples --disable-tests --disable-doxygen-doc --without-mpg123 \
+    --without-ogg --without-vorbis --without-vorbisfile --without-pulseaudio --without-portaudio --without-portaudiocpp \
+    --without-sndfile --without-flac
+}
+# The Nuked YM2612 emulator is LGPL; MAME's, which this never picks, is GPL.
+lib_game_music_emu() {
+  cm game-music-emu "$SRC/game-music-emu" -DGME_BUILD_SHARED=OFF -DGME_BUILD_STATIC=ON -DGME_YM2612_EMU=Nuked \
+    -DGME_BUILD_TESTING=OFF -DGME_BUILD_EXAMPLES=OFF -DENABLE_UBSAN=OFF
+}
+lib_codec2() { cm codec2 "$SRC/codec2" -DUNITTEST=OFF -DINSTALL_EXAMPLES=OFF; }
+lib_zimg() { ( cd "$SRC/zimg" && run zimg autoreconf -fi ) && ac zimg --with-pic; }
+lib_libogg() { cm libogg "$SRC/libogg" -DINSTALL_DOCS=OFF; }
+lib_libvorbis() { cm libvorbis "$SRC/libvorbis" -DOGG_ROOT="$D"; }
+lib_opus() { cm opus "$SRC/opus" -DOPUS_BUILD_PROGRAMS=OFF -DOPUS_BUILD_TESTING=OFF; }
+lib_lame() { ac lame --with-pic --disable-frontend --disable-decoder; }
+lib_x264() { ( cd "$SRC/x264" && LDFLAGS= CPPFLAGS= run x264 ./configure --prefix="$D" --libdir="$D/lib" --enable-static --enable-pic --disable-cli && run x264 make -j"$JOBS" && run x264 make install ); }
+lib_x265() { cm x265 "$SRC/x265/source" -DENABLE_SHARED=OFF -DENABLE_CLI=OFF -DENABLE_PIC=ON; }
+lib_SVT_AV1() { cm SVT-AV1 "$SRC/SVT-AV1" -DBUILD_APPS=OFF -DBUILD_TESTING=OFF; }
+lib_mbedtls() { cm mbedtls "$SRC/mbedtls" -DENABLE_TESTING=OFF -DENABLE_PROGRAMS=OFF -DUSE_SHARED_MBEDTLS_LIBRARY=OFF; }
+lib_srt() { cm srt "$SRC/srt" -DENABLE_SHARED=OFF -DENABLE_STATIC=ON -DENABLE_APPS=OFF -DUSE_ENCLIB=mbedtls; }
+lib_nv_codec_headers() { ( cd "$SRC/nv-codec-headers" && run nv-codec-headers make PREFIX="$D" install ); }
+lib_amf_headers() { rm -rf "$D/include/AMF"; cp -R "$SRC/amf-headers/AMF" "$D/include/AMF"; }
+lib_libvpl() { cm libvpl "$SRC/libvpl" -DBUILD_TESTS=OFF -DBUILD_EXAMPLES=OFF -DBUILD_TOOLS=OFF -DINSTALL_EXAMPLE_CODE=OFF; }
+# VA-API: libva (and libva-drm) is built shared into FFmpeg's own prefix and ships with the program, so the computer's
+# libva is never used. libdrm goes in static. The VA drivers are the system's, in its standard folders.
+lib_libdrm() {
+  ms libdrm -Dintel=disabled -Dradeon=disabled -Damdgpu=disabled -Dnouveau=disabled -Dvmwgfx=disabled -Domap=disabled \
+    -Dexynos=disabled -Dfreedreno=disabled -Dtegra=disabled -Detnaviv=disabled -Dcairo-tests=disabled \
+    -Dman-pages=disabled -Dvalgrind=disabled -Dfreedreno-kgsl=false -Dinstall-test-programs=false -Dudev=false -Dtests=false
+}
+LIBVA_DRIVERS_DEFAULT="/usr/lib/$ARCH-linux-gnu/dri:/usr/lib64/dri:/usr/lib/dri"
+lib_libva() {
+  # libtool would write this build folder into libva-drm as its run path; the package's libraries carry none.
+  ( cd "$SRC/libva" && run libva ./configure --prefix="$P" --libdir="$P/lib" --enable-shared --disable-static \
+        --enable-drm --disable-x11 --disable-glx --disable-wayland --disable-docs --with-drivers-path="$LIBVA_DRIVERS_DEFAULT" \
+      && sed -i 's|^hardcode_libdir_flag_spec=.*|hardcode_libdir_flag_spec=""|; s|^runpath_var=.*|runpath_var=NO_RUN_PATH|' libtool \
+      && run libva make -j"$JOBS" && run libva make install && rm -f "$P/lib/libva.la" "$P/lib/libva-drm.la" )
+  cp "$P"/lib/pkgconfig/libva*.pc "$D/lib/pkgconfig/"
+}
+# Only headers: FFmpeg loads the computer's own Vulkan loader when it is there.
+lib_Vulkan_Headers() {
+  rm -rf "$D/include/vulkan" "$D/include/vk_video"
+  cp -R "$SRC/Vulkan-Headers/include/vulkan" "$SRC/Vulkan-Headers/include/vk_video" "$D/include/"
+  printf 'Name: vulkan\nDescription: Vulkan headers\nVersion: %s\nCflags: -I%s/include\n' "$(pin_version Vulkan-Headers)" "$D" >"$D/lib/pkgconfig/vulkan.pc"
+}
+
+: >"$D/.built"
+: >"$P/ffmpeg-libs.tsv"
+: >"$P/ffmpeg-sources.txt"
+# <name> <configure flag, or - for one another library needs>: builds it unless that version is already there.
+lib() {
+  local name="$1" flag="$2" version stamp
+  version="$(pin_version "$name")"; stamp="$D/.done-$name-$version"
+  if [ ! -f "$stamp" ]; then
+    echo "library: $name $version" >&2
+    : >"$LOGS/$name.log"
+    unpack "$name"
+    "lib_${name//-/_}"
+    : >"$stamp"
+  fi
+  echo "$name $version" >>"$D/.built"
+  printf '%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$version" "$(pin "$name" 3)" "$(pin "$name" 5)" ffmpeg-static "$flag" >>"$P/ffmpeg-libs.tsv"
+  [[ "$(pin "$name" 4)" == git:* ]] || echo "$T/downloads/$(pin_file "$name")" >>"$P/ffmpeg-sources.txt"
+}
+
+LIB_FLAGS=()
+# Libraries a flag switches on in FFmpeg.
+want() { lib "$1" "$2"; LIB_FLAGS+=("$2"); }
+
+want zlib --enable-zlib
+want bzip2 --enable-bzlib
+want xz --enable-lzma
+lib libxml2 --enable-libxml2; LIB_FLAGS+=(--enable-libxml2)
+want freetype --enable-libfreetype
+want fribidi --enable-libfribidi
+want harfbuzz --enable-libharfbuzz
+[ "$OS" != linux ] || want fontconfig --enable-libfontconfig
+want libass --enable-libass
+if [ "$PROFILE" = desktop ]; then
+  want zvbi --enable-libzvbi
+  want davs2 --enable-libdavs2
+fi
+want libaribcaption --enable-libaribcaption
+want dav1d --enable-libdav1d
+want libvpx --enable-libvpx
+want uavs3d --enable-libuavs3d
+want xevd --enable-libxevd
+lib highway -
+lib brotli -
+lib lcms2 -
+want libjxl --enable-libjxl
+want libopenmpt --enable-libopenmpt
+want game-music-emu --enable-libgme
+want codec2 --enable-libcodec2
+want zimg --enable-libzimg
+lib libogg -
+want libvorbis --enable-libvorbis
+want opus --enable-libopus
+want lame --enable-libmp3lame
+
+HW=()
+if [ "$OS" = linux ]; then
+  lib libdrm -
+  if [ ! -f "$P/lib/libva.so.2" ]; then rm -f "$D/.done-libva-$(pin_version libva)"; fi
+  lib libva -
+  lib Vulkan-Headers -
+  HW=(--enable-vaapi --enable-vulkan)
+else
+  HW=(--enable-videotoolbox)
+fi
+
+if [ "$KIND" = server ]; then
+  if [ "$PROFILE" = desktop ]; then
+    want x264 --enable-libx264
+    want x265 --enable-libx265
+  fi
+  want SVT-AV1 --enable-libsvtav1
+  want mbedtls --enable-mbedtls
+  want srt --enable-libsrt
+  if [ "$OS" = linux ]; then
+    lib nv-codec-headers -
+    HW+=(--enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid)
+    if [ "$ARCH" = x86_64 ]; then
+      lib amf-headers -; HW+=(--enable-amf)
+      want libvpl --enable-libvpl
+    fi
+  fi
+fi
+
+# ---- FFmpeg -----------------------------------------------------------------------------------------------------
+# C++ libraries are linked with the compiler's C++ library inside, so a package needs none from the computer: a folder
+# that holds only the static one is searched first.
+if [ "$OS" = linux ]; then
+  mkdir -p "$D/cxx-static"
+  ln -sf "$(c++ -print-file-name=libstdc++.a)" "$D/cxx-static/libstdc++.a"
+  CXXLIB=-lstdc++
+else
+  mkdir -p "$D/cxx-static"
+  CXXLIB=-lc++
+fi
+
+PROFILE_FLAGS=()
+[ "$PROFILE" != desktop ] || PROFILE_FLAGS=(--enable-gpl)
+
+CONF=(--prefix="$P" --enable-version3 --pkg-config-flags=--static
+  --disable-autodetect --disable-doc --disable-debug
+  --enable-iconv --enable-pthreads)
+[ "$ARCH" != x86_64 ] || CONF+=(--x86asmexe=nasm)
+if [ "$KIND" = player ]; then
+  HWACCELS="$VIDEOTOOLBOX_HWACCELS"
+  [ "$OS" != linux ] || HWACCELS="$VAAPI_HWACCELS,$VULKAN_HWACCELS"
+  CONF+=(--enable-shared --disable-static --disable-network --disable-programs --disable-avdevice
+    --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels
+    --enable-encoder="$ENC" --enable-muxer="$MUX" --enable-protocol="$PROTOCOLS" --enable-hwaccel="$HWACCELS" $EXTRA_CONFIGURE)
+else
+  # lavfi (a device to FFmpeg) makes the test sources the server uses; no other device.
+  CONF+=(--enable-static --disable-shared --disable-ffplay --enable-network
+    --disable-indevs --enable-indev=lavfi --disable-outdevs
+    --disable-protocols --enable-protocol="$SERVER_PROTOCOLS")
+fi
+CONF+=(${HW[@]+"${HW[@]}"} "${LIB_FLAGS[@]}" ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"})
+
+ffmpeg_guard_flags "${CONF[@]:1}"
+STAMP="$BUILT_WITH|$KIND|${CONF[*]}|$(tr '\n' ' ' <"$D/.built")"
+BUILT=0
+if [ "$KIND" = player ]; then
+  if [ -n "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib 2>/dev/null || true)" ]; then BUILT=1; fi
+else
+  [ ! -x "$P/bin/ffmpeg" ] || BUILT=1
+fi
+if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; then
+  echo "FFmpeg $(pin_version ffmpeg) ($KIND, $PROFILE)" >&2
+  unpack ffmpeg
+  : >"$LOGS/ffmpeg.log"
+  (
+    cd "$SRC/ffmpeg"
+    # Tests only (ffmpeg-components.sh): libopenh264 is the system's.
+    if [ -n "$EXTRA_CONFIGURE" ]; then PKG_CONFIG_LIBDIR="$PKG_CONFIG_LIBDIR:$(env -u PKG_CONFIG_LIBDIR pkg-config --variable pc_path pkg-config)"; fi
+    ./configure "${CONF[@]}" --extra-cflags="-I$D/include" --extra-ldflags="-L$D/cxx-static -L$D/lib -L$P/lib" \
+      --extra-libs="$CXXLIB -lm -lpthread" >"$LOGS/ffmpeg-configure.log" 2>&1 \
+      || { tail -20 "$LOGS/ffmpeg-configure.log"; tail -40 ffbuild/config.log; exit 1; }
+    ffmpeg_guard_configured
+    # The server's programs find libva beside them, in lib/.
+    if [ "$KIND" = server ] && [ "$OS" = linux ]; then
+      printf '%s\n' "LDEXEFLAGS+=-Wl,--disable-new-dtags,-rpath,'\$\$ORIGIN/lib'" >>ffbuild/config.mak
+    fi
+    {
+      echo "FFmpeg components: $(for k in DECODER ENCODER DEMUXER MUXER PARSER BSF FILTER PROTOCOL HWACCEL; do printf '%s=%s ' "$k" "$(grep -c "^#define CONFIG_[A-Z0-9_]*_$k 1" config_components.h)"; done)"
+    } | tee -a "${GITHUB_STEP_SUMMARY:-/dev/null}"
+    run ffmpeg make -j"$JOBS"
+    run ffmpeg make install
+    mkdir -p "$P/share/ffmpeg-config"
+    cp config.h config_components.h "$P/share/ffmpeg-config/"
+    cp configure "$P/share/ffmpeg-config/configure"
+    printf '%s' "$STAMP" >"$P/.built-with"
+  )
+  grep -i "^License" "$LOGS/ffmpeg-configure.log" || true
+fi
+echo "$T/downloads/$(pin_file ffmpeg)" >>"$P/ffmpeg-sources.txt"
+echo "FFmpeg is in $P"
