@@ -338,13 +338,14 @@ SHIM
   chmod +x "$PKG_CONFIG_FOR"
 fi
 
-CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}${MARK_EXTRA:+|$MARK_EXTRA}"
+CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}${MARK_EXTRA:+|$MARK_EXTRA}|$(cksum <"$HERE/scripts/patch-ffmpeg.py")"
 LIB_MARK="$P/lib/libavcodec.a"
 [ "$SHARED" = 0 ] || LIB_MARK="$({ ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null || true; } | head -1)"
 if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$CROSS_BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
   rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
   tar -xf "$ROOT/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"
+  python3 -I "$HERE/scripts/patch-ffmpeg.py" "$T/src/ffmpeg-$FFMPEG_VERSION"
   if [ "$SHARED" = 1 ]; then LINK=(--enable-shared --disable-static); else LINK=(--enable-static --disable-shared); fi
   ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} "${EXTRA_CONF[@]}"
   (
