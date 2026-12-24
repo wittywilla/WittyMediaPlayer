@@ -464,7 +464,8 @@ lib_libplacebo() {
   local third="$SRC/libplacebo/3rdparty" part
   # What its release archive leaves out (git submodules): the headers and registry, and what writes its sources.
   for part in Vulkan-Headers fast_float jinja markupsafe; do unpack "$part" "$third/$part"; done
-  ms libplacebo -Dvulkan=enabled -Dvk-proc-addr=disabled -Dglslang=enabled -Dshaderc=disabled -Dlcms=enabled \
+  # Meson looks for glslang's static libraries only where the compiler itself looks.
+  LIBRARY_PATH="$D/lib" ms libplacebo -Dvulkan=enabled -Dvk-proc-addr=disabled -Dglslang=enabled -Dshaderc=disabled -Dlcms=enabled \
     -Dopengl=disabled -Dd3d11=disabled -Ddovi=disabled -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled \
     -Ddemos=false -Dtests=false
 }
