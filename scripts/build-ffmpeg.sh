@@ -578,7 +578,9 @@ elif [ -n "$TARGET" ]; then
     --cc="$CC" --cxx="$CXX" --ar="$AR" --ranlib="$RANLIB" --nm="$NM -g" --strip="$STRIP" --sysroot="$SYSROOT"
     --pkg-config=pkg-config --enable-pic)
   # Pages of 16 KB, as Android 15 devices may have.
-  [ "$OS" != android ] || EXTRA_LD="-Wl,-z,max-page-size=16384"
+  # Android's C library has no iconv before API 28: link GNU libiconv, and fail here (-z defs), not on the phone,
+  # if any symbol is left without a library.
+  if [ "$OS" = android ]; then EXTRA_LD="-Wl,-z,max-page-size=16384 -Wl,-z,defs"; EXTRA_LIBS="$EXTRA_LIBS -liconv"; fi
 fi
 if [ "$KIND" = player ]; then
   HWACCELS="$VIDEOTOOLBOX_HWACCELS"
@@ -600,7 +602,7 @@ fi
 CONF+=(${HW[@]+"${HW[@]}"} "${LIB_FLAGS[@]}" ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"})
 
 ffmpeg_guard_flags "${CONF[@]:1}"
-STAMP="$BUILT_WITH|$KIND|${CONF[*]}|$(tr '\n' ' ' <"$D/.built")"
+STAMP="$BUILT_WITH|$(cksum <"$HERE/scripts/patch-ffmpeg.py")|$KIND|${CONF[*]}|$(tr '\n' ' ' <"$D/.built")"
 BUILT=0
 if [ "$KIND" = player ]; then
   if [ -n "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib "$P"/lib/libavcodec.a "$P"/bin/avcodec-*.dll 2>/dev/null || true)" ]; then BUILT=1; fi
@@ -611,6 +613,7 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
   echo "FFmpeg $(pin_version ffmpeg) ($KIND, $PROFILE)" >&2
   unpack ffmpeg
   : >"$LOGS/ffmpeg.log"
+  python3 -I "$HERE/scripts/patch-ffmpeg.py" "$SRC/ffmpeg"
   # Vision Pro has no OpenGL ES, which FFmpeg asks VideoToolbox for on every iPhone-like system.
   python3 -I -c 'import sys; p = sys.argv[1]; s = open(p).read(); old = "#if TARGET_OS_IPHONE\n    CFDictionarySetValue(buffer_attributes, kCVPixelBufferOpenGLESCompatibilityKey"; assert old in s, p; open(p, "w").write(s.replace(old, "#if defined(TARGET_OS_VISION) && TARGET_OS_VISION\n#elif TARGET_OS_IPHONE\n    CFDictionarySetValue(buffer_attributes, kCVPixelBufferOpenGLESCompatibilityKey"))' "$SRC/ffmpeg/libavcodec/videotoolbox.c"
   (
@@ -657,6 +660,15 @@ if [ "$KIND" = server ] && [ "$OS" = linux ]; then
   fi
 fi
 echo "$T/downloads/$(pin_file ffmpeg)" >>"$P/ffmpeg-sources.txt"
+# Apple has no libstdc++: a .pc file that names it breaks whoever links by pkg-config (ffmpeg-sys does).
+case "$OS" in
+  darwin|ios|tvos|visionos)
+    for pc in "$D"/lib/pkgconfig/*.pc "$P"/lib/pkgconfig/*.pc; do
+      [ -f "$pc" ] || continue
+      sed 's/-lstdc++/-lc++/g' "$pc" >"$pc.new" && mv "$pc.new" "$pc"
+    done
+    ;;
+esac
 # Static libraries are linked by the program that uses them: everything goes beside FFmpeg's, and link.txt says what.
 case "$OS" in
   ios|tvos|visionos)
