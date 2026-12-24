@@ -2909,6 +2909,8 @@ struct HwWatch {
     confirmed: bool,
     /// The first picture came back in ordinary memory: the chip can't take this video.
     unsupported: bool,
+    /// The decoder takes no input and gives no picture: nothing more is asked of it.
+    stalled: bool,
 }
 
 impl HwWatch {
@@ -2926,6 +2928,7 @@ impl HwWatch {
             quiet: 0,
             confirmed: false,
             unsupported: false,
+            stalled: false,
         }
     }
 
@@ -2964,6 +2967,7 @@ impl HwWatch {
 
     fn gave_up(&self) -> bool {
         self.unsupported
+            || self.stalled
             || (self.synced && (self.errors >= HW_ERRORS_LIMIT || self.quiet >= HW_QUIET_LIMIT))
     }
 }
@@ -3030,12 +3034,16 @@ struct Fed {
     errored: bool,
     /// A picture in ordinary memory where hardware was expected.
     soft: bool,
+    /// The decoder stopped working altogether (our FFmpeg's MediaCodec says so: scripts/patch-ffmpeg.py).
+    stalled: bool,
 }
 
 /// How often in a row, and how far apart, a decoder that works on its own time (the hardware ones) is asked again
 /// when it has no room for a packet, or has not said that it is drained.
 const BUSY_TRIES: u32 = 100;
 const BUSY_NAP: Duration = Duration::from_millis(5);
+/// And for no longer than this without a picture: one call to a hardware decoder may itself take seconds.
+const BUSY_LIMIT: Duration = Duration::from_secs(2);
 
 /// Gives the decoder a packet (none to drain it, after the end was sent) and shows what comes out.
 fn feed(
@@ -3048,12 +3056,17 @@ fn feed(
     let draining = pkt.is_none();
     let mut waiting = pkt;
     let mut idle = 0;
+    let mut since = Instant::now();
     loop {
         if let Some(pkt) = waiting {
             match dec.send_packet(pkt) {
                 Ok(()) | Err(ffm::Error::Eof) => waiting = None,
                 // No room yet: the same packet goes in once pictures have come out.
                 Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => {}
+                Err(ffm::Error::Other { errno }) if errno == ffm::error::ETIMEDOUT => {
+                    out.stalled = true;
+                    return out;
+                }
                 // A bad packet: the next keyframe recovers.
                 Err(_) => {
                     out.errored = true;
@@ -3084,6 +3097,10 @@ fn feed(
                 }
                 Err(ffm::Error::Eof) => return out,
                 Err(ffm::Error::Other { errno }) if errno == ffm::error::EAGAIN => break,
+                Err(ffm::Error::Other { errno }) if errno == ffm::error::ETIMEDOUT => {
+                    out.stalled = true;
+                    return out;
+                }
                 Err(_) => {
                     out.errored = true;
                     return out;
@@ -3095,10 +3112,11 @@ fn feed(
         }
         if got {
             idle = 0;
+            since = Instant::now();
             continue;
         }
         idle += 1;
-        if idle > BUSY_TRIES || p.stale() {
+        if idle > BUSY_TRIES || since.elapsed() > BUSY_LIMIT || p.stale() {
             // A decoder that never takes the packet has stopped working.
             out.errored |= waiting.is_some() && !p.stale();
             return out;
@@ -3241,7 +3259,7 @@ fn video_loop(
                 if let Some(w) = watch.as_mut() {
                     if !w.simulated
                         && w.synced
-                        && w.frames + fed.frames == 0
+                        && (w.frames + fed.frames == 0 || w.stalled || fed.stalled)
                         && !p.stale()
                         && leave_hardware(&sh, &mut p, &mut dec, w, tb)
                     {
@@ -3325,7 +3343,7 @@ fn video_loop(
                     continue;
                 };
                 w.remember(&pkt);
-                let fed = if w.cut() {
+                let fed = if w.cut() || w.stalled {
                     Fed {
                         errored: true,
                         ..Fed::default()
@@ -3333,6 +3351,7 @@ fn video_loop(
                 } else {
                     feed(&mut p, &mut dec, Some(&pkt), !w.simulated)
                 };
+                w.stalled |= fed.stalled;
                 if fed.soft && w.fail_after.is_some() {
                     // A test of a failure midway, on a chip that can't take this video at all: the pictures come in
                     // ordinary memory, so this decoder stands in for the hardware one from here.
