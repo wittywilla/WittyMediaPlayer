@@ -468,6 +468,8 @@ lib_libplacebo() {
   LIBRARY_PATH="$D/lib" ms libplacebo -Dvulkan=enabled -Dvk-proc-addr=disabled -Dglslang=enabled -Dshaderc=disabled -Dlcms=enabled \
     -Dopengl=disabled -Dd3d11=disabled -Ddovi=disabled -Dlibdovi=disabled -Dunwind=disabled -Dxxhash=disabled \
     -Ddemos=false -Dtests=false
+  # It names glslang's archives by their paths, which FFmpeg's configure puts ahead of -lplacebo, where they give nothing.
+  sed -i.orig -E '/^Libs:/ { s|[^ ]*/lib([A-Za-z0-9_-]+)\.a|-l\1|g; s|$| '"$CXXLIB"'| }' "$D/lib/pkgconfig/libplacebo.pc"
 }
 
 # Libraries a flag switches on in FFmpeg.
