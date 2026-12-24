@@ -50,8 +50,8 @@ x11rb = "0.14"
 [dev-dependencies]
 tempfile.workspace = true
 wmp-engine = { workspace = true, features = ["testing"] }
-witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "ea864a7a86278f1927d86c2d88e48b145536499a", features = ["testkit"] }
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "6b01c670fe49a87a1d372133cd50b8877a969a32", features = ["synth"] }
+witty-dvd = { git = "https://github.com/wittywilla/WittyDVD", rev = "cdb40eee3f8efa0837e280a48c2721d9316cf33b", features = ["testkit"] }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "9c72b9a74810663a7172547555bdd59e7cd60c4c", features = ["synth"] }
 
 [lints]
 workspace = true
