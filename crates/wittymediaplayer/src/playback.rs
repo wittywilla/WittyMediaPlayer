@@ -705,6 +705,8 @@ pub fn as_video(f: &wmp_media::VideoFrame) -> Video<'_> {
             Mine::Rgba(v) => Pixels::Rgba(v),
             Mine::Nv12(p) => Pixels::Nv12(planes(p)),
             Mine::P010(p) => Pixels::P010(planes(p)),
+            // Only on a device whose app gives the engine a renderer, which this one never does.
+            Mine::Elsewhere(_) => Pixels::Rgba(&[]),
         },
         hdr: f.hdr.map(|h| Hdr {
             transfer: match h.transfer {

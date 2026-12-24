@@ -470,6 +470,7 @@ pub fn rgba_of(f: &wmp_media::VideoFrame) -> Vec<u8> {
     let planes = match &f.pixels {
         Pixels::Rgba(v) => return v.clone(),
         Pixels::Nv12(p) | Pixels::P010(p) => p,
+        Pixels::Elsewhere(_) => panic!("no renderer is given to these"),
     };
     let ten = matches!(f.pixels, Pixels::P010(_));
     let at = |plane: &[u8], stride: usize, x: usize, y: usize| -> f32 {

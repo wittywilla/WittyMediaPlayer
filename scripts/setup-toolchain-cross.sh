@@ -20,12 +20,18 @@
 #                                                        mingw-w64-x86-64-dev, installed or unpacked); D3D11VA
 #                                                        and D3D12VA. The headers need d3d12video.h: Ubuntu 24.04's
 #                                                        (11.0) lack it, 26.04's (13.0) have it
+#   armv7-unknown-linux-gnueabihf,                       on Linux (x86-64 or ARM) or an Apple silicon Mac: Zig is
+#   aarch64-unknown-linux-gnu                            fetched as the compiler, for glibc 2.28. Only for Amazon's
+#                                                        Vega OS (Fire TV; the second is the SDK's virtual device),
+#                                                        not for desktop Linux. Shared libraries, software decoding
+#                                                        only: the TV's own player decodes on the hardware. Amazon's
+#                                                        SDK is not used
 #
-# The iPhone, iPad, Apple TV and Android builds are for app stores: they are always the "store" profile, LGPL only,
+# The iPhone, iPad, Apple TV, Android and Vega builds are for app stores: they are always the "store" profile, LGPL only,
 # and the guard in ffmpeg-components.sh stops the build otherwise. The others follow WMP_FFMPEG_PROFILE.
 # The encoders CD copying uses from outside FFmpeg (LAME, Opus, Vorbis) are built here for Windows, as
 # setup-toolchain.sh builds them, and left out elsewhere: FFmpeg's own encoders stay. zlib is the system's on Apple, Android and FreeBSD (each has it as a public library), and built
-# here for Windows.
+# here for Windows and Vega.
 #
 # Everything lands in $WMP_TOOLCHAIN/<target> (default ~/.wittymediaplayer-toolchain-cross); delete it to remove it.
 # The last line printed is the folder to give cargo as FFMPEG_DIR. Lines before it starting "export " are the rest of
@@ -53,6 +59,10 @@ FREEBSD_VERSION=14.5-RELEASE
 FREEBSD_BASE_SHA256=d16b68fe0e9e136ce67ab1084042c848bbffecd1eb295f206bd1c6785deb45a4
 LLVM_MINGW_VERSION=20261215
 LLVM_MINGW_SHA256=7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+ZIG_VERSION=0.17.1
+ZIG_SHA256_X86_64_LINUX=3581863e3cbcfd0fce0efc682ce7e9e93da96668a977791d356a26d2a7e9b17a
+ZIG_SHA256_AARCH64_LINUX=a1546d5646eb184437918d6635ca6b762a0e889eac09cef720ee7a1ed3fe7795
+ZIG_SHA256_AARCH64_MACOS=75f1bc7a1e9852f17ec9a0c1895f767c4ec56d46bc8a834920eece1d0359dd8d
 
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 ROOT="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-cross}"
@@ -76,7 +86,7 @@ fetch() { # <url> <file> <sha256>
 
 # The licence profile: the store builds are LGPL only, whatever the environment says.
 case "$TARGET" in
-  *-apple-ios*|*-apple-tvos*|*-android*) export WMP_FFMPEG_PROFILE=store ;;
+  *-apple-ios*|*-apple-tvos*|*-android*|armv7-unknown-linux-gnueabihf|aarch64-unknown-linux-gnu) export WMP_FFMPEG_PROFILE=store ;;
   *) export WMP_FFMPEG_PROFILE="${WMP_FFMPEG_PROFILE:-desktop}" ;;
 esac
 . "$HERE/scripts/ffmpeg-components.sh"
@@ -178,6 +188,79 @@ CC
       "export AR_x86_64_pc_windows_gnu=$HOST-ar" "export CARGO_TARGET_X86_64_PC_WINDOWS_GNU_LINKER=$CC"
       "export BINDGEN_EXTRA_CLANG_ARGS_x86_64_pc_windows_gnu='--target=$HOST -idirafter $INC'")
     ;;
+  armv7-unknown-linux-gnueabihf|aarch64-unknown-linux-gnu)
+    case "$(uname -s)-$(uname -m)" in
+      Linux-x86_64) ZIG_HOST=x86_64-linux ZIG_SHA256="$ZIG_SHA256_X86_64_LINUX" ;;
+      Linux-aarch64) ZIG_HOST=aarch64-linux ZIG_SHA256="$ZIG_SHA256_AARCH64_LINUX" ;;
+      Darwin-arm64) ZIG_HOST=aarch64-macos ZIG_SHA256="$ZIG_SHA256_AARCH64_MACOS" ;;
+      *) say "$TARGET is built on Linux (x86-64 or ARM) or an Apple silicon Mac."; exit 1 ;;
+    esac
+    fetch "https://ziglang.org/download/$ZIG_VERSION/zig-$ZIG_HOST-$ZIG_VERSION.tar.xz" "zig-$ZIG_HOST-$ZIG_VERSION.tar.xz" "$ZIG_SHA256"
+    ZIG="$ROOT/zig-$ZIG_HOST-$ZIG_VERSION"
+    [ -x "$ZIG/zig" ] || tar -xf "$ROOT/downloads/zig-$ZIG_HOST-$ZIG_VERSION.tar.xz" -C "$ROOT"
+    # Every Fire TV with Vega has at least a Cortex-A7's instructions, with NEON and VFPv4. The glibc is old on
+    # purpose: Vega's own version isn't documented.
+    case "$TARGET" in
+      armv7-*) ARCH=arm ZIG_TARGET=arm-linux-gnueabihf.2.28 ZIG_CPU=-mcpu=cortex_a7 LIBC_ARCH=arm ;;
+      *) ARCH=aarch64 ZIG_TARGET=aarch64-linux-gnu.2.28 ZIG_CPU="" LIBC_ARCH=aarch64 ;;
+    esac
+    OS=linux
+    FLAGS="-fPIC"
+    # Wrappers, since configure and cargo each want one program. The C compiler and the linker drop other
+    # toolchains' names for the processor, which zig does not take. No sanitizer: zig adds one to unoptimised C.
+    # A shared library is stripped and looks for the other libraries in its own folder.
+    mkdir -p "$T/bin"
+    ZIG_ENV="export ZIG_GLOBAL_CACHE_DIR=\"$ROOT/zig-cache\" ZIG_LOCAL_CACHE_DIR=\"$ROOT/zig-cache\""
+    cat >"$T/bin/cc" <<CC
+#!/bin/sh
+$ZIG_ENV
+shared=
+for a in "\$@"; do
+  shift
+  case "\$a" in
+    --target=*|-march=*|-mcpu=*|-mtune=*|-mfpu=*) continue ;;
+    -shared) shared=1 ;;
+  esac
+  set -- "\$@" "\$a"
+done
+[ -z "\$shared" ] || set -- "\$@" -s '-Wl,-rpath,\$ORIGIN'
+exec "$ZIG/zig" cc -target $ZIG_TARGET $ZIG_CPU -fno-sanitize=undefined "\$@"
+CC
+    # Rust names GCC's unwinder, which zig has as libunwind, and may pass linker fixes zig doesn't know.
+    # Not named "link" or "ld": rustc reads the arguments to pass from the name.
+    cat >"$T/bin/linker" <<LINK
+#!/bin/sh
+$ZIG_ENV
+for a in "\$@"; do
+  shift
+  case "\$a" in
+    --target=*|-march=*|-mcpu=*|-Wl,--fix-cortex-a8|-Wl,--fix-cortex-a53-843419|-Wl,--no-undefined-version) continue ;;
+    -lgcc_s) a=-lunwind ;;
+  esac
+  set -- "\$@" "\$a"
+done
+exec "$ZIG/zig" cc -target $ZIG_TARGET $ZIG_CPU "\$@"
+LINK
+    for tool in ar ranlib; do
+      printf '#!/bin/sh\n%s\nexec "%s" %s "$@"\n' "$ZIG_ENV" "$ZIG/zig" "$tool" >"$T/bin/$tool"
+    done
+    chmod +x "$T/bin/cc" "$T/bin/linker" "$T/bin/ar" "$T/bin/ranlib"
+    CC="$T/bin/cc"
+    # The libraries are stripped as they are linked (above), so configure's strip, which knows only this computer's
+    # own programs, stays off. The hardware decoders are named too, though nothing switches them on.
+    EXTRA_CONF=(--ar="$T/bin/ar" --ranlib="$T/bin/ranlib" --nm=nm --disable-stripping --enable-zlib
+      --disable-v4l2-m2m --disable-vaapi --disable-vulkan)
+    MARK_EXTRA="zig $ZIG_VERSION, zlib $ZLIB_VERSION"
+    # What cargo needs: the compiler for the C in the crates, the linker, and zig's glibc headers for bindgen.
+    INC="-nostdlibinc -D__GLIBC_MINOR__=28"
+    for d in "$LIBC_ARCH-linux-gnu" generic-glibc "$LIBC_ARCH-linux-any" any-linux-any; do
+      [ -d "$ZIG/lib/libc/include/$d" ] || { say "Zig has no headers in lib/libc/include/$d."; exit 1; }
+      INC="$INC -isystem $ZIG/lib/libc/include/$d"
+    done
+    VAR="${TARGET//-/_}"
+    EXPORTS+=("export CARGO_TARGET_$(echo "$VAR" | tr a-z A-Z)_LINKER=$T/bin/linker" "export CC_$VAR=$T/bin/cc"
+      "export AR_$VAR=$T/bin/ar" "export BINDGEN_EXTRA_CLANG_ARGS_$VAR='--target=$TARGET $INC'")
+    ;;
   *) say "No cross build for $TARGET: see the top of this script."; exit 1 ;;
 esac
 if [ "$OS" = mingw32 ]; then
@@ -193,6 +276,17 @@ else
   ENC="$(echo $ENC_NATIVE | tr ' ' ',')"
   MUX="flac,wav,ipod,mp4,mp3,ogg,opus"
   PKG_CONFIG_FOR=false
+fi
+
+# zlib for Vega: what the TV has of it isn't documented.
+if [ "$OS" = linux ] && [ ! -f "$P/lib/libz.a" ]; then
+  fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz" "$ZLIB_SHA256"
+  rm -rf "$T/src/zlib-$ZLIB_VERSION"
+  tar -xf "$ROOT/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$T/src"
+  # CHOST, so that on a Mac zlib doesn't pick Apple's tools.
+  (cd "$T/src/zlib-$ZLIB_VERSION" && CHOST="$TARGET" CC="$CC" AR="$T/bin/ar" RANLIB="$T/bin/ranlib" CFLAGS="-O2 -fPIC -w" \
+    ./configure --static >"$T/deps-build.log" 2>&1 && make libz.a >>"$T/deps-build.log" 2>&1 \
+    && cp libz.a "$P/lib/" && cp zlib.h zconf.h "$P/include/") || { tail -30 "$T/deps-build.log" >&2; exit 1; }
 fi
 
 # zlib for Windows (the other systems have their own).
@@ -244,7 +338,7 @@ SHIM
   chmod +x "$PKG_CONFIG_FOR"
 fi
 
-CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}"
+CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}${MARK_EXTRA:+|$MARK_EXTRA}"
 LIB_MARK="$P/lib/libavcodec.a"
 [ "$SHARED" = 0 ] || LIB_MARK="$({ ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null || true; } | head -1)"
 if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$CROSS_BUILT_WITH" ]; then
@@ -264,6 +358,15 @@ if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/de
       --extra-cflags="$FLAGS -I$P/include" --extra-ldflags="$FLAGS -L$P/lib ${LDFLAGS_EXTRA:-}" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log" >&2; tail -30 ffbuild/config.log >&2; exit 1; }
     ffmpeg_guard_configured
+    # Vega: ARM's vector assembly is in, and no decoder that uses the hardware is.
+    if [ "$OS" = linux ]; then
+      # zig links glibc 2.28's sysctl(), but its headers are a newer glibc's, which have no sys/sysctl.h: not used.
+      sed 's/^#define HAVE_SYSCTL 1$/#define HAVE_SYSCTL 0/' config.h >config.h.new && mv config.h.new config.h
+      grep -q '^#define HAVE_NEON_EXTERNAL 1' config.h || { say "FFmpeg was configured without its NEON assembly."; exit 1; }
+      if grep -qE '^#define CONFIG_[A-Z0-9_]*(_HWACCEL|_V4L2M2M_DECODER|_MEDIACODEC_DECODER) 1' config_components.h; then
+        say "FFmpeg was configured with a hardware decoder."; exit 1
+      fi
+    fi
     # A decoder whose headers are missing is dropped without a word by configure: stop instead.
     if [ "$OS" = mingw32 ]; then
       for h in $(echo "$D3D12VA_HWACCELS" | tr ',' ' ' | tr a-z A-Z); do

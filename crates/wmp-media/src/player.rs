@@ -9,6 +9,7 @@ use crate::audiooutput::AudioOutput;
 use crate::cdstream::{CdPcmSource, CdStream};
 use crate::clock::SharedClock;
 use crate::ff;
+use crate::renderer::{Film, Form, Picture, Renderer, start_codes};
 use crate::loudness::{self, Level, Loudness};
 use crate::room;
 use crate::steady::{self, SteadyFile};
@@ -30,6 +31,8 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 use wmp_core::words::tr;
+
+mod rendered;
 
 /// Only what a media file is. Playlist and reference formats (which can point anywhere) aren't built into the
 /// release's FFmpeg at all, and this list is a second check on any other build.
@@ -104,6 +107,8 @@ pub struct OpenOptions {
     /// Pictures made of two half pictures (old television, many DVDs) are put together without combs. Only those marked
     /// as such are touched.
     pub deinterlace: bool,
+    /// What shows films by itself, on a device that has such a player. [`Pixels::Elsewhere`] stands for its pictures.
+    pub renderer: Option<Arc<dyn Renderer>>,
     /// For tests: what the hardware attempt is made to do. Leave at the default.
     #[doc(hidden)]
     pub hw_test: HwTest,
@@ -129,6 +134,7 @@ impl Default for OpenOptions {
             timeline: Timeline::default(),
             sub_palette: Vec::new(),
             deinterlace: true,
+            renderer: crate::renderer::system(),
             hw_test: HwTest::default(),
         }
     }
@@ -214,6 +220,8 @@ pub enum Pixels {
     Nv12(Planes),
     /// 10-bit 4:2:0: like NV12, but each sample is a little-endian `u16` with its ten bits at the top (`code << 6`).
     P010(Planes),
+    /// Not here: a [`Renderer`] shows them.
+    Elsewhere(Arc<dyn Film>),
 }
 
 /// The two planes of NV12 or P010. Strides are in bytes.
@@ -543,11 +551,14 @@ struct PacketQueue {
     inner: Mutex<QInner>,
     cv: Condvar,
     demux: Arc<Signal>,
+    /// Told of all that is put in or taken away, for a thread that waits for both queues at once.
+    given: Arc<Signal>,
 }
 
 impl PacketQueue {
-    fn new(demux: Arc<Signal>) -> Self {
+    fn new(demux: Arc<Signal>, given: Arc<Signal>) -> Self {
         PacketQueue {
+            given,
             inner: Mutex::new(QInner::default()),
             cv: Condvar::new(),
             demux,
@@ -560,6 +571,23 @@ impl PacketQueue {
         }
         q.items.push_back(it);
         self.cv.notify_all();
+        drop(q);
+        self.given.notify();
+    }
+    /// Whether what comes next is a packet, if anything does.
+    fn next_is_packet(&self) -> Option<bool> {
+        lock(&self.inner).items.front().map(|item| matches!(item, Item::Packet(_)))
+    }
+    /// The next item, if there is one.
+    fn try_pop(&self) -> Option<Item> {
+        let mut q = lock(&self.inner);
+        let it = q.items.pop_front()?;
+        if let Item::Packet(p) = &it {
+            q.bytes = q.bytes.saturating_sub(p.size() + PACKET_OVERHEAD);
+        }
+        drop(q);
+        self.demux.notify();
+        Some(it)
     }
     /// Waits for an item, or returns None once stopped.
     fn pop(&self, stop: &AtomicBool) -> Option<Item> {
@@ -593,8 +621,11 @@ impl PacketQueue {
         lock(&self.inner).items.is_empty()
     }
     fn wake(&self) {
-        let _g = lock(&self.inner);
-        self.cv.notify_all();
+        {
+            let _g = lock(&self.inner);
+            self.cv.notify_all();
+        }
+        self.given.notify();
     }
 }
 
@@ -775,6 +806,9 @@ struct Shared {
     frames_shown: AtomicI64,
     frames_dropped: AtomicI64,
     thread: Mutex<Option<JoinHandle<()>>>,
+    volume: AtomicF64,
+    /// What a [`Renderer`] shows of this.
+    rendered: Mutex<rendered::Now>,
 }
 
 impl Shared {
@@ -1047,6 +1081,8 @@ struct Opened {
     sidecars: Vec<Vec<SubtitleCue>>,
     /// Set when the video decoder is the hardware one (or stands in for it in a test): what it takes to leave it.
     hw_watch: Option<HwWatch>,
+    /// The picture, when a renderer shows it.
+    rendered: Option<Picture>,
 }
 
 pub(crate) fn open_options(formats: &str, protocols: &str) -> Dictionary<'static> {
@@ -1542,8 +1578,17 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
         )
         .to_string());
     }
+    let rendered = sh
+        .opts
+        .renderer
+        .as_ref()
+        .filter(|_| v_index >= 0)
+        .and_then(|r| {
+            let picture = ff::picture_of(&input.stream(v_index as usize)?);
+            r.takes_picture(&picture).then_some(picture)
+        });
     let test = sh.opts.hw_test;
-    let hw = (sh.opts.hardware && v_index >= 0)
+    let hw = (sh.opts.hardware && v_index >= 0 && rendered.is_none())
         .then(|| input.stream(v_index as usize))
         .flatten()
         .and_then(|s| codec::Context::from_parameters(s.parameters()).ok())
@@ -1554,7 +1599,7 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
     let mut hw_used = false;
     let mut hw_wanted = false;
     let mut hw_watch = None;
-    if v_index >= 0 {
+    if v_index >= 0 && rendered.is_none() {
         let every = sh.opts.hw_test.every_codec;
         match input
             .stream(v_index as usize)
@@ -1629,7 +1674,7 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
         info.current_audio = a_index;
         info.current_sub = current_sub;
         // The video thread says so with the first picture the hardware really delivers.
-        info.stats.hw_decode = false;
+        info.stats.hw_decode = rendered.is_some();
         if sh.opts.hardware && hw_wanted && !hw_used {
             let why = if hw.is_none() {
                 tr("no hardware decoder could be started: decoding in software")
@@ -1641,6 +1686,10 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
         }
         if let Some((v, _)) = &vdec {
             info.stats.video_codec = v.id().name().to_string();
+        }
+        if let Some(picture) = &rendered {
+            info.stats.video_codec.clone_from(&picture.codec);
+            (info.stats.width, info.stats.height) = (picture.width, picture.height);
         }
         if let Some(a) = &adec {
             info.stats.audio_codec = a.dec.id().name().to_string();
@@ -1658,6 +1707,7 @@ fn open_session(sh: &Arc<Shared>, src: MediaSource) -> Result<Opened, String> {
         start_us,
         sidecars,
         hw_watch,
+        rendered,
     })
 }
 
@@ -2008,6 +2058,7 @@ impl Demux {
         vdec: Option<(ffm::decoder::Video, Rational)>,
         adec: Option<AudioDec>,
         hw_watch: Option<HwWatch>,
+        rendered: Option<Picture>,
     ) {
         let sh = self.sh.clone();
         self.set_index();
@@ -2033,6 +2084,8 @@ impl Demux {
             until: -1.0,
         };
         let mut children = Vec::new();
+        let shown = sh.opts.renderer.clone().zip(rendered);
+        let by_renderer = shown.is_some();
         if let Some((v, tb)) = vdec {
             let s = sh.clone();
             let start_us = self.start_us;
@@ -2047,7 +2100,22 @@ impl Demux {
                     .spawn(move || video_loop(s, v, tb, start_us, place, hw_watch, stream_sar)),
             );
         }
-        {
+        if let Some((renderer, picture)) = shown {
+            let stream = self.input.stream(self.v_index as usize);
+            let tb = stream.as_ref().map_or(Rational(1, 90_000), |st| st.time_base());
+            // SAFETY: the stream is the input's own, alive for this borrow; only a plain field is read.
+            let sar = stream.and_then(|st| sar_of(unsafe { (*st.as_ptr()).sample_aspect_ratio }.into()));
+            // Its samples as broadcasts have them, which every player knows; as the file has them if that won't do.
+            let codes = start_codes(&picture.codec, &picture.config);
+            let as_stored = codes.is_some().then(|| picture.clone());
+            let picture = match &codes {
+                Some((_, sets)) => Picture { config: sets.clone(), form: Form::StartCodes, ..picture },
+                None => picture,
+            };
+            let start_us = self.start_us;
+            let pump = rendered::Pump { sh: sh.clone(), renderer, picture, tb, start_us, sar, place, codes, as_stored };
+            children.push(std::thread::Builder::new().name("wmp-render".into()).spawn(move || pump.run(adec)));
+        } else {
             let s = sh.clone();
             children.push(
                 std::thread::Builder::new()
@@ -2056,6 +2124,9 @@ impl Demux {
             );
         }
 
+        if by_renderer {
+            log::info!("the device's own player shows the picture");
+        }
         let mut seen = sh.demux.seen();
         while !sh.stop.load(Ordering::Acquire) {
             self.handle_requests();
@@ -2197,6 +2268,7 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         start_us,
         sidecars,
         hw_watch,
+        rendered,
     } = opened;
     let tbs = input.streams().map(|st| st.time_base()).collect();
     let loudness = adec.as_ref().map(|a| a.loudness).unwrap_or_default();
@@ -2222,7 +2294,7 @@ fn demux_main(sh: Arc<Shared>, src: MediaSource) {
         filled: false,
         damaged: 0,
     };
-    d.run(vdec, adec, hw_watch);
+    d.run(vdec, adec, hw_watch, rendered);
 }
 
 // ------------------------------------------------------------------ video
@@ -3706,6 +3778,9 @@ impl StallWatch {
 
 /// Seconds since the stream's first timestamp, as [`Player::stream_position`] says it.
 fn stream_position_of(s: &Shared) -> f64 {
+    if let Some(at) = s.rendered_at() {
+        return at;
+    }
     if s.opened.load(Ordering::Acquire) && s.audio_only_now() {
         let at = s.clock();
         s.heard(at);
@@ -3824,7 +3899,7 @@ impl Player {
         let generation = self.generation.fetch_add(1 << 32, Ordering::AcqRel) + (1 << 32);
         self.audio.clear(generation);
         *lock(&self.out.frame) = None;
-        let demux = Arc::new(Signal::default());
+        let (demux, given) = (Arc::new(Signal::default()), Arc::new(Signal::default()));
         let paused = self.paused.load(Ordering::Acquire);
         let sh = Arc::new(Shared {
             clock: self.audio.clock(),
@@ -3833,8 +3908,8 @@ impl Player {
             opts,
             stop: AtomicBool::new(false),
             demux: demux.clone(),
-            vq: PacketQueue::new(demux.clone()),
-            aq: PacketQueue::new(demux),
+            vq: PacketQueue::new(demux.clone(), given.clone()),
+            aq: PacketQueue::new(demux, given),
             req: Mutex::new(Requests {
                 next: Some(lock(&self.next).clone()),
                 ..Requests::default()
@@ -3892,6 +3967,8 @@ impl Player {
             frames_shown: AtomicI64::new(0),
             frames_dropped: AtomicI64::new(0),
             thread: Mutex::new(None),
+            volume: AtomicF64::new(self.volume()),
+            rendered: Mutex::default(),
         });
         // A clock moved by hand (a test's) wakes whatever sleeps on it; the system's has nothing to do here.
         let weak = Arc::downgrade(&sh);
@@ -3955,6 +4032,9 @@ impl Player {
                 }
             }
             s.pause_wall(paused);
+            if let Some(film) = s.film() {
+                film.pause(paused);
+            }
             s.wake_ticker();
         }
         if before != paused {
@@ -3989,7 +4069,9 @@ impl Player {
         if !s.opened.load(Ordering::Acquire) || s.audio_only_now() {
             return;
         }
-        if forward {
+        if forward && s.film().is_some() {
+            s.go_to(stream_position_of(&s) + s.frame_secs.load());
+        } else if forward {
             s.stepped.store(true, Ordering::Release);
             s.owe(1);
         } else {
@@ -4048,6 +4130,12 @@ impl Player {
     pub fn set_volume(&self, v: f64) {
         let before = std::mem::replace(&mut *lock(&self.volume), v);
         self.audio.set_volume(v);
+        if let Some(s) = self.session() {
+            s.volume.store(v);
+            if let Some(film) = s.film() {
+                film.volume(v);
+            }
+        }
         if before != v {
             self.out.bump();
         }
@@ -4072,7 +4160,9 @@ impl Player {
         if let Some(s) = self.session() {
             s.speed.store(speed);
             s.set_wall_speed(speed);
-            if s.opened.load(Ordering::Acquire) {
+            if let Some(film) = s.film() {
+                film.speed(speed);
+            } else if s.opened.load(Ordering::Acquire) {
                 // What is already queued runs at the old speed: start again from here.
                 let here = self.stream_position();
                 let mut r = lock(&s.req);
@@ -4095,7 +4185,12 @@ impl Player {
     pub fn set_sound_delay(&self, seconds: f64) {
         self.sound_delay.store(seconds);
         if let Some(s) = self.session() {
+            let before = s.sound_delay.load();
             s.sound_delay.store(seconds);
+            // What it was given already has the time it had.
+            if before != seconds && s.film().is_some() {
+                s.go_to(stream_position_of(&s));
+            }
         }
     }
 
