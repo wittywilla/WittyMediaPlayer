@@ -2549,6 +2549,9 @@ msgstr ""
 msgid "This desktop doesn't let a program keep its window over the others. Its own window menu may. The small window is another way."
 msgstr ""
 
+msgid "This device's own player can't play this film."
+msgstr ""
+
 msgid "This disc"
 msgstr ""
 

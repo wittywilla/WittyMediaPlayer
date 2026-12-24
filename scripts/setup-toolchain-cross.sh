@@ -7,10 +7,12 @@
 #
 #   bash scripts/setup-toolchain-cross.sh <Rust target>
 #
-#   aarch64-apple-ios, aarch64-apple-ios-sim,           on macOS with Xcode: static libraries (an iPhone, iPad or
-#   aarch64-apple-tvos, aarch64-apple-tvos-sim           Apple TV app links them in), VideoToolbox decoding
-#   aarch64-linux-android, armv7-linux-androideabi,     on Linux (x86-64) with the Android NDK (ANDROID_NDK_HOME, or
-#   x86_64-linux-android                                 r29 is fetched): shared libraries for the APK, MediaCodec
+#   aarch64-apple-ios, aarch64-apple-ios-sim,           on macOS with Xcode: static libraries (an iPhone, iPad,
+#   aarch64-apple-tvos, aarch64-apple-tvos-sim,          Apple TV or Vision Pro app links them in), VideoToolbox
+#   aarch64-apple-visionos, aarch64-apple-visionos-sim   decoding; with every library (scripts/build-ffmpeg.sh)
+#   aarch64-linux-android                                on Linux (x86-64), the same recipe; also Meta Quest
+#   armv7-linux-androideabi, x86_64-linux-android        on Linux (x86-64) with the Android NDK (ANDROID_NDK_HOME, or
+#                                                        r29 is fetched): shared libraries for the APK, MediaCodec
 #   x86_64-unknown-freebsd                              on Linux with clang and lld: FreeBSD 14.5's own base system
 #                                                        is fetched as the sysroot; shared libraries, software decoding
 #   aarch64-pc-windows-msvc, aarch64-pc-windows-gnullvm on Linux (x86-64): llvm-mingw is fetched; DLLs with both
@@ -27,7 +29,7 @@
 #                                                        only: the TV's own player decodes on the hardware. Amazon's
 #                                                        SDK is not used
 #
-# The iPhone, iPad, Apple TV, Android and Vega builds are for app stores: they are always the "store" profile, LGPL only,
+# The iPhone, iPad, Apple TV, Vision Pro, Android and Vega builds are for app stores: they are always the "store" profile, LGPL only,
 # and the guard in ffmpeg-components.sh stops the build otherwise. The others follow WMP_FFMPEG_PROFILE.
 # The encoders CD copying uses from outside FFmpeg (LAME, Opus, Vorbis) are built here for Windows, as
 # setup-toolchain.sh builds them, and left out elsewhere: FFmpeg's own encoders stay. zlib is the system's on Apple, Android and FreeBSD (each has it as a public library), and built
@@ -54,7 +56,6 @@ LAME_SHA256=9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11
 NDK_VERSION=r29
 NDK_SHA256=4abbbcdc842f3d4879206e9695d52709603e52dd68d3c1fff04b3b5e7a308ecf
 ANDROID_API=26
-APPLE_MIN=16.0
 FREEBSD_VERSION=14.5-RELEASE
 FREEBSD_BASE_SHA256=d16b68fe0e9e136ce67ab1084042c848bbffecd1eb295f206bd1c6785deb45a4
 LLVM_MINGW_VERSION=20261215
@@ -84,9 +85,28 @@ fetch() { # <url> <file> <sha256>
     || { say "$2 is not the file this script expects; stopping."; exit 1; }
 }
 
+# Phones and TVs (and Meta Quest, as Android) are scripts/build-ffmpeg.sh, with every reader and its library.
+case "$TARGET" in
+  aarch64-apple-ios|aarch64-apple-ios-sim|aarch64-apple-tvos|aarch64-apple-tvos-sim|aarch64-apple-visionos|aarch64-apple-visionos-sim|aarch64-linux-android)
+    WMP_TOOLCHAIN="$ROOT" WMP_FFMPEG_KIND=player WMP_FFMPEG_TARGET="$TARGET" WMP_JOBS="$JOBS" bash "$HERE/scripts/build-ffmpeg.sh" >&2
+    if [ -f "$P/link.txt" ]; then
+      # Static libraries: what else the program links, for cargo (this target's builds only).
+      flags=""
+      for f in $(cat "$P/link.txt"); do flags="$flags -C link-arg=$f"; done
+      echo "export CARGO_TARGET_$(echo "$TARGET" | tr a-z- A-Z_)_RUSTFLAGS='${flags# }'"
+    else
+      ndk="${ANDROID_NDK_HOME:-}"
+      [ -d "$ndk/toolchains" ] || ndk="$(ls -d "$ROOT"/android-ndk-[0-9]* | tail -1)"
+      echo "export SYSROOT=$(ls -d "$ndk"/toolchains/llvm/prebuilt/*/sysroot | head -1)"
+    fi
+    echo "$P"
+    exit 0
+    ;;
+esac
+
 # The licence profile: the store builds are LGPL only, whatever the environment says.
 case "$TARGET" in
-  *-apple-ios*|*-apple-tvos*|*-android*|armv7-unknown-linux-gnueabihf|aarch64-unknown-linux-gnu) export WMP_FFMPEG_PROFILE=store ;;
+  *-apple-ios*|*-apple-tvos*|*-apple-visionos*|*-android*|armv7-unknown-linux-gnueabihf|aarch64-unknown-linux-gnu) export WMP_FFMPEG_PROFILE=store ;;
   *) export WMP_FFMPEG_PROFILE="${WMP_FFMPEG_PROFILE:-desktop}" ;;
 esac
 . "$HERE/scripts/ffmpeg-components.sh"
@@ -102,23 +122,7 @@ SYSROOT=""
 EXPORTS=()
 SHARED=1
 case "$TARGET" in
-  aarch64-apple-ios|aarch64-apple-ios-sim|aarch64-apple-tvos|aarch64-apple-tvos-sim)
-    [ "$(uname -s)" = Darwin ] || { say "$TARGET is built on macOS, with Xcode."; exit 1; }
-    case "$TARGET" in
-      aarch64-apple-ios) SDK=iphoneos; TRIPLE="arm64-apple-ios$APPLE_MIN" ;;
-      aarch64-apple-ios-sim) SDK=iphonesimulator; TRIPLE="arm64-apple-ios$APPLE_MIN-simulator" ;;
-      aarch64-apple-tvos) SDK=appletvos; TRIPLE="arm64-apple-tvos$APPLE_MIN" ;;
-      aarch64-apple-tvos-sim) SDK=appletvsimulator; TRIPLE="arm64-apple-tvos$APPLE_MIN-simulator" ;;
-    esac
-    SYSROOT="$(xcrun --sdk "$SDK" --show-sdk-path)"
-    CC="$(xcrun --sdk "$SDK" -f clang)"
-    FLAGS="-target $TRIPLE -isysroot $SYSROOT"
-    OS=darwin ARCH=aarch64 SHARED=0
-    EXTRA_CONF=(--ar="$(xcrun --sdk "$SDK" -f ar)" --ranlib="$(xcrun --sdk "$SDK" -f ranlib)" --nm="$(xcrun --sdk "$SDK" -f nm) -g"
-      --strip="$(xcrun --sdk "$SDK" -f strip)" --enable-zlib
-      --enable-videotoolbox --enable-hwaccel="$VIDEOTOOLBOX_HWACCELS")
-    ;;
-  aarch64-linux-android|armv7-linux-androideabi|x86_64-linux-android)
+  armv7-linux-androideabi|x86_64-linux-android)
     if [ -z "${ANDROID_NDK_HOME:-}" ] || [ ! -d "$ANDROID_NDK_HOME/toolchains" ]; then
       fetch "https://dl.google.com/android/repository/android-ndk-$NDK_VERSION-linux.zip" "android-ndk-$NDK_VERSION-linux.zip" "$NDK_SHA256"
       [ -d "$ROOT/android-ndk-$NDK_VERSION" ] || (cd "$ROOT" && unzip -q "downloads/android-ndk-$NDK_VERSION-linux.zip")
@@ -127,7 +131,6 @@ case "$TARGET" in
     BIN="$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)"
     SYSROOT="$(dirname "$BIN")/sysroot"
     case "$TARGET" in
-      aarch64-linux-android) CC="$BIN/aarch64-linux-android$ANDROID_API-clang"; ARCH=aarch64 ;;
       armv7-linux-androideabi) CC="$BIN/armv7a-linux-androideabi$ANDROID_API-clang"; ARCH=arm; EXTRA_CONF=(--cpu=armv7-a --enable-neon) ;;
       x86_64-linux-android) CC="$BIN/x86_64-linux-android$ANDROID_API-clang"; ARCH=x86_64; EXTRA_CONF=(--x86asmexe=nasm) ;;
     esac
