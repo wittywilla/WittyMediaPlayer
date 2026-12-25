@@ -24,7 +24,52 @@ env:
   CARGO_TERM_COLOR: always
 
 jobs:
+  # The box round a Blu-ray's Java, tried with the Java this player ships, on every system packages are made for:
+  # WittyBluray's own gate, at the version the player is built with. No package is made unless it holds wherever
+  # Java may start.
+  gate:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: linux, arch: x64, runner: ubuntu-24.04 }
+          - { os: linux, arch: arm64, runner: ubuntu-24.04-arm }
+          - { os: macos, arch: arm64, runner: macos-26 }
+          - { os: macos, arch: x64, runner: macos-26-intel }
+          - { os: windows, arch: x64, runner: windows-latest }
+          - { os: windows, arch: arm64, runner: windows-11-arm }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Which WittyBluray the player is built with
+        id: bluray
+        shell: bash
+        run: |
+          rev="$(sed -n 's/^witty-bluray = .*rev = "\([0-9a-f]\{40\}\)".*/\1/p' crates/wmp-engine/Cargo.toml)"
+          [ -n "$rev" ]
+          echo "rev=$rev" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: wittywilla/WittyBluray
+          ref: ${{ steps.bluray.outputs.rev }}
+          path: gate-bluray
+          persist-credentials: false
+      - name: The box holds
+        shell: bash
+        run: |
+          sh scripts/java-runtime.sh ${{ matrix.os }} ${{ matrix.arch }} "$PWD/gate-java"
+          export JAVA_HOME="$PWD/gate-java"
+          cd gate-bluray
+          rustup toolchain install
+          sh scripts/box-gate.sh
+
   windows:
+    needs: gate
     runs-on: windows-latest
     timeout-minutes: 120
     permissions:
@@ -89,6 +134,7 @@ jobs:
 
   # Windows on Arm: FFmpeg is cross-built on Linux (llvm-mingw), then the player and its packages on an Arm runner.
   windows-arm64-ffmpeg:
+    needs: gate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     permissions:
@@ -181,6 +227,7 @@ jobs:
           include-hidden-files: true
 
   linux:
+    needs: gate
     # The oldest systems offered that are still kept up: what's built there also runs on newer ones.
     strategy:
       fail-fast: false
@@ -229,6 +276,7 @@ jobs:
           include-hidden-files: true
 
   macos:
+    needs: gate
     strategy:
       fail-fast: false
       matrix:
