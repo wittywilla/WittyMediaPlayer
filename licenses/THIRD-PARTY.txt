@@ -395,3 +395,30 @@ In the Linux package's Java runtime, for computers with no fonts of their own.
 WHAT ISN'T HERE
 Nothing in this program unlocks, decrypts or works around copy protection, and it
 carries no key databases and no library that does.
+
+
+NV-CODEC-HEADERS 13.0.19.1 (ffnvcodec)
+Headers only, compiled into FFmpeg's libraries in the Linux package, for hardware video decoding on NVIDIA
+graphics cards (NVDEC). The libraries they name (libcuda, libnvcuvid) belong to the computer's own graphics
+driver: they are not part of the package, and are loaded only when they are there.
+Copyright (c) 2010-2024 NVIDIA Corporation
+Copyright (c) 2016 the nv-codec-headers authors
+Source: https://github.com/FFmpeg/nv-codec-headers (a copy goes with each release, in source/).
+Licensed under the MIT licence:
+
+  Permission is hereby granted, free of charge, to any person obtaining a copy of this
+  software and associated documentation files (the "Software"), to deal in the Software
+  without restriction, including without limitation the rights to use, copy, modify,
+  merge, publish, distribute, sublicense, and/or sell copies of the Software, and to
+  permit persons to whom the Software is furnished to do so, subject to the following
+  conditions:
+
+  The above copyright notice and this permission notice shall be included in all copies
+  or substantial portions of the Software.
+
+  THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED,
+  INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A
+  PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT
+  HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF
+  CONTRACT, TORT OR OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE
+  OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.

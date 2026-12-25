@@ -4,10 +4,24 @@
 MediaCodec (LGPL-2.1-or-later, as FFmpeg): a decoder that takes no more input and gives no picture was asked again
 forever, inside one call, so the player could never leave it. After a second and a half of that the call fails with
 ETIMEDOUT.
+
+Vulkan video (LGPL-2.1-or-later): the range of slice data handed to the driver is padded to its alignment, and the
+padding kept bytes of an earlier picture, which NVIDIA's driver reads (pictures of several slices came out damaged).
 """
 import sys
 
 CHANGES = {
+    "libavcodec/vulkan_decode.c": [
+        (
+            "                               ctx->caps.minBitstreamBufferSizeAlignment);\n",
+            "                               ctx->caps.minBitstreamBufferSizeAlignment);\n"
+            "\n"
+            "    /* The range handed to the driver is padded to the alignment: leave no\n"
+            "     * bytes of an earlier picture there. */\n"
+            "    memset(((FFVkBuffer *)vp->slices_buf)->mapped_mem + vp->slices_size, 0,\n"
+            "           data_size - vp->slices_size);\n",
+        ),
+    ],
     "libavcodec/mediacodecdec.c": [
         ('#include "libavutil/pixfmt.h"\n', '#include "libavutil/pixfmt.h"\n#include "libavutil/time.h"\n'),
         (

@@ -97,7 +97,7 @@ bash "$HERE/scripts/ffmpeg-credits.sh" "$FF" "$APP/usr/share/doc/wittymediaplaye
 # LGPL: FFmpeg's source travels beside the image.
 mkdir -p "$OUT/source"
 sort -u "$FF/ffmpeg-sources.txt" | while read -r archive; do cp "$archive" "$OUT/source/"; done
-cp "$HERE/scripts/build-ffmpeg.sh" "$HERE/scripts/ffmpeg-libs.sh" "$OUT/source/"
+cp "$HERE/scripts/build-ffmpeg.sh" "$HERE/scripts/ffmpeg-libs.sh" "$HERE/scripts/patch-ffmpeg.py" "$OUT/source/"
 # GPL: what the drive helper holds travels beside it too (scripts/build-cd-drive.sh says how it is built).
 if [ "${WMP_FFMPEG_PROFILE:-desktop}" = desktop ]; then
   cp "$T/downloads"/libcdio-*.tar.bz2 "$HERE/scripts/build-cd-drive.sh" "$OUT/source/"

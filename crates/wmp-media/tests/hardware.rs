@@ -396,7 +396,7 @@ fn a_hardware_h264_decoder_that_fails_midstream_hands_over_to_software() {
     fails_midway_and_plays_on(path, dir, 30, "h264");
 }
 
-// New: the FFmpeg a Linux release is built with has the VA-API decoders for the codecs graphics chips take (the
+// New: the FFmpeg a Linux release is built with has the hardware decoders (VA-API, and NVIDIA's) for the codecs graphics chips take (the
 // toolchain links its own libva for it), whether or not this computer has a driver to run them.
 #[cfg(all(unix, not(target_os = "macos")))]
 #[test]
@@ -406,7 +406,106 @@ fn the_release_ffmpeg_has_the_vaapi_hardware_decoders() {
     for codec in ["h264", "hevc", "vp9", "av1", "mpeg2video", "vc1"] {
         assert!(
             have.iter().any(|n| n == codec),
-            "no VA-API decoder for {codec} in this FFmpeg; it has them for: {have:?}"
+            "no hardware decoder for {codec} in this FFmpeg; it has them for: {have:?}"
         );
     }
+}
+
+/// Every picture of `path` as the player hands it to the window, stepped through one at a time: its time and a
+/// checksum of its bytes. Also whether the hardware decoded it at the end, and what the player says of that.
+#[cfg(all(unix, not(target_os = "macos")))]
+fn every_picture(path: &std::path::Path, hardware: bool) -> (Vec<(u64, u64)>, bool, String) {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+    use std::time::{Duration, Instant};
+    use wmp_media::Pixels;
+
+    let p = Player::new(NullSink::new());
+    p.set_volume(0.0);
+    p.set_paused(true);
+    p.open_with(
+        MediaSource::File(path.into()),
+        OpenOptions {
+            hardware,
+            ..OpenOptions::default()
+        },
+    );
+    let mut all = Vec::new();
+    let mut seen = None;
+    let mut since = Instant::now();
+    while since.elapsed() < Duration::from_secs(3) {
+        let Some(frame) = p.latest_frame() else {
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
+        };
+        if seen.as_ref().is_some_and(|s| Arc::ptr_eq(s, &frame)) {
+            if p.status() == Status::Ended {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(1));
+            continue;
+        }
+        let (planes, sample) = match &frame.pixels {
+            Pixels::Nv12(planes) => (planes, 1),
+            Pixels::P010(planes) => (planes, 2),
+            other => panic!("{other:?}"),
+        };
+        let (w, h) = (frame.width as usize, frame.height as usize);
+        let mut sum = DefaultHasher::new();
+        for (plane, stride, rows, len) in [
+            (&planes.y, planes.y_stride, h, w * sample),
+            (
+                &planes.uv,
+                planes.uv_stride,
+                h.div_ceil(2),
+                w.div_ceil(2) * 2 * sample,
+            ),
+        ] {
+            for row in 0..rows {
+                plane[row * stride..][..len].hash(&mut sum);
+            }
+        }
+        all.push((frame.pts.to_bits(), sum.finish()));
+        seen = Some(frame);
+        since = Instant::now();
+        p.step_frame(true);
+    }
+    let stats = p.stats();
+    p.stop();
+    (all, stats.hw_decode, stats.hw_note)
+}
+
+// For a machine with a graphics card: every picture of every file in the folder `WMP_COMPARE_CLIPS` names, decoded on
+// the hardware, has the bytes the software decoder makes. Without the folder there is nothing to do.
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn hardware_pictures_match_software_on_the_clips_given() {
+    let Some(dir) = std::env::var_os("WMP_COMPARE_CLIPS") else {
+        return;
+    };
+    let mut clips: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    clips.sort();
+    let mut wrong = 0;
+    for clip in &clips {
+        let (soft, _, _) = every_picture(clip, false);
+        let (hard, on_chip, note) = every_picture(clip, true);
+        let differ = soft.iter().zip(&hard).filter(|(a, b)| a != b).count();
+        println!(
+            "{}: software {} pictures, hardware {} ({}), {differ} differ",
+            clip.file_name().unwrap().to_string_lossy(),
+            soft.len(),
+            hard.len(),
+            if on_chip {
+                "on the chip"
+            } else if note.is_empty() {
+                "not offered to the chip"
+            } else {
+                &note
+            },
+        );
+        wrong += usize::from(soft.is_empty() || soft.len() != hard.len() || differ > 0);
+    }
+    assert_eq!(wrong, 0, "of {} clips", clips.len());
 }
