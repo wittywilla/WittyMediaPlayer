@@ -67,6 +67,14 @@ fn lock<T>(m: &Mutex<T>) -> MutexGuard<'_, T> {
 
 // ------------------------------------------------------------------ the helper's side
 
+/// Takes the channel to the window, in a helper that was given one.
+pub fn take_window() {
+    #[cfg(target_os = "macos")]
+    if let Some(channel) = wmp_sandbox::channel::take_channel() {
+        crate::javastarter::set_window(channel);
+    }
+}
+
 /// Answers the window until it hangs up. `cfg` holds the disc engines.
 pub fn serve(mut input: impl Read, output: impl Write + Send + 'static, cfg: Config) {
     let output = Arc::new(Mutex::new(output));
@@ -247,7 +255,27 @@ impl Helper {
                 limits.writable.push(own);
             }
         }
-        let mut child = wmp_sandbox::spawn(program, &[], &limits).map_err(|e| {
+        // Where the helper can't start Java itself, this program does, and hands it the pipes.
+        #[cfg(target_os = "macos")]
+        let started = match java.filter(|_| limits.processes > 1) {
+            Some(j) => {
+                wmp_sandbox::channel::spawn_with_channel(program, &[], &limits).map(|(c, to)| {
+                    if let Ok(java) = crate::disc::find_java() {
+                        witty_bluray::bdj::set_bundled_java(java);
+                    }
+                    let data = j.data_dir.clone();
+                    // With no thread, the channel closes and the helper is told there is no Java.
+                    let _ = std::thread::Builder::new()
+                        .name("wmp-disc-java".into())
+                        .spawn(move || crate::javastarter::serve(to, data));
+                    c
+                })
+            }
+            None => wmp_sandbox::spawn(program, &[], &limits),
+        };
+        #[cfg(not(target_os = "macos"))]
+        let started = wmp_sandbox::spawn(program, &[], &limits);
+        let mut child = started.map_err(|e| {
             log::error!("{} wouldn't start: {e}", program.display());
             CallError::plain(
                 tr("The part of WittyMediaPlayer that plays discs is missing or can't run. Install WittyMediaPlayer again."),

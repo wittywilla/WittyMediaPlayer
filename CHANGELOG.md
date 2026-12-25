@@ -20,7 +20,8 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 - What the player notices about a file is said once over the picture and kept in its details: only sound because the picture is too large, a file that ends early or is still being written, a drive that keeps it waiting, or a computer that can't keep up. While the window can't be seen, a film's pictures aren't decoded and its sound goes on. A file whose colours would be wrong has a page of its own that says so.
 - **`--check-start`** starts the player once with no window, no sound and settings of its own, draws the start page, says what it found and ends with 0 or 1: for CI and the packages' check, also without a display.
 - A disc's short sounds, such as its menu's buttons, are never louder than the film, and silent when it is muted.
-- A Blu-ray's Java menus run only where the disc program's walls have been proven, on Linux for now, and can be turned off. Elsewhere the disc plays its film.
+- A Blu-ray's Java menus run only where the disc program's walls have been proven, on Linux and macOS for now, and can be turned off. Elsewhere the disc plays its film.
+- **On macOS the player's window starts the disc's Java**, inside its box, and hands only its pipes to the disc reader; the window itself reads nothing from it.
 - **A Blu-ray's Java menus run only on the Java that comes with the player**, now a smaller one without the parts that reach a network or start programs. A disc keeps only its bookmarks and scores.
 - Menus, the control bar and dialogs follow the text size. The small window is moved by its picture and keeps its shape when it is resized. The controls say what they do and their key while the pointer rests on them.
 - Interlaced video (old television, many DVDs) is put together again without combs, and a Blu-ray menu's buttons make their sounds. Both were in 0.1.4 and missing here.

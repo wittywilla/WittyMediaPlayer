@@ -222,6 +222,10 @@ fn the_packages_java_starts_in_the_helper_only_where_it_may() {
     fs::create_dir_all(program.parent().unwrap()).unwrap();
     fs::copy(env!("CARGO_BIN_EXE_wmp-disc-helper"), &program).unwrap();
     copy_all(made.as_ref(), &package.path().join(java));
+    // On macOS the window starts Java for the helper, and this test is the window.
+    if cfg!(target_os = "macos") {
+        witty_bluray::bdj::set_bundled_java(package.path().join(java).join("bin/java"));
+    }
 
     // A film, and a title that is a program: one that isn't there, so all it does is have Java started.
     use witty_bluray::synth::{

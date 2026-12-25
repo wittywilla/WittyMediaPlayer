@@ -20,7 +20,7 @@ wmp-winres.workspace = true
 serde_json.workspace = true
 tempfile.workspace = true
 wmp-engine = { workspace = true, features = ["testing"] }
-witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "2c18068d776c42b59293c29e608ce6f6c9ec4d44", features = ["synth"] }
+witty-bluray = { git = "https://github.com/wittywilla/WittyBluray", rev = "ac25d2cb57349117fee89757f732185a6ae39828", features = ["synth"] }
 
 [features]
 # The same helper with engines that crash when asked to, for this crate's own tests.

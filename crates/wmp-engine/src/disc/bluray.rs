@@ -78,13 +78,6 @@ pub use witty_bluray::bdj::{Here, Why};
 /// Whether discs' Java runs here, and why. It answers before any Java starts, and is WittyBluray's own answer: on only
 /// where a disc's program has been tested to stay inside, with the system's box round it.
 pub fn java_here() -> Here {
-    if cfg!(target_os = "macos") {
-        // Discs are read by the disc helper, which is in a box of its own there, and macOS puts none in another.
-        return Here {
-            on: false,
-            why: Why::NotProvenHere,
-        };
-    }
     witty_bluray::bdj::here()
 }
 
@@ -132,7 +125,14 @@ impl DiscEngine for Bluray {
         let launcher = place.and_then(|p| match find_java() {
             Ok(java) => {
                 witty_bluray::bdj::set_bundled_java(java);
-                Some(Arc::new(LocalJava::new(&p.data_dir)))
+                #[allow(unused_mut)]
+                let mut java = LocalJava::new(&p.data_dir);
+                // On macOS the helper is in a box that puts no other round what it starts: the window starts Java.
+                #[cfg(target_os = "macos")]
+                {
+                    java.starter = crate::javastarter::window();
+                }
+                Some(Arc::new(java))
             }
             Err(why) => {
                 log::warn!("Blu-rays' Java menus are off: {why}");

@@ -13,6 +13,7 @@ fn main() -> std::process::ExitCode {
         eprintln!("no sandbox: {e}");
         return std::process::ExitCode::FAILURE;
     }
+    wmp_engine::remote::take_window();
     wmp_engine::remote::serve(
         std::io::stdin().lock(),
         std::io::stdout(),

@@ -219,20 +219,25 @@ if [ "$1" = windows ]; then
 fi
 [ -f "$WORK/java/legal/java.base/LICENSE" ] || die "the runtime came without its licence"
 
-# Windows and macOS have fonts. A Linux server may have none, and the box round Java closes the ones there are: it draws
-# with these. The engine names this file as Java starts, so it asks neither fontconfig nor the machine's name.
-if [ "$1" = linux ]; then
+# Its own font. A Linux server may have none, and the box round Java closes the ones there are, on macOS too. On Linux the
+# engine names the settings file as Java starts, so it asks neither fontconfig nor the machine's name; on macOS Java looks
+# through lib/fonts by itself (see witty/bdj/Letters.java).
+if [ "$1" != windows ]; then
   fetch font
   unpack "$FILE" "$WORK/font"
   mkdir -p "$WORK/java/lib/fonts" "$WORK/java/legal/fonts"
   cp "$WORK/font/ibm-plex-sans/LICENSE.txt" "$WORK/java/legal/fonts/IBM-Plex-Sans.txt"
+  for style in Regular Bold Italic BoldItalic; do
+    cp "$WORK/font/ibm-plex-sans/fonts/complete/ttf/IBMPlexSans-$style.ttf" "$WORK/java/lib/fonts/"
+  done
+fi
+if [ "$1" = linux ]; then
   {
     echo "version=1"
     echo "sequence.allfonts=all"
     for style in plain:Regular:medium:r bold:Bold:bold:r italic:Italic:medium:i bolditalic:BoldItalic:bold:i; do
       name="${style%%:*}"; rest="${style#*:}"; file="IBMPlexSans-${rest%%:*}.ttf"; rest="${rest#*:}"
       face="${rest%%:*}-${rest#*:}-normal--*-%d-*-*-p-*-iso10646-1"
-      cp "$WORK/font/ibm-plex-sans/fonts/complete/ttf/$file" "$WORK/java/lib/fonts/"
       for font in serif sansserif monospaced dialog dialoginput; do echo "$font.$name.all=-ibm-ibm plex sans-$face"; done
       echo "filename.-ibm-ibm_plex_sans-$face=\$JRE_LIB_FONTS/$file"
     done
@@ -246,7 +251,7 @@ release, from https://adoptium.net
 
 OpenJDK: GNU General Public License, version 2, with the Classpath Exception. The licence, the exception and the
 notices of the libraries in it are in legal/.
-IBM Plex Sans, in the Linux runtime only: SIL Open Font License 1.1, in legal/fonts/.
+IBM Plex Sans, in the Linux and macOS runtimes: SIL Open Font License 1.1, in legal/fonts/.
 N
 printf '%s\n' "$STAMP" > "$WORK/java/runtime.txt"
 mkdir -p "$OUT"

@@ -9,6 +9,8 @@ pub mod drives;
 pub mod guard;
 pub mod helper;
 pub mod imaging;
+#[cfg(target_os = "macos")]
+mod javastarter;
 pub mod modupdate;
 pub mod pages;
 pub mod remote;
