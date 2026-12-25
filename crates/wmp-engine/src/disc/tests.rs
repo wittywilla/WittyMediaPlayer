@@ -795,8 +795,8 @@ fn the_packages_java_is_found_from_both_programs() {
 /// `WMP_REQUIRE_JAVA` this must run. Where a disc's program can't be shut in, that Java isn't started either.
 #[test]
 fn the_packages_java_starts() {
-    use super::bluray::{bundled_beside, java_here};
-    use witty_bluray::bdj::{LocalJava, set_bundled_java};
+    use super::bluray::bundled_beside;
+    use witty_bluray::bdj::{LocalJava, here, set_bundled_java};
     let required = std::env::var("WMP_REQUIRE_JAVA").is_ok_and(|v| !v.is_empty() && v != "0");
     let Some(made) = std::env::var_os("JAVA_HOME").filter(|_| required) else {
         assert!(!required, "WMP_REQUIRE_JAVA is set and JAVA_HOME isn't");
@@ -817,7 +817,7 @@ fn the_packages_java_starts() {
     set_bundled_java(bundled_beside(&window).expect("the package's Java"));
     let data = tempfile::tempdir().unwrap();
     let answer = LocalJava::new(data.path()).probe();
-    if java_here().on {
+    if here().on {
         let answer = answer.expect("the package's Java starts");
         assert!(
             answer.cant_run.is_empty() && answer.version.starts_with('2'),
@@ -834,11 +834,8 @@ fn the_packages_java_starts() {
 fn copy_all(from: &std::path::Path, to: &std::path::Path) {
     std::fs::create_dir_all(to).unwrap();
     for e in std::fs::read_dir(from).unwrap() {
-        let (e, to) = {
-            let e = e.unwrap();
-            let to = to.join(e.file_name());
-            (e, to)
-        };
+        let e = e.unwrap();
+        let to = to.join(e.file_name());
         if e.file_type().unwrap().is_dir() {
             copy_all(&e.path(), &to);
         } else {

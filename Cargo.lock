@@ -6485,6 +6485,7 @@ version = "0.10.0-alpha"
 dependencies = [
  "serde_json",
  "tempfile",
+ "witty-bluray",
  "wmp-engine",
  "wmp-sandbox",
  "wmp-winres",

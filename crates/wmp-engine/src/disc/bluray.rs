@@ -75,9 +75,16 @@ pub(super) fn bundled_beside(program: &Path) -> Option<PathBuf> {
 /// What is recommended for this computer, and why.
 pub use witty_bluray::bdj::{Here, Why};
 
-/// What is recommended for this computer. It answers before any Java starts, and is WittyBluray's own answer: on only
+/// Whether discs' Java runs here, and why. It answers before any Java starts, and is WittyBluray's own answer: on only
 /// where a disc's program has been tested to stay inside, with the system's box round it.
 pub fn java_here() -> Here {
+    if cfg!(target_os = "macos") {
+        // Discs are read by the disc helper, which is in a box of its own there, and macOS puts none in another.
+        return Here {
+            on: false,
+            why: Why::NotProvenHere,
+        };
+    }
     witty_bluray::bdj::here()
 }
 
