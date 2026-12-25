@@ -21,6 +21,8 @@ mod alloc;
 pub use alloc::CappedAlloc;
 
 #[cfg(unix)]
+pub mod channel;
+#[cfg(unix)]
 mod unix;
 #[cfg(unix)]
 use unix as sys;
@@ -137,7 +139,21 @@ pub(crate) fn words_from_stderr(stderr: &str) -> Option<&'static str> {
 
 /// Starts `exe` with `args` under `limits`. The child's stdin, stdout and stderr are pipes.
 pub fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Result<Child> {
-    let spawned = sys::spawn(exe, args, limits)?;
+    started(sys::spawn(exe, args, limits)?)
+}
+
+/// The same with a descriptor of this program's handed to the child (see [`channel`]).
+#[cfg(unix)]
+pub(crate) fn spawn_passing(
+    exe: &Path,
+    args: &[OsString],
+    limits: &Limits,
+    pass: Option<std::os::fd::RawFd>,
+) -> io::Result<Child> {
+    started(sys::spawn_passing(exe, args, limits, pass)?)
+}
+
+fn started(spawned: sys::Spawned) -> io::Result<Child> {
     let mut child = Child {
         process: spawned.process,
         stdin: Some(spawned.stdin),

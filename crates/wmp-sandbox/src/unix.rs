@@ -130,6 +130,15 @@ macro_rules! set_limit {
 }
 
 pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Result<Spawned> {
+    spawn_passing(exe, args, limits, None)
+}
+
+pub(crate) fn spawn_passing(
+    exe: &Path,
+    args: &[OsString],
+    limits: &Limits,
+    pass: Option<std::os::fd::RawFd>,
+) -> io::Result<Spawned> {
     let mut cmd = Command::new(exe);
     cmd.args(args)
         .stdin(Stdio::piped())
@@ -141,6 +150,11 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
         cmd.env("WMP_SANDBOX_NETWORK", "allow");
     } else {
         cmd.env_remove("WMP_SANDBOX_NETWORK");
+    }
+    if pass.is_some() {
+        cmd.env(crate::channel::ENV, "1");
+    } else {
+        cmd.env_remove(crate::channel::ENV);
     }
     #[cfg(target_os = "macos")]
     cmd.env(macos::MEMORY, limits.memory_bytes.to_string());
@@ -156,6 +170,18 @@ pub(crate) fn spawn(exe: &Path, args: &[OsString], limits: &Limits) -> io::Resul
     // Runs in the forked child before exec: only async-signal-safe calls, no allocation.
     unsafe {
         cmd.pre_exec(move || {
+            // The channel, at its number and kept over the start; dup2 and fcntl are safe here.
+            if let Some(fd) = pass {
+                let at = crate::channel::FD;
+                let done = if fd == at {
+                    libc::fcntl(at, libc::F_SETFD, 0)
+                } else {
+                    libc::dup2(fd, at)
+                };
+                if done < 0 {
+                    return Err(io::Error::last_os_error());
+                }
+            }
             // No core files: a crash must not write the disc's data to disk.
             if set_limit!(libc::RLIMIT_CORE, 0, 0) != 0 {
                 return Err(io::Error::last_os_error());
