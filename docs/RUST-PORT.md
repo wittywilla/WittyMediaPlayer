@@ -60,6 +60,15 @@ in software with the reason on a GPU-less runner), and `the_release_ffmpeg_has_t
 `wittymediaplayer --self-test <clip> --hardware` asks for the hardware (offered to every codec) and its line ends `decoding=hardware|software hw_note="…"`.
 The libva and libdrm source tarballs go in the third-party source archive; both are in `licenses/THIRD-PARTY.tsv` and `THIRD-PARTY.txt`.
 
+## NVDEC in the Linux package
+
+The order on Linux is VA-API (NVIDIA's own driver has none), then NVDEC, then software; Vulkan video stays for HEVC, VP9 and AV1 on other drivers and
+never for H.264. The player's FFmpeg has `--enable-ffnvcodec --enable-nvdec` and the `*_nvdec` hwaccels (`NVDEC_HWACCELS`), built from nv-codec-headers
+(MIT, pinned in `scripts/ffmpeg-libs.sh`) with no CUDA toolkit, libnpp or non-free switch. `libcuda.so.1` and `libnvcuvid.so.1` are the driver's, loaded
+when the device starts. A card that refuses a video (size, profile, no session left) or stops half way hands over to the software decoder.
+On a machine with such a card, `WMP_COMPARE_CLIPS=<folder> cargo test -p wmp-media --test hardware` compares every picture of every clip there with
+software.
+
 ## Tests that need a real library
 
 Each has a switch; with it set the test fails instead of skipping when the library is missing, and without it nothing changes.

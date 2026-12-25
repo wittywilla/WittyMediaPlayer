@@ -517,7 +517,10 @@ if [ "$OS" = linux ]; then
   if [ ! -f "$P/lib/libva.so.2" ]; then rm -f "$D/.done-libva-$(pin_version libva)"; fi
   lib libva -
   lib Vulkan-Headers -
-  HW=(--enable-vaapi --enable-vulkan)
+  # NVIDIA's decoder (NVDEC): only free headers (ffnvcodec, MIT). FFmpeg loads the driver's libraries when they are
+  # there; nothing of the CUDA toolkit or libnpp, and nothing non-free.
+  lib nv-codec-headers -
+  HW=(--enable-vaapi --enable-vulkan --enable-ffnvcodec --enable-nvdec)
 elif [ "$OS" = android ]; then
   HW=(--enable-jni --enable-mediacodec)
 elif [ "$OS" = windows ]; then
@@ -539,10 +542,9 @@ if [ "$KIND" = server ]; then
     lib glslang -
     lib fast_float -
     want libplacebo --enable-libplacebo
-    lib nv-codec-headers -
     # The CUDA filters are compiled by clang (not nvcc, which would make FFmpeg non-free).
     command -v clang >/dev/null || { echo "clang is missing: the server's CUDA filters are compiled with it." >&2; exit 1; }
-    HW+=(--enable-ffnvcodec --enable-nvenc --enable-nvdec --enable-cuvid --enable-cuda-llvm)
+    HW+=(--enable-nvenc --enable-cuvid --enable-cuda-llvm)
     if [ "$ARCH" = x86_64 ]; then
       lib amf-headers -; HW+=(--enable-amf)
       want libvpl --enable-libvpl
@@ -590,7 +592,7 @@ elif [ -n "$TARGET" ]; then
 fi
 if [ "$KIND" = player ]; then
   HWACCELS="$VIDEOTOOLBOX_HWACCELS"
-  [ "$OS" != linux ] || HWACCELS="$VAAPI_HWACCELS,$VULKAN_HWACCELS"
+  [ "$OS" != linux ] || HWACCELS="$VAAPI_HWACCELS,$NVDEC_HWACCELS,$VULKAN_HWACCELS"
   [ "$OS" != windows ] || HWACCELS="$D3D11VA_HWACCELS,$D3D12VA_HWACCELS"
   LINK=(--enable-shared --disable-static)
   case "$OS" in ios|tvos|visionos) LINK=(--enable-static --disable-shared) ;; esac

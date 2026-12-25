@@ -5,6 +5,7 @@ What changed in WittyMediaPlayer, newest first. What changed before it had a rep
 
 ## 0.10.0-alpha (not released)
 
+- **NVIDIA graphics cards on Linux** decode films on the card (NVDEC, through the driver's own libraries), after VA-API; a computer without them, or a card that says no, plays in software as before.
 - **Newer parts inside:** FFmpeg 9.1, Java 25 for Blu-ray menus (21 on Windows on Arm), and the newest zlib, LAME, Opus and Ogg.
 - **Settings are one page with a search:** Playback, Picture, Sound, Subtitles, Discs, CDs, Look, Keys, Which files open and Updates, every choice with a sentence on what it does, each section set back with one button, all of them saved to a file and used from one on another computer. That file holds no history and no folders.
 - **Files go on from where they were left**, and the start page says where that was. A disc's place is in the Disc menu. What was opened can be cleared, one at a time or all, or never remembered.

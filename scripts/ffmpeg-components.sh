@@ -28,7 +28,10 @@ VIDEOTOOLBOX_HWACCELS="h263_videotoolbox,h264_videotoolbox,hevc_videotoolbox,mpe
 # Linux hardware decoding: VA-API. FFmpeg links libva and libva-drm (MIT), which the Linux toolchain builds itself
 # and the AppImage ships; the drivers (iHD, i965, radeonsi, nouveau) are the system's own, like the GPU drivers.
 VAAPI_HWACCELS="h263_vaapi,h264_vaapi,hevc_vaapi,mpeg2_vaapi,mpeg4_vaapi,vc1_vaapi,vp8_vaapi,vp9_vaapi,wmv3_vaapi,av1_vaapi,vvc_vaapi"
-# And Vulkan video beside it, for drivers with no VA-API: the headers come from setup-toolchain-unix.sh, the loader
+# NVIDIA's NVDEC, tried after VA-API (the driver has none): the headers are nv-codec-headers (scripts/ffmpeg-libs.sh),
+# the libraries (libcuda, libnvcuvid) are the driver's and loaded only when there.
+NVDEC_HWACCELS="h264_nvdec,hevc_nvdec,mpeg2_nvdec,mpeg4_nvdec,vc1_nvdec,vp8_nvdec,vp9_nvdec,wmv3_nvdec,av1_nvdec"
+# And Vulkan video beside them, for drivers with no VA-API: the headers come from setup-toolchain-unix.sh, the loader
 # is the computer's own. Only the codecs the player trusts it with (crates/wmp-media/src/ff.rs), none that would
 # need a shader compiler to build.
 VULKAN_HWACCELS="h264_vulkan,hevc_vulkan,vp9_vulkan,av1_vulkan"

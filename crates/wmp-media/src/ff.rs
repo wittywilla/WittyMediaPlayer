@@ -100,8 +100,9 @@ impl Drop for HwDevice {
 }
 
 // The hardware decoding each system has, best first, with the surface format its pictures come in. Apple's
-// VideoToolbox; Android's MediaCodec; Windows' D3D11VA, then D3D12VA; VA-API on the other Unix systems, then Vulkan
-// video (for drivers that have no VA-API). One that this FFmpeg was built without is simply never offered.
+// VideoToolbox; Android's MediaCodec; Windows' D3D11VA, then D3D12VA; VA-API on the other Unix systems, then NVIDIA's
+// NVDEC (its library is the driver's, loaded when the device starts, so a computer without it just goes on), then
+// Vulkan video (for other drivers that have no VA-API). One that this FFmpeg was built without is never offered.
 type HwKind = (AVHWDeviceType, AVPixelFormat);
 #[cfg(target_vendor = "apple")]
 const HW_TYPES: &[HwKind] = &[(
@@ -131,6 +132,10 @@ const HW_TYPES: &[HwKind] = &[
         AVPixelFormat::AV_PIX_FMT_VAAPI,
     ),
     (
+        AVHWDeviceType::AV_HWDEVICE_TYPE_CUDA,
+        AVPixelFormat::AV_PIX_FMT_CUDA,
+    ),
+    (
         AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN,
         AVPixelFormat::AV_PIX_FMT_VULKAN,
     ),
@@ -155,13 +160,14 @@ fn sound_for(ty: AVHWDeviceType, id: codec::Id) -> bool {
 /// pictures are never `hw_frames_ctx` frames and need no download; the others hand over surfaces.
 pub const HW_FRAMES_IN_MEMORY: bool = cfg!(target_os = "android");
 
-/// The decoder that decodes `id` on the hardware, where that is a decoder of its own rather than a hardware
-/// configuration of FFmpeg's decoder for the codec: Android's MediaCodec wrappers (`h264_mediacodec`, ...).
-/// None elsewhere, and for codecs MediaCodec has no wrapper for.
+/// The decoder that decodes `id` on the hardware, where that isn't the one FFmpeg picks for the codec: Android's
+/// MediaCodec wrappers (`h264_mediacodec`, ...), and on Linux and the like FFmpeg's own AV1 decoder, which only
+/// drives the hardware (software AV1 is dav1d's, which FFmpeg picks first). None for everything else.
 pub fn hw_decoder_name(id: codec::Id) -> Option<&'static str> {
     use codec::Id::*;
     if !cfg!(target_os = "android") {
-        return Option::None;
+        let desktop_unix = cfg!(all(unix, not(target_vendor = "apple")));
+        return (desktop_unix && id == AV1).then_some("av1");
     }
     Some(match id {
         H264 => "h264_mediacodec",
@@ -1207,16 +1213,59 @@ mod tests {
             if cfg!(target_os = "android") {
                 let name = name.expect("a MediaCodec decoder");
                 assert!(name.ends_with("_mediacodec"), "{name}");
+            } else if id == Id::AV1 && cfg!(all(unix, not(target_vendor = "apple"))) {
+                assert_eq!(name, Some("av1"), "dav1d takes no hardware");
             } else {
-                assert_eq!(
-                    name, None,
-                    "only Android's hardware decoders are decoders of their own"
-                );
+                assert_eq!(name, None, "FFmpeg's own choice drives the hardware");
             }
         }
         assert_eq!(hw_decoder_name(Id::FFV1), None);
         assert!(!sound_for(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN, Id::H264));
         assert!(sound_for(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN, Id::HEVC));
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod nvidia_tests {
+    use super::*;
+
+    const CHILD: &str = "WMP_TEST_NO_CUDA";
+
+    // NVDEC's library is the driver's and only loaded at run time: on a computer without it (here: one that finds a
+    // file that is no library first) the device doesn't start, and nothing else is in the way.
+    #[test]
+    fn without_nvidias_library_there_is_no_nvdec_and_nothing_breaks() {
+        if std::env::var_os(CHILD).is_some() {
+            crate::init();
+            let cuda = AVHWDeviceType::AV_HWDEVICE_TYPE_CUDA;
+            assert!(HwDevice::of(cuda, false).is_none());
+            // Whatever else this computer has is still asked, without harm.
+            let _ = HwDevice::create(false, false);
+            return;
+        }
+        // The loader reads its search path at the start of a program, so this test runs itself again.
+        let dir = tempfile::tempdir().unwrap();
+        for name in ["libcuda.so.1", "libnvcuvid.so.1"] {
+            std::fs::write(dir.path().join(name), "not a library").unwrap();
+        }
+        let mut path = dir.path().as_os_str().to_owned();
+        if let Some(old) = std::env::var_os("LD_LIBRARY_PATH") {
+            path.push(":");
+            path.push(old);
+        }
+        let name = "ff::nvidia_tests::without_nvidias_library_there_is_no_nvdec_and_nothing_breaks";
+        let out = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", name])
+            .env("LD_LIBRARY_PATH", path)
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
     }
 }
 
