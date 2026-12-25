@@ -10,6 +10,8 @@ publish = false
 default = ["device"]
 # Real sound output through the system's audio device. Without it (or in tests) only the null sink exists.
 device = ["dep:cpal"]
+# For tests: clips made by the system's own encoder, on a Mac (src/clips.rs).
+clips = ["dep:objc2-video-toolbox", "dep:objc2-core-media"]
 
 [dependencies]
 serde.workspace = true
@@ -37,3 +39,13 @@ ffmpeg-next = { version = "9.1", default-features = false, features = ["static"]
 # cpal's main line, for the hosts its last release (0.18) lacks: OSS on FreeBSD (no ALSA there). Core Audio on tvOS
 # and AAudio on Android are released already. Back to a released version when 0.19 is out.
 cpal = { git = "https://github.com/RustAudio/cpal", rev = "1cf1fc7ef92e7989448d38ac61bd56e01c2f4442", optional = true, features = ["pulseaudio"] }
+
+# The buffers VideoToolbox decodes into, handed on without a copy.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["std", "CFDictionary"] }
+objc2-core-video = { version = "0.3", default-features = false, features = ["std", "CVBase", "CVBuffer", "CVImageBuffer", "CVPixelBuffer", "CVPixelBufferIOSurface", "CVReturn", "objc2-io-surface"] }
+objc2-io-surface = { version = "0.3", default-features = false, features = ["std", "IOSurfaceRef", "objc2-core-foundation"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-media = { version = "0.3", optional = true }
+objc2-video-toolbox = { version = "0.3", optional = true }

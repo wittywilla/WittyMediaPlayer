@@ -11,6 +11,8 @@
 
 pub mod audiooutput;
 pub mod cdstream;
+#[cfg(all(feature = "clips", target_os = "macos"))]
+pub mod clips;
 pub mod clock;
 #[cfg(all(feature = "device", not(vega)))]
 mod device;

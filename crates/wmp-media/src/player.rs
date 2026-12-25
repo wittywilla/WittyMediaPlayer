@@ -237,6 +237,10 @@ pub struct Planes {
 pub enum Bytes {
     Own(Vec<u8>),
     Of(Arc<frame::Video>, usize, usize),
+    /// In the graphics card's memory, and only read from there when these are.
+    #[cfg(target_vendor = "apple")]
+    #[doc(hidden)]
+    Lent(Arc<ff::Lent>, usize, usize),
 }
 
 impl std::ops::Deref for Bytes {
@@ -246,6 +250,8 @@ impl std::ops::Deref for Bytes {
         match self {
             Bytes::Own(bytes) => bytes,
             Bytes::Of(frame, plane, length) => &frame.data(*plane)[..*length],
+            #[cfg(target_vendor = "apple")]
+            Bytes::Lent(lent, plane, length) => lent.bytes(*plane, *length),
         }
     }
 }
@@ -264,7 +270,12 @@ impl From<Vec<u8>> for Bytes {
 
 impl std::fmt::Debug for Bytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} bytes", self.len())
+        match self {
+            // Asking for these would read them.
+            #[cfg(target_vendor = "apple")]
+            Bytes::Lent(_, _, length) => write!(f, "{length} bytes on the graphics card"),
+            _ => write!(f, "{} bytes", self.len()),
+        }
     }
 }
 
@@ -289,12 +300,45 @@ impl Planes {
         })
     }
 
+    /// The planes of a picture that is still in the graphics card's memory, and their layout.
+    #[cfg(target_vendor = "apple")]
+    fn lent(f: &frame::Video) -> Option<(format::Pixel, Planes)> {
+        let (layout, lent) = ff::Lent::of(f)?;
+        let (rows, chroma_rows) = (f.height() as usize, f.height().div_ceil(2) as usize);
+        let (y_stride, uv_stride) = (lent.stride(0), lent.stride(1));
+        let lent = Arc::new(lent);
+        let planes = Planes {
+            y: Bytes::Lent(lent.clone(), 0, y_stride * rows),
+            y_stride,
+            uv: Bytes::Lent(lent, 1, uv_stride * chroma_rows),
+            uv_stride,
+        };
+        Some((layout, planes))
+    }
+
+    #[cfg(not(target_vendor = "apple"))]
+    fn lent(_: &frame::Video) -> Option<(format::Pixel, Planes)> {
+        None
+    }
+
+    /// The system's own buffer of a picture its hardware decoded, which can be drawn without a copy. It can be a few
+    /// pixels wider and taller than the picture. The bytes stay in it for as long as it is held.
+    #[cfg(target_vendor = "apple")]
+    pub fn pixel_buffer(
+        &self,
+    ) -> Option<objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>> {
+        match &self.y {
+            Bytes::Lent(lent, ..) => lent.buffer(),
+            _ => None,
+        }
+    }
+
     /// The frame, when nothing else has it any more: the next picture is made in it.
     fn into_frame(self) -> Option<frame::Video> {
         drop(self.uv);
         match self.y {
             Bytes::Of(frame, ..) => Arc::try_unwrap(frame).ok(),
-            Bytes::Own(_) => None,
+            _ => None,
         }
     }
 }
@@ -2639,18 +2683,24 @@ impl Presenter {
 
     /// What the window draws, from whatever the decoder gave: only done for frames that are shown. 4:2:0 video stays
     /// YUV (NV12, or P010 for 10 bits and HDR) for the GPU to turn into colour; frames already in that layout, as
-    /// hardware decoders give them, are copied plain, and swscale only changes the layout or depth. Anything else
+    /// hardware decoders give them, are handed on (on Apple's systems without leaving the graphics card's memory), and
+    /// swscale only changes the layout or depth. Anything else
     /// (RGB, palettes, other chroma) becomes RGBA.
     fn convert(&mut self, f: &frame::Video, t: f64) -> Option<VideoFrame> {
         let mut downloaded = None;
-        if ff::is_hw_frame(f) {
+        let tagged = || hdr_from_tags(f.color_transfer_characteristic(), f.color_primaries(), None);
+        // HDR in 8 bits is made into P010 below, from bytes.
+        let mut lent = Planes::lent(f)
+            .filter(|(layout, _)| *layout == format::Pixel::P010LE || tagged().is_none());
+        if lent.is_none() && ff::is_hw_frame(f) {
             downloaded = ff::hw_download(f);
             if downloaded.is_none() {
                 return None;
             }
         }
         let src = downloaded.as_ref().unwrap_or(f);
-        let (w, h, fmt) = (src.width(), src.height(), src.format());
+        let (w, h) = (src.width(), src.height());
+        let fmt = lent.as_ref().map_or(src.format(), |(layout, _)| *layout);
         if w == 0 || h == 0 || u64::from(w) * u64::from(h) > ff::MAX_PIXELS {
             return None;
         }
@@ -2698,13 +2748,15 @@ impl Presenter {
         };
         // Already in the layout: neither a scaler nor a copy.
         let direct = fmt == dst_fmt;
-        let as_it_is = (direct && kind != Layout::Rgba)
-            .then(|| match downloaded.take() {
-                Some(own) => Some(own),
-                None => ff::shared(f),
-            })
-            .flatten()
-            .and_then(|frame| Planes::of(frame, rows, chroma_rows));
+        let as_it_is = lent.take().map(|(_, planes)| planes).or_else(|| {
+            (direct && kind != Layout::Rgba)
+                .then(|| match downloaded.take() {
+                    Some(own) => Some(own),
+                    None => ff::shared(f),
+                })
+                .flatten()
+                .and_then(|frame| Planes::of(frame, rows, chroma_rows))
+        });
         let pixels = if let Some(planes) = as_it_is {
             hand_on(planes)
         } else {

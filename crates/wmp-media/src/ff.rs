@@ -517,6 +517,89 @@ pub fn hw_download(f: &frame::Video) -> Option<frame::Video> {
     Some(sw)
 }
 
+/// A picture VideoToolbox decoded, still in the graphics card's memory: a pixel buffer over an IOSurface. Its bytes are
+/// only made readable when something reads them.
+#[cfg(target_vendor = "apple")]
+pub struct Lent {
+    frame: frame::Video,
+    read: std::sync::OnceLock<Option<frame::Video>>,
+}
+
+#[cfg(target_vendor = "apple")]
+impl Lent {
+    /// The picture with its layout, when it is NV12 or P010 and other parts of the system can draw it.
+    pub fn of(f: &frame::Video) -> Option<(format::Pixel, Lent)> {
+        use objc2_core_video::{
+            CVPixelBufferGetHeightOfPlane, CVPixelBufferGetIOSurface,
+            CVPixelBufferGetPixelFormatType, CVPixelBufferGetPlaneCount,
+            CVPixelBufferGetWidthOfPlane,
+        };
+        if f.format() != format::Pixel::VIDEOTOOLBOX {
+            return None;
+        }
+        let lent = Lent {
+            frame: shared(f)?,
+            read: std::sync::OnceLock::new(),
+        };
+        let buffer = lent.buffer()?;
+        let layout = match &CVPixelBufferGetPixelFormatType(&buffer).to_be_bytes() {
+            b"420v" | b"420f" => format::Pixel::NV12,
+            b"x420" | b"xf20" => format::Pixel::P010LE,
+            _ => return None,
+        };
+        // The buffer can be larger than the picture (whole blocks), never smaller.
+        let (w, h) = (f.width() as usize, f.height() as usize);
+        let holds = |plane: usize, w: usize, h: usize| {
+            CVPixelBufferGetWidthOfPlane(&buffer, plane) >= w
+                && CVPixelBufferGetHeightOfPlane(&buffer, plane) >= h
+        };
+        let whole = CVPixelBufferGetPlaneCount(&buffer) == 2
+            && holds(0, w, h)
+            && holds(1, w.div_ceil(2), h.div_ceil(2))
+            && CVPixelBufferGetIOSurface(Some(&buffer)).is_some();
+        whole.then_some((layout, lent))
+    }
+
+    pub fn buffer(
+        &self,
+    ) -> Option<objc2_core_foundation::CFRetained<objc2_core_video::CVPixelBuffer>> {
+        // SAFETY: a VideoToolbox frame's fourth pointer is its CVPixelBuffer, which the frame keeps alive; what is
+        // handed out has a hold of its own.
+        unsafe {
+            let buffer = ptr::NonNull::new((*self.frame.as_ptr()).data[3])?;
+            Some(objc2_core_foundation::CFRetained::retain(buffer.cast()))
+        }
+    }
+
+    pub fn stride(&self, plane: usize) -> usize {
+        self.buffer().map_or(0, |buffer| {
+            objc2_core_video::CVPixelBufferGetBytesPerRowOfPlane(&buffer, plane)
+        })
+    }
+
+    /// The first `length` bytes of a plane, or none when the system won't let them be read.
+    pub fn bytes(&self, plane: usize, length: usize) -> &[u8] {
+        let read = self.read.get_or_init(|| {
+            let mut read = frame::Video::empty();
+            // SAFETY: both frames are live and the new one is empty. It keeps the buffer, locked for reading, until it
+            // is dropped.
+            let rc = unsafe {
+                av_hwframe_map(
+                    read.as_mut_ptr(),
+                    self.frame.as_ptr(),
+                    AV_HWFRAME_MAP_READ as c_int,
+                )
+            };
+            if rc < 0 {
+                log::warn!("a decoded picture couldn't be read from the graphics card's memory");
+            }
+            (rc >= 0).then_some(read)
+        });
+        let Some(read) = read else { return &[] };
+        read.data(plane).get(..length).unwrap_or(&[])
+    }
+}
+
 /// Tells a scaler the picture's colour space and range, so HD pictures aren't drawn with SD's colours.
 pub fn set_colorspace(
     sws: &mut ffmpeg_next::software::scaling::Context,
