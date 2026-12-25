@@ -301,6 +301,7 @@ fn fingerprint_follows_the_index() {
         duration,
         chapters,
         main,
+        ..TitleInfo::default()
     };
     let info = Info {
         kind: "dvd".into(),
@@ -376,6 +377,7 @@ fn fingerprint_ignores_lengths_that_are_not_numbers() {
         duration: d,
         chapters: 1,
         main: false,
+        ..TitleInfo::default()
     };
     let a = Info {
         kind: "dvd".into(),

@@ -495,6 +495,7 @@ impl Session for FakeSession {
                     duration: t.duration,
                     chapters: t.chapters,
                     main: Some(t.n) == self.script.main_title(),
+                    ..TitleInfo::default()
                 })
                 .collect(),
             has_menus: true,
