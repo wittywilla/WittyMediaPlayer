@@ -371,16 +371,14 @@ pub trait DiscEngine: Send + Sync {
     ) -> Result<Box<dyn DiscSession>, DiscError>;
     /// Refuses a disc that carries copy protection without starting a session (what imaging asks first).
     fn check_protected(&self, fs: Box<dyn DiscFs>, drive: bool) -> Result<(), DiscError>;
-    /// Says where Java is, for an engine whose discs have menus that are Java programs (`None`: nowhere, so such a
+    /// Says that Java may run, for an engine whose discs have menus that are Java programs (`None`: it may not, so such a
     /// disc plays from its playlists). An engine with no use for it ignores this.
     fn set_java(&self, _place: Option<&JavaPlace>) {}
 }
 
-/// Where a Blu-ray engine finds Java and keeps what it writes for it.
+/// Where a Blu-ray engine keeps what it writes for Java, which is always the one that comes with the player.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct JavaPlace {
-    /// The viewer's own Java, a folder or a program; empty is the one that comes with the player.
-    pub folder: String,
     /// A folder the engine may write to: the Java runtime's files and each session's working folder.
     pub data_dir: std::path::PathBuf,
 }
@@ -436,7 +434,7 @@ impl Engines {
         }
     }
 
-    /// Tells every engine where Java is.
+    /// Tells every engine whether Java may run, and where it may write.
     pub fn set_java(&self, place: Option<&JavaPlace>) {
         for e in [&self.dvd, &self.bluray].into_iter().flatten() {
             e.set_java(place);

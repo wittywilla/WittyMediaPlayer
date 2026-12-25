@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-or-later
 # Copyright (C) 2026 WittyWilla and contributors
 # Makes the small Java runtime a Blu-ray's Java (BD-J) menus run on, so nobody has to install Java: jlink, with
-# only the modules the menus' platform (runtime.jar) needs, from the pinned OpenJDK build that
+# only what the menus' platform (runtime.jar) needs, from the pinned OpenJDK build that
 # scripts/java-runtime.lock names. WittyBluray and WittyMediaPlayer keep the same copy of both files.
 #
 #   sh scripts/java-runtime.sh <linux|macos|windows> <x64|arm64> <folder>
@@ -18,9 +18,72 @@ set -eu
 HERE="$(cd "$(dirname "$0")/.." && pwd)"
 LOCK="$HERE/scripts/java-runtime.lock"
 CACHE="${JAVA_RUNTIME_CACHE:-$HERE/target/java-runtime}"
-# `jdeps --print-module-deps runtime.jar` says java.base, java.desktop and java.rmi, and jdeps -s adds java.xml.
-# jdk.charsets has the encodings discs from East Asia keep their texts in.
-MODULES=java.base,java.desktop,java.rmi,java.xml,jdk.charsets
+# `jdeps --print-module-deps runtime.jar` says java.base and java.desktop, and jdeps -s adds java.xml.
+# jdk.charsets has the encodings discs from East Asia keep their texts in. No other module is asked for, so there is
+# no java.rmi, attaching, management, agent, debugger or HTTP client in it.
+MODULES=java.base,java.desktop,java.xml,jdk.charsets
+# Classes a menu never needs, left out of those modules: what reaches a network, looks up a name, starts a program,
+# opens another application, prints or makes sound. The platform's test disc and the hostile one run without them.
+# (Each package must keep one class, or Java's module check refuses it, and SocketChannelImpl is named where files are
+# read. ProcessImpl knows how Linux writes a program's environment; what starts programs with it is left out.)
+WITHOUT='
+/java.base/java/net/Datagram*
+/java.base/java/net/*Multicast*
+/java.base/java/net/Http*
+/java.base/java/net/NetworkInterface*
+/java.base/java/net/Inet?AddressImpl*
+/java.base/java/net/SocksSocketImpl*
+/java.base/java/net/UnixDomainSocketAddress*
+/java.base/javax/net/Default*
+/java.base/javax/net/Server*
+/java.base/javax/net/ssl/[!S]*
+/java.base/javax/net/ssl/S[!S]*
+/java.base/javax/net/ssl/SS[!L]*
+/java.base/javax/net/ssl/SSL[!E]*
+/java.base/javax/net/ssl/SSLEngine*
+/java.base/sun/net/dns/*Impl*
+/java.base/sun/net/ftp/Ftp[!L]*
+/java.base/sun/net/ftp/impl/[!D]*
+/java.base/sun/net/sdp/SdpProvider*
+/java.base/sun/net/smtp/SmtpClient*
+/java.base/sun/net/spi/DefaultProxySelector.class
+/java.base/sun/net/www/http/[!H]*
+/java.base/sun/net/www/http/Http*
+/java.base/sun/net/www/protocol/ftp/Ftp*
+/java.base/sun/net/www/protocol/http/[!E]*
+/java.base/sun/net/www/protocol/http/ntlm/NTLMAuthentication.class
+/java.base/sun/net/www/protocol/http/ntlm/NTLMAuthS*
+/java.base/sun/net/www/protocol/https/[!H]*
+/java.base/sun/net/www/protocol/https/Http*
+/java.base/sun/net/www/protocol/mailto/Mail*
+/java.base/sun/security/ssl/[!U]*
+/java.base/sun/nio/ch/*[!r]Socket*
+/java.base/sun/nio/ch/ServerSocket*
+/java.base/sun/nio/ch/Socket[!C]*
+/java.base/sun/nio/ch/UnixAsynchronousServer*
+/java.base/sun/nio/ch/AsynchronousServer*
+/java.base/sun/nio/ch/*Datagram*
+/java.base/sun/nio/ch/*Selector*
+/java.base/sun/nio/ch/*Poll*
+/java.base/sun/nio/ch/Inherited*
+/java.base/sun/nio/ch/Membership*
+/java.base/sun/nio/ch/Net.class
+/java.base/sun/nio/ch/Net$*
+/java.base/sun/nio/ch/Pipe*
+/java.base/java/lang/ProcessBuilder*
+/java.base/java/lang/ProcessHandleImpl*
+/java.desktop/com/sun/media/sound/[!A]*
+/java.desktop/java/awt/Desktop*
+/java.desktop/sun/print/[!B]*.class
+/java.base/sun/nio/ch/*EPoll*
+/java.base/sun/nio/ch/*KQueue*
+'
+# Libraries and settings Java starts, draws and reads pictures without, whichever system's it is.
+UNUSED="jspawnhelper jexec jrt-fs.jar classlist shaders.metallib psfont.properties.ja psfontj2d.properties
+  security/cacerts security/blocked.certs security/public_suffix_list.dat
+  jawt jsig server/jsig jsound osx osxsecurity osxui prefs splashscreen syslookup awt_xawt"
+# What must not be in it, whatever a later Java brings.
+NEVER="attach dt_socket dt_shmem extnet instrument jdwp management management_agent management_ext rmi saproc sctp"
 
 die() { echo "java-runtime: $*" >&2; exit 1; }
 sum() { if command -v sha256sum >/dev/null; then sha256sum "$1"; else shasum -a 256 "$1"; fi | cut -d' ' -f1; }
@@ -121,7 +184,8 @@ trap 'rm -rf "$WORK"' EXIT
 mkdir -p "$WORK"
 echo "java-runtime: linking Java $VERSION for $TARGET" >&2
 "$TOOL" --module-path "$(native "$JMODS")" --add-modules "$MODULES" --output "$(native "$WORK/linked")" \
-  --strip-java-debug-attributes --no-header-files --no-man-pages --compress=zip-6
+  --strip-java-debug-attributes --no-header-files --no-man-pages --compress=zip-6 \
+  --exclude-resources "$(for f in $(set -f; echo $WITHOUT); do printf 'glob:%s,' "$f"; done | sed 's/,$//')"
 
 # Packages hold no links, and jlink makes the licences' copies links: they become files here.
 cp -RL "$WORK/linked" "$WORK/java"
@@ -131,6 +195,19 @@ for f in "$WORK/java/bin"/*; do
   case "$(basename "$f")" in java|java.exe|*.dll|server) ;; *) rm -rf "$f" ;; esac
 done
 [ -f "$WORK/java/bin/java$EXE" ] || die "jlink made no java"
+rm -f "$WORK/java/conf/net.properties" "$WORK/java/conf/sound.properties"
+library() { # <name>: the paths it can have
+  d="${1%"${1##*/}"}"; n="${1##*/}"
+  printf '%s\n' "$WORK/java/lib/$1" "$WORK/java/lib/${d}lib$n.dylib" "$WORK/java/lib/${d}lib$n.so" "$WORK/java/bin/$d$n.dll"
+}
+for f in $UNUSED; do library "$f" | while IFS= read -r x; do rm -f "$x"; done; done
+for f in $NEVER; do library "$f" | while IFS= read -r x; do [ ! -e "$x" ] || die "the runtime has $x"; done; done
+JIMAGE="$(dirname "$TOOL")/jimage"; [ -f "$JIMAGE" ] || JIMAGE="$JIMAGE.exe"
+"$JIMAGE" list "$(native "$WORK/linked/lib/modules")" > "$WORK/classes.txt"
+grep -q 'java/net/URL\.class' "$WORK/classes.txt" || die "the runtime's classes can't be listed"
+if grep -E '^Module: (java\.(rmi|management|instrument|net\.http|naming)|jdk\.(attach|jdwp|management|net|httpserver|jdi|jcmd|sctp))|java/net/(NetworkInterface|DatagramSocket|HttpURLConnection|Inet[46]AddressImpl)\.class|sun/nio/ch/(Net|NioSocketImpl|DatagramChannelImpl|ServerSocketChannelImpl)\.class|java/lang/ProcessBuilder\.class' "$WORK/classes.txt" >&2; then
+  die "the runtime has parts it must not have"
+fi
 if [ "$1" = windows ]; then
   # The Visual C++ runtime lies in bin, beside java.exe, where Windows finds it for bin/server/jvm.dll too. witty's
   # packages must have it beside each file that imports it, so jvm.dll gets its own copy. (OpenJDK's build for Arm has
@@ -142,8 +219,8 @@ if [ "$1" = windows ]; then
 fi
 [ -f "$WORK/java/legal/java.base/LICENSE" ] || die "the runtime came without its licence"
 
-# Windows and macOS have fonts. A Linux server may have none, nor fontconfig, and Java can then draw no text at all.
-# Java asks fontconfig first; only when that finds nothing does it read this file and use these fonts.
+# Windows and macOS have fonts. A Linux server may have none, and the box round Java closes the ones there are: it draws
+# with these. The engine names this file as Java starts, so it asks neither fontconfig nor the machine's name.
 if [ "$1" = linux ]; then
   fetch font
   unpack "$FILE" "$WORK/font"

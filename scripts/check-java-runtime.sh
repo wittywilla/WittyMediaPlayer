@@ -20,9 +20,10 @@ name=OpenJDK; [ "$(cut -d' ' -f1 "$JAVA/runtime.txt")" != windows-arm64 ] || nam
 want="$(awk -F'\t' -v n="$name" '$5 == "java-runtime" && $1 == n { print $2 }' "$TSV")"
 got="$(cut -d' ' -f2 "$JAVA/runtime.txt")"
 [ -n "$want" ] && [ "$want" = "$got" ] || say "the runtime is $got and the third-party list says ${want:-nothing}"
-for m in java.base java.desktop java.rmi java.xml; do
-  grep -Eq "^MODULES=.*[\" ]$m[\" ]" "$JAVA/release" || say "it has no $m"
-done
+[ "$(sed -n 's/^MODULES="\(.*\)"$/\1/p' "$JAVA/release" | tr ' ' '\n' | sort | tr '\n' ' ')" = "java.base java.datatransfer java.desktop java.prefs java.xml jdk.charsets " ] ||
+  say "its modules aren't those the menus need: $(grep '^MODULES=' "$JAVA/release")"
+# What a menu never needs is left out; the player starts no Java that has it.
+for f in lib/jrt-fs.jar lib/security/cacerts conf/net.properties; do [ ! -e "$JAVA/$f" ] || say "it has $f"; done
 if find "$JAVA" -type l | grep -q .; then say "it has links, which a zip doesn't keep"; fi
 if [ "$OS" = linux ]; then
   # What Java draws with where the computer has no fonts of its own.

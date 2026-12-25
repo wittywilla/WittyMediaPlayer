@@ -103,6 +103,7 @@ jobs:
       WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
       # The real things are installed here, so a test that would skip for want of one fails instead.
       WMP_REQUIRE_JAVA: "1"
+      JAVA_HOME: ${{ github.workspace }}/test-java  # the one the packages bring, made below
       WMP_REQUIRE_ENCODERS: "mp3,opus,vorbis,flac,h264"
       WMP_REQUIRE_GPU: "1"  # lavapipe, the software Vulkan of mesa-vulkan-drivers
       WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
@@ -110,10 +111,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
+      - name: Java, as the packages bring it
+        run: sh scripts/java-runtime.sh linux x64 "$PWD/test-java"
       - name: Rust, the version rust-toolchain.toml names
         run: rustup toolchain install
       # FFmpeg: the player's own minimal build (scripts/setup-toolchain-unix.sh), the one a release
@@ -164,16 +163,15 @@ jobs:
       WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
       # The real things are installed here, so a test that would skip for want of one fails instead.
       WMP_REQUIRE_JAVA: "1"
+      JAVA_HOME: ${{ github.workspace }}/test-java  # the one the packages bring, made below
       WMP_REQUIRE_ENCODERS: "mp3,opus,vorbis,flac,h264"
       WMP_TOOLCHAIN: ${{ github.workspace }}/.toolchain
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
+      - name: Java, as the packages bring it
+        run: sh scripts/java-runtime.sh macos arm64 "$PWD/test-java"
       - name: Rust, the version rust-toolchain.toml names
         run: rustup toolchain install
       - name: Build tools
@@ -222,6 +220,7 @@ jobs:
       WMP_FFMPEG_TEST_CODECS: "1"  # tests make their own media; a release leaves this out
       # The real things are installed here, so a test that would skip for want of one fails instead.
       WMP_REQUIRE_JAVA: "1"
+      JAVA_HOME: ${{ github.workspace }}/test-java  # the one the packages bring, made below
       WMP_REQUIRE_ENCODERS: "mp3,opus,vorbis,flac,h264"
       WMP_REQUIRE_GPU: "1"  # WARP, Windows' software Direct3D 12
       MSYSTEM: MINGW64
@@ -235,10 +234,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
-        with:
-          distribution: temurin
-          java-version: "25"
+      - name: Java, as the packages bring it
+        run: sh scripts/java-runtime.sh windows x64 "$PWD/test-java"
       - name: Rust, the version rust-toolchain.toml names
         run: |
           rustup toolchain install

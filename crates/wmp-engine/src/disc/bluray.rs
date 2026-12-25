@@ -1,16 +1,15 @@
 //! WittyBluray, built in: `witty_bluray::session` behind the player's [`DiscEngine`].
 //!
-//! The Java they run on comes in the player's package ([`bundled_java`]). A Java of the viewer's runs only when they
-//! name it, and no other is looked for.
+//! The Java they run on comes in the player's package ([`bundled_java`]). No other is ever started: none is looked for,
+//! and nobody can name one.
 //!
-//! Java (BD-J) menus run when the window has said where Java is ([`DiscEngine::set_java`]) and asks for them
+//! Java (BD-J) menus run when the window has said that Java may run ([`DiscEngine::set_java`]) and asks for them
 //! (`Prefs::bdj`): the session starts the disc's applications through [`LocalJava`] and the window draws their
 //! frames (`Session::bdj`). Without either, such a disc plays from its playlists and the session's `Info.notes` says
 //! so, which the window shows. An AACS disc is refused before anything on it is read.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use wmp_core::say;
 use wmp_core::words::tr;
 
 use witty_bluray::bdj::LocalJava;
@@ -73,37 +72,27 @@ pub(super) fn bundled_beside(program: &Path) -> Option<PathBuf> {
         })
 }
 
-/// The Java to run: the one the viewer names (a program, or a folder holding `bin`), else the package's.
-pub(super) fn choose_java(folder: &str, bundled: Option<PathBuf>) -> Result<PathBuf, String> {
-    if folder.is_empty() {
-        return bundled.ok_or_else(|| {
-            tr("The Java that comes with WittyMediaPlayer is missing from this copy").to_owned()
-        });
-    }
-    let mut java = PathBuf::from(folder);
-    if java.is_dir() {
-        java = java.join("bin").join(JAVA);
-    }
-    // One that is named and isn't there is said, never swapped for another.
-    if java.is_file() {
-        Ok(java)
-    } else {
-        Err(say!("There is no Java at {folder}", folder))
-    }
-}
-
 /// What is recommended for this computer, and why.
 pub use witty_bluray::bdj::{Here, Why};
 
-/// What is recommended for this computer. It answers before any Java starts, and is WittyBluray's own answer: on only
+/// Whether discs' Java runs here, and why. It answers before any Java starts, and is WittyBluray's own answer: on only
 /// where a disc's program has been tested to stay inside, with the system's box round it.
 pub fn java_here() -> Here {
+    if cfg!(target_os = "macos") {
+        // Discs are read by the disc helper, which is in a box of its own there, and macOS puts none in another.
+        return Here {
+            on: false,
+            why: Why::NotProvenHere,
+        };
+    }
     witty_bluray::bdj::here()
 }
 
-/// Which Java would run (its program), or why none can. `folder` is the viewer's own; empty is the package's.
-pub fn find_java(folder: &str) -> Result<String, String> {
-    choose_java(folder, bundled_java()).map(|j| j.display().to_string())
+/// The package's Java, which is the one that would run, or why none can.
+pub fn find_java() -> Result<PathBuf, String> {
+    bundled_java().ok_or_else(|| {
+        tr("The Java that comes with WittyMediaPlayer is missing from this copy").to_owned()
+    })
 }
 
 impl DiscEngine for Bluray {
@@ -140,9 +129,11 @@ impl DiscEngine for Bluray {
     }
 
     fn set_java(&self, place: Option<&JavaPlace>) {
-        // The engine is always told which: with no path it would look over the computer for one.
-        let launcher = place.and_then(|p| match find_java(&p.folder) {
-            Ok(java) => Some(Arc::new(LocalJava::new(&p.data_dir).with_java(&java))),
+        let launcher = place.and_then(|p| match find_java() {
+            Ok(java) => {
+                witty_bluray::bdj::set_bundled_java(java);
+                Some(Arc::new(LocalJava::new(&p.data_dir)))
+            }
             Err(why) => {
                 log::warn!("Blu-rays' Java menus are off: {why}");
                 None

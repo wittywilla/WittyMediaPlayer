@@ -236,9 +236,6 @@ msgstr ""
 msgid "Artist"
 msgstr ""
 
-msgid "As recommended for this computer"
-msgstr ""
-
 msgid "As the computer has it"
 msgstr ""
 
@@ -2459,9 +2456,6 @@ msgstr ""
 msgid "There are no subtitles to read in {name}."
 msgstr ""
 
-msgid "There is no Java at {folder}"
-msgstr ""
-
 msgid "There is no disc in the drive"
 msgstr ""
 
@@ -2514,9 +2508,6 @@ msgid "They are off on this computer: nobody has proven yet that a disc's progra
 msgstr ""
 
 msgid "They are off: a disc that has one plays its film."
-msgstr ""
-
-msgid "They run because you turned them on: nobody has proven yet that a disc's program stays shut in on this system."
 msgstr ""
 
 msgid "They run on this computer: that a disc's program stays shut in has been proven here."
@@ -2946,6 +2937,9 @@ msgid "What was opened is forgotten."
 msgstr ""
 
 msgid "Where subtitles stand"
+msgstr ""
+
+msgid "Where they are safe"
 msgstr ""
 
 msgid "Which files open"

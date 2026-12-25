@@ -419,8 +419,7 @@ pub const CHOICES: &[Choice] = &[
             "A program from a disc runs shut in, and only where that has been proven to hold; without its menu the disc plays its film."
         ),
         &[
-            ("auto", later!("As recommended for this computer")),
-            ("on", later!("On")),
+            ("auto", later!("Where they are safe")),
             ("off", later!("Off"))
         ],
         java_menus

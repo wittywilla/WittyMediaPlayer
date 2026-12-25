@@ -471,12 +471,10 @@ impl Engine {
                 #[derive(Deserialize)]
                 #[serde(rename_all = "camelCase")]
                 struct Java {
-                    folder: String,
                     data_dir: PathBuf,
                 }
                 let j: Java = arg(p)?;
                 self.set_java(Some(&disc::JavaPlace {
-                    folder: j.folder,
                     data_dir: j.data_dir,
                 }));
                 Ok(Reply::empty())
@@ -546,7 +544,7 @@ impl Engine {
         });
     }
 
-    /// Tells the disc engines where Java is (for a Blu-ray's Java menus), or that it is nowhere.
+    /// Tells the disc engines that Java may run (for a Blu-ray's Java menus) and where it may write, or that it may not.
     pub fn set_java(&mut self, place: Option<&disc::JavaPlace>) {
         self.java = place.cloned();
         self.cfg.engines.set_java(place);

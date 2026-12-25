@@ -996,7 +996,6 @@ fn every_page_command_is_carried_out_or_says_why_not() {
             *op,
             "app.openFile"
                 | "app.openFolder"
-                | "app.java.folder"
                 | "app.theme.import"
                 | "app.pictures.folder"
                 | "app.settings.export"
@@ -1240,37 +1239,16 @@ fn engine_client_survives_its_helper_crashing() {
     assert!(w.player.disc.is_some(), "the next disc opens");
 }
 
-// The Blu-ray Java menus need Java: in a copy without the player's own, as a developer's is, the window says so and
-// carries on.
+// The Blu-ray Java menus need the player's own Java: in a copy without it, as a developer's is, the window says so and
+// carries on, whatever Java the computer has. That the package's runs is a test of wmp-engine's.
 #[test]
 fn java_is_optional() {
-    // CI's JDK is named as a viewer's own is: the player looks for none.
-    let required = std::env::var("WMP_REQUIRE_JAVA").is_ok_and(|v| !v.is_empty() && v != "0");
-    let java_folder = std::env::var("JAVA_HOME")
-        .ok()
-        .filter(|_| required)
-        .unwrap_or_default();
-    let mut w = rig_with(Settings {
-        java_menus: "on".into(),
-        ..Settings::default()
-    });
-    w.player.java_folder = java_folder;
-    w.player.apply_java();
+    let w = rig();
+    assert!(!w.player.java_found, "a copy without one");
     assert!(
         !w.player.pages.java_status.is_empty(),
         "the Settings page says whether Java is there"
     );
-    // CI has a JDK, so not finding it is a failure, not a skip.
-    if required {
-        assert!(
-            w.player.java_found,
-            "WMP_REQUIRE_JAVA is set: {}",
-            w.player.pages.java_status
-        );
-    }
-    if !w.player.java_found {
-        eprintln!("skipped: no Java here, Blu-rays play from their playlists");
-    }
 }
 
 // Was: tst_core.cpp:realDvdMenusAndPlayback
