@@ -264,12 +264,14 @@ fn the_packages_java_starts_in_the_helper_only_where_it_may() {
     let opened = helper
         .open(path, Kind::Bluray, false, &prefs, Duration::from_secs(60))
         .unwrap()
-        .json
-        .to_string();
-    let refused = opened.contains("Java could not start");
-    assert_eq!(refused, !java_here().on, "{opened}");
-    let wrote = data.path().join("bdj/runtime.jar").exists();
-    assert!(wrote || refused, "Java was never asked for: {opened}");
+        .json;
+    // The program's own menu, or else the film and the reason.
+    let on = java_here().on;
+    let shown = &opened["presentation"];
+    assert_eq!(shown["bdj"].is_object(), on, "{opened}");
+    assert_eq!(shown["kind"] == "menu", on, "{opened}");
+    let refused = shown.to_string().contains("Java could not start");
+    assert_eq!(refused, !on, "{opened}");
     helper.close();
 }
 
