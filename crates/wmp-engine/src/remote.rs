@@ -287,7 +287,7 @@ impl Helper {
         if let Some(j) = java {
             helper.ask(
                 "java",
-                &json!({ "folder": j.folder, "dataDir": j.data_dir }),
+                &json!({ "dataDir": j.data_dir }),
                 Duration::from_secs(10),
             )?;
         }

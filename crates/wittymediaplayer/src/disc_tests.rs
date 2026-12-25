@@ -302,18 +302,17 @@ fn a_java_menu_disc_without_java_says_so_and_plays_a_title() {
     };
     let disc_dir = simple_disc(&objs, &pls, &[java]);
 
-    // Turned on, in a copy that has no Java: none is looked for elsewhere on this computer.
-    let settings = Settings {
-        java_menus: "on".into(),
-        ..Settings::default()
-    };
-    let mut w = rig_engines(settings, Engines::builtin());
+    // A copy that has no Java: none is looked for elsewhere on this computer.
+    let mut w = rig_engines(Settings::default(), Engines::builtin());
     assert!(!w.player.java_found, "no Java");
+    // Where a disc's program can't be shut in, that is the reason it gives.
+    let says = if wmp_engine::disc::java_here().on {
+        "play from their playlists"
+    } else {
+        "They are off on this computer"
+    };
     assert!(
-        w.player
-            .pages
-            .java_status
-            .contains("play from their playlists"),
+        w.player.pages.java_status.contains(says),
         "the Settings page says so too: {}",
         w.player.pages.java_status
     );

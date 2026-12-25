@@ -120,7 +120,7 @@ pub struct Settings {
     pub forced_subs: bool,
     /// The first-run look has been chosen.
     pub look_chosen: bool,
-    /// Whether a Blu-ray's menus that are Java programs (BD-J) run: `auto` (where their sandbox has been proven), `on` or
+    /// Whether a Blu-ray's menus that are Java programs (BD-J) run: `auto` (only where their sandbox has been proven) or
     /// `off`.
     pub java_menus: String,
     /// Look for disc module updates at start (default off: then the player never touches the network).

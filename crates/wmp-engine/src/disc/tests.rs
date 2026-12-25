@@ -791,28 +791,58 @@ fn the_packages_java_is_found_from_both_programs() {
     }
 }
 
-/// The package's Java runs unless the viewer names one, and one that isn't there is never swapped for another.
+/// The Java of a package is the one that runs. `JAVA_HOME` names what `scripts/java-runtime.sh` made, as CI does; with
+/// `WMP_REQUIRE_JAVA` this must run. Where a disc's program can't be shut in, that Java isn't started either.
 #[test]
-fn a_java_the_viewer_names_comes_first() {
-    use super::bluray::choose_java;
+fn the_packages_java_starts() {
+    use super::bluray::{bundled_beside, java_here};
+    use witty_bluray::bdj::{LocalJava, set_bundled_java};
+    let required = std::env::var("WMP_REQUIRE_JAVA").is_ok_and(|v| !v.is_empty() && v != "0");
+    let Some(made) = std::env::var_os("JAVA_HOME").filter(|_| required) else {
+        assert!(!required, "WMP_REQUIRE_JAVA is set and JAVA_HOME isn't");
+        eprintln!("skipped: no Java of the package's here");
+        return;
+    };
     let dir = tempfile::tempdir().unwrap();
-    let name = if cfg!(windows) { "java.exe" } else { "java" };
-    let (own, bundled) = (
-        dir.path().join("own/bin").join(name),
-        dir.path().join("bundled").join(name),
-    );
-    touch(&own);
-    touch(&bundled);
-    let folder = dir.path().join("own");
-    assert_eq!(choose_java("", Some(bundled.clone())), Ok(bundled.clone()));
-    for named in [&folder, &own] {
-        assert_eq!(
-            choose_java(named.to_str().unwrap(), Some(bundled.clone())),
-            Ok(own.clone())
+    let (window, java) = if cfg!(windows) {
+        ("app.exe", "java")
+    } else if cfg!(target_os = "macos") {
+        ("Contents/MacOS/app", "Contents/Resources/java")
+    } else {
+        ("usr/bin/app", "usr/lib/wittymediaplayer/java")
+    };
+    let window = dir.path().join(window);
+    touch(&window);
+    copy_all(std::path::Path::new(&made), &dir.path().join(java));
+    set_bundled_java(bundled_beside(&window).expect("the package's Java"));
+    let data = tempfile::tempdir().unwrap();
+    let answer = LocalJava::new(data.path()).probe();
+    if java_here().on {
+        let answer = answer.expect("the package's Java starts");
+        assert!(
+            answer.cant_run.is_empty() && answer.version.starts_with('2'),
+            "{answer:?}"
+        );
+    } else {
+        assert!(
+            answer.is_err() || !answer.as_ref().unwrap().cant_run.is_empty(),
+            "it isn't started here: {answer:?}"
         );
     }
-    let gone = dir.path().join("gone");
-    assert!(choose_java(gone.to_str().unwrap(), Some(bundled)).is_err());
-    // With neither, nothing on the computer is looked for.
-    assert!(choose_java("", None).is_err());
+}
+
+fn copy_all(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for e in std::fs::read_dir(from).unwrap() {
+        let (e, to) = {
+            let e = e.unwrap();
+            let to = to.join(e.file_name());
+            (e, to)
+        };
+        if e.file_type().unwrap().is_dir() {
+            copy_all(&e.path(), &to);
+        } else {
+            std::fs::copy(e.path(), &to).unwrap();
+        }
+    }
 }

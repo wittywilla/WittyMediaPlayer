@@ -157,8 +157,6 @@ pub struct Player {
     pub(crate) focus_want: Option<NodeId>,
     pub(crate) art_fetched: usize,
     pub(crate) java_found: bool,
-    /// The Java for them. Empty is the one that comes with the player; only a test names another.
-    pub(crate) java_folder: String,
     /// The choice about them the engines were last told of.
     pub(crate) java_told: String,
     pub(crate) screen: Screen,
@@ -330,7 +328,6 @@ impl Player {
             focus_want: None,
             art_fetched: 0,
             java_found: false,
-            java_folder: String::new(),
             java_told: String::new(),
             screen: Screen::Pages,
             cd: None,
