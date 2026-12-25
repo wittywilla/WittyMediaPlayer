@@ -143,10 +143,11 @@ fn pix_of(ty: AVHWDeviceType) -> Option<AVPixelFormat> {
     HW_TYPES.iter().find(|k| k.0 == ty).map(|k| k.1)
 }
 
-/// Whether a device type is trusted with this codec. Vulkan video only for the codecs its drivers have had longest.
+/// Whether a device type is trusted with this codec. Vulkan video only for the codecs its drivers have had longest,
+/// and not for H.264: pictures of streams with B-frames came out damaged through it.
 fn sound_for(ty: AVHWDeviceType, id: codec::Id) -> bool {
     use codec::Id::*;
-    ty != AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN || matches!(id, H264 | HEVC | VP9 | AV1)
+    ty != AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN || matches!(id, HEVC | VP9 | AV1)
 }
 
 /// Whether the hardware decoder gives its pictures in ordinary memory rather than as graphics surfaces. Android's
@@ -1131,6 +1132,8 @@ mod tests {
             }
         }
         assert_eq!(hw_decoder_name(Id::FFV1), None);
+        assert!(!sound_for(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN, Id::H264));
+        assert!(sound_for(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN, Id::HEVC));
     }
 }
 
