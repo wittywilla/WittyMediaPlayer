@@ -6,21 +6,59 @@ use biquad::{Biquad, Coefficients, DirectForm2Transposed, ToHertz, Type};
 use crate::audiooutput::MAX_CHANNELS;
 
 /// The middle of each of the ten bands, in hertz. The first and the last are shelves.
-pub const EQ_BANDS: [f32; 10] = [31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0];
+pub const EQ_BANDS: [f32; 10] = [
+    31.0, 62.0, 125.0, 250.0, 500.0, 1000.0, 2000.0, 4000.0, 8000.0, 16000.0,
+];
 /// The most a band or the preamp turns up or down, in decibels.
 pub const EQ_MAX_DB: f32 = 12.0;
 /// The presets: what each is kept as, its name (to be translated), and its bands' decibels.
 pub const EQ_PRESETS: [(&str, &str, [f32; 10]); 10] = [
     ("flat", "Flat", [0.0; 10]),
-    ("bass", "More bass", [6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]),
-    ("treble", "More treble", [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 3.0, 5.0, 6.0]),
-    ("vocal", "Clear voices", [-2.0, -2.0, -1.0, 0.0, 2.0, 4.0, 4.0, 2.0, 0.0, -1.0]),
-    ("rock", "Rock", [4.0, 3.0, 1.0, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0, 4.0]),
-    ("pop", "Pop", [-1.0, 0.0, 2.0, 3.0, 3.0, 1.0, 0.0, 0.0, 1.0, 1.0]),
-    ("classical", "Classical", [3.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0]),
-    ("jazz", "Jazz", [3.0, 2.0, 1.0, 1.0, -1.0, -1.0, 0.0, 1.0, 2.0, 3.0]),
-    ("night", "Quiet room", [-4.0, -3.0, -1.0, 0.0, 1.0, 2.0, 1.0, 0.0, -2.0, -3.0]),
-    ("speech", "Speech", [-6.0, -4.0, -2.0, 1.0, 3.0, 4.0, 3.0, 2.0, 0.0, -3.0]),
+    (
+        "bass",
+        "More bass",
+        [6.0, 5.0, 3.0, 1.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+    ),
+    (
+        "treble",
+        "More treble",
+        [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 3.0, 5.0, 6.0],
+    ),
+    (
+        "vocal",
+        "Clear voices",
+        [-2.0, -2.0, -1.0, 0.0, 2.0, 4.0, 4.0, 2.0, 0.0, -1.0],
+    ),
+    (
+        "rock",
+        "Rock",
+        [4.0, 3.0, 1.0, -1.0, -1.0, 0.0, 2.0, 3.0, 4.0, 4.0],
+    ),
+    (
+        "pop",
+        "Pop",
+        [-1.0, 0.0, 2.0, 3.0, 3.0, 1.0, 0.0, 0.0, 1.0, 1.0],
+    ),
+    (
+        "classical",
+        "Classical",
+        [3.0, 2.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 2.0, 3.0],
+    ),
+    (
+        "jazz",
+        "Jazz",
+        [3.0, 2.0, 1.0, 1.0, -1.0, -1.0, 0.0, 1.0, 2.0, 3.0],
+    ),
+    (
+        "night",
+        "Quiet room",
+        [-4.0, -3.0, -1.0, 0.0, 1.0, 2.0, 1.0, 0.0, -2.0, -3.0],
+    ),
+    (
+        "speech",
+        "Speech",
+        [-6.0, -4.0, -2.0, 1.0, 3.0, 4.0, 3.0, 2.0, 0.0, -3.0],
+    ),
 ];
 
 /// Decibels for each band, and for all of it.
@@ -33,7 +71,13 @@ pub struct Equalizer {
 impl Equalizer {
     /// Held to what the sliders can do; what isn't a number is nothing.
     pub(crate) fn sane(mut self) -> Self {
-        let held = |v: f32| if v.is_finite() { v.clamp(-EQ_MAX_DB, EQ_MAX_DB) } else { 0.0 };
+        let held = |v: f32| {
+            if v.is_finite() {
+                v.clamp(-EQ_MAX_DB, EQ_MAX_DB)
+            } else {
+                0.0
+            }
+        };
         self.gains = self.gains.map(held);
         self.preamp = held(self.preamp);
         self
@@ -69,7 +113,9 @@ impl Chain {
                     _ => (Type::PeakingEQ(db), 1.1),
                 };
                 let hertz = hertz.min(rate as f32 * 0.45);
-                let made = Coefficients::<f32>::from_params(kind, (rate as f32).hz(), hertz.hz(), q).ok()?;
+                let made =
+                    Coefficients::<f32>::from_params(kind, (rate as f32).hz(), hertz.hz(), q)
+                        .ok()?;
                 Some(std::array::from_fn(|_| Filter::new(made)))
             })
             .collect();

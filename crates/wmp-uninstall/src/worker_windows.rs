@@ -41,11 +41,27 @@ fn make_temp_dir() -> std::io::Result<PathBuf> {
     ))
 }
 
+/// Whether `program` is in a folder made for the uninstaller's own copy.
+fn in_worker_folder(program: &std::path::Path) -> bool {
+    program
+        .parent()
+        .and_then(|d| d.file_name())
+        .is_some_and(|n| {
+            n.to_string_lossy()
+                .to_lowercase()
+                .starts_with(WORKER_FOLDER_PREFIX)
+        })
+}
+
 /// Copies this program to the temp folder and starts the copy, because Windows won't delete a
 /// running program, and the copy can delete this one. It doesn't wait: this process has to end
 /// for its own file to go.
 pub fn start_worker(flags: &[String], elevate: bool) -> Result<(), String> {
     let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    // A copy starts no copy of itself.
+    if in_worker_folder(&me) {
+        return Err("the uninstaller's own copy would not remove anything".to_string());
+    }
     let dir = make_temp_dir().map_err(|e| e.to_string())?;
     let copy = dir.join(me.file_name().unwrap_or_default());
     if let Err(e) = std::fs::copy(&me, &copy) {
@@ -137,11 +153,7 @@ pub fn remove_self_later() {
         return;
     };
     let Some(dir) = me.parent() else { return };
-    let named = dir
-        .file_name()
-        .map(|n| n.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    if !named.starts_with(WORKER_FOLDER_PREFIX) {
+    if !in_worker_folder(&me) {
         return;
     }
     let sys = PathBuf::from(std::env::var("SystemRoot").unwrap_or_default()).join("System32");

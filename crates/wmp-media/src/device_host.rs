@@ -31,14 +31,24 @@ pub fn set_speakers(speakers: Box<dyn Pulls>) {
 }
 
 pub(crate) fn open() -> Result<Arc<AudioOutput>, String> {
-    let speakers = SPEAKERS.get().ok_or("This device has no speakers for the app.")?;
+    let speakers = SPEAKERS
+        .get()
+        .ok_or("This device has no speakers for the app.")?;
     let (rate, channels) = speakers.shape();
     let out = AudioOutput::new_device_output(rate, channels);
     let pull = out.pull_handle();
     let (stop, told) = mpsc::channel();
     let thread = std::thread::Builder::new()
         .name("wmp-speakers".into())
-        .spawn(move || play(speakers.as_ref(), &pull, rate, out_channels(channels), &told))
+        .spawn(move || {
+            play(
+                speakers.as_ref(),
+                &pull,
+                rate,
+                out_channels(channels),
+                &told,
+            )
+        })
         .map_err(|error| error.to_string())?;
     out.attach(stop, thread);
     Ok(out)
@@ -48,7 +58,13 @@ fn out_channels(channels: usize) -> usize {
     channels.clamp(2, crate::audiooutput::MAX_CHANNELS)
 }
 
-fn play(speakers: &dyn Pulls, pull: &PullHandle, rate: u32, channels: usize, told: &mpsc::Receiver<()>) {
+fn play(
+    speakers: &dyn Pulls,
+    pull: &PullHandle,
+    rate: u32,
+    channels: usize,
+    told: &mpsc::Receiver<()>,
+) {
     let frames = (f64::from(rate) * PIECE.as_secs_f64()) as usize;
     let mut piece = vec![0i16; frames * channels];
     while !pull.stopped() {

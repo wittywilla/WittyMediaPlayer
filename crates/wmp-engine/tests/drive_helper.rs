@@ -189,6 +189,19 @@ fn a_helper_that_dies_says_so_in_words_and_the_next_read_has_a_new_one() {
 }
 
 #[test]
+fn a_helper_that_keeps_dying_is_started_three_times_a_minute_and_no_more() {
+    let fake = Fake::new(limits());
+    let mut src = cd::open_drive(&fake.helper, DRIVE).unwrap();
+    let mut p = vec![0u8; SECTOR_BYTES];
+    for _ in 0..5 {
+        fake.set("crash", "");
+        assert!(src.read_sectors(0, &mut p).error.is_some());
+    }
+    assert!(!fake.helper.running());
+    assert_eq!(fake.processes(), 3);
+}
+
+#[test]
 fn a_copy_stops_when_the_helper_dies_rather_than_filling_with_silence() {
     let fake = Fake::new(limits());
     let mut src = cd::open_drive(&fake.helper, DRIVE).unwrap();

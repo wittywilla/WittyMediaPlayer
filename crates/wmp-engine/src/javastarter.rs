@@ -15,6 +15,7 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::Instant;
 
 use witty_bluray::bdj::{Over, Pipes, Started, Starter, start_for};
 use wmp_sandbox::channel::{receive, send};
@@ -29,6 +30,7 @@ pub(crate) fn serve(channel: UnixStream, data_dir: PathBuf) {
     // The platform's folder is beside the one the helper may write, not in it.
     let runtime = data_dir.join("bdj-starter");
     let mut running: HashMap<String, Started> = HashMap::new();
+    let mut starts: Vec<Instant> = Vec::new();
     while let Ok(Some((line, _))) = receive(&channel) {
         let (what, session) = line.split_once(' ').unwrap_or((line.as_str(), ""));
         let answered = match what {
@@ -36,7 +38,12 @@ pub(crate) fn serve(channel: UnixStream, data_dir: PathBuf) {
                 running.retain(|_, s| s.over().is_none());
                 let started = if running.len() >= MOST || running.contains_key(session) {
                     Err(io::Error::other("enough Java runs already"))
+                } else if crate::too_often(&mut starts) {
+                    Err(io::Error::other(
+                        "Java was started too often; try again in a minute",
+                    ))
                 } else {
+                    starts.push(Instant::now());
                     start_for(&data_dir, &runtime, session, None)
                 };
                 match started {

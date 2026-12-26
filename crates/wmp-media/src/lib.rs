@@ -22,10 +22,10 @@ mod device;
 #[cfg(all(feature = "device", vega))]
 pub use device::{Pulls, set_speakers};
 pub mod encoder;
+mod eq;
 mod ff;
 pub mod formats;
 mod gapless;
-mod eq;
 mod layout;
 pub mod loudness;
 pub mod music;
@@ -46,8 +46,8 @@ pub use encoder::{
     AudioEncoder, RipFormat, RipQuality, TrackTags, encoder_available, rip_format, rip_formats,
 };
 pub use eq::{EQ_BANDS, EQ_MAX_DB, EQ_PRESETS, Equalizer};
-pub use loudness::{Level, Loudness};
 pub use formats::plays;
+pub use loudness::{Level, Loudness};
 pub use music::{Music, short_sound};
 pub use tags::{Tags, read_cover, read_tags};
 

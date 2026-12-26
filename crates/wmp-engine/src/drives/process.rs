@@ -128,6 +128,8 @@ struct State {
     busy: bool,
     used: Instant,
     closed: bool,
+    /// When a helper ended on its own or stopped answering.
+    failed: Vec<Instant>,
 }
 
 struct Life {
@@ -237,6 +239,7 @@ impl Helper {
                     busy: false,
                     used: Instant::now(),
                     closed: false,
+                    failed: Vec::new(),
                 }),
                 changed: Condvar::new(),
             }),
@@ -315,10 +318,19 @@ impl Helper {
         if !alive {
             // One that ended on its own while idle is replaced without a word.
             session.client = None;
-            if let Some(c) = s.child.take() {
+            if let Some(mut c) = s.child.take() {
+                if matches!(c.try_wait(), Ok(Some(status)) if !status.success()) {
+                    s.failed.push(Instant::now());
+                }
                 end(c);
             }
             self.0.life.changed.notify_all();
+            // One that keeps ending isn't started again and again.
+            if crate::too_often(&mut s.failed) {
+                return Err(DriveError::Start(
+                    tr("it keeps ending; try again in a minute").into(),
+                ));
+            }
             let (child, pipe) = self.start()?;
             s.child = Some(child);
             s.id += 1;
@@ -360,6 +372,7 @@ impl Helper {
                 if let Some(c) = s.child.take() {
                     end(c);
                 }
+                s.failed.push(Instant::now());
                 Err(DriveError::Stopped)
             }
         };

@@ -2,7 +2,9 @@
 //! picture and the sound.
 
 use super::*;
-use crate::renderer::{Film, Given, Heard, Hears, Picture, Renderer, Sample, Sound, Track, adts, with_start_codes};
+use crate::renderer::{
+    Film, Given, Heard, Hears, Picture, Renderer, Sample, Sound, Track, adts, with_start_codes,
+};
 
 /// How often a stretch that is repeated is looked at for its end.
 const REPEAT: Duration = Duration::from_millis(40);
@@ -30,7 +32,11 @@ impl Shared {
         let at = now.going.unwrap_or_else(|| film.position());
         drop(now);
         // Before it says, it is where it was.
-        let at = if at.is_finite() && at >= 0.0 { at } else { last };
+        let at = if at.is_finite() && at >= 0.0 {
+            at
+        } else {
+            last
+        };
         self.position.store(at);
         Some(at)
     }
@@ -127,9 +133,15 @@ impl Pump {
             let Some(data) = pkt.data() else { return };
             let decoded = pkt.dts().map(|ts| self.seconds(ts, ears.dec.tb) + delay);
             let shown = pkt.pts().map(|ts| self.seconds(ts, ears.dec.tb) + delay);
-            let Some(shown) = shown.or(decoded) else { return };
+            let Some(shown) = shown.or(decoded) else {
+                return;
+            };
             // What a broadcast's AAC says before every piece was said once, when the film was opened.
-            let skip = if ears.sound.codec == "aac" { adts(data) } else { 0 };
+            let skip = if ears.sound.codec == "aac" {
+                adts(data)
+            } else {
+                0
+            };
             out.push_back(Ready {
                 data: data[skip..].to_vec(),
                 shown,
@@ -147,7 +159,9 @@ impl Pump {
             if !sane_sound(f.rate(), f.channels()) || f.samples() == 0 {
                 continue;
             }
-            let at = f.timestamp().map_or(ears.next, |ts| self.seconds(ts, ears.dec.tb));
+            let at = f
+                .timestamp()
+                .map_or(ears.next, |ts| self.seconds(ts, ears.dec.tb));
             let length = f.samples() as f64 / f64::from(f.rate());
             ears.next = at + length;
             if f.channel_layout().is_empty() {
@@ -155,15 +169,33 @@ impl Pump {
             }
             let layout = f.channel_layout();
             let like = (f.format(), f.rate(), layout.bits());
-            if ears.swr.as_ref().is_none_or(|(_, fmt, rate, bits)| (*fmt, *rate, *bits) != like) {
-                let to = crate::layout::target(f.channels() as usize, ears.sound.channels as usize).0;
-                let to = if ears.sound.channels == 2 { ChannelLayout::STEREO } else { to };
+            if ears
+                .swr
+                .as_ref()
+                .is_none_or(|(_, fmt, rate, bits)| (*fmt, *rate, *bits) != like)
+            {
+                let to =
+                    crate::layout::target(f.channels() as usize, ears.sound.channels as usize).0;
+                let to = if ears.sound.channels == 2 {
+                    ChannelLayout::STEREO
+                } else {
+                    to
+                };
                 let pcm = format::Sample::I16(format::sample::Type::Packed);
-                ears.swr = resampling::Context::get(f.format(), layout, f.rate(), pcm, to, ears.sound.rate)
-                    .ok()
-                    .map(|swr| (swr, like.0, like.1, like.2));
+                ears.swr = resampling::Context::get(
+                    f.format(),
+                    layout,
+                    f.rate(),
+                    pcm,
+                    to,
+                    ears.sound.rate,
+                )
+                .ok()
+                .map(|swr| (swr, like.0, like.1, like.2));
             }
-            let Some((swr, ..)) = ears.swr.as_mut() else { continue };
+            let Some((swr, ..)) = ears.swr.as_mut() else {
+                continue;
+            };
             let mut pcm = crate::ff::room_for(swr, &f);
             if swr.run(&f, &mut pcm).is_err() || pcm.samples() == 0 {
                 continue;
@@ -173,7 +205,10 @@ impl Pump {
             let mut samples = Vec::with_capacity(bytes.len() / 2);
             crate::layout::widen(bytes, width, ears.sound.channels as usize, &mut samples);
             out.push_back(Ready {
-                data: samples.iter().flat_map(|sample| sample.to_le_bytes()).collect(),
+                data: samples
+                    .iter()
+                    .flat_map(|sample| sample.to_le_bytes())
+                    .collect(),
                 shown: at + delay,
                 decoded: Some(at + delay),
                 length,
@@ -186,25 +221,41 @@ impl Pump {
     fn ears(&self, dec: AudioDec) -> Ears {
         let coded = ff::sound_of(&dec.dec);
         if self.renderer.takes_sound(&coded) {
-            return Ears { dec, sound: coded, here: false, swr: None, next: 0.0 };
-        }
-        let most = self.renderer.channels().clamp(2, crate::audiooutput::MAX_CHANNELS);
-        let width = crate::layout::target(coded.channels.max(1) as usize, most).1;
-        let sound =
-            Sound {
-                codec: "pcm_s16le".into(),
-                rate: coded.rate.clamp(8_000, 48_000),
-                channels: width as u32,
-                config: Vec::new(),
+            return Ears {
+                dec,
+                sound: coded,
+                here: false,
+                swr: None,
+                next: 0.0,
             };
-        Ears { dec, sound, here: true, swr: None, next: 0.0 }
+        }
+        let most = self
+            .renderer
+            .channels()
+            .clamp(2, crate::audiooutput::MAX_CHANNELS);
+        let width = crate::layout::target(coded.channels.max(1) as usize, most).1;
+        let sound = Sound {
+            codec: "pcm_s16le".into(),
+            rate: coded.rate.clamp(8_000, 48_000),
+            channels: width as u32,
+            config: Vec::new(),
+        };
+        Ears {
+            dec,
+            sound,
+            here: true,
+            swr: None,
+            next: 0.0,
+        }
     }
 
     /// Puts the film where the window takes its pictures from, once for each film.
     fn show(&self, film: Option<&Arc<dyn Film>>) {
         let Some(film) = film else { return };
         let same = |frame: &Arc<VideoFrame>| matches!(&frame.pixels, Pixels::Elsewhere(last) if Arc::ptr_eq(last, film));
-        if self.sh.got_frame.swap(true, Ordering::AcqRel) && lock(&self.sh.out.frame).as_ref().is_some_and(same) {
+        if self.sh.got_frame.swap(true, Ordering::AcqRel)
+            && lock(&self.sh.out.frame).as_ref().is_some_and(same)
+        {
             return;
         }
         let frame = VideoFrame {
@@ -258,7 +309,9 @@ impl Pump {
                     Some(true) if !(if sound { &sounds } else { &pictures }).is_empty() => continue,
                     Some(_) => {}
                 }
-                let Some(item) = queue.try_pop() else { continue };
+                let Some(item) = queue.try_pop() else {
+                    continue;
+                };
                 idle = false;
                 match item {
                     Item::Swap(dec) | Item::Join(dec) => {
@@ -318,7 +371,10 @@ impl Pump {
                         if let Some(to) = to {
                             new.seek(to);
                         }
-                        *lock(&sh.rendered) = Now { film: Some(new.clone()), going: to };
+                        *lock(&sh.rendered) = Now {
+                            film: Some(new.clone()),
+                            going: to,
+                        };
                         // Read after the window's calls can reach it, so that none in between is lost.
                         new.volume(super::heard(sh.speed.load(), sh.volume.load()));
                         new.speed(sh.speed.load());
@@ -359,7 +415,10 @@ impl Pump {
                     }
                     Heard::Ended => {
                         // Not the end of what was before a seek.
-                        if sh.eof.load(Ordering::Acquire) && pictures.is_empty() && sounds.is_empty() {
+                        if sh.eof.load(Ordering::Acquire)
+                            && pictures.is_empty()
+                            && sounds.is_empty()
+                        {
                             sh.video_done.store(true, Ordering::Release);
                             sh.audio_done.store(true, Ordering::Release);
                             sh.check_ended();
@@ -439,7 +498,16 @@ impl Pump {
             }
             if idle {
                 let full = full_v || full_a;
-                signal.wait(&mut seen, if repeats { REPEAT } else if full { FULL } else { LOOK });
+                signal.wait(
+                    &mut seen,
+                    if repeats {
+                        REPEAT
+                    } else if full {
+                        FULL
+                    } else {
+                        LOOK
+                    },
+                );
             }
         }
         sh.end_film(&mut film);

@@ -116,7 +116,12 @@ pub trait Renderer: Send + Sync + Debug {
         2
     }
     /// A film at its start, paused.
-    fn open(&self, picture: &Picture, sound: Option<&Sound>, hears: Hears) -> Result<Arc<dyn Film>, String>;
+    fn open(
+        &self,
+        picture: &Picture,
+        sound: Option<&Sound>,
+        hears: Hears,
+    ) -> Result<Arc<dyn Film>, String>;
 }
 
 /// A film a renderer shows. Nothing here waits but [`Film::close`].
@@ -184,7 +189,9 @@ pub(crate) fn with_start_codes(sample: &[u8], length: usize, out: &mut Vec<u8>) 
         let Some((size, after)) = rest.split_at_checked(length) else {
             return false;
         };
-        let size = size.iter().fold(0usize, |all, byte| all << 8 | usize::from(*byte));
+        let size = size
+            .iter()
+            .fold(0usize, |all, byte| all << 8 | usize::from(*byte));
         let Some((part, after)) = after.split_at_checked(size) else {
             return false;
         };
@@ -209,8 +216,10 @@ pub(crate) fn adts(sample: &[u8]) -> usize {
 
 /// AAC's set-up data, for a sound whose file has none. `profile` is FFmpeg's.
 pub(crate) fn aac_config(profile: i32, rate: u32, channels: u32) -> Option<Vec<u8>> {
-    const RATES: [u32; 13] =
-        [96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025, 8_000, 7_350];
+    const RATES: [u32; 13] = [
+        96_000, 88_200, 64_000, 48_000, 44_100, 32_000, 24_000, 22_050, 16_000, 12_000, 11_025,
+        8_000, 7_350,
+    ];
     // The sound the high-efficiency kinds are built on has half the rate, and their second kind one channel.
     let (kind, rate, channels) = match profile {
         4 => (2, rate / 2, channels),
@@ -233,13 +242,18 @@ mod tests {
 
     #[test]
     fn set_up_data_becomes_parameter_sets_with_start_codes() {
-        let avcc = [1, 100, 0, 40, 0xff, 0xe1, 0, 3, 0x67, 1, 2, 1, 0, 2, 0x68, 3];
+        let avcc = [
+            1, 100, 0, 40, 0xff, 0xe1, 0, 3, 0x67, 1, 2, 1, 0, 2, 0x68, 3,
+        ];
         let (length, sets) = start_codes("h264", &avcc).unwrap();
         assert_eq!(length, 4);
         assert_eq!(sets, [0, 0, 0, 1, 0x67, 1, 2, 0, 0, 0, 1, 0x68, 3]);
         let mut hvcc = vec![1; 21];
         hvcc.extend([0xff, 1, 0x20, 0, 1, 0, 2, 0x40, 7]);
-        assert_eq!(start_codes("hevc", &hvcc), Some((4, vec![0, 0, 0, 1, 0x40, 7])));
+        assert_eq!(
+            start_codes("hevc", &hvcc),
+            Some((4, vec![0, 0, 0, 1, 0x40, 7]))
+        );
         // Start codes already, and cut short.
         assert_eq!(start_codes("h264", &[0, 0, 0, 1, 0x67]), None);
         assert_eq!(start_codes("h264", &avcc[..9]), None);
@@ -248,7 +262,11 @@ mod tests {
     #[test]
     fn a_sample_gets_start_codes_and_a_damaged_one_is_told() {
         let mut out = Vec::new();
-        assert!(with_start_codes(&[0, 0, 0, 2, 9, 9, 0, 0, 0, 1, 8], 4, &mut out));
+        assert!(with_start_codes(
+            &[0, 0, 0, 2, 9, 9, 0, 0, 0, 1, 8],
+            4,
+            &mut out
+        ));
         assert_eq!(out, [0, 0, 0, 1, 9, 9, 0, 0, 0, 1, 8]);
         assert!(!with_start_codes(&[0, 0, 0, 5, 9], 4, &mut out));
     }

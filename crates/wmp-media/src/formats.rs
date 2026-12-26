@@ -50,7 +50,11 @@ const LOOK: u64 = 1 << 20;
 fn looks_like(path: &Path) -> Option<(String, String, i32)> {
     crate::init();
     let mut head = Vec::new();
-    File::open(path).ok()?.take(LOOK).read_to_end(&mut head).ok()?;
+    File::open(path)
+        .ok()?
+        .take(LOOK)
+        .read_to_end(&mut head)
+        .ok()?;
     ff::probe(&head, path)
 }
 
