@@ -46,7 +46,10 @@ impl Film for Shown {
         assert!(!sample.data.is_empty());
         state.until[of] = state.until[of].max(sample.shown + sample.length);
         if of == 0 {
-            assert!(!state.pictures.is_empty() || sample.key, "the first picture stands by itself");
+            assert!(
+                !state.pictures.is_empty() || sample.key,
+                "the first picture stands by itself"
+            );
             state.pictures.push(sample.shown);
         }
         Given::Taken
@@ -93,7 +96,12 @@ impl Renderer for Television {
     fn takes_sound(&self, sound: &Sound) -> bool {
         sound.codec == "aac"
     }
-    fn open(&self, picture: &Picture, sound: Option<&Sound>, hears: Hears) -> Result<Arc<dyn Film>, String> {
+    fn open(
+        &self,
+        picture: &Picture,
+        sound: Option<&Sound>,
+        hears: Hears,
+    ) -> Result<Arc<dyn Film>, String> {
         assert!(picture.width > 0 && picture.height > 0);
         self.opened.fetch_add(1, Ordering::AcqRel);
         self.sounds.lock().unwrap().push(sound.cloned());
@@ -129,7 +137,10 @@ impl Renderer for Television {
                 says.into_iter().for_each(|says| hears(says));
             }
         });
-        Ok(Arc::new(Shown { state: self.state.clone(), closed }))
+        Ok(Arc::new(Shown {
+            state: self.state.clone(),
+            closed,
+        }))
     }
 }
 
@@ -139,7 +150,14 @@ fn open(television: &Arc<Television>, seconds: u32, start_sec: f64) -> (Player, 
     make_clip(&clip, seconds);
     let player = Player::new(NullSink::new());
     let renderer: Arc<dyn Renderer> = television.clone();
-    player.open_with(MediaSource::File(clip), OpenOptions { renderer: Some(renderer), start_sec, ..Default::default() });
+    player.open_with(
+        MediaSource::File(clip),
+        OpenOptions {
+            renderer: Some(renderer),
+            start_sec,
+            ..Default::default()
+        },
+    );
     (player, dir)
 }
 
@@ -147,8 +165,14 @@ fn open(television: &Arc<Television>, seconds: u32, start_sec: f64) -> (Player, 
 fn a_film_is_played_by_the_televisions_own_player() {
     let television = Arc::new(Television::default());
     let (player, _dir) = open(&television, 5, 0.0);
-    assert!(wait_until(|| player.position() > 1.0), "it is at {}", player.position());
-    let frame = player.latest_frame().expect("a frame that stands for the film");
+    assert!(
+        wait_until(|| player.position() > 1.0),
+        "it is at {}",
+        player.position()
+    );
+    let frame = player
+        .latest_frame()
+        .expect("a frame that stands for the film");
     assert!(matches!(frame.pixels, Pixels::Elsewhere(_)));
     assert!(player.stats().hw_decode);
 
@@ -160,28 +184,63 @@ fn a_film_is_played_by_the_televisions_own_player() {
     assert!((player.position() - at).abs() < 0.05, "paused, it stays");
     player.set_paused(false);
 
-    assert!(wait_until(|| player.status() == Status::Ended), "{:?} at {}", player.status(), player.position());
+    assert!(
+        wait_until(|| player.status() == Status::Ended),
+        "{:?} at {}",
+        player.status(),
+        player.position()
+    );
     assert_eq!(television.opened.load(Ordering::Acquire), 1);
     let given = television.state.lock().unwrap().pictures.len();
-    assert!(given >= 100, "all pictures of five seconds were given: {given}");
+    assert!(
+        given >= 100,
+        "all pictures of five seconds were given: {given}"
+    );
     // This clip's sound isn't one the television has a decoder for.
     let sounds = television.sounds.lock().unwrap().clone();
-    assert!(sounds[0].as_ref().is_some_and(|sound| sound.codec == "pcm_s16le" && sound.rate > 0), "{sounds:?}");
+    assert!(
+        sounds[0]
+            .as_ref()
+            .is_some_and(|sound| sound.codec == "pcm_s16le" && sound.rate > 0),
+        "{sounds:?}"
+    );
     drop(player);
-    assert!(television.closed.lock().unwrap()[0].load(Ordering::Acquire), "it is closed with the player");
+    assert!(
+        television.closed.lock().unwrap()[0].load(Ordering::Acquire),
+        "it is closed with the player"
+    );
 }
 
 #[test]
 fn a_seek_gives_it_the_pictures_from_there() {
     let television = Arc::new(Television::default());
     let (player, _dir) = open(&television, 10, 4.0);
-    assert!(wait_until(|| player.position() > 4.2), "it starts where it was asked to: {}", player.position());
+    assert!(
+        wait_until(|| player.position() > 4.2),
+        "it starts where it was asked to: {}",
+        player.position()
+    );
     assert_eq!(television.state.lock().unwrap().seeks.first(), Some(&4.0));
 
     player.seek(8.0);
-    assert!(wait_until(|| player.position() > 8.3), "it goes on from there: {}", player.position());
+    assert!(
+        wait_until(|| player.position() > 8.3),
+        "it goes on from there: {}",
+        player.position()
+    );
     let state = television.state.lock().unwrap();
     assert_eq!(state.seeks.last(), Some(&8.0));
-    assert!(state.pictures.first().is_some_and(|first| *first > 2.0 && *first <= 8.1), "{:?}", state.pictures.first());
-    assert_eq!(television.opened.load(Ordering::Acquire), 1, "the same film goes on");
+    assert!(
+        state
+            .pictures
+            .first()
+            .is_some_and(|first| *first > 2.0 && *first <= 8.1),
+        "{:?}",
+        state.pictures.first()
+    );
+    assert_eq!(
+        television.opened.load(Ordering::Acquire),
+        1,
+        "the same film goes on"
+    );
 }

@@ -327,7 +327,11 @@ mod tests {
         // The same, with more still to come.
         wav[4] = 200;
         std::fs::write(&path, &wav).unwrap();
-        assert!(SteadyFile::open(path, Told::default(), SHORT).unwrap().fresh);
+        assert!(
+            SteadyFile::open(path, Told::default(), SHORT)
+                .unwrap()
+                .fresh
+        );
     }
 
     #[test]

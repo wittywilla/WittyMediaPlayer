@@ -6,24 +6,21 @@ use std::cmp::Ordering;
 use std::path::{Path, PathBuf};
 
 pub const VIDEO: &[&str] = &[
-    "mkv", "mk3d", "mp4", "m4v", "mov", "qt", "avi", "divx", "webm", "ts",
-    "m2ts", "mts", "m2t", "tp", "trp", "mpg", "mpeg", "mpe", "m1v", "m2v",
-    "vob", "evo", "wmv", "asf", "wtv", "flv", "f4v", "ogv", "ogm", "3gp",
-    "3g2", "mj2", "mxf", "gxf", "nut", "rm", "rmvb", "ivf", "y4m", "h261",
-    "h263", "h264", "264", "avc", "h265", "265", "hevc", "h266", "266", "vvc",
-    "vc1", "obu", "drc", "av1", "dv", "nsv", "nuv", "roq", "bik", "bk2",
-    "smk", "mve", "flc", "fli", "ismv", "mod", "tod", "pva", "ty", "amv",
-    "xmv", "thp", "usm",
+    "mkv", "mk3d", "mp4", "m4v", "mov", "qt", "avi", "divx", "webm", "ts", "m2ts", "mts", "m2t",
+    "tp", "trp", "mpg", "mpeg", "mpe", "m1v", "m2v", "vob", "evo", "wmv", "asf", "wtv", "flv",
+    "f4v", "ogv", "ogm", "3gp", "3g2", "mj2", "mxf", "gxf", "nut", "rm", "rmvb", "ivf", "y4m",
+    "h261", "h263", "h264", "264", "avc", "h265", "265", "hevc", "h266", "266", "vvc", "vc1",
+    "obu", "drc", "av1", "dv", "nsv", "nuv", "roq", "bik", "bk2", "smk", "mve", "flc", "fli",
+    "ismv", "mod", "tod", "pva", "ty", "amv", "xmv", "thp", "usm",
 ];
 pub const AUDIO: &[&str] = &[
-    "mp3", "mp2", "mp1", "mpa", "m2a", "flac", "wav", "w64", "rf64", "m4a",
-    "m4b", "m4r", "aac", "adts", "loas", "latm", "ogg", "oga", "opus", "spx",
-    "wma", "aiff", "aif", "aifc", "afc", "caf", "ape", "wv", "tta", "tak",
-    "mpc", "shn", "ac3", "eac3", "ec3", "ac4", "dts", "dtshd", "thd", "truehd",
-    "mlp", "amr", "awb", "au", "snd", "voc", "ra", "dsf", "dff", "mka",
-    "gsm", "ilbc", "lbc", "c2", "aa3", "oma", "at3", "qcp", "s3m", "xm",
-    "it", "mptm", "stm", "mtm", "med", "okt", "ult", "nsf", "nsfe", "spc",
-    "vgm", "vgz", "gbs", "hes", "kss", "ay", "gym", "adx", "aix",
+    "mp3", "mp2", "mp1", "mpa", "m2a", "flac", "wav", "w64", "rf64", "m4a", "m4b", "m4r", "aac",
+    "adts", "loas", "latm", "ogg", "oga", "opus", "spx", "wma", "aiff", "aif", "aifc", "afc",
+    "caf", "ape", "wv", "tta", "tak", "mpc", "shn", "ac3", "eac3", "ec3", "ac4", "dts", "dtshd",
+    "thd", "truehd", "mlp", "amr", "awb", "au", "snd", "voc", "ra", "dsf", "dff", "mka", "gsm",
+    "ilbc", "lbc", "c2", "aa3", "oma", "at3", "qcp", "s3m", "xm", "it", "mptm", "stm", "mtm",
+    "med", "okt", "ult", "nsf", "nsfe", "spc", "vgm", "vgz", "gbs", "hes", "kss", "ay", "gym",
+    "adx", "aix",
 ];
 pub const DISC_IMAGES: &[&str] = &[
     "iso", "img", "udf", "bin", "cue", "toc", "ccd", "mds", "nrg", "chd",
@@ -59,11 +56,71 @@ pub fn is_audio(path: &Path) -> bool {
 
 /// Endings that are never video or sound to play: a folder's pictures, words and lists aren't looked into.
 const NOT_MEDIA: &[&str] = &[
-    "txt", "nfo", "md", "pdf", "doc", "docx", "rtf", "log", "ini", "db", "dat", "json", "xml",
-    "htm", "html", "url", "lnk", "jpg", "jpeg", "png", "gif", "bmp", "webp", "tif", "tiff", "heic",
-    "svg", "ico", "srt", "ass", "ssa", "vtt", "sub", "idx", "sup", "smi", "lrc", "m3u", "m3u8", "pls",
-    "xspf", "mpd", "sdp", "zip", "rar", "7z", "gz", "tar", "exe", "msi", "dll", "so", "dylib", "app",
-    "part", "crdownload", "torrent", "sfv", "md5", "accurip", "ifo", "bup", "clpi", "mpls", "bdmv",
+    "txt",
+    "nfo",
+    "md",
+    "pdf",
+    "doc",
+    "docx",
+    "rtf",
+    "log",
+    "ini",
+    "db",
+    "dat",
+    "json",
+    "xml",
+    "htm",
+    "html",
+    "url",
+    "lnk",
+    "jpg",
+    "jpeg",
+    "png",
+    "gif",
+    "bmp",
+    "webp",
+    "tif",
+    "tiff",
+    "heic",
+    "svg",
+    "ico",
+    "srt",
+    "ass",
+    "ssa",
+    "vtt",
+    "sub",
+    "idx",
+    "sup",
+    "smi",
+    "lrc",
+    "m3u",
+    "m3u8",
+    "pls",
+    "xspf",
+    "mpd",
+    "sdp",
+    "zip",
+    "rar",
+    "7z",
+    "gz",
+    "tar",
+    "exe",
+    "msi",
+    "dll",
+    "so",
+    "dylib",
+    "app",
+    "part",
+    "crdownload",
+    "torrent",
+    "sfv",
+    "md5",
+    "accurip",
+    "ifo",
+    "bup",
+    "clpi",
+    "mpls",
+    "bdmv",
 ];
 
 /// The most files of one folder whose ending says nothing that are looked into.
@@ -71,8 +128,7 @@ const MOST_LOOKS: usize = 200;
 
 /// Video or audio: by its name, else (an ending that says nothing, or none) by what `look` finds in it.
 pub fn is_media_or(path: &Path, look: &dyn Fn(&Path) -> bool) -> bool {
-    is_media(path)
-        || (!one_of(path, NOT_MEDIA) && !one_of(path, DISC_IMAGES) && look(path))
+    is_media(path) || (!one_of(path, NOT_MEDIA) && !one_of(path, DISC_IMAGES) && look(path))
 }
 
 /// Words that are an address on a network, which this player opens nothing from. A drive's letter is no scheme.

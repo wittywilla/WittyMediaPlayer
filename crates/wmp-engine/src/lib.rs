@@ -29,6 +29,47 @@ pub fn program(name: &str) -> PathBuf {
         dir.join(name),
     ]
     .into_iter()
-    .find(|p| p.is_file())
-    .unwrap_or_else(|| dir.join(name))
+    // Never this program itself, whatever it is called: a system that ignores capitals finds it by another name, and
+    // it would start itself over and over.
+    .find(|p| p.is_file() && !same_file(p, &exe))
+    .unwrap_or_else(|| {
+        let p = dir.join(name);
+        if same_file(&p, &exe) {
+            dir.join("missing").join(name)
+        } else {
+            p
+        }
+    })
+}
+
+/// Whether two paths are one file: the same device and inode (on Windows, the same full path).
+fn same_file(a: &Path, b: &Path) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        matches!((a.metadata(), b.metadata()), (Ok(a), Ok(b)) if (a.dev(), a.ino()) == (b.dev(), b.ino()))
+    }
+    #[cfg(not(unix))]
+    {
+        matches!((a.canonicalize(), b.canonicalize()), (Ok(a), Ok(b)) if a.as_os_str().eq_ignore_ascii_case(b.as_os_str()))
+    }
+}
+
+/// Programs started too often are started no more: three in a minute.
+pub(crate) fn too_often(starts: &mut Vec<std::time::Instant>) -> bool {
+    starts.retain(|t| t.elapsed() < std::time::Duration::from_secs(60));
+    starts.len() >= 3
+}
+
+#[cfg(test)]
+mod start_tests {
+    use super::*;
+
+    #[test]
+    fn this_program_is_never_one_of_its_own_helpers() {
+        let exe = std::env::current_exe().unwrap();
+        assert!(same_file(&exe, &exe));
+        let name = exe.file_name().unwrap().to_str().unwrap();
+        assert_ne!(program(name), exe);
+    }
 }

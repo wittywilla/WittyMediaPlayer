@@ -721,7 +721,10 @@ pub fn picture_of(st: &format::stream::Stream<'_>) -> crate::renderer::Picture {
     use ffmpeg_next::color::{Primaries, TransferCharacteristic};
     let id = st.parameters().id();
     let rate = [st.avg_frame_rate(), st.rate()].map(|rate| seconds(1, rate));
-    let rate = rate.into_iter().find(|rate| *rate > 1.0 && *rate < 300.0).unwrap_or(0.0);
+    let rate = rate
+        .into_iter()
+        .find(|rate| *rate > 1.0 && *rate < 300.0)
+        .unwrap_or(0.0);
     // SAFETY: the parameters belong to the stream and are valid while it is borrowed, with their extra data and side data
     // of the lengths they give; the pixel format descriptor is static, or null for none. The mastering display's and the
     // light level's side data are FFmpeg's own structs, which it makes with these sizes at least.
@@ -744,10 +747,15 @@ pub fn picture_of(st: &format::stream::Stream<'_>) -> crate::renderer::Picture {
                     // then whether each of the two kinds is there.
                     let numbers = side.data.cast::<c_int>();
                     let number = |at: usize| {
-                        let (top, under) = (numbers.add(at * 2).read_unaligned(), numbers.add(at * 2 + 1).read_unaligned());
+                        let (top, under) = (
+                            numbers.add(at * 2).read_unaligned(),
+                            numbers.add(at * 2 + 1).read_unaligned(),
+                        );
                         f64::from(top) / f64::from(under.max(1))
                     };
-                    if numbers.add(20).read_unaligned() != 0 && numbers.add(21).read_unaligned() != 0 {
+                    if numbers.add(20).read_unaligned() != 0
+                        && numbers.add(21).read_unaligned() != 0
+                    {
                         mastering = Some(std::array::from_fn(number));
                     }
                 }
@@ -760,11 +768,19 @@ pub fn picture_of(st: &format::stream::Stream<'_>) -> crate::renderer::Picture {
             (peak, _) => Some(peak as f32),
         };
         let primaries = Primaries::from(p.color_primaries);
-        let hdr = crate::player::hdr_from_tags(TransferCharacteristic::from(p.color_trc), primaries, peak);
+        let hdr = crate::player::hdr_from_tags(
+            TransferCharacteristic::from(p.color_trc),
+            primaries,
+            peak,
+        );
         crate::renderer::Picture {
             codec: id.name().to_string(),
             profile: p.profile,
-            depth: if format.is_null() { 0 } else { (*format).comp[0].depth.max(0) as u32 },
+            depth: if format.is_null() {
+                0
+            } else {
+                (*format).comp[0].depth.max(0) as u32
+            },
             width: p.width.max(0) as u32,
             height: p.height.max(0) as u32,
             rate,
@@ -784,14 +800,24 @@ pub fn sound_of(dec: &ffmpeg_next::decoder::Audio) -> crate::renderer::Sound {
     // SAFETY: plain fields of a live context, and its extra data of the length it gives.
     let (profile, rate, channels, mut config) = unsafe {
         let c = &*dec.as_ptr();
-        (c.profile, c.sample_rate, c.ch_layout.nb_channels, extra(c.extradata, c.extradata_size))
+        (
+            c.profile,
+            c.sample_rate,
+            c.ch_layout.nb_channels,
+            extra(c.extradata, c.extradata_size),
+        )
     };
     let (rate, channels) = (rate.max(0) as u32, channels.max(0) as u32);
     let codec = dec.id().name().to_string();
     if codec == "aac" && config.is_empty() {
         config = crate::renderer::aac_config(profile, rate, channels).unwrap_or_default();
     }
-    crate::renderer::Sound { codec, rate, channels, config }
+    crate::renderer::Sound {
+        codec,
+        rate,
+        channels,
+        config,
+    }
 }
 
 /// # Safety
@@ -910,7 +936,11 @@ pub fn demuxer_names() -> Vec<String> {
             return all;
         }
         // SAFETY: every demuxer has a name, a static C string.
-        all.push(unsafe { CStr::from_ptr((*d).name) }.to_string_lossy().into_owned());
+        all.push(
+            unsafe { CStr::from_ptr((*d).name) }
+                .to_string_lossy()
+                .into_owned(),
+        );
     }
 }
 
@@ -954,7 +984,9 @@ pub fn codec_words(params: &codec::Parameters) -> String {
         let p = &*params.as_ptr();
         let d = avcodec_descriptor_get(p.codec_id);
         if !d.is_null() && !(*d).long_name.is_null() {
-            return CStr::from_ptr((*d).long_name).to_string_lossy().into_owned();
+            return CStr::from_ptr((*d).long_name)
+                .to_string_lossy()
+                .into_owned();
         }
         let code: String = p
             .codec_tag
@@ -963,11 +995,7 @@ pub fn codec_words(params: &codec::Parameters) -> String {
             .filter(|b| b.is_ascii_graphic())
             .map(|b| char::from(*b))
             .collect();
-        if code.is_empty() {
-            "?".into()
-        } else {
-            code
-        }
+        if code.is_empty() { "?".into() } else { code }
     }
 }
 
@@ -1220,7 +1248,10 @@ mod tests {
             }
         }
         assert_eq!(hw_decoder_name(Id::FFV1), None);
-        assert!(!sound_for(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN, Id::H264));
+        assert!(!sound_for(
+            AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN,
+            Id::H264
+        ));
         assert!(sound_for(AVHWDeviceType::AV_HWDEVICE_TYPE_VULKAN, Id::HEVC));
     }
 }

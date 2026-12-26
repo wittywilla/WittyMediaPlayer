@@ -5,14 +5,14 @@
 //! Only frames that are shown are converted to RGBA; late ones are dropped before that. Nothing here can reach the
 //! network: FFmpeg is only allowed the `file` protocol plus our own byte source, and only media demuxers.
 
-use crate::formats::{self, media_formats};
 use crate::audiooutput::AudioOutput;
-use crate::eq::Equalizer;
 use crate::cdstream::{CdPcmSource, CdStream};
 use crate::clock::SharedClock;
+use crate::eq::Equalizer;
 use crate::ff;
-use crate::renderer::{Film, Form, Picture, Renderer, start_codes};
+use crate::formats::{self, media_formats};
 use crate::loudness::{self, Level, Loudness};
+use crate::renderer::{Film, Form, Picture, Renderer, start_codes};
 use crate::room;
 use crate::steady::{self, SteadyFile};
 use crate::subs::{SubtitleCue, SubtitleImage, TrackInfo, ass_text};
@@ -626,7 +626,10 @@ impl PacketQueue {
     }
     /// Whether what comes next is a packet, if anything does.
     fn next_is_packet(&self) -> Option<bool> {
-        lock(&self.inner).items.front().map(|item| matches!(item, Item::Packet(_)))
+        lock(&self.inner)
+            .items
+            .front()
+            .map(|item| matches!(item, Item::Packet(_)))
     }
     /// The next item, if there is one.
     fn try_pop(&self) -> Option<Item> {
@@ -1194,14 +1197,9 @@ fn open_input(
             }
             let io = StreamIo::from_read_seek(io)
                 .map_err(|_| tr("This part of the disc couldn't be read.").to_string())?;
-            format::input_from_stream_with_interrupt(
-                io,
-                Some(&name),
-                Some(options),
-                interrupt,
-            )
-            .map(|i| (i, None, false))
-            .map_err(|_| tr("This part of the disc couldn't be read.").to_string())
+            format::input_from_stream_with_interrupt(io, Some(&name), Some(options), interrupt)
+                .map(|i| (i, None, false))
+                .map_err(|_| tr("This part of the disc couldn't be read.").to_string())
         }
     }
 }
@@ -2211,19 +2209,40 @@ impl Demux {
         }
         if let Some((renderer, picture)) = shown {
             let stream = self.input.stream(self.v_index as usize);
-            let tb = stream.as_ref().map_or(Rational(1, 90_000), |st| st.time_base());
+            let tb = stream
+                .as_ref()
+                .map_or(Rational(1, 90_000), |st| st.time_base());
             // SAFETY: the stream is the input's own, alive for this borrow; only a plain field is read.
-            let sar = stream.and_then(|st| sar_of(unsafe { (*st.as_ptr()).sample_aspect_ratio }.into()));
+            let sar =
+                stream.and_then(|st| sar_of(unsafe { (*st.as_ptr()).sample_aspect_ratio }.into()));
             // Its samples as broadcasts have them, which every player knows; as the file has them if that won't do.
             let codes = start_codes(&picture.codec, &picture.config);
             let as_stored = codes.is_some().then(|| picture.clone());
             let picture = match &codes {
-                Some((_, sets)) => Picture { config: sets.clone(), form: Form::StartCodes, ..picture },
+                Some((_, sets)) => Picture {
+                    config: sets.clone(),
+                    form: Form::StartCodes,
+                    ..picture
+                },
                 None => picture,
             };
             let start_us = self.start_us;
-            let pump = rendered::Pump { sh: sh.clone(), renderer, picture, tb, start_us, sar, place, codes, as_stored };
-            children.push(std::thread::Builder::new().name("wmp-render".into()).spawn(move || pump.run(adec)));
+            let pump = rendered::Pump {
+                sh: sh.clone(),
+                renderer,
+                picture,
+                tb,
+                start_us,
+                sar,
+                place,
+                codes,
+                as_stored,
+            };
+            children.push(
+                std::thread::Builder::new()
+                    .name("wmp-render".into())
+                    .spawn(move || pump.run(adec)),
+            );
         } else {
             let s = sh.clone();
             children.push(
@@ -2519,7 +2538,11 @@ impl Presenter {
                         self.was_late = true;
                     }
                     // Far behind for all that: only whole pictures until it has caught up.
-                    let far = if sh.speed.load() > SOUND_MAX_SPEED { 0.5 } else { 2.0 };
+                    let far = if sh.speed.load() > SOUND_MAX_SPEED {
+                        0.5
+                    } else {
+                        2.0
+                    };
                     if late > far {
                         dec.skip_frame(ffm::codec::discard::Discard::NonKey);
                     }
@@ -4925,7 +4948,15 @@ mod format_tests {
         for f in [F::YUV420P10LE, F::P010LE, F::YUV420P12LE] {
             assert_eq!(layout_of(f), Layout::P010, "{f:?}");
         }
-        for f in [F::YUVA420P, F::RGBA, F::BGRA, F::YUV444P, F::YUV422P, F::PAL8, F::GRAY8] {
+        for f in [
+            F::YUVA420P,
+            F::RGBA,
+            F::BGRA,
+            F::YUV444P,
+            F::YUV422P,
+            F::PAL8,
+            F::GRAY8,
+        ] {
             assert_eq!(layout_of(f), Layout::Rgba, "{f:?}");
         }
     }
