@@ -78,7 +78,7 @@ gperf|3.3|GPL-3.0-or-later|fd87e0aba7e43ae054837afd6cd4db03a3f2693deb3619085e6ed
 "
 
 # <name> <field 1-5>
-pin() { printf '%s\n%s\n' "$FFMPEG_PINS" "$FFMPEG_TOOL_PINS" | awk -F'|' -v n="$1" -v f="$2" '$1 == n { print $f; exit }'; }
+pin() { printf '%s\n%s\n' "$FFMPEG_PINS" "$FFMPEG_TOOL_PINS" | awk -F'|' -v n="$1" -v f="$2" '$1 == n && !done { print $f; done = 1 }'; }
 pin_version() { pin "$1" 2; }
 pin_file() { local u; u="$(pin "$1" 5)"; case "$1" in
   zvbi|libvpx|davs2|uavs3d|xevd|highway|brotli|libjxl|game-music-emu|codec2|zimg|srt|nv-codec-headers|libvpl|libaribcaption|Vulkan-Headers|libplacebo|glslang|fast_float|jinja|markupsafe) echo "$1-$(pin_version "$1").tar.gz" ;;
