@@ -42,6 +42,9 @@ bash "$HERE/scripts/setup-toolchain-unix.sh"
 
 export FFMPEG_DIR="$FF"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
+# shellcheck source=hide-paths.sh
+. "$HERE/scripts/hide-paths.sh"
+witty_hide_paths "$HERE" "$FF=/ffmpeg" "$T=/witty-toolchain"
 (cd "$HERE" && cargo build --release --locked -p wittymediaplayer -p wmp-updater -p wmp-disc-helper)
 REL="$CARGO_TARGET_DIR/release"
 
@@ -122,6 +125,8 @@ done < <(find "$APP/Contents/Resources/java" -type f \( -name '*.dylib' -o -perm
 codesign --verify --deep --strict "$APP"
 
 bash "$HERE/scripts/check-package-macos.sh" "$APP"
+# No folder or account of this computer, in the bundle or in the source that goes beside it.
+witty_check_paths --folder "$FF" "$APP" "$OUT/source"
 
 # Sends a file to Apple and waits for the answer. A refusal fails at the stapling after it.
 notarise() { xcrun notarytool submit "$1" --keychain-profile "$NOTARY" --wait; }
@@ -149,6 +154,8 @@ if [ -n "$NOTARY" ]; then
 fi
 
 # The source that goes beside it.
-tar -C "$OUT" -czf "$OUT/$NAME-third-party-source.tar.gz" source
+# shellcheck disable=SC2046 # one flag a word
+tar $(witty_tar_owner) -C "$OUT" -czf "$OUT/$NAME-third-party-source.tar.gz" source
+witty_check_paths --folder "$FF" "$OUT/$NAME-third-party-source.tar.gz"
 du -sh "$APP" "$OUT/$NAME.dmg"
 echo "Built $OUT/$NAME.dmg"

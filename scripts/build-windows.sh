@@ -40,6 +40,9 @@ export FFMPEG_DIR="$(cygpath -m "$FF")"
 export LIBCLANG_PATH="$(cygpath -m "$MSYS/bin")"
 export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
 rustup target add "$TARGET" >/dev/null
+# shellcheck source=hide-paths.sh
+. "$HERE/scripts/hide-paths.sh"
+witty_hide_paths "$HERE" "$FF=/ffmpeg" "$T=/witty-toolchain"
 
 # The four programs. The icon, version details and manifest are embedded by each crate's build.rs.
 (cd "$HERE" && cargo build --release --locked --target "$TARGET" -p wittymediaplayer -p wmp-updater -p wmp-disc-helper -p wmp-uninstall)
@@ -119,5 +122,7 @@ bash "$HERE/scripts/check-package.sh" "$PKG"
 
 rm -f "$PKG.zip"
 (cd "$OUT" && powershell.exe -NoProfile -Command "Compress-Archive -Path '$(basename "$PKG")' -DestinationPath '$(basename "$PKG").zip'")
+# No folder or account of this computer, in the package, its zip or the source that goes beside it.
+witty_check_paths --folder "$FF" "$PKG" "$PKG.zip" "$OUT/source"
 du -sh "$PKG" "$PKG.zip"
 echo "Built $PKG"

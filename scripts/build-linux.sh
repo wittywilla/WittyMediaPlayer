@@ -51,7 +51,11 @@ export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$HERE/target}"
 # The window looks for FFmpeg in ../lib from its own folder ($ORIGIN), so it needs no LD_LIBRARY_PATH.
 # It is a DT_RPATH (not RUNPATH) on purpose: that one is passed on to the libraries it loads, so FFmpeg's
 # own libraries find each other in the same folder too.
-(cd "$HERE" && RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--disable-new-dtags,-rpath,\$ORIGIN/../lib" cargo build --release --locked -p wittymediaplayer -p wmp-updater -p wmp-disc-helper)
+# shellcheck source=hide-paths.sh
+. "$HERE/scripts/hide-paths.sh"
+(cd "$HERE" && export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=-Wl,--disable-new-dtags,-rpath,\$ORIGIN/../lib" \
+  && witty_hide_paths "$HERE" "$FF=/ffmpeg" "$T=/witty-toolchain" \
+  && cargo build --release --locked -p wittymediaplayer -p wmp-updater -p wmp-disc-helper)
 REL="$CARGO_TARGET_DIR/release"
 
 # The AppDir: nothing in it but what's needed to run and what its licences ask for.
@@ -108,6 +112,9 @@ cp "$HERE/scripts/java-runtime.sh" "$HERE/scripts/java-runtime.lock" "$OUT/sourc
 { cat "$HERE/scripts/ffmpeg-components.sh" "$HERE/scripts/build-ffmpeg.sh"; } > "$OUT/source/how-ffmpeg-was-configured.txt"
 
 bash "$HERE/scripts/check-package-linux.sh" "$APP"
+# No folder or account of this computer, in what is packed or in the source that goes beside it. The AppImage, the
+# .deb, the .rpm and the Flatpak can't all be opened here: the folders they are made from are searched.
+witty_check_paths --folder "$FF" "$APP" "$OUT/source"
 
 # appimagetool and the runtime: exactly the files tools.lock names.
 fetch_locked() { # <out> <name>
@@ -145,6 +152,8 @@ mkdir -p "$STAGE/opt/wittymediaplayer" "$STAGE/usr"
 cp -a "$APP/usr/bin" "$APP/usr/lib" "$STAGE/opt/wittymediaplayer/"
 cp -a "$APP/usr/share" "$STAGE/usr/"
 bash "$HERE/scripts/check-package-tree.sh" "$STAGE/opt/wittymediaplayer" "$STAGE/usr/share"
+
+witty_check_paths --folder "$FF" "$STAGE"
 
 # The oldest C library they run with: the newest one anything in them asks for.
 # (readelf fails on the files that aren't programs, which is no matter.)
@@ -194,5 +203,7 @@ if [ "${WMP_FLATPAK:-0}" = 1 ]; then
 fi
 
 # The source that goes beside every one of them.
-tar -C "$OUT" -czf "$OUT/$NAME-third-party-source.tar.gz" source
+# shellcheck disable=SC2046 # one flag a word
+tar $(witty_tar_owner) -C "$OUT" -czf "$OUT/$NAME-third-party-source.tar.gz" source
+witty_check_paths --folder "$FF" "$OUT/$NAME-third-party-source.tar.gz"
 du -sh "$OUT/$NAME".*

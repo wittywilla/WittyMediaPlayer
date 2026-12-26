@@ -42,12 +42,14 @@ have || dnf -y -q install nasm clang ninja-build || true
 have || { echo "nasm, clang or ninja did not install." >&2; exit 1; }
 bash "$1/scripts/build-ffmpeg.sh"'
 ENV=(WMP_FFMPEG_KIND=server WMP_GLIBC_MAX=2.28 "WMP_FFMPEG_PROFILE=${WMP_FFMPEG_PROFILE:-desktop}" "WMP_TOOLCHAIN=$T"
-  "WMP_FFMPEG_PREFIX=$P" "WMP_JOBS=${WMP_JOBS:-$(nproc)}")
+  "WMP_FFMPEG_PREFIX=$P" "WMP_JOBS=${WMP_JOBS:-$(nproc)}" WMP_BUILD_ROOT=/witty-build)
+# Inside the image the libraries are built in /witty-build (scripts/hide-paths.sh), kept here between builds.
+mkdir -p "$T/build-root"
 
 case "$ENGINE" in
   docker|podman)
     # No SELinux labelling: the mounted folders stay as they are (where SELinux is on, the container couldn't read them).
-    args=(run --rm --security-opt label=disable -v "$HERE:$HERE:ro" -v "$T:$T" -v "$P:$P")
+    args=(run --rm --security-opt label=disable -v "$HERE:$HERE:ro" -v "$T:$T" -v "$P:$P" -v "$T/build-root:/witty-build")
     for e in "${ENV[@]}"; do args+=(-e "$e"); done
     # Docker's root would leave root's files on this computer.
     after=""
@@ -67,6 +69,7 @@ $INSIDE" build "$HERE"
       R=$1 HERE=$2 T=$3 P=$4; shift 4
       mount --rbind /dev "$R/dev"; mount -t proc proc "$R/proc"
       for d in "$HERE" "$T" "$P"; do mkdir -p "$R$d"; mount --rbind "$d" "$R$d"; done
+      mkdir -p "$R/witty-build"; mount --rbind "$T/build-root" "$R/witty-build"
       exec chroot "$R" /usr/bin/env -i HOME=/root PATH=/usr/local/bin:/usr/bin:/bin "$@"' \
       enter "$R" "$HERE" "$T" "$P" "${ENV[@]}" /bin/bash -c "$INSIDE" build "$HERE"
     ;;
