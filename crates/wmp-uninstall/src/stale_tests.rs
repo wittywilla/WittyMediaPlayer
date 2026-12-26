@@ -103,6 +103,8 @@ fn the_helpers_write_only_where_the_uninstaller_looks() {
     let known: HashMap<&str, &str> = HashMap::from([
         // %APPDATA%\WittyMediaPlayer: SETTINGS_ENTRIES
         ("wmp-core/src/theme.rs", "settings and imported themes"),
+        // The person's own pictures (kept frames): theirs, and left when the player goes.
+        ("wmp-core/src/settings.rs", "the person's pictures stay"),
         // A folder for one run of `--check-start`, removed when the check ends.
         (
             "wittymediaplayer/src/startcheck.rs",
