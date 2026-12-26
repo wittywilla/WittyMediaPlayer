@@ -103,6 +103,11 @@ fn the_helpers_write_only_where_the_uninstaller_looks() {
     let known: HashMap<&str, &str> = HashMap::from([
         // %APPDATA%\WittyMediaPlayer: SETTINGS_ENTRIES
         ("wmp-core/src/theme.rs", "settings and imported themes"),
+        // A folder for one run of `--check-start`, removed when the check ends.
+        (
+            "wittymediaplayer/src/startcheck.rs",
+            "nothing is left to uninstall",
+        ),
     ]);
     let calls = Regex::new(r"\benv::temp_dir\b|\bdirs::\w+\(|\btempfile::").unwrap();
     for f in sources(&crates, &[".rs"]) {
