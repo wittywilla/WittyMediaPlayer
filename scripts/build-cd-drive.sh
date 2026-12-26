@@ -67,7 +67,11 @@ FILETYPE 0x1
 RC
   cp "$HERE/resources/WittyMediaPlayer.ico" "$ROOT/"
   (cd "$ROOT" && windres -O coff -i details.rc -o details.o)
-  export RUSTFLAGS="${RUSTFLAGS:-} -C link-arg=$(cygpath -m "$ROOT/details.o")"
+fi
+. "$HERE/scripts/hide-paths.sh"
+witty_hide_paths "$HERE" "${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain-unix}=/witty-toolchain"
+if [ "$EXE" = witty-cd-drive.exe ]; then
+  export CARGO_ENCODED_RUSTFLAGS="$CARGO_ENCODED_RUSTFLAGS"$'\x1f-C\x1flink-arg='"$(cygpath -m "$ROOT/details.o")"
 fi
 (cd "$HERE" && cargo install --locked --force --git https://github.com/wittywilla/WittyDisc --rev "$REV" \
   --root "$ROOT" ${TARGET:+--target "$TARGET"} witty-cd-drive)

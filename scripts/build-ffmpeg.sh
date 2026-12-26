@@ -43,6 +43,8 @@ VISION_MIN=2.0
 . "$HERE/scripts/ffmpeg-components.sh"
 # shellcheck source=ffmpeg-libs.sh
 . "$HERE/scripts/ffmpeg-libs.sh"
+# shellcheck source=hide-paths.sh
+. "$HERE/scripts/hide-paths.sh"
 
 KIND="${WMP_FFMPEG_KIND:-player}"
 case "$KIND" in player|server) ;; *) echo "WMP_FFMPEG_KIND is player or server, not $KIND." >&2; exit 1 ;; esac
@@ -73,8 +75,10 @@ if [ -n "$TARGET" ]; then
   esac
 fi
 if [ "$KIND" = player ]; then P="${WMP_FFMPEG_PREFIX:-$T/ffmpeg-min}"; else P="${WMP_FFMPEG_PREFIX:-$T/ffmpeg-server}"; fi
-D="$T/deps-$KIND-$PROFILE$SUFFIX" # the static libraries: never shipped on their own
-SRC="$T/src-$KIND-$PROFILE$SUFFIX"
+# The libraries are unpacked, built and installed where the path names nobody: they write it into themselves.
+B="$(witty_build_root "$T")"
+D="$B/deps-$KIND-$PROFILE$SUFFIX" # the static libraries: never shipped on their own
+SRC="$B/src-$KIND-$PROFILE$SUFFIX"
 LOGS="$T/logs-$KIND-$PROFILE$SUFFIX"
 TOOLS="$T/tools"
 mkdir -p "$T/downloads" "$TOOLS/bin" "$D/lib/pkgconfig" "$D/include" "$P/lib" "$SRC" "$LOGS"
@@ -230,6 +234,9 @@ fi
 export PKG_CONFIG_LIBDIR="$D/lib/pkgconfig" PKG_CONFIG_PATH=
 BASE_CFLAGS="-O2 -fPIC"
 [ "$OS" != windows ] || BASE_CFLAGS="-O2"
+# Headers of a fetched toolchain, and this repository, under names of their own.
+MAPS="$(witty_c_maps "$T=/witty-toolchain" "$HERE=/witty" "${ANDROID_NDK_HOME:-}=/android-ndk")"
+BASE_CFLAGS="$BASE_CFLAGS${MAPS:+ $MAPS}"
 export CFLAGS="$BASE_CFLAGS" CXXFLAGS="$BASE_CFLAGS" CPPFLAGS="-I$D/include" LDFLAGS="-L$D/lib"
 export CMAKE_POLICY_VERSION_MINIMUM=3.5
 case "$OS" in linux) CXXLIB=-lstdc++ ;; android) CXXLIB="-lc++_static -lc++abi" ;; *) CXXLIB=-lc++ ;; esac
@@ -421,7 +428,7 @@ LIBVA_DRIVERS_DEFAULT="/usr/lib/$ARCH-linux-gnu/dri:/usr/lib64/dri:/usr/lib/dri"
 lib_libva() {
   # libtool would write this build folder into libva-drm as its run path; the package's libraries carry none.
   ( cd "$SRC/libva" && run libva ./configure --prefix="$P" --libdir="$P/lib" --enable-shared --disable-static \
-        --enable-drm --disable-x11 --disable-glx --disable-wayland --disable-docs --with-drivers-path="$LIBVA_DRIVERS_DEFAULT" \
+        --sysconfdir=/etc --localstatedir=/var --enable-drm --disable-x11 --disable-glx --disable-wayland --disable-docs --with-drivers-path="$LIBVA_DRIVERS_DEFAULT" \
       && sed -i 's|^hardcode_libdir_flag_spec=.*|hardcode_libdir_flag_spec=""|; s|^runpath_var=.*|runpath_var=NO_RUN_PATH|' libtool \
       && run libva make -j"$JOBS" && run libva make install && rm -f "$P/lib/libva.la" "$P/lib/libva-drm.la" )
   cp "$P"/lib/pkgconfig/libva*.pc "$D/lib/pkgconfig/"
@@ -610,7 +617,7 @@ fi
 CONF+=(${HW[@]+"${HW[@]}"} "${LIB_FLAGS[@]}" ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"})
 
 ffmpeg_guard_flags "${CONF[@]:1}"
-STAMP="$BUILT_WITH|$(cksum <"$HERE/scripts/patch-ffmpeg.py")|$KIND|${CONF[*]}|$(tr '\n' ' ' <"$D/.built")"
+STAMP="$BUILT_WITH|$(cksum <"$HERE/scripts/patch-ffmpeg.py")|$(cksum <"$HERE/scripts/hide-paths.sh")|$KIND|${CONF[*]}|$(tr '\n' ' ' <"$D/.built")"
 BUILT=0
 if [ "$KIND" = player ]; then
   if [ -n "$(ls "$P"/lib/libavcodec.so "$P"/lib/libavcodec.dylib "$P"/lib/libavcodec.a "$P"/bin/avcodec-*.dll 2>/dev/null || true)" ]; then BUILT=1; fi
@@ -632,6 +639,7 @@ if [ "$BUILT" = 0 ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$STAMP" ]; th
       --extra-libs="$EXTRA_LIBS" >"$LOGS/ffmpeg-configure.log" 2>&1 \
       || { tail -20 "$LOGS/ffmpeg-configure.log"; tail -40 ffbuild/config.log; exit 1; }
     ffmpeg_guard_configured
+    witty_scrub_ffmpeg . "$P" "$B" "$T" "$HERE"
     # A decoder whose headers are missing is dropped without a word by configure: stop instead.
     if [ "$OS" = windows ]; then
       for h in $(echo "$D3D12VA_HWACCELS" | tr ',' ' ' | tr a-z A-Z); do
@@ -667,6 +675,10 @@ if [ "$KIND" = server ] && [ "$OS" = linux ]; then
     echo "That is newer than $WMP_GLIBC_MAX: build on an older system." >&2; exit 1
   fi
 fi
+# The server's programs are packed as they are, so they are searched here. (The player's libraries are searched in
+# each package, where their load paths have been rewritten.)
+if [ "$KIND" = server ]; then witty_check_paths --folder "$T" --folder "$P" "$P/bin/ffmpeg" "$P/bin/ffprobe"; fi
+if [ "$KIND" = server ] && [ "$OS" = linux ]; then witty_check_paths --folder "$T" --folder "$P" "$P/bin/lib"; fi
 echo "$T/downloads/$(pin_file ffmpeg)" >>"$P/ffmpeg-sources.txt"
 # Apple has no libstdc++: a .pc file that names it breaks whoever links by pkg-config (ffmpeg-sys does).
 case "$OS" in

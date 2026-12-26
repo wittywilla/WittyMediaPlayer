@@ -29,7 +29,13 @@ LAME_SHA256=9e429838b6f7d222c1c8b13aba22adf51a3dbb5e85ef835a1a9dc3d17967bb11
 T="${WMP_TOOLCHAIN:-$HOME/.wittymediaplayer-toolchain}"
 # A C:/ path makes GNU tar look for a host called C; use the MSYS form throughout.
 T="$(cygpath -u "$T")"
-mkdir -p "$T/downloads" "$T/src" "$T/tmp"
+mkdir -p "$T/downloads" "$T/tmp"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
+. "$HERE/scripts/hide-paths.sh"
+# Sources are built where the path names nobody (scripts/hide-paths.sh).
+S="$(witty_build_root "$T")/src"
+mkdir -p "$S"
+MAPS="$(witty_c_maps "$T=/witty-toolchain")"
 # FFmpeg's configure can't use a temporary folder written with backslashes.
 export TMPDIR="$T/tmp"
 
@@ -55,7 +61,7 @@ fetch() { # <url> <file> <sha256>
 # signed repository.
 pacman -S --needed --noconfirm --noprogressbar make diffutils patch tar xz unzip curl \
   mingw-w64-x86_64-gcc mingw-w64-x86_64-make mingw-w64-x86_64-cmake mingw-w64-x86_64-ninja \
-  mingw-w64-x86_64-nasm mingw-w64-x86_64-clang mingw-w64-x86_64-pkgconf >/dev/null
+  mingw-w64-x86_64-nasm mingw-w64-x86_64-clang mingw-w64-x86_64-pkgconf mingw-w64-x86_64-python >/dev/null
 # Tests only: libopenh264 makes the H.264 clip the hardware-decoding test needs (a release never has it).
 [ "${WMP_FFMPEG_TEST_CODECS:-}" != 1 ] || pacman -S --needed --noconfirm --noprogressbar mingw-w64-x86_64-openh264 >/dev/null
 export PATH="/mingw64/bin:$PATH"
@@ -64,10 +70,10 @@ export PATH="/mingw64/bin:$PATH"
 P="$T/ffmpeg-min"
 if [ ! -f "$P/lib/libz.a" ]; then
   fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz" "$ZLIB_SHA256"
-  rm -rf "$T/src/zlib-$ZLIB_VERSION"
-  tar -xzf "$T/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$T/src"
+  rm -rf "$S/zlib-$ZLIB_VERSION"
+  tar -xzf "$T/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$S"
   mkdir -p "$P/include" "$P/lib"
-  (cd "$T/src/zlib-$ZLIB_VERSION" && mk -s -f win32/Makefile.gcc libz.a CFLAGS="-O2 -w" && cp libz.a "$P/lib/" && cp zlib.h zconf.h "$P/include/")
+  (cd "$S/zlib-$ZLIB_VERSION" && mk -s -f win32/Makefile.gcc libz.a CFLAGS="-O2 -w${MAPS:+ $MAPS}" && cp libz.a "$P/lib/" && cp zlib.h zconf.h "$P/include/")
 fi
 
 # What ripping CDs encodes with, all under licences that fit the LGPL route: LAME for MP3
@@ -84,14 +90,15 @@ if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/l
   fetch "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "lame-$LAME_VERSION.tar.gz" "$LAME_SHA256"
   PM="$(cygpath -m "$P")"
   build_cmake() { # <folder> <extra args>
-    local src="$T/src/$1"; shift
+    local src="$S/$1"; shift
     cmake -S "$(cygpath -m "$src")" -B "$(cygpath -m "$src/b")" -G Ninja -DCMAKE_BUILD_TYPE=Release -DBUILD_SHARED_LIBS=OFF \
       -DCMAKE_INSTALL_PREFIX="$PM" -DCMAKE_PREFIX_PATH="$PM" -DCMAKE_POLICY_VERSION_MINIMUM=3.5 "$@" >"$T/deps-build.log" 2>&1 || { tail -20 "$T/deps-build.log"; exit 1; }
     cmake --build "$(cygpath -m "$src/b")" --target install >>"$T/deps-build.log" 2>&1 || { tail -20 "$T/deps-build.log"; exit 1; }
   }
+  export CFLAGS="$MAPS"
   for a in "libogg-$OGG_VERSION" "libvorbis-$VORBIS_VERSION" "opus-$OPUS_VERSION" "lame-$LAME_VERSION"; do
-    rm -rf "$T/src/$a"
-    tar -xzf "$T/downloads/$a.tar.gz" -C "$T/src"
+    rm -rf "$S/$a"
+    tar -xzf "$T/downloads/$a.tar.gz" -C "$S"
   done
   build_cmake "libogg-$OGG_VERSION" -DINSTALL_DOCS=OFF
   build_cmake "libvorbis-$VORBIS_VERSION" -DOGG_ROOT="$PM"
@@ -99,10 +106,11 @@ if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/l
   # LAME: only the library, from its own configure (its vector files each need their own compiler flags). Without
   # its hardening, which with MinGW would bring one more runtime library.
   (
-    cd "$T/src/lame-$LAME_VERSION"
-    CFLAGS="-O2 -w" ./configure --prefix="$P" --disable-shared --enable-static --disable-frontend --disable-decoder --disable-hardening >/dev/null \
+    cd "$S/lame-$LAME_VERSION"
+    CFLAGS="-O2 -w${MAPS:+ $MAPS}" ./configure --prefix="$P" --disable-shared --enable-static --disable-frontend --disable-decoder --disable-hardening >/dev/null \
       && make -s -j"$(nproc)" >/dev/null && make -s install >/dev/null
   ) >>"$T/deps-build.log" 2>&1 || { tail -20 "$T/deps-build.log"; exit 1; }
+  unset CFLAGS
 fi
 PM="$(cygpath -m "$P")"
 # FFmpeg asks pkg-config about Opus and Vorbis; this answers for what was just built, and
@@ -136,14 +144,14 @@ chmod +x "$T/pkgconfig-shim/pkg-config"
 . "$(dirname "${BASH_SOURCE[0]}")/ffmpeg-components.sh"
 # Not the gfxcapture filter: it records the screen, which no player does, and is C++ that would bring MinGW's C++ and
 # thread DLLs.
-BUILT_WITH="$BUILT_WITH|no-gfxcapture|d3d12va"
+BUILT_WITH="$BUILT_WITH|no-gfxcapture|d3d12va|$(cksum <"$HERE/scripts/hide-paths.sh")"
 if [ ! -f "$P/bin/avcodec-63.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
-  rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
-  tar -xJf "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"
+  rm -rf "$S/ffmpeg-$FFMPEG_VERSION"
+  tar -xJf "$T/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$S"
   ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"}
   (
-    cd "$T/src/ffmpeg-$FFMPEG_VERSION"
+    cd "$S/ffmpeg-$FFMPEG_VERSION"
     ./configure --prefix="$P" --arch=x86_64 --target-os=mingw32 --cc=gcc --cxx=g++ --x86asmexe=nasm \
       --enable-shared --disable-static --enable-version3 --enable-w32threads --disable-pthreads \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
@@ -156,6 +164,7 @@ if [ ! -f "$P/bin/avcodec-63.dll" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" !
       --extra-cflags="-I$(cygpath -m "$P/include")" --extra-ldflags="-L$(cygpath -m "$P/lib") -static-libgcc" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log"; tail -30 ffbuild/config.log; exit 1; }
     ffmpeg_guard_configured
+    witty_scrub_ffmpeg . "$P" "$S" "$T" "$HERE"
     # A decoder whose headers are missing is dropped without a word by configure: stop instead.
     for h in H264 HEVC VP9 AV1; do
       grep -q "^#define CONFIG_${h}_D3D12VA_HWACCEL 1" config_components.h || { echo "FFmpeg was configured without ${h}'s D3D12 decoding: the MinGW headers lack something for it." >&2; exit 1; }

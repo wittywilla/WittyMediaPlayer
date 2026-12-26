@@ -127,7 +127,10 @@ jobs:
             libopenh264-dev mesa-vulkan-drivers
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.WMP_TOOLCHAIN }}
+          # The libraries are built under /var/tmp, in a folder that names nobody (scripts/hide-paths.sh).
+          path: |
+            ${{ env.WMP_TOOLCHAIN }}
+            /var/tmp/witty-build-*
           key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/build-ffmpeg.sh', 'scripts/ffmpeg-libs.sh', 'scripts/ffmpeg-components.sh') }}-tests
       - run: bash scripts/setup-toolchain-unix.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -178,7 +181,10 @@ jobs:
         run: brew install cmake ninja nasm pkg-config xz openh264
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
-          path: ${{ env.WMP_TOOLCHAIN }}
+          # The libraries are built under /var/tmp, in a folder that names nobody (scripts/hide-paths.sh).
+          path: |
+            ${{ env.WMP_TOOLCHAIN }}
+            /var/tmp/witty-build-*
           key: wmp-toolchain-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('scripts/setup-toolchain-unix.sh', 'scripts/build-ffmpeg.sh', 'scripts/ffmpeg-libs.sh', 'scripts/ffmpeg-components.sh') }}-tests
       - run: bash scripts/setup-toolchain-unix.sh
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

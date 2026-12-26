@@ -68,6 +68,11 @@ try {
     -intermediatefolder (Join-Path $work "intermediate") `
     -o $out
   if ($LASTEXITCODE -ne 0) { throw "wix build failed" }
+  # What the installer says about itself (its files are compressed: build-windows.sh searched them).
+  $py = Get-Command python, python3 -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+  if (-not $py) { Remove-Item -Force $out; throw "Python is missing: the installer can't be checked for this computer's paths" }
+  & $py.Source -I (Join-Path $root "scripts\check-build-paths.py") --folder $PackageDir $out
+  if ($LASTEXITCODE -ne 0) { Remove-Item -Force $out; throw "the installer names this computer's folders or account" }
   Remove-Item -Force -ErrorAction SilentlyContinue ($out -replace '\.msi$', '.wixpdb')
   Write-Host "   -> $out"
 } finally {

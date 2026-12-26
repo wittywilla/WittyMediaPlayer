@@ -71,7 +71,11 @@ mkdir -p "$ROOT/downloads"
 ROOT="$(cd "$ROOT" && pwd)"
 T="$ROOT/$TARGET"
 P="$T/ffmpeg-min"
-mkdir -p "$T/src" "$P/include" "$P/lib"
+. "$HERE/scripts/hide-paths.sh"
+# Sources are built where the path names nobody (scripts/hide-paths.sh).
+S="$(witty_build_root "$ROOT/$TARGET")/src"
+mkdir -p "$S" "$P/include" "$P/lib"
+MAPS="$(witty_c_maps "$ROOT=/witty-toolchain")"
 JOBS="${WMP_JOBS:-$(nproc 2>/dev/null || sysctl -n hw.ncpu)}"
 say() { echo "$*" >&2; }
 
@@ -281,10 +285,10 @@ fi
 # zlib for Vega: what the TV has of it isn't documented.
 if [ "$OS" = linux ] && [ ! -f "$P/lib/libz.a" ]; then
   fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz" "$ZLIB_SHA256"
-  rm -rf "$T/src/zlib-$ZLIB_VERSION"
-  tar -xf "$ROOT/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$T/src"
+  rm -rf "$S/zlib-$ZLIB_VERSION"
+  tar -xf "$ROOT/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$S"
   # CHOST, so that on a Mac zlib doesn't pick Apple's tools.
-  (cd "$T/src/zlib-$ZLIB_VERSION" && CHOST="$TARGET" CC="$CC" AR="$T/bin/ar" RANLIB="$T/bin/ranlib" CFLAGS="-O2 -fPIC -w" \
+  (cd "$S/zlib-$ZLIB_VERSION" && CHOST="$TARGET" CC="$CC" AR="$T/bin/ar" RANLIB="$T/bin/ranlib" CFLAGS="-O2 -fPIC -w${MAPS:+ $MAPS}" \
     ./configure --static >"$T/deps-build.log" 2>&1 && make libz.a >>"$T/deps-build.log" 2>&1 \
     && cp libz.a "$P/lib/" && cp zlib.h zconf.h "$P/include/") || { tail -30 "$T/deps-build.log" >&2; exit 1; }
 fi
@@ -292,17 +296,17 @@ fi
 # zlib for Windows (the other systems have their own).
 if [ "$OS" = mingw32 ] && [ ! -f "$P/lib/libz.a" ]; then
   fetch "https://github.com/madler/zlib/releases/download/v$ZLIB_VERSION/zlib-$ZLIB_VERSION.tar.gz" "zlib-$ZLIB_VERSION.tar.gz" "$ZLIB_SHA256"
-  rm -rf "$T/src/zlib-$ZLIB_VERSION"
-  tar -xf "$ROOT/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$T/src"
-  (cd "$T/src/zlib-$ZLIB_VERSION" && make -s -f win32/Makefile.gcc CC="$CC" AR="$HOST-ar" RC="$HOST-windres" libz.a CFLAGS="-O2 -w" >/dev/null \
+  rm -rf "$S/zlib-$ZLIB_VERSION"
+  tar -xf "$ROOT/downloads/zlib-$ZLIB_VERSION.tar.gz" -C "$S"
+  (cd "$S/zlib-$ZLIB_VERSION" && make -s -f win32/Makefile.gcc CC="$CC" AR="$HOST-ar" RC="$HOST-windres" libz.a CFLAGS="-O2 -w${MAPS:+ $MAPS}" >/dev/null \
     && cp libz.a "$P/lib/" && cp zlib.h zconf.h "$P/include/")
 fi
 
 # LAME for MP3 (LGPL), Opus and Vorbis (BSD), as static libraries inside FFmpeg's own.
 if [ "$OS" = mingw32 ]; then
   build_lib() { # <folder> <configure flags>
-    local src="$T/src/$1"; shift
-    (cd "$src" && CC="$CC" CFLAGS="-O2 -w" CPPFLAGS="-I$P/include" LDFLAGS="-L$P/lib" ./configure --host="$HOST" --prefix="$P" --disable-shared --enable-static "$@" >"$T/deps-build.log" 2>&1 \
+    local src="$S/$1"; shift
+    (cd "$src" && CC="$CC" CFLAGS="-O2 -w${MAPS:+ $MAPS}" CPPFLAGS="-I$P/include" LDFLAGS="-L$P/lib" ./configure --host="$HOST" --prefix="$P" --disable-shared --enable-static "$@" >"$T/deps-build.log" 2>&1 \
       && make -j"$JOBS" >>"$T/deps-build.log" 2>&1 && make install >>"$T/deps-build.log" 2>&1) || { tail -30 "$T/deps-build.log" >&2; exit 1; }
   }
   if [ ! -f "$P/lib/libmp3lame.a" ] || [ ! -f "$P/lib/libopus.a" ] || [ ! -f "$P/lib/libvorbisenc.a" ]; then
@@ -311,8 +315,8 @@ if [ "$OS" = mingw32 ]; then
     fetch "https://downloads.xiph.org/releases/opus/opus-$OPUS_VERSION.tar.gz" "opus-$OPUS_VERSION.tar.gz" "$OPUS_SHA256"
     fetch "https://downloads.sourceforge.net/project/lame/lame/$LAME_VERSION/lame-$LAME_VERSION.tar.gz" "lame-$LAME_VERSION.tar.gz" "$LAME_SHA256"
     for a in "libogg-$OGG_VERSION" "libvorbis-$VORBIS_VERSION" "opus-$OPUS_VERSION" "lame-$LAME_VERSION"; do
-      rm -rf "$T/src/$a"
-      tar -xzf "$ROOT/downloads/$a.tar.gz" -C "$T/src"
+      rm -rf "$S/$a"
+      tar -xzf "$ROOT/downloads/$a.tar.gz" -C "$S"
     done
     build_lib "libogg-$OGG_VERSION"
     build_lib "libvorbis-$VORBIS_VERSION" --with-ogg="$P" --disable-oggtest
@@ -338,27 +342,28 @@ SHIM
   chmod +x "$PKG_CONFIG_FOR"
 fi
 
-CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}${MARK_EXTRA:+|$MARK_EXTRA}|$(cksum <"$HERE/scripts/patch-ffmpeg.py")"
+CROSS_BUILT_WITH="cross-2|$TARGET|$ENC|$MUX|$PROTOCOLS|$WMP_FFMPEG_PROFILE|${EXTRA_CONF[*]}|${LDFLAGS_EXTRA:-}${MARK_EXTRA:+|$MARK_EXTRA}|$(cksum <"$HERE/scripts/patch-ffmpeg.py")|$(cksum <"$HERE/scripts/hide-paths.sh")"
 LIB_MARK="$P/lib/libavcodec.a"
 [ "$SHARED" = 0 ] || LIB_MARK="$({ ls "$P"/lib/libavcodec.so "$P"/bin/avcodec-*.dll 2>/dev/null || true; } | head -1)"
 if [ -z "$LIB_MARK" ] || [ ! -f "$LIB_MARK" ] || [ "$(cat "$P/.built-with" 2>/dev/null)" != "$CROSS_BUILT_WITH" ]; then
   fetch "https://ffmpeg.org/releases/ffmpeg-$FFMPEG_VERSION.tar.xz" "ffmpeg-$FFMPEG_VERSION.tar.xz" "$FFMPEG_SHA256"
-  rm -rf "$T/src/ffmpeg-$FFMPEG_VERSION"
-  tar -xf "$ROOT/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$T/src"
-  python3 -I "$HERE/scripts/patch-ffmpeg.py" "$T/src/ffmpeg-$FFMPEG_VERSION"
+  rm -rf "$S/ffmpeg-$FFMPEG_VERSION"
+  tar -xf "$ROOT/downloads/ffmpeg-$FFMPEG_VERSION.tar.xz" -C "$S"
+  python3 -I "$HERE/scripts/patch-ffmpeg.py" "$S/ffmpeg-$FFMPEG_VERSION"
   if [ "$SHARED" = 1 ]; then LINK=(--enable-shared --disable-static); else LINK=(--enable-static --disable-shared); fi
   ffmpeg_guard_flags ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} "${EXTRA_CONF[@]}"
   (
-    cd "$T/src/ffmpeg-$FFMPEG_VERSION"
+    cd "$S/ffmpeg-$FFMPEG_VERSION"
     ./configure --prefix="$P" --enable-cross-compile --target-os="$OS" --arch="$ARCH" --cc="$CC" \
       ${SYSROOT:+--sysroot="$SYSROOT"} "${LINK[@]}" --enable-version3 --pkg-config="$PKG_CONFIG_FOR" --enable-pic \
       --disable-autodetect --disable-network --disable-programs --disable-doc --disable-debug --disable-avdevice \
       --disable-encoders --disable-muxers --disable-protocols --disable-hwaccels \
       --enable-encoder="$ENC" --enable-muxer="$MUX" --enable-protocol="$PROTOCOLS" \
       "${EXTRA_CONF[@]}" ${PROFILE_FLAGS[@]+"${PROFILE_FLAGS[@]}"} \
-      --extra-cflags="$FLAGS -I$P/include" --extra-ldflags="$FLAGS -L$P/lib ${LDFLAGS_EXTRA:-}" \
+      --extra-cflags="$FLAGS -I$P/include${MAPS:+ $MAPS}" --extra-ldflags="$FLAGS -L$P/lib ${LDFLAGS_EXTRA:-}" \
       >"$T/ffmpeg-configure.log" 2>&1 || { tail -20 "$T/ffmpeg-configure.log" >&2; tail -30 ffbuild/config.log >&2; exit 1; }
     ffmpeg_guard_configured
+    witty_scrub_ffmpeg . "$P" "$S" "$ROOT" "$HERE"
     # Vega: ARM's vector assembly is in, and no decoder that uses the hardware is.
     if [ "$OS" = linux ]; then
       # zig links glibc 2.28's sysctl(), but its headers are a newer glibc's, which have no sys/sysctl.h: not used.
